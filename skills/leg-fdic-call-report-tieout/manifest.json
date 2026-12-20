@@ -1,0 +1,2375 @@
+{
+  "id": "leg-fdic-call-report-tieout",
+  "name": "leg-fdic-call-report-tieout",
+  "title": "Public Admin Gov Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "public-admin-gov",
+  "version": "1.0.0",
+  "fulfills": [
+    "leg-fdic-call-report-tieout",
+    "leg-fec-pac-limit-itemize-qa",
+    "leg-fedramp-poam-aging-audit",
+    "leg-fedramp-ssp-crm-parity",
+    "leg-fedreg-comment-window-ics",
+    "leg-hsr-size-of-tx-threshold",
+    "leg-hud-fair-housing-affh-csv",
+    "leg-interlocal-jpa-cost-split",
+    "leg-itc-sec337-target-schedule",
+    "leg-legislative-effective-cal",
+    "leg-lei-gleif-level2-audit",
+    "leg-lobbyist-gift-threshold",
+    "leg-madrid-mm2-central-attack",
+    "leg-medicaid-cms-prior-auth",
+    "leg-muni-bond-arbitrage-rebate",
+    "leg-muni-code-violation-fines",
+    "leg-muni-court-speedy-trial",
+    "leg-muni-lien-payoff-cert",
+    "leg-muni-procurement-protest",
+    "leg-muni-tif-coverage-ratio"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "public-admin-gov",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads, unknown keys, or providing both JSON and CSV alternatives).\nleg-fdic-call-report-tieout (Bank FFIEC 031/041 Call Report Schedule RC/RI CSV to balance-sheet tie): needs report opt=call_report_csv alt=report/call_report_csv. err=bad_assets_k|bad_audited|bad_csv|bad_deposits_subtotal_k|bad_deposits_total_k|bad_equity_k|bad_liab_k|bad_loans_subtotal_k|bad_loans_total_k|bad_number|bad_payload|bad_report|bad_shape. out={assets_tied=boolean,loans_tied=boolean,deposits_tied=boolean,all_tied=boolean,diff_k,loan_diff_k,deposit_diff_k,audited=boolean} dom:all 7 numeric fields in [0..10**12],exactly 1 row rules: Parse 1-row report list or call_report_csv (header assets_k,liab_k,equity_k,loans_total_k,loans_subtotal_k,deposits_total_k,deposits_subtotal_k,audited; JSON field errors return bad_<field>, CSV numeric error bad_number). diff_k = assets_k - (liab_k + equity_k); loan_diff_k = loans_total_k - loans_subtotal_k; deposit_diff_k = deposits_total_k - deposits_subtotal_k; tied booleans check == 0; all_tied = all three true; audited echoed.\nleg-fec-pac-limit-itemize-qa (FEC Form 3/3X donor receipts CSV to $200 itemization & cycle-cap audit): needs cycle_cap_usd receipts opt=receipts_csv alt=receipts/receipts_csv. err=bad_amount_usd|bad_csv|bad_cycle_cap_usd|bad_donor|bad_employer_occupation|bad_itemized|bad_payload|bad_receipts|bad_row|bad_shape. out={cycle_cap_usd,donor_count,donors=[{donor=string,total_usd,un_itemized=boolean,excess_usd}],un_itemized_donors=[string],excess_total_usd} dom:cycle_cap_usd in [1..10**12],amount_usd in [0..10**12],rows [0..50] rules: Parse receipts list or receipts_csv (header donor,amount_usd,employer,occupation,itemized). Aggregate sum amount_usd per donor; donor has bad_itemization if any receipt has itemized==false or blank employer or blank occupation. For each donor sorted by name: un_itemized = (total_usd > 200 and bad_itemization); excess_usd = max(0, total_usd - cycle_cap_usd). Output donors, un_itemized_donors, excess_total_usd.\nleg-fedramp-poam-aging-audit (FedRAMP monthly POA&M CSV to 30d/90d/180d overdue & deviation report): needs as_of items opt=items_csv alt=items/items_csv. err=bad_as_of|bad_control|bad_csv|bad_due|bad_items|bad_payload|bad_row|bad_severity|bad_shape|bad_status|bad_vendor_approved. out={open_count,overdue_count,sla_exceeded_count,escalated_count,items=[{control=string,severity=string,status=string,due=string,overdue_days,overdue=boolean,sla_exceeded=boolean,escalate=boolean,deviation_ok=boolean}]} dom:severity in {High|Moderate|Low},status in {Open|Closed},rows [0..50],dates ISO YYYY-MM-DD rules: Parse items list or items_csv (header control,severity,status,due,vendor_approved). Per item: days = (as_of - due).days; overdue_days = max(0, days); overdue = (status=='Open' and days > 0); sla = 30 (High), 90 (Moderate), 180 (Low); sla_exceeded = (overdue and days > sla); escalate = (sla_exceeded and not vendor_approved); deviation_ok = (sla_exceeded and vendor_approved). Sort items by (control, severity, status, due) and return counts.\nleg-fedramp-ssp-crm-parity (FedRAMP SSP CIS table vs Customer Responsibility Matrix to orphan check): needs ssp crm. err=bad_control|bad_crm_row|bad_guidance|bad_lists|bad_payload|bad_responsibility|bad_shape|bad_ssp_row. out={required_count,matched_count,orphan_controls=[string],orphan_count} dom:ssp r in {Shared|Customer|Provider|Inherited},crm g str max len 200 rules: Collect required set = unique control ids c from ssp where r in {Shared, Customer}. Collect covered set = unique c from crm where g.strip() != ''. orphan_controls = sorted(required - covered); required_count = len(required); orphan_count = len(orphan_controls); matched_count = required_count - orphan_count.\nleg-fedreg-comment-window-ics (Federal Register proposed-rule metadata JSON to comment deadline .ics): needs fr_citation rin docket pub_date effective_date close_date rule_days. err=bad_close_date|bad_docket|bad_effective_date|bad_fr_citation|bad_payload|bad_pub_date|bad_rin|bad_rule_days|bad_shape. out={fr_citation=string,rin=string,docket=string,pub_date=string,effective_date=string,comment_close_date=string,window_days,rule_days,window_ok=boolean,ics=string} dom:rule_days in {30|60|90},docket max len 80,dates ISO YYYY-MM-DD rules: fr_citation matches '(\\d{1,3})\\s+FR\\s+(\\d{1,5})' normalized as '<int> FR <int>'; rin matches '\\d{4}-[A-Z]{2}\\d{2}'; docket matches '[A-Z0-9]+(?:-[A-Z0-9]+)+'. window_days = (close_date - pub_date).days; window_ok = (window_days >= rule_days); comment_close_date = close_date.isoformat(). ics = 'BEGIN:VCALENDAR\\nVERSION:2.0\\nPRODID:-//s154//EN\\nBEGIN:VEVENT\\nUID:<docket>\\nDTSTART;VALUE=DATE:<YYYYMMDD>\\nSUMMARY:Comment deadline <norm_fr>\\nEND:VEVENT\\nEND:VCALENDAR'.\nleg-hsr-size-of-tx-threshold (M&A deal consideration + party revenue/assets to HSR filing & 30d .ics): needs amount_cents buyer_cents seller_cents filing_date opt=cash_tender. err=bad_bool|bad_field|bad_payload|bad_shape. out={transaction_threshold_met=boolean,size_of_person_met=boolean,filing_required=boolean,waiting_days,waiting_end=string,cash_tender=boolean} def:cash_tender=False dom:amount_cents buyer_cents seller_cents in [0..10**15],filing_date ISO date rules: transaction_threshold_met = (amount_cents >= 12640000000); size_of_person_met = ((buyer_cents >= 12640000000 and seller_cents >= 1264000000) or (seller_cents >= 12640000000 and buyer_cents >= 1264000000)); filing_required = (transaction_threshold_met and (amount_cents >= 50510000000 or size_of_person_met)); waiting_days = 15 if cash_tender else 30; waiting_end = (filing_date + waiting_days).isoformat().\nleg-hud-fair-housing-affh-csv (Public housing waitlist & voucher lease-up CSV to HUD 120d port & audit): needs voucher_csv opt=rows alt=rows/voucher_csv. err=bad_csv|bad_payload|bad_row|bad_rows|bad_shape. out={count,rows=[{id=string,window_days,allowed_days,window_ok=boolean,rank,points}],windows_ok=boolean,rank_ok=boolean,ok=boolean} dom:ext in [0..365],points in [0..1000],rank in [1..1000],rows [1..50] rules: Parse rows dicts or voucher_csv (header id,issuance,expiration,ext,points,rank; missing both -> need ['rows','voucher_csv']). Per row: window_days = (expiration - issuance).days, allowed_days = 60 + ext, window_ok = (window_days == allowed_days). windows_ok = all window_ok; rank_ok is true iff ranks form exact permutation 1..n and sorted by rank ascending, points are non-increasing; ok = (windows_ok and rank_ok).\nleg-interlocal-jpa-cost-split (Municipal joint-powers agreement + population table to exact member shares): needs total_cents members. err=bad_field|bad_member|bad_payload|bad_shape|dup_member. out={members=[{id=string,cents}],total_cents,allocated_cents,count} dom:total_cents in [0..10**15],members list len [1..100],pop in [1..10**9] rules: Each member {id, pop} needs unique str_id (dup_member). Largest-remainder apportionment: initial q, rem = divmod(total_cents * pop, sum(pop)); distribute left = total_cents - sum(q) extra cents (+1 each) in order of (-rem, id). Sort output members by id; allocated_cents = total_cents; count = len(members).\nleg-itc-sec337-target-schedule (ITC Section 337 investigation notice to target date, 100d & bond JSON): needs filing_date target_date bond_base_cents bond_bp. err=bad_field|bad_payload|bad_shape. out={notice_date=string,early_disposition_date=string,hearing_window_start=string,hearing_window_end=string,presidential_review_end=string,bond_cents,bond_bp} dom:bond_base_cents in [0..10**15],bond_bp in [0..10000],target_date >= filing_date rules: notice_date = filing_date + 45d; early_disposition_date = filing_date + 100d; hearing_window_start = filing_date + 150d; hearing_window_end = filing_date + 180d; presidential_review_end = target_date + 60d (all ISO strings); bond_cents = div_he(bond_base_cents * bond_bp, 10000).\nleg-legislative-effective-cal (Enacted state bills log CSV to constitutional effective-date calendar): needs bill_csv opt=rows alt=rows/bill_csv. err=bad_csv|bad_date|bad_payload|bad_row|bad_rows|bad_shape. out={count,rows=[{bill=string,effective=string,rule=string}],ok=boolean} dom:rule in {90_sine_die|jan1|immediate},rows [1..50] rules: Parse rows dicts or bill_csv (header bill,enacted,sine,rule; missing both -> need ['bill_csv','rows']). Per row: immediate -> enacted; jan1 -> YYYY+1-01-01 from enacted.year; 90_sine_die -> sine + 90 days (missing/bad sine -> bad_date). Return count, rows=[{bill,effective,rule}], ok=true.\nleg-lei-gleif-level2-audit (Corporate subsidiary tree + GLEIF LEI JSON to annual renewal & Level 2): needs as_of entities. err=bad_date|bad_entities|bad_entity|bad_payload|bad_shape. out={expired,parity_errors} dom:as_of ISO date,LEI 20-char ISO 17442 mod-97==1 rules: Validate each entity {lei, renewal, optional dp='', optional up=''} has valid 20-char LEI (18 alnum + 2 digits, A-Z->10..35, int mod 97 == 1; same for non-empty dp/up). expired counts renewal < as_of. parity_errors counts entities where (dp=='') != (up==''), or non-empty dp/up equals own lei, or dp is in entities with a non-empty up differing from entity's up.\nleg-lobbyist-gift-threshold (Executive/legislative official gift & meal log CSV to statutory limit QA): needs year regime opt=gifts gifts_csv alt=gifts/gifts_csv. err=bad_csv|bad_payload|bad_regime|bad_row|bad_rows|bad_shape|bad_year. out={violations,total_cents} dom:year in [1900..2200],regime in {zero|federal|state50},amount_cents in [0..10**9],rows [0..50] rules: Parse gifts list or gifts_csv (header official,event_id,amount_cents,meal; missing both -> need ['gifts','gifts_csv']). Limits (event_lim, year_lim): zero=(0,0), federal=(2000,5000), state50=(5000,5000). Sum amounts per (official, event_id) and per official; violations = count(event_sum > event_lim) + count(official_sum > year_lim); total_cents = sum(amount_cents).\nleg-madrid-mm2-central-attack (WIPO Madrid Protocol IR portfolio CSV to 5-year basic-mark risk audit): needs as_of opt=ir_csv irs alt=irs/ir_csv. err=bad_csv|bad_date|bad_payload|bad_row|bad_rows|bad_shape. out={at_risk,cutoff=string} dom:classes in [1..45],rows [0..50],dates ISO YYYY-MM-DD rules: Parse irs list or ir_csv (header ir_number,ir_date,classes,active; missing both -> need ['ir_csv','irs']). at_risk counts active rows where ir_date <= as_of < add_years(ir_date, 5) (Feb 29 clamps to Feb 28). cutoff = add_months(as_of, 3).isoformat() (clamped to month end).\nleg-medicaid-cms-prior-auth (Medicaid/MA prior-authorization queue CSV to CMS 72h urgent / 7d standard): needs plan opt=requests requests_csv alt=requests/requests_csv. err=bad_csv|bad_order|bad_payload|bad_plan|bad_row|bad_rows|bad_shape|dup_id. out={late,total} dom:plan in {medicaid|ma},seq in [1..10**9],timestamps YYYY-MM-DDTHH:MM,rows [0..50] rules: Parse requests list or requests_csv (header seq,urgent,receipt,decision; missing both -> need ['requests','requests_csv']). Reject duplicate seq (dup_id) or decision < receipt (bad_order). Elapsed minutes > 4320 (if urgent) or > 10080 (if standard) increments late; total = len(rows).\nleg-muni-bond-arbitrage-rebate (Tax-exempt bond proceeds & investment yield CSV to IRS 5yr rebate calc): needs bond_id issue_date bond_bps opt=periods periods_csv alt=periods/periods_csv. err=bad_bond|bad_bps|bad_csv|bad_date|bad_payload|bad_row|bad_rows|bad_shape. out={rebate_cents,due_date=string} dom:bond_bps in [0..100000],period in [1..60],proceeds_cents in [0..10**15],invest_bps in [0..100000],days in [1..10000],rows [0..50] rules: Parse periods list or periods_csv (header period,proceeds_cents,invest_bps,days; missing both -> need ['periods','periods_csv']). Per period: bond_earn = div_he(proceeds_cents * bond_bps * days, 3650000), inv_earn = div_he(proceeds_cents * invest_bps * days, 3650000); sum max(0, inv_earn - bond_earn) -> rebate_cents. due_date = (issue_date + 5 years, Feb 29->28).isoformat().\nleg-muni-code-violation-fines (Code enforcement inspection & cure-notice CSV to daily fine accrual JSON): needs as_of_date violations_csv opt=violations alt=violations/violations_csv. err=bad_shape|invalid_input. out={as_of_date=string,total_lien_cents,uncured_days,violations=[{violation_id=string,cure_expiry=string,uncured_days,fine_cents}]} dom:cure_days in [0..3650],daily_fine_cents in [0..100000000],rows [1..50] rules: Parse violations_csv or violations (header violation_id,service_date,cure_days,daily_fine_cents,cured_date; missing both -> need ['violations','violations_csv']). Per row: cure_expiry = service_date + cure_days; end = min(as_of_date, cured_date) if cured_date present else as_of_date; uncured_days = max(0, (end - cure_expiry).days); fine_cents = uncured_days * daily_fine_cents. Output totals and violations list.\nleg-muni-court-speedy-trial (Criminal/traffic docket arrest, arraignment & continuance CSV to speedy clock): needs as_of_date docket_csv opt=docket alt=docket/docket_csv. err=bad_shape|invalid_input. out={as_of_date=string,dismissed_count,cases=[{case_id=string,countable_days,cutoff_days,dismiss=boolean}]} dom:continuance_days in [0..3650],cutoff_days in [1..365],rows [1..50] rules: Parse docket_csv or docket (header case_id,arrest_date,continuance_days,defense_tolled,cutoff_days; missing both -> need ['docket','docket_csv']). Per case: raw_days = max(0, (as_of_date - arrest_date).days); countable_days = max(0, raw_days - (continuance_days if defense_tolled else 0)); dismiss = (countable_days >= cutoff_days). Output as_of_date, dismissed_count, and cases.\nleg-muni-lien-payoff-cert (Municipal water/sewer/assessment balances CSV to closing payoff cert): needs closing_date balances_csv opt=balances alt=balances/balances_csv. err=bad_shape|invalid_input. out={closing_date=string,total_payoff_cents,lines=[{account_id=string,interest_cents,total_cents}]} dom:principal assessment penalty in [0..10**12],annual_rate_bps in [0..100000],rows [1..50] rules: Parse balances_csv or balances (header account_id,principal_cents,assessment_cents,penalty_cents,annual_rate_bps,accrual_start_date; missing both -> need ['balances','balances_csv']). Per line: days = max(0, (closing_date - accrual_start_date).days); base = principal_cents + assessment_cents; interest_cents = div_he(base * annual_rate_bps * days, 3650000); total_cents = base + penalty_cents + interest_cents. total_payoff_cents = sum(total_cents).\nleg-muni-procurement-protest (Public bid award notice log to statutory debrief & protest cutoff .ics): needs notice_id posted_date protest_days stay_automatic. err=bad_shape|invalid_input. out={notice_id=string,cutoff_date=string,stay_automatic=boolean,award_status=string,ics=string} dom:protest_days in {5|7|10},stay_automatic bool or csv_bool str rules: cutoff_date = (posted_date + protest_days).isoformat(); award_status = 'stayed' if stay_automatic else 'active'. ics uses CRLF: 'BEGIN:VCALENDAR\\r\\nVERSION:2.0\\r\\nBEGIN:VEVENT\\r\\nUID:<notice_id>\\r\\nDTSTART;VALUE=DATE:<YYYYMMDD>\\r\\nSUMMARY:Protest deadline <notice_id>\\r\\nEND:VEVENT\\r\\nEND:VCALENDAR\\r\\n'.\nleg-muni-tif-coverage-ratio (Municipal TIF tax-increment receipts + debt service CSV to covenant ratio): needs annual_debt_service_cents covenant_floor_bps districts_csv opt=districts alt=districts/districts_csv. err=bad_shape|invalid_input. out={incremental_eav_total,pledged_increment_cents,dscr_bps,meets_covenant=boolean} dom:annual_debt_service_cents in [1..10**14],covenant_floor_bps in [0..1000000],eav and receipts in [0..10**14],rows [1..50] rules: Parse districts_csv or districts (header district_id,base_eav_cents,current_eav_cents,incremental_receipts_cents; missing both -> need ['districts','districts_csv']). incremental_eav_total = sum(max(0, current_eav_cents - base_eav_cents)); pledged_increment_cents = sum(incremental_receipts_cents); dscr_bps = div_he(pledged_increment_cents * 10000, annual_debt_service_cents); meets_covenant = (pledged_increment_cents * 10000 >= covenant_floor_bps * annual_debt_service_cents).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "leg-fdic-call-report-tieout",
+          "leg-fec-pac-limit-itemize-qa",
+          "leg-fedramp-poam-aging-audit",
+          "leg-fedramp-ssp-crm-parity",
+          "leg-fedreg-comment-window-ics",
+          "leg-hsr-size-of-tx-threshold",
+          "leg-hud-fair-housing-affh-csv",
+          "leg-interlocal-jpa-cost-split",
+          "leg-itc-sec337-target-schedule",
+          "leg-legislative-effective-cal",
+          "leg-lei-gleif-level2-audit",
+          "leg-lobbyist-gift-threshold",
+          "leg-madrid-mm2-central-attack",
+          "leg-medicaid-cms-prior-auth",
+          "leg-muni-bond-arbitrage-rebate",
+          "leg-muni-code-violation-fines",
+          "leg-muni-court-speedy-trial",
+          "leg-muni-lien-payoff-cert",
+          "leg-muni-procurement-protest",
+          "leg-muni-tif-coverage-ratio"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"leg-fdic-call-report-tieout\",\"fields\":{}}",
+    "{\"workflow\":\"leg-muni-tif-coverage-ratio\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Bank FFIEC 031/041 Call Report Schedule RC/RI CSV to balance-sheet tie\nReference parameters:\n- report: [{\"assets_k\":3000,\"liab_k\":2100,\"equity_k\":900,\"loans_total_k\":1100,\"loans_subtotal_k\":1100,\"deposits_total_k\":1500,\"deposits_subtotal_k\":1500,\"audited\":true}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: M&A deal consideration + party revenue/assets to HSR filing & 30d .ics\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fdic-call-report-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "assets_tied": {
+            "type": "boolean"
+          },
+          "loans_tied": {
+            "type": "boolean"
+          },
+          "deposits_tied": {
+            "type": "boolean"
+          },
+          "all_tied": {
+            "type": "boolean"
+          },
+          "diff_k": {
+            "type": "integer"
+          },
+          "loan_diff_k": {
+            "type": "integer"
+          },
+          "deposit_diff_k": {
+            "type": "integer"
+          },
+          "audited": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "assets_tied",
+          "loans_tied",
+          "deposits_tied",
+          "all_tied",
+          "diff_k",
+          "loan_diff_k",
+          "deposit_diff_k",
+          "audited"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fdic-call-report-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_assets_k",
+              "bad_audited",
+              "bad_csv",
+              "bad_deposits_subtotal_k",
+              "bad_deposits_total_k",
+              "bad_equity_k",
+              "bad_liab_k",
+              "bad_loans_subtotal_k",
+              "bad_loans_total_k",
+              "bad_number",
+              "bad_payload",
+              "bad_report",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fdic-call-report-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fec-pac-limit-itemize-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cycle_cap_usd": {
+            "type": "integer"
+          },
+          "donor_count": {
+            "type": "integer"
+          },
+          "donors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "donor": {
+                  "type": "string"
+                },
+                "total_usd": {
+                  "type": "integer"
+                },
+                "un_itemized": {
+                  "type": "boolean"
+                },
+                "excess_usd": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "donor",
+                "total_usd",
+                "un_itemized",
+                "excess_usd"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "un_itemized_donors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excess_total_usd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cycle_cap_usd",
+          "donor_count",
+          "donors",
+          "un_itemized_donors",
+          "excess_total_usd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fec-pac-limit-itemize-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount_usd",
+              "bad_csv",
+              "bad_cycle_cap_usd",
+              "bad_donor",
+              "bad_employer_occupation",
+              "bad_itemized",
+              "bad_payload",
+              "bad_receipts",
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fec-pac-limit-itemize-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedramp-poam-aging-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_count": {
+            "type": "integer"
+          },
+          "overdue_count": {
+            "type": "integer"
+          },
+          "sla_exceeded_count": {
+            "type": "integer"
+          },
+          "escalated_count": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "control": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string"
+                },
+                "overdue_days": {
+                  "type": "integer"
+                },
+                "overdue": {
+                  "type": "boolean"
+                },
+                "sla_exceeded": {
+                  "type": "boolean"
+                },
+                "escalate": {
+                  "type": "boolean"
+                },
+                "deviation_ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "control",
+                "severity",
+                "status",
+                "due",
+                "overdue_days",
+                "overdue",
+                "sla_exceeded",
+                "escalate",
+                "deviation_ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_count",
+          "overdue_count",
+          "sla_exceeded_count",
+          "escalated_count",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedramp-poam-aging-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_as_of",
+              "bad_control",
+              "bad_csv",
+              "bad_due",
+              "bad_items",
+              "bad_payload",
+              "bad_row",
+              "bad_severity",
+              "bad_shape",
+              "bad_status",
+              "bad_vendor_approved"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedramp-poam-aging-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedramp-ssp-crm-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_count": {
+            "type": "integer"
+          },
+          "matched_count": {
+            "type": "integer"
+          },
+          "orphan_controls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orphan_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_count",
+          "matched_count",
+          "orphan_controls",
+          "orphan_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedramp-ssp-crm-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_control",
+              "bad_crm_row",
+              "bad_guidance",
+              "bad_lists",
+              "bad_payload",
+              "bad_responsibility",
+              "bad_shape",
+              "bad_ssp_row"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedramp-ssp-crm-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedreg-comment-window-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fr_citation": {
+            "type": "string"
+          },
+          "rin": {
+            "type": "string"
+          },
+          "docket": {
+            "type": "string"
+          },
+          "pub_date": {
+            "type": "string"
+          },
+          "effective_date": {
+            "type": "string"
+          },
+          "comment_close_date": {
+            "type": "string"
+          },
+          "window_days": {
+            "type": "integer"
+          },
+          "rule_days": {
+            "type": "integer"
+          },
+          "window_ok": {
+            "type": "boolean"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fr_citation",
+          "rin",
+          "docket",
+          "pub_date",
+          "effective_date",
+          "comment_close_date",
+          "window_days",
+          "rule_days",
+          "window_ok",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedreg-comment-window-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_close_date",
+              "bad_docket",
+              "bad_effective_date",
+              "bad_fr_citation",
+              "bad_payload",
+              "bad_pub_date",
+              "bad_rin",
+              "bad_rule_days",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fedreg-comment-window-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hsr-size-of-tx-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "transaction_threshold_met": {
+            "type": "boolean"
+          },
+          "size_of_person_met": {
+            "type": "boolean"
+          },
+          "filing_required": {
+            "type": "boolean"
+          },
+          "waiting_days": {
+            "type": "integer"
+          },
+          "waiting_end": {
+            "type": "string"
+          },
+          "cash_tender": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "transaction_threshold_met",
+          "size_of_person_met",
+          "filing_required",
+          "waiting_days",
+          "waiting_end",
+          "cash_tender"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hsr-size-of-tx-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hsr-size-of-tx-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hud-fair-housing-affh-csv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "window_days": {
+                  "type": "integer"
+                },
+                "allowed_days": {
+                  "type": "integer"
+                },
+                "window_ok": {
+                  "type": "boolean"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "points": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "window_days",
+                "allowed_days",
+                "window_ok",
+                "rank",
+                "points"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "windows_ok": {
+            "type": "boolean"
+          },
+          "rank_ok": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "rows",
+          "windows_ok",
+          "rank_ok",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hud-fair-housing-affh-csv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_payload",
+              "bad_row",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hud-fair-housing-affh-csv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-interlocal-jpa-cost-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "allocated_cents": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "members",
+          "total_cents",
+          "allocated_cents",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-interlocal-jpa-cost-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_member",
+              "bad_payload",
+              "bad_shape",
+              "dup_member"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-interlocal-jpa-cost-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-itc-sec337-target-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "notice_date": {
+            "type": "string"
+          },
+          "early_disposition_date": {
+            "type": "string"
+          },
+          "hearing_window_start": {
+            "type": "string"
+          },
+          "hearing_window_end": {
+            "type": "string"
+          },
+          "presidential_review_end": {
+            "type": "string"
+          },
+          "bond_cents": {
+            "type": "integer"
+          },
+          "bond_bp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "notice_date",
+          "early_disposition_date",
+          "hearing_window_start",
+          "hearing_window_end",
+          "presidential_review_end",
+          "bond_cents",
+          "bond_bp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-itc-sec337-target-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-itc-sec337-target-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-legislative-effective-cal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bill": {
+                  "type": "string"
+                },
+                "effective": {
+                  "type": "string"
+                },
+                "rule": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "bill",
+                "effective",
+                "rule"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "rows",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-legislative-effective-cal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_payload",
+              "bad_row",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-legislative-effective-cal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lei-gleif-level2-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expired": {
+            "type": "integer"
+          },
+          "parity_errors": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expired",
+          "parity_errors"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lei-gleif-level2-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_entities",
+              "bad_entity",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lei-gleif-level2-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lobbyist-gift-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "violations",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lobbyist-gift-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_payload",
+              "bad_regime",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "bad_year"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lobbyist-gift-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-madrid-mm2-central-attack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "at_risk": {
+            "type": "integer"
+          },
+          "cutoff": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "at_risk",
+          "cutoff"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-madrid-mm2-central-attack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_payload",
+              "bad_row",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-madrid-mm2-central-attack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-medicaid-cms-prior-auth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "late": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "late",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-medicaid-cms-prior-auth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_order",
+              "bad_payload",
+              "bad_plan",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "dup_id"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-medicaid-cms-prior-auth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-bond-arbitrage-rebate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rebate_cents": {
+            "type": "integer"
+          },
+          "due_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rebate_cents",
+          "due_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-bond-arbitrage-rebate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bond",
+              "bad_bps",
+              "bad_csv",
+              "bad_date",
+              "bad_payload",
+              "bad_row",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-bond-arbitrage-rebate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-code-violation-fines"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "as_of_date": {
+            "type": "string"
+          },
+          "total_lien_cents": {
+            "type": "integer"
+          },
+          "uncured_days": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "violation_id": {
+                  "type": "string"
+                },
+                "cure_expiry": {
+                  "type": "string"
+                },
+                "uncured_days": {
+                  "type": "integer"
+                },
+                "fine_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "violation_id",
+                "cure_expiry",
+                "uncured_days",
+                "fine_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "as_of_date",
+          "total_lien_cents",
+          "uncured_days",
+          "violations"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-code-violation-fines"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-code-violation-fines"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-court-speedy-trial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "as_of_date": {
+            "type": "string"
+          },
+          "dismissed_count": {
+            "type": "integer"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "case_id": {
+                  "type": "string"
+                },
+                "countable_days": {
+                  "type": "integer"
+                },
+                "cutoff_days": {
+                  "type": "integer"
+                },
+                "dismiss": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "case_id",
+                "countable_days",
+                "cutoff_days",
+                "dismiss"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "as_of_date",
+          "dismissed_count",
+          "cases"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-court-speedy-trial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-court-speedy-trial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-lien-payoff-cert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "closing_date": {
+            "type": "string"
+          },
+          "total_payoff_cents": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account_id": {
+                  "type": "string"
+                },
+                "interest_cents": {
+                  "type": "integer"
+                },
+                "total_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "account_id",
+                "interest_cents",
+                "total_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "closing_date",
+          "total_payoff_cents",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-lien-payoff-cert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-lien-payoff-cert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-procurement-protest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "notice_id": {
+            "type": "string"
+          },
+          "cutoff_date": {
+            "type": "string"
+          },
+          "stay_automatic": {
+            "type": "boolean"
+          },
+          "award_status": {
+            "type": "string"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "notice_id",
+          "cutoff_date",
+          "stay_automatic",
+          "award_status",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-procurement-protest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-procurement-protest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-tif-coverage-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "incremental_eav_total": {
+            "type": "integer"
+          },
+          "pledged_increment_cents": {
+            "type": "integer"
+          },
+          "dscr_bps": {
+            "type": "integer"
+          },
+          "meets_covenant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "incremental_eav_total",
+          "pledged_increment_cents",
+          "dscr_bps",
+          "meets_covenant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-tif-coverage-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-muni-tif-coverage-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

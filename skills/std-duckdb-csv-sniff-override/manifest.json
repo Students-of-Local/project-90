@@ -1,0 +1,1118 @@
+{
+  "id": "std-duckdb-csv-sniff-override",
+  "name": "std-duckdb-csv-sniff-override",
+  "title": "Data Sql Analytics Deterministic Suite (10 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "data-sql-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-duckdb-csv-sniff-override",
+    "std-duckdb-iceberg-delta-query",
+    "std-entity-blocking-key-gen",
+    "std-entity-survivorship-rules",
+    "std-entity-transitive-closure",
+    "std-soda-checks-yaml-gen",
+    "std-spark-sql-skew-join-rewrite",
+    "std-spearman-pearson-corr-matrix",
+    "std-sql-asof-point-in-time-join",
+    "std-sql-batch-chunk-delete-sql"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 10 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "data-sql-analytics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; correlation entries truncate toward zero via isqrt.\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for non-dict payloads, unknown keys, or mutually exclusive JSON+CSV fields).\nstd-duckdb-csv-sniff-override (Dirty CSV sample to explicit DuckDB read_csv schema & dateformat SQL): needs columns opt=path rows rows_csv alt=rows/rows_csv. err=bad_columns|bad_csv|bad_path|bad_payload|bad_rows|bad_shape. out={sql=string,types=object,row_count} dom:valid non-empty strings/dates/records rules: columns is 1..40 unique SQL IDs (^[A-Za-z_][A-Za-z0-9_]{0,63}$, else bad_columns); accept rows (list<=50 of len(columns) string lists, else bad_rows) or rows_csv (strict RFC 4180 CSV with required header matching columns and 1..50 data rows, else bad_csv; non-string rows_csv -> bad_rows); optional path defaults to 'data.csv' (1..120 printable chars without single quote or control chars, else bad_path); infer each column type: 'VARCHAR' if name=='id' or ends with '_id', else 'DATE' if non-empty values are all ISO dates in 1900..2100, else 'BIGINT' if all fullmatch /^-?(0|[1-9][0-9]{0,17})$/ (no trailing newline), else 'VARCHAR'; sql=\"SELECT * FROM read_csv('<path>', columns={<comma-separated 'col': 'TYPE' in column order>}, dateformat='%Y-%m-%d', nullstr='', delim=',', quote='\"', header=true)\"; row_count=len(rows).\nstd-duckdb-iceberg-delta-query (Partitioned Parquet/Delta layout + filter to predicate-pushdown SQL): needs path filters opt=partition_col. err=bad_filter|bad_partition|bad_path|bad_payload|bad_shape. out={sql=string,partition_key=string|null,filter_columns=[string],partition_pruned=[string]} dom:valid non-empty strings/dates/records rules: path is 1..200 printable chars without single quote or control chars (else bad_path); filters is list<=30 of [col,op,val] (col SQL ID, op in {=,!=,<,<=,>,>=}, val int in [-10^9..10^9] or printable str<=80 chars escaping single quote as '', else bad_filter); optional partition_col is SQL ID (else bad_partition); target=path if '*' in path else rstrip(path,'/')+'/**/*.parquet'; sql=\"SELECT * FROM read_parquet('<target>', hive_partitioning=true)\" + (\" WHERE \" + \" AND \".join(clauses) if filters); partition_key=partition_col (or null if omitted); filter_columns=[col per filter]; partition_pruned=[c in filter_columns matching partition_col].\nstd-entity-blocking-key-gen (Entity records normalized to Soundex/Metaphone/prefix blocking keys): needs records. err=bad_payload|bad_records|bad_shape. out={results=[{id=string,soundex=string,metaphone=string,keys=[string]}],record_count} dom:valid non-empty strings/dates/records rules: records is 1..50 dicts with id (str_id<=80) and optional strings (<=200 chars) name, street, zip, email (else bad_records); compute 4-char Soundex sx(name) (initial letter code defaults to '' for vowels/H/W/Y, drop H/W/Y, reset prev on vowels) and Metaphone mp(name) (PH->F,TH->0,GH->'',CK->K,DG->J,GN/KN/PN->N,WR->R,QU->K, return '' if empty after digraphs, X->KS,Q/C->K,V->F,Z->S, keep leading vowel, drop vowels & consecutive dups, take first 4); street trailing suffixes stripped repeatedly from {ave,avenue,blvd,boulevard,court,ct,dr,drive,lane,ln,pl,place,rd,road,st,street,way}; keys is sorted unique list of sx:<sx>, mp:<mp>, px:<first 3 chars of first lowercase alnum token of name> (if name non-blank), st:<joined remaining street tokens>:<first 3 zip digits> (if street tokens non-empty and >=3 zip digits), dt:<dom>#<local> (lowercased email parts if '@' present and non-empty).\nstd-entity-survivorship-rules (Entity duplicate clusters merged via field-level survivorship policy): needs records rules. err=bad_payload|bad_records|bad_rules|bad_shape|bad_value. out={golden=object,record_count} dom:rec.get('source_priority') in [0..1000000] rules: rules maps 1..30 SQL-ID attrs to {source_priority,most_recent_non_null,longest,array_union} (else bad_rules); records is 1..50 dicts each with source_priority in [0..1000000] and ISO date updated in 1900..2100 (else bad_records); attr values are strings or null (or list<=100 strings or null for array_union, else bad_value); for each sorted attr: array_union returns sorted unique union; others pick non-null value minimizing (source_priority, idx), (-updated.toordinal(), source_priority, idx), or (-len(val), source_priority, idx), else null.\nstd-entity-transitive-closure (Pairwise match edges resolved via Union-Find to entity clusters): needs records pairs. err=bad_pairs|bad_payload|bad_records|bad_shape. out={clusters=[{key=string,members=[string]}],mapping=object} dom:valid non-empty strings/dates/records rules: records is 1..200 unique str_ids (<=80, else bad_records); pairs is list<=1000 of [a,b] in records (else bad_pairs); compute connected components via union-find with lexicographically smallest member as cluster key; clusters sorted by key with sorted members; mapping maps each member to its cluster key.\nstd-soda-checks-yaml-gen (Table SLA & metric thresholds compiled into SodaCL checks.yml): needs table min_rows max_rows key_col ts_col max_age_hours columns. err=bad_cols|bad_id|bad_num|bad_shape. out={checks_yaml=string,check_count} dom:min_rows in [0..10**12],max_rows in [0..10**12],max_age_hours in [1..87600] rules: table, key_col, ts_col must match SQL/YAML ID ^[A-Za-z_][A-Za-z0-9_]{0,63}$ (else bad_id); min_rows and max_rows in [0..10^12] with min_rows<=max_rows and max_age_hours in [1..87600] (else bad_num); columns is 1..32 unique SQL/YAML IDs ^[A-Za-z_][A-Za-z0-9_]{0,63}$ (else bad_cols); checks_yaml joins lines: 'checks for <table>:', '  - row_count between <min_rows> and <max_rows>', '  - missing_count(<key_col>) = 0', '  - duplicate_count(<key_col>) = 0', '  - freshness(<ts_col>) <= <max_age_hours>h', '  - schema:', '      fail:', '        when required column missing:', '          - <col>' per column in order, '        when schema changes: any'; check_count=5.\nstd-spark-sql-skew-join-rewrite (Skewed null/hotspot join SQL rewritten with explicit salting branches): needs left_table right_table join_key salt_col buckets hot_keys. err=bad_id|bad_keys|bad_num|bad_shape. out={buckets,sql=string} dom:buckets in [2..64] rules: left_table, right_table, join_key, salt_col must match SQL ID ^[A-Za-z_][A-Za-z0-9_]{0,63}$ (else bad_id); buckets in [2..64] (else bad_num); hot_keys is 1..16 unique str_ids <=64 chars (else bad_keys), escaped for Spark SQL literals by replacing backslash with double backslash then single quote with doubled single quote; emit exact CTE SQL in order: salt_buckets (SELECT explode(sequence(0, <buckets> - 1)) AS __salt), left_cold and right_cold (SELECT * FROM <table> WHERE <join_key> IS NOT NULL AND <join_key> NOT IN (<quoted>)), left_hot (SELECT *, pmod(xxhash64(CAST(<salt_col> AS STRING)), <buckets>) AS __salt FROM <left_table> WHERE <join_key> IS NOT NULL AND <join_key> IN (<quoted>)), right_hot (SELECT r.*, s.__salt FROM <right_table> r CROSS JOIN salt_buckets s WHERE r.<join_key> IS NOT NULL AND r.<join_key> IN (<quoted>)), then SELECT l.*, r.* FROM left_cold l JOIN right_cold r ON l.<join_key> = r.<join_key> UNION ALL SELECT * EXCEPT (l.__salt, r.__salt) FROM left_hot l JOIN right_hot r ON l.<join_key> = r.<join_key> AND l.__salt = r.__salt; echo buckets.\nstd-spearman-pearson-corr-matrix (Multi-column numeric CSV to exact Pearson r & Spearman rho matrices): needs columns data_json opt=data_csv alt=data_json/data_csv. err=bad_cols|bad_csv|bad_rows|bad_shape|bad_val|zero_var. out={columns=[string],n_rows,scale,pearson=[[integer]],spearman=[[integer]]} dom:each cell in [-1000000..1000000] rules: columns is 2..6 unique str_ids <=40 chars (else bad_cols); accept data_json (2..20 rows of len(columns) ints in [-10^6..10^6], bad row structure -> bad_rows, bad cell -> bad_val) or data_csv (strict RFC 4180 CSV with header matching columns and <=20 data rows -> bad_csv on parse error, <2 rows -> bad_rows, bad int cell -> bad_val); compute per-column sums sx and variances ss=n*sum(x^2)-sx^2 directly on the target matrix (raw values for pearson, 2*average-rank matrix with 1-based tie mid-ranks for spearman); ss==0 in any column -> zero_var; scale=1000000; diagonal=1000000; off-diagonal entry truncates toward zero via integer square root: num=n*sxy-si*sj, q=num*scale, mag=min(scale, isqrt((q*q)//(vi*vj))), entry=-mag if q<0 else mag.\nstd-sql-asof-point-in-time-join (Trades & quotes tables to latest-prior ASOF join SQL verified on DuckDB): needs trades_table quotes_table symbol_col trade_ts_col quote_ts_col. err=bad_id|bad_shape. out={asof_sql=string,fallback_sql=string} dom:valid non-empty strings/dates/records rules: all 5 fields must match SQL ID ^[A-Za-z_][A-Za-z0-9_]{0,63}$ (else bad_id); asof_sql='SELECT t.*, q.*\\nFROM <trades_table> t\\nASOF LEFT JOIN <quotes_table> q\\n  ON t.<symbol_col> = q.<symbol_col>\\n AND t.<trade_ts_col> > q.<quote_ts_col>'; fallback_sql='SELECT t.*, q.*\\nFROM <trades_table> t\\nLEFT JOIN <quotes_table> q\\n  ON q.<symbol_col> = t.<symbol_col>\\n AND q.<quote_ts_col> = (\\n   SELECT MAX(q2.<quote_ts_col>) FROM <quotes_table> q2\\n   WHERE q2.<symbol_col> = t.<symbol_col> AND q2.<quote_ts_col> < t.<trade_ts_col>\\n )'.\nstd-sql-batch-chunk-delete-sql (Unbounded purge DELETE rewritten to bounded PK-range chunk batches): needs table id_col ts_col cutoff min_id max_id chunk_size. err=bad_date|bad_id|bad_num|bad_range|bad_shape. out={cutoff=string,batch_count,batches=[string]} dom:min_id in [0..10**12],max_id in [0..10**12],chunk_size in [1..100000] rules: table, id_col, ts_col must match SQL ID ^[A-Za-z_][A-Za-z0-9_]{0,63}$ (else bad_id); cutoff is ISO date YYYY-MM-DD in 1900..2100 (else bad_date); min_id and max_id in [0..10^12] with min_id<=max_id and chunk_size in [1..100000] (else bad_num); batch_count=((max_id-min_id)//chunk_size)+1 <= 200 (else bad_range); emit batches \"DELETE FROM <table> WHERE <id_col> >= <cur> AND <id_col> <= <end> AND <ts_col> < '<cutoff>';\" stepping cur by chunk_size up to max_id.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-duckdb-csv-sniff-override",
+          "std-duckdb-iceberg-delta-query",
+          "std-entity-blocking-key-gen",
+          "std-entity-survivorship-rules",
+          "std-entity-transitive-closure",
+          "std-soda-checks-yaml-gen",
+          "std-spark-sql-skew-join-rewrite",
+          "std-spearman-pearson-corr-matrix",
+          "std-sql-asof-point-in-time-join",
+          "std-sql-batch-chunk-delete-sql"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-duckdb-csv-sniff-override\",\"fields\":{}}",
+    "{\"workflow\":\"std-sql-batch-chunk-delete-sql\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Pairwise match edges resolved via Union-Find to entity clusters\nReference parameters:\n- records: [\"m\",\"n\",\"o\"]\n- pairs: [[\"m\",\"o\"]]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Table SLA & metric thresholds compiled into SodaCL checks.yml\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-duckdb-csv-sniff-override"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sql": {
+            "type": "string"
+          },
+          "types": {
+            "type": "object"
+          },
+          "row_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sql",
+          "types",
+          "row_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-duckdb-csv-sniff-override"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_columns",
+              "bad_csv",
+              "bad_path",
+              "bad_payload",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-duckdb-csv-sniff-override"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-duckdb-iceberg-delta-query"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sql": {
+            "type": "string"
+          },
+          "partition_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filter_columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "partition_pruned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sql",
+          "partition_key",
+          "filter_columns",
+          "partition_pruned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-duckdb-iceberg-delta-query"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_filter",
+              "bad_partition",
+              "bad_path",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-duckdb-iceberg-delta-query"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-blocking-key-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "soundex": {
+                  "type": "string"
+                },
+                "metaphone": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "soundex",
+                "metaphone",
+                "keys"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "record_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "results",
+          "record_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-blocking-key-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_records",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-blocking-key-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-survivorship-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "golden": {
+            "type": "object"
+          },
+          "record_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "golden",
+          "record_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-survivorship-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_records",
+              "bad_rules",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-survivorship-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-transitive-closure"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clusters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "members": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "members"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "mapping": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clusters",
+          "mapping"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-transitive-closure"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_pairs",
+              "bad_payload",
+              "bad_records",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-entity-transitive-closure"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-soda-checks-yaml-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "checks_yaml": {
+            "type": "string"
+          },
+          "check_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "checks_yaml",
+          "check_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-soda-checks-yaml-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cols",
+              "bad_id",
+              "bad_num",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-soda-checks-yaml-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spark-sql-skew-join-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "buckets": {
+            "type": "integer"
+          },
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "buckets",
+          "sql"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spark-sql-skew-join-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_id",
+              "bad_keys",
+              "bad_num",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spark-sql-skew-join-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spearman-pearson-corr-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "n_rows": {
+            "type": "integer"
+          },
+          "scale": {
+            "type": "integer"
+          },
+          "pearson": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "spearman": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "columns",
+          "n_rows",
+          "scale",
+          "pearson",
+          "spearman"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spearman-pearson-corr-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cols",
+              "bad_csv",
+              "bad_rows",
+              "bad_shape",
+              "bad_val",
+              "zero_var"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spearman-pearson-corr-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-asof-point-in-time-join"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "asof_sql": {
+            "type": "string"
+          },
+          "fallback_sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "asof_sql",
+          "fallback_sql"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-asof-point-in-time-join"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_id",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-asof-point-in-time-join"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-batch-chunk-delete-sql"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cutoff": {
+            "type": "string"
+          },
+          "batch_count": {
+            "type": "integer"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cutoff",
+          "batch_count",
+          "batches"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-batch-chunk-delete-sql"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_id",
+              "bad_num",
+              "bad_range",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-batch-chunk-delete-sql"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

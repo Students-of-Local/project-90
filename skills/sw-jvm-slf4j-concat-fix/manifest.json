@@ -1,0 +1,2204 @@
+{
+  "id": "sw-jvm-slf4j-concat-fix",
+  "name": "sw-jvm-slf4j-concat-fix",
+  "title": "Code Maint Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "code-maint",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-jvm-slf4j-concat-fix",
+    "sw-kotlin-bangbang-audit",
+    "sw-kt-data-class-copy-audit",
+    "sw-makefile-implicit-rule-audit",
+    "sw-nix-flake-input-freshness",
+    "sw-oss-lockfile-license-allowlist",
+    "sw-py-abc-to-protocol-refactor",
+    "sw-py-async-blocking-io-scan",
+    "sw-py-bare-except-audit",
+    "sw-py-circular-typecheck-guard",
+    "sw-py-context-manager-refactor",
+    "sw-py-dataclasses-slots-audit",
+    "sw-py-dead-private-fn-scan",
+    "sw-py-deprecation-wrapper-gen",
+    "sw-py-dunder-all-sync",
+    "sw-py-import-cycle-finder",
+    "sw-py-logging-fstring-to-lazy",
+    "sw-py-mutable-default-fix",
+    "sw-py-pathlib-ospath-migrate",
+    "sw-py-pep585-pep604-upgrade"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "code-maint",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers.\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys; all text inputs must be single-line printable ASCII [1..2000] chars with no newlines/control chars).\nsw-jvm-slf4j-concat-fix (Java/Kotlin logger string-concatenation calls to parameterized {} fix): needs code. err=bad_input|bad_shape. out={log_calls,fixed_calls,rewritten=string,clean=boolean} dom:code ';'-separated <recv>.<meth>(<args>) printable ASCII [1..2000], balanced parens/quotes. rules: count log_calls where meth in trace/debug/info/warn/error; when arg0 splits on top-level '+' into >=2 non-empty terms mixing double-quoted strings and expressions, rewrite to parameterized \"{}\" format with expressions appended before remaining args and increment fixed_calls; join statements with '; '; clean=(fixed_calls==0).\nsw-kotlin-bangbang-audit (Kotlin source tree to !! non-null assertion & platform-type audit): needs kt_src max_bang. err=bad_input|bad_shape. out={bang_ops,plat_calls,bang_targets=[string],within_cap=boolean} dom:kt_src printable ASCII [1..2000] with balanced ()/{}/[]/quotes and >=1 Kotlin keyword (fun/val/var/class/object/interface), max_bang in [0..1000]. rules: count '!!' outside strings as bang_ops and collect sorted unique preceding identifier targets (walking past '(...)' for calls) in bang_targets; count Java interop calls on System/Arrays/Collections/Optional/Objects/Integer/Runtime/Thread as plat_calls; within_cap=(bang_ops<=max_bang).\nsw-kt-data-class-copy-audit (Kotlin data class definitions to mutable var & exposed array-field lint): needs kt_src. err=bad_input|bad_shape. out={classes,var_fields=[string],arr_fields=[string],pass_lint=boolean} dom:kt_src ';'-separated unique 'data class Name(val|var f: Type, ...)' printable ASCII [1..2000]. rules: count classes; collect sorted 'Class.field' entries using 'var' in var_fields and entries whose base type (stripping '<...>' and '?') is Array/IntArray/LongArray/ByteArray/ShortArray/FloatArray/DoubleArray/BooleanArray/CharArray in arr_fields; pass_lint=(var_fields and arr_fields empty).\nsw-makefile-implicit-rule-audit (GNU Makefile targets & recipes to missing .DELETE_ON_ERROR & race audit): needs makefile. err=bad_input|bad_shape. out={targets,has_delete_on_error=boolean,unphony=[string],race_targets=[string],safe=boolean} dom:makefile ';'-separated '<targets>: [deps] [| recipe]' printable ASCII [1..2000] with >=1 normal target. rules: detect .DELETE_ON_ERROR: and .PHONY: declarations; flag common phony names (all/clean/test/lint/fmt/check/install/build/dist/help) missing from .PHONY in sorted unphony; flag multi-target rules with recipe, '%' rules lacking '$@', and targets writing the same output via '>', '>>', or '-o' in sorted race_targets; safe=(has_delete_on_error and no unphony/race_targets).\nsw-nix-flake-input-freshness (flake.nix inputs + flake.lock JSON to pinned rev & follows audit): needs lock_spec now_epoch max_days. err=bad_input|bad_shape. out={input_nodes,stale_nodes=[string],dup_follows=[string],fresh=boolean} dom:now_epoch in [1500000000..2200000000], max_days in [1..3650], lock_spec ';'-separated 'root=k:node,...; node name rev=hex(4..64) ts=int [in=k:node|@follows,...]' ASCII [1..2000]. rules: validate root refs and hex revs and 0<=ts<=now_epoch; stale_nodes where (now_epoch-ts)//86400 > max_days; dup_follows where non-@ follows input overrides a root input to a different node; sort lists; fresh=(both empty).\nsw-oss-lockfile-license-allowlist (npm/Cargo/uv dependency metadata to unknown & copyleft license gate): needs lock_spec allow. err=bad_input|bad_shape. out={pkg_count,copyleft_pkgs=[string],unknown_pkgs=[string],disallowed_pkgs=[string],blocked=boolean} dom:lock_spec ';'-separated unique 'name@ver=SPDX' (supporting single, 'A OR B', or 'A AND B', never mixed) and allow ','-separated SPDX tokens printable ASCII [1..2000]. rules: evaluate OR (allowed if any in allow, copyleft/unknown if all) and AND/single (allowed if all in allow, copyleft/unknown if any) against copyleft (GPL-2.0/3.0, AGPL-3.0, LGPL-2.1/3.0, MPL-2.0, SSPL-1.0, EUPL-1.2, CC-BY-SA-4.0) and unknown (UNKNOWN/NONE/UNLICENSED/NOASSERTION/PROPRIETARY); emit sorted unique package names; blocked=(disallowed_pkgs non-empty).\nsw-py-abc-to-protocol-refactor (Pure-abstract Python ABC classes to structural typing.Protocol defs): needs py_src. err=bad_input|bad_shape. out={abc_classes,eligible=[string],skipped=[string],refactored=string} dom:py_src '|'-separated unique 'class Name(Bases): members' with ';'-separated members printable ASCII [1..2000] containing >=1 ABC/abc.ABC subclass. rules: an ABC subclass is eligible iff it has >=1 '@abstractmethod def ...: ...|pass' member and 0 concrete methods or class attributes, else skipped; sort eligible and skipped; refactor eligible classes into 'class Name(Protocol[, other_bases]): def sig: ...' joined by ' | '.\nsw-py-async-blocking-io-scan (Python async def AST to synchronous blocking-call offender report): needs py_src. err=bad_input|bad_shape. out={async_fns,blocking_hits,offenders=[{fn=string,call=string}],clean=boolean} dom:py_src '|'-separated unique 'async def'/'def' functions printable ASCII [1..2000] with >=1 async def. rules: scan bodies of async def functions only (ignoring sync def and strings) for un-awaited calls to open, time.sleep, requests.get/post/put/delete/request, subprocess.run/call/check_output, os.system, socket.create_connection, or urllib.request.urlopen; sort offenders by (fn, call); blocking_hits=len(offenders); clean=(blocking_hits==0).\nsw-py-bare-except-audit (Python AST try/except blocks to bare-except & swallowed-error audit): needs py_src. err=bad_input|bad_shape. out={try_blocks,bare_cnt,swallowed_cnt,findings=[{block,issues=[string]}],needs_fix=boolean} dom:py_src '|'-separated 'try: body except [exc]: body [else/finally]' blocks printable ASCII [1..2000] with >=1 except clause per block. rules: count bare 'except:' handlers in bare_cnt and handlers whose non-empty statements are all 'pass' or Ellipsis (...) in swallowed_cnt; emit per-block findings {block: idx, issues: sorted subset of ['bare','swallowed']} for blocks with >=1 issue; needs_fix=(findings non-empty).\nsw-py-circular-typecheck-guard (Python type-only import cycle report to TYPE_CHECKING + annotations fix): needs py_src. err=bad_input|bad_shape. out={type_only_syms=[string],runtime_syms=[string],needs_guard=boolean,guarded_header=string} dom:py_src '|'-separated >=2 statements (at least 1 import and 1 def/class/stmt) printable ASCII [1..2000]. rules: collect imported symbols (excluding __future__ and typing.TYPE_CHECKING); separate identifiers used in type annotations (param/return/variable annotations) vs runtime (bodies/defaults/bases/expressions); type_only_syms=sorted symbols used in annotations only; runtime_syms=sorted symbols used at runtime; needs_guard=(type_only_syms non-empty); when true emit 'from __future__ import annotations; from typing import TYPE_CHECKING; if TYPE_CHECKING: from <mod> import <sorted syms>; ...' sorted by module, else ''.\nsw-py-context-manager-refactor (Manual open()/lock.acquire() + try/finally blocks to Python with stmt): needs py_src. err=bad_input|bad_shape. out={refactored_cnt,existing_with,rewritten=string,all_managed=boolean} dom:py_src '|'-separated resource blocks printable ASCII [1..2000]. rules: keep 'with <expr>: <body>' blocks unchanged (existing_with+=1); convert '<v> = open(<args>); try: <body> finally: <v>.close()' to 'with open(<args>) as <v>: <body>' and '<obj>.acquire(); try: <body> finally: <obj>.release()' to 'with <obj>: <body>' (refactored_cnt+=1), rejecting mismatched close/release variables; join with ' | '; all_managed=(refactored_cnt==0).\nsw-py-dataclasses-slots-audit (Python @dataclass definitions to slots=True & frozen=True eligibility): needs py_src. err=bad_input|bad_shape. out={dc_count,add_slots=[string],freeze_elig=[string],already_slotted} dom:py_src '|'-separated unique '@dataclass[(kwargs)] class Name: body' printable ASCII [1..2000] with boolean kwargs in slots/frozen/order/eq/kw_only/repr/init. rules: count slots=True in already_slotted; add_slots=sorted classes lacking slots=True without __dict__ or __slots__ references; freeze_elig=sorted classes lacking frozen=True without self.<attr> assignment/augmented-assignment or 'del self.<attr>'.\nsw-py-dead-private-fn-scan (Python repo call-graph AST to unreferenced private helper report): needs py_src. err=bad_input|bad_shape. out={priv_fns,live_priv=[string],dead_priv=[string],clean=boolean} dom:py_src '|'-separated unique 'def'/'async def' functions printable ASCII [1..2000]. rules: private helpers start with '_' and are not '__dunder__'; build caller->callee edges from non-attribute identifier references in bodies; if public/dunder roots exist mark private helpers reachable via BFS as live_priv and rest as dead_priv, else mark private helpers referenced by another function as live_priv; sort both lists; clean=(dead_priv empty).\nsw-py-deprecation-wrapper-gen (Old vs new Python function signatures to @deprecated shim module): needs old_sig new_sig since_ver. err=bad_input|bad_shape. out={old_name=string,new_name=string,added_params=[string],removed_params=[string],compat_shim=boolean,shim=string} dom:old_sig and new_sig valid 'def name(params) [-> ret]' and since_ver 'X.Y' or 'X.Y.Z' (digits 0..999) printable ASCII [1..2000]. rules: compute sorted added_params (in new not old) and removed_params (in old not new); compat_shim=true iff every added param has a default value; when compat_shim emit '@deprecated(\"use <new_name> (since <since_ver>)\") <old_sig>: return <new_name>(<common p=p in new order>)', else ''.\nsw-py-dunder-all-sync (Python module public AST symbols to exact sorted __all__ list): needs py_src. err=bad_input|bad_shape. out={dunder_all=[string],added=[string],stale=[string],in_sync=boolean,patch=string} dom:py_src ';'-separated top-level defs/classes/imports/assignments (at most one __all__=[unique string ids] and >=1 public symbol) printable ASCII [1..2000]. rules: dunder_all=sorted public (non-'_') def/async def/class/assignment names; added=sorted(dunder_all-existing); stale=sorted(existing-dunder_all); in_sync=(__all__ present and existing list equals dunder_all in exact order); patch=\"__all__ = [\" + \", \".join(f'\"{s}\"' for s in dunder_all) + \"]\".\nsw-py-import-cycle-finder (Python package import AST graph to minimal edge-cut cycle breaker): needs pkg_src. err=bad_input|bad_shape. out={modules,internal_edges,cycle_nodes=[string],cut_edges=[string],acyclic=boolean} dom:pkg_src '|'-separated >=2 unique '<mod>: <;-separated import/from/pass stmts>' printable ASCII [1..2000]. rules: collect unique internal directed edges (u,v) between declared modules; find cyclic SCC nodes (size>1 or self-loop) into sorted cycle_nodes; compute minimal lexicographically smallest feedback arc set cut_edges ('u->v') breaking all cycles; acyclic=(cut_edges empty).\nsw-py-logging-fstring-to-lazy (Python logger.info(f'<msg>') AST calls to lazy %s + extra={} formatting): needs py_src. err=bad_input|bad_shape. out={log_calls,fstr_fixed,rewritten=string,clean=boolean} dom:py_src ';'-separated '<recv>.<lvl>(<args>)' where lvl in debug/info/warning/warn/error/critical/exception printable ASCII [1..2000]. rules: rewrite f-string arg0 by escaping '%' as '%%', converting '{{'/'}}' to literal braces, replacing each non-empty '{expr}' with '%s', appending expressions as positional args before remaining args, and appending \"extra={'<id>': <id>, ...} (comma-space joined in encounter order)\" for unique simple-identifier exprs when no extra= kwarg exists; join with '; '; clean=(fstr_fixed==0).\nsw-py-mutable-default-fix (Python module AST to mutable-default-arg detection & None-guard fix): needs py_src. err=bad_input|bad_shape. out={fn_count,offenders=[string],rewritten=string,safe=boolean} dom:py_src '|'-separated unique 'def'/'async def' functions printable ASCII [1..2000]. rules: detect defaults that are [...], {...}, list(), dict(), or set(); record sorted 'fn.param' in offenders, replace each mutable default with None, and prepend 'if <param> is None: <param> = <default>' before the function body in param order; join with ' | '; safe=(offenders empty).\nsw-py-pathlib-ospath-migrate (Legacy os.path / open() Python AST to idiomatic pathlib.Path patch): needs py_src. err=bad_input|bad_shape. out={migrated_calls,existing_path,rewritten=string,all_pathlib=boolean} dom:py_src ';'-separated Python statements printable ASCII [1..2000] containing >=1 Path/os.path/open call with valid arity. rules: count existing Path( calls; rewrite os.path.join(a,b...) to Path(a).joinpath(b...) (or Path(a) for 1 arg), exists/isfile/isdir/basename/dirname/splitext to Path(x).exists()/is_file()/is_dir()/name/parent/(Path(x).stem, Path(x).suffix), open(x[, 'r']).read() to Path(x).read_text(), and open(x, 'rb').read() to Path(x).read_bytes(); count migrated_calls; all_pathlib=(migrated_calls==0).\nsw-py-pep585-pep604-upgrade (Legacy typing.Optional/List Python AST to PEP 585/604 syntax): needs py_src. err=bad_input|bad_shape. out={pep585_cnt,pep604_cnt,rewritten=string,modern=boolean} dom:py_src ';'-separated annotated Python statements (containing ':' or '->') printable ASCII [1..2000] with valid generic arities. rules: recursively upgrade bare or typing.-prefixed List/Set/FrozenSet/Type (1 arg), Dict (2 args), Tuple (>=1 arg) to lowercase PEP 585 generics (pep585_cnt+=1) and Optional[T] (1 arg) to 'T | None' (avoiding duplicate '| None') and Union[T1,T2,..] (>=2 args) to 'T1 | T2 (joined by \" | \")' (pep604_cnt+=1); join with '; '; modern=(pep585_cnt+pep604_cnt==0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-jvm-slf4j-concat-fix",
+          "sw-kotlin-bangbang-audit",
+          "sw-kt-data-class-copy-audit",
+          "sw-makefile-implicit-rule-audit",
+          "sw-nix-flake-input-freshness",
+          "sw-oss-lockfile-license-allowlist",
+          "sw-py-abc-to-protocol-refactor",
+          "sw-py-async-blocking-io-scan",
+          "sw-py-bare-except-audit",
+          "sw-py-circular-typecheck-guard",
+          "sw-py-context-manager-refactor",
+          "sw-py-dataclasses-slots-audit",
+          "sw-py-dead-private-fn-scan",
+          "sw-py-deprecation-wrapper-gen",
+          "sw-py-dunder-all-sync",
+          "sw-py-import-cycle-finder",
+          "sw-py-logging-fstring-to-lazy",
+          "sw-py-mutable-default-fix",
+          "sw-py-pathlib-ospath-migrate",
+          "sw-py-pep585-pep604-upgrade"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-jvm-slf4j-concat-fix\",\"fields\":{}}",
+    "{\"workflow\":\"sw-py-pep585-pep604-upgrade\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Kotlin source tree to !! non-null assertion & platform-type audit\nReference parameters:\n- kt_src: \"fun check(r: Req?) { val h = r!!.hdr; val t = Objects.toString(h) }\"\n- max_bang: 3"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Pure-abstract Python ABC classes to structural typing.Protocol defs\nReference parameters:\n- py_src: \"class Sink(ABC): @abstractmethod def emit(self, v: int) -> None: ...\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-jvm-slf4j-concat-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log_calls": {
+            "type": "integer"
+          },
+          "fixed_calls": {
+            "type": "integer"
+          },
+          "rewritten": {
+            "type": "string"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log_calls",
+          "fixed_calls",
+          "rewritten",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-jvm-slf4j-concat-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-jvm-slf4j-concat-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-kotlin-bangbang-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bang_ops": {
+            "type": "integer"
+          },
+          "plat_calls": {
+            "type": "integer"
+          },
+          "bang_targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "within_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bang_ops",
+          "plat_calls",
+          "bang_targets",
+          "within_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-kotlin-bangbang-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-kotlin-bangbang-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-kt-data-class-copy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "classes": {
+            "type": "integer"
+          },
+          "var_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "arr_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pass_lint": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "classes",
+          "var_fields",
+          "arr_fields",
+          "pass_lint"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-kt-data-class-copy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-kt-data-class-copy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-makefile-implicit-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "targets": {
+            "type": "integer"
+          },
+          "has_delete_on_error": {
+            "type": "boolean"
+          },
+          "unphony": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "race_targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "targets",
+          "has_delete_on_error",
+          "unphony",
+          "race_targets",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-makefile-implicit-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-makefile-implicit-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-nix-flake-input-freshness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "input_nodes": {
+            "type": "integer"
+          },
+          "stale_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dup_follows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "input_nodes",
+          "stale_nodes",
+          "dup_follows",
+          "fresh"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-nix-flake-input-freshness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-nix-flake-input-freshness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-oss-lockfile-license-allowlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pkg_count": {
+            "type": "integer"
+          },
+          "copyleft_pkgs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unknown_pkgs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disallowed_pkgs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pkg_count",
+          "copyleft_pkgs",
+          "unknown_pkgs",
+          "disallowed_pkgs",
+          "blocked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-oss-lockfile-license-allowlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-oss-lockfile-license-allowlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-abc-to-protocol-refactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "abc_classes": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "refactored": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "abc_classes",
+          "eligible",
+          "skipped",
+          "refactored"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-abc-to-protocol-refactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-abc-to-protocol-refactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-async-blocking-io-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "async_fns": {
+            "type": "integer"
+          },
+          "blocking_hits": {
+            "type": "integer"
+          },
+          "offenders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fn": {
+                  "type": "string"
+                },
+                "call": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fn",
+                "call"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "async_fns",
+          "blocking_hits",
+          "offenders",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-async-blocking-io-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-async-blocking-io-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-bare-except-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "try_blocks": {
+            "type": "integer"
+          },
+          "bare_cnt": {
+            "type": "integer"
+          },
+          "swallowed_cnt": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "block": {
+                  "type": "integer"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "block",
+                "issues"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "needs_fix": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "try_blocks",
+          "bare_cnt",
+          "swallowed_cnt",
+          "findings",
+          "needs_fix"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-bare-except-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-bare-except-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-circular-typecheck-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "type_only_syms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runtime_syms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs_guard": {
+            "type": "boolean"
+          },
+          "guarded_header": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "type_only_syms",
+          "runtime_syms",
+          "needs_guard",
+          "guarded_header"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-circular-typecheck-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-circular-typecheck-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-context-manager-refactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "refactored_cnt": {
+            "type": "integer"
+          },
+          "existing_with": {
+            "type": "integer"
+          },
+          "rewritten": {
+            "type": "string"
+          },
+          "all_managed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "refactored_cnt",
+          "existing_with",
+          "rewritten",
+          "all_managed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-context-manager-refactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-context-manager-refactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dataclasses-slots-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dc_count": {
+            "type": "integer"
+          },
+          "add_slots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "freeze_elig": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "already_slotted": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dc_count",
+          "add_slots",
+          "freeze_elig",
+          "already_slotted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dataclasses-slots-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dataclasses-slots-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dead-private-fn-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "priv_fns": {
+            "type": "integer"
+          },
+          "live_priv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dead_priv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "priv_fns",
+          "live_priv",
+          "dead_priv",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dead-private-fn-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dead-private-fn-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-deprecation-wrapper-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "old_name": {
+            "type": "string"
+          },
+          "new_name": {
+            "type": "string"
+          },
+          "added_params": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "removed_params": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "compat_shim": {
+            "type": "boolean"
+          },
+          "shim": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "old_name",
+          "new_name",
+          "added_params",
+          "removed_params",
+          "compat_shim",
+          "shim"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-deprecation-wrapper-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-deprecation-wrapper-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dunder-all-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dunder_all": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stale": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "in_sync": {
+            "type": "boolean"
+          },
+          "patch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dunder_all",
+          "added",
+          "stale",
+          "in_sync",
+          "patch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dunder-all-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-dunder-all-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-import-cycle-finder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "modules": {
+            "type": "integer"
+          },
+          "internal_edges": {
+            "type": "integer"
+          },
+          "cycle_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cut_edges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "acyclic": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "modules",
+          "internal_edges",
+          "cycle_nodes",
+          "cut_edges",
+          "acyclic"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-import-cycle-finder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-import-cycle-finder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-logging-fstring-to-lazy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log_calls": {
+            "type": "integer"
+          },
+          "fstr_fixed": {
+            "type": "integer"
+          },
+          "rewritten": {
+            "type": "string"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log_calls",
+          "fstr_fixed",
+          "rewritten",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-logging-fstring-to-lazy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-logging-fstring-to-lazy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-mutable-default-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fn_count": {
+            "type": "integer"
+          },
+          "offenders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rewritten": {
+            "type": "string"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fn_count",
+          "offenders",
+          "rewritten",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-mutable-default-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-mutable-default-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pathlib-ospath-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "migrated_calls": {
+            "type": "integer"
+          },
+          "existing_path": {
+            "type": "integer"
+          },
+          "rewritten": {
+            "type": "string"
+          },
+          "all_pathlib": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "migrated_calls",
+          "existing_path",
+          "rewritten",
+          "all_pathlib"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pathlib-ospath-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pathlib-ospath-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pep585-pep604-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pep585_cnt": {
+            "type": "integer"
+          },
+          "pep604_cnt": {
+            "type": "integer"
+          },
+          "rewritten": {
+            "type": "string"
+          },
+          "modern": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pep585_cnt",
+          "pep604_cnt",
+          "rewritten",
+          "modern"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pep585-pep604-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pep585-pep604-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

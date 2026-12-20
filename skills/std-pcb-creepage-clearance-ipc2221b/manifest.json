@@ -1,0 +1,1983 @@
+{
+  "id": "std-pcb-creepage-clearance-ipc2221b",
+  "name": "std-pcb-creepage-clearance-ipc2221b",
+  "title": "Science Gis Engineering Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "science-gis-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-pcb-creepage-clearance-ipc2221b",
+    "std-pharmacokinetic-auc-half-life",
+    "std-plus-code-olc-codec",
+    "std-point-in-polygon-winding",
+    "std-polygon-shoelace-spherical-area",
+    "std-power-factor-capacitor-kvar",
+    "std-protein-mw-pi-extinction",
+    "std-recipe-usda-nutrition-panel",
+    "std-seismic-magnitude-energy-moment",
+    "std-sequence-gc-cpg-kmer-profile",
+    "std-si-unit-conversion-exact",
+    "std-signal-fft-bin-nyquist-calc",
+    "std-smiles-formula-check",
+    "std-soil-uscs-usda-texture-class",
+    "std-solar-lunar-ephemeris-phase",
+    "std-solar-pv-azimuth-tilt-irrad",
+    "std-spc-xbar-r-cpk-process-cap",
+    "std-spring-helical-rate-stress",
+    "std-steam-iapws-saturation-table",
+    "std-sun-earth-ecef-lla-convert"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "science-gis-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nstd-pcb-creepage-clearance-ipc2221b (IPC-2221B / IEC 60664-1 peak voltage to PCB clearance & creepage mm): needs v_peak coated internal. err=bad_input|bad_shape. out={clear_um,high_volt=boolean} dom:v_peak in [1..5000],coated/internal bools rules: base clear_um by v_peak tier (<=50: internal 100/coated 130/bare 600; <=150: 200/400/600; <=300: 200/400/1250; <=500: 250/800/2500); above 500 add (v_peak-500)*3 if internal or coated else *5; high_volt iff v_peak exceeds 300.\nstd-pharmacokinetic-auc-half-life (Plasma conc vs time series to trapezoidal AUC_0-inf & t1/2 math): needs c1 c2 dt_hr ke_e4. err=bad_input|bad_shape. out={auc_seg,auc_inf,t_half_x10} dom:c1/c2 in [1..100000],dt_hr in [1..240],ke_e4 in [10..50000] rules: auc_seg is div_he((c1+c2)*dt_hr by 2); auc_inf is auc_seg plus div_he(10000*c2 by ke_e4); t_half_x10 is int(round(ln(2)/(ke_e4/10000.0)*10.0)).\nstd-plus-code-olc-codec (Google Open Location Code (Plus Code) <-> WGS84 lat/lon bounds): needs code. err=bad_input|bad_shape. out={lat_e3,lon_e3} dom:len(code)==9,code[8]=='+',code[:8] in A='23456789CFGHJMPQRVWX' rules: weights w=(200000,10000,500,25); lat_e4=-900000+sum(A.index(code[2*k])*w[k] for k in 0..3); lon_e4=-1800000+sum(A.index(code[2*k+1])*w[k] for k in 0..3); lat_e3=div_he(lat_e4,10); lon_e3=div_he(lon_e4,10).\nstd-point-in-polygon-winding (Query coordinates + GeoJSON Polygon with holes winding containment): needs query_pt poly_spec. err=bad_coord|bad_input|bad_poly|bad_shape. out={outer_winding,in_outer=boolean,in_hole=boolean,on_boundary=boolean,contained=boolean} dom:query_pt str<=40 'x,y' (<=4 dec,|x|<=180,|y|<=90,else bad_coord); poly_spec str<=210 '|'-separated rings 'ext=x1,y1;x2,y2;x3,y3;x1,y1' (exactly 1 ext) and optional 'hole=' closed rings (>=4 pts,first==last,else bad_poly) rules: scale coords to 1e4 ints; compute ring winding wn and edge-touch on_e (cross==0 in edge bbox => on_e; upward y1<=py<y2 and cross>0 => wn+=1; downward y1>py>=y2 and cross<0 => wn-=1); outer_winding=own; in_outer=(own!=0 or oedge); in_hole=any hole with (not hedge and hwn!=0); on_boundary=(oedge or any hedge); contained=(in_outer and not in_hole).\nstd-polygon-shoelace-spherical-area (GeoJSON Polygon / MultiPolygon to planar & geodesic km^2 area): needs geom_spec. err=bad_geom|bad_input|bad_shape. out={polygon_count,hole_count,planar_deg2_e4,geodesic_km2_x10} dom:geom_spec str<=210 (else bad_input) of non-empty '||'-separated stripped polygons, each '|'-separated with exactly 1 'poly=x1,y1;x2,y2;x3,y3;x1,y1' and 0+ 'hole=' closed rings (>=4 pts,<=4 dec,|x|<=180,|y|<=90,hole_a2<=ext_a2,else bad_geom) rules: scale coords to 1e4 ints; per ring a2=abs(sum(x1*y2-x2*y1)) and geo_km2=abs(sum((lam2-lam1)*(2+sin(phi1)+sin(phi2))))*(6371.0072^2/2) in rad; sum (ext_a2-hole_a2) and max(0,ext_geo-hole_geo) over polygons; polygon_count=len(polys); hole_count=total holes; planar_deg2_e4=div_he(tot_a2,20000); geodesic_km2_x10=int(round(tot_geo*10)).\nstd-power-factor-capacitor-kvar (Real kW, initial PF & target PF to capacitor bank kVAR & amp drop): needs kw pf1_bps pf2_bps. err=bad_input|bad_shape. out={kvar_req,kva_before,kva_after} dom:kw in [1..100000],pf1_bps in [5000..9999],pf2_bps in [5000..10000] rules: invalid unless pf2_bps exceeds pf1_bps; kvar_req is int(round(kw*(tan(acos(pf1_bps/10000))-tan(acos(pf2_bps/10000))))); kva_before is div_he(10000*kw by pf1_bps); kva_after is div_he(10000*kw by pf2_bps).\nstd-protein-mw-pi-extinction (Amino-acid sequence to monoisotopic MW, theoretical pI & A280 eps): needs seq. err=bad_input|bad_shape. out={len_aa,mw_da,eps_a280} dom:len(seq) in [1..200],letters in 20 standard AA rules: len_aa=len(seq); mw_da=18+sum(weights A:71 R:156 N:114 D:115 C:103 E:129 Q:128 G:57 H:137 I:113 L:113 K:128 M:131 F:147 P:97 S:87 T:101 W:186 Y:163 V:99); eps_a280=5500*count(W)+1490*count(Y)+125*floor(count(C)/2).\nstd-recipe-usda-nutrition-panel (Ingredient gram weights + USDA nutrient table to per-serving %DV): needs grams cal_100g servings. err=bad_input|bad_shape. out={kcal_total,kcal_serving,dv_pct} dom:grams in [1..50000],cal_100g in [0..900],servings in [1..100] calc:{kcal_total=div_he((grams*cal_100g) by 100),kcal_serving=div_he(div_he((grams*cal_100g) by 100),servings),dv_pct=div_he((100*div_he(div_he((grams*cal_100g) by 100),servings)) by 2000)}\nstd-seismic-magnitude-energy-moment (Earthquake seismic moment M0 <-> Mw magnitude & radiated energy J): needs mw_x10. err=bad_input|bad_shape. out={log10_m0_x10,log10_e_x10,quake_class=string} dom:mw_x10 in [10..95] rules: log10_m0_x10=div_he(3*mw_x10+182,2); log10_e_x10=div_he(3*mw_x10+96,2); quake_class is 'major' for >=70, 'strong' for >=60, 'moderate' for >=50, else 'light'.\nstd-sequence-gc-cpg-kmer-profile (DNA/RNA FASTA sequences to GC%, CpG obs/exp ratio & k-mer entropy): needs dna. err=bad_input|bad_shape. out={len_bp,gc_bps,cpg_cnt} dom:len(dna) in [2..200],alphabet ACGT rules: len_bp=len(dna); gc_bps=div_he(10000*(count(G)+count(C)) by len_bp); cpg_cnt counts adjacent 'CG' dinucleotides.\nstd-si-unit-conversion-exact (NIST SP 811 unit converter across mass, pressure, energy & torque): needs kind val_x100. err=bad_input|bad_shape. out={si_int,kind=string} dom:val_x100 in [1..10**7],kind in {lb_to_g|psi_to_pa|btu_to_j} rules: factor (num,den) is lb_to_g:(45359237,100000), psi_to_pa:(6894757,1000), btu_to_j:(1055056,1000); si_int=div_he(val_x100*num by 100*den); echo kind.\nstd-signal-fft-bin-nyquist-calc (Sample rate fs, FFT length N & window to bin Hz, Nyquist & ENBW): needs fs_hz n_fft. err=bad_input|bad_shape. out={nyquist_hz,bin_mhz,uniq_bins} dom:fs_hz in [100..10**7],n_fft in [16..65536] inv_if:(0!=(n_fft&(n_fft minus 1))) calc:{nyquist_hz=floor(fs_hz by 2),bin_mhz=div_he((1000*fs_hz),n_fft),uniq_bins=(floor(n_fft by 2) plus 1)}\nstd-smiles-formula-check (SMILES chemical notation bracket/ring parity & formula counter): needs smiles. err=bad_input|bad_shape. out={paren_ok=boolean,ring_ok=boolean,carbon_cnt} dom:len(smiles) in [1..100],chars in CNOSPFIBrcnosp()[]=#+-123456789 rules: paren_ok iff '(' and ')' stay non-negative and end at depth 0; ring_ok iff every digit '1'..'9' present occurs an even number of times; carbon_cnt=count('C')+count('c').\nstd-soil-uscs-usda-texture-class (Sieve % passing, Atterberg LL/PI & sand/silt/clay to USCS/USDA class): needs sand_pct silt_pct clay_pct. err=bad_input|bad_shape. out={fines_pct,texture=string} dom:sand_pct/silt_pct/clay_pct in [0..100],sum must equal 100 rules: fines_pct=silt_pct+clay_pct; texture is 'clay' if clay>=40, else 'sand' if sand>=85, else 'silt' if silt>=80, else 'clay_loam' if clay>=27, else 'loam'.\nstd-solar-lunar-ephemeris-phase (UTC timestamps to Julian Day (JDN/MJD), lunar age & illumination %): needs year month day. err=bad_input|bad_shape. out={jdn,mjd} dom:year in [1900..2100],month in [1..12],day in [1..31] inv_if:((month in (4,6,9,11)) and (30<day))|((2==month) and (day>(29 if (((0==mod(year by 4)) and (0!=mod(year by 100))) or (0==mod(year by 400))) else 28))) calc:{jdn=((((((day+floor(((153*((month+(12*floor((14-month) by 12))) minus 3)) plus 2) by 5))+(365*((year plus 4800)-floor((14-month) by 12))))+floor(((year plus 4800)-floor((14-month) by 12)) by 4))-floor(((year plus 4800)-floor((14-month) by 12)) by 100))+floor(((year plus 4800)-floor((14-month) by 12)) by 400)) minus 32045),mjd=(((((((day+floor(((153*((month+(12*floor((14-month) by 12))) minus 3)) plus 2) by 5))+(365*((year plus 4800)-floor((14-month) by 12))))+floor(((year plus 4800)-floor((14-month) by 12)) by 4))-floor(((year plus 4800)-floor((14-month) by 12)) by 100))+floor(((year plus 4800)-floor((14-month) by 12)) by 400)) minus 32045) minus 2400001)}\nstd-solar-pv-azimuth-tilt-irrad (Site lat, day-of-year & array tilt/azimuth to POA incidence angle): needs dni inc_deg dhi tilt_deg. err=bad_input|bad_shape. out={beam_w_m2,poa_w_m2} dom:dni in [0..1400],inc_deg in [0..90],dhi in [0..800],tilt_deg in [0..90] rules: beam=dni*cos(rad(inc_deg)); diff=dhi*(1+cos(rad(tilt_deg)))/2; beam_w_m2=int(round(beam)); poa_w_m2=int(round(beam+diff)).\nstd-spc-xbar-r-cpk-process-cap (Subgroup measurements + USL/LSL to Xbar-R control limits & Cp/Cpk): needs mean_x10 sigma_x10 lsl_x10 usl_x10. err=bad_input|bad_shape. out={cp_x100,cpk_x100,capable=boolean} dom:mean_x10 in [-100000..100000],sigma_x10 in [1..10000],lsl_x10 in [-100000..100000],usl_x10 in [-100000..100000] inv_if:(usl_x10<=lsl_x10) calc:{cp_x100=div_he((100*(usl_x10-lsl_x10)),(6*sigma_x10)),cpk_x100=min(div_he((100*(usl_x10-mean_x10)),(3*sigma_x10)),div_he((100*(mean_x10-lsl_x10)),(3*sigma_x10))),capable=(133<=min(div_he((100*(usl_x10-mean_x10)),(3*sigma_x10)),div_he((100*(mean_x10-lsl_x10)),(3*sigma_x10))))}\nstd-spring-helical-rate-stress (Helical compression spring wire, OD, coils & G to rate k & Wahl stress): needs wire_mm mean_mm coils g_gpa. err=bad_input|bad_shape. out={rate_n_mm,wahl_x100} dom:wire_mm in [1..50],mean_mm in [4..500],coils in [2..100],g_gpa in [20..120] rules: invalid unless mean_mm exceeds 3*wire_mm; let c=mean_mm/wire_mm; wahl_x100=int(round(((4*c-1)/(4*c-4)+0.615/c)*100)); rate_n_mm=div_he(1000*g_gpa*wire_mm^4 by 8*mean_mm^3*coils).\nstd-steam-iapws-saturation-table (Saturation water/steam table lookup & interpolation (T/P -> h, s, v)): needs temp_c. err=bad_input|bad_shape. out={psat_kpa,above_atm=boolean} dom:temp_c in [10..300] calc:{psat_kpa=int(round((0.133322368*((10.0**(8.07131-(1730.63/(233.426+temp_c)))) if (100>=temp_c) else (10.0**(8.14019-(1810.94/(244.485+temp_c)))))))),above_atm=(101<=int(round((0.133322368*((10.0**(8.07131-(1730.63/(233.426+temp_c)))) if (100>=temp_c) else (10.0**(8.14019-(1810.94/(244.485+temp_c)))))))))}\nstd-sun-earth-ecef-lla-convert (WGS84 Geodetic (lat, lon, h) <-> ECEF (X, Y, Z) meters codec): needs mode coord_spec. err=bad_coord|bad_input|bad_shape. out={mode=string,lat_e4,lon_e4,alt_m,x_m,y_m,z_m} dom:mode in {lla_to_ecef|ecef_to_lla},coord_spec str<=120 (else bad_input) of ';'-separated unique k=v decimals (<=4 dec,else bad_coord); lla_to_ecef keys {lat,lon,alt_m} with |lat|<=90,|lon|<=180,alt_m=div_he(al4,10000) in [-12000..500000]; ecef_to_lla keys {x_m,y_m,z_m} rounded to int m via div_he(v4,10000) with r=sqrt(x^2+y^2+z^2) in [6000000..7500000] rules: WGS84 a=6378137,f=1/298.257223563,e2=f*(2-f),b=a*(1-f); lla_to_ecef: rn=a/sqrt(1-e2*sin(phi)^2),x_m=int(round((rn+alt)*cos(phi)*cos(lam))),y_m=int(round((rn+alt)*cos(phi)*sin(lam))),z_m=int(round((rn*(1-e2)+alt)*sin(phi))); ecef_to_lla: lam=atan2(y,x),p=sqrt(x^2+y^2),if p<1e-6 then phi=+-pi/2,alt=abs(z)-b else iterative Bowring phi,alt=p/cos(phi)-rn,lat_e4=int(round(deg(phi)*10000)),lon_e4=int(round(deg(lam)*10000)),alt_m=int(round(alt)).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-pcb-creepage-clearance-ipc2221b",
+          "std-pharmacokinetic-auc-half-life",
+          "std-plus-code-olc-codec",
+          "std-point-in-polygon-winding",
+          "std-polygon-shoelace-spherical-area",
+          "std-power-factor-capacitor-kvar",
+          "std-protein-mw-pi-extinction",
+          "std-recipe-usda-nutrition-panel",
+          "std-seismic-magnitude-energy-moment",
+          "std-sequence-gc-cpg-kmer-profile",
+          "std-si-unit-conversion-exact",
+          "std-signal-fft-bin-nyquist-calc",
+          "std-smiles-formula-check",
+          "std-soil-uscs-usda-texture-class",
+          "std-solar-lunar-ephemeris-phase",
+          "std-solar-pv-azimuth-tilt-irrad",
+          "std-spc-xbar-r-cpk-process-cap",
+          "std-spring-helical-rate-stress",
+          "std-steam-iapws-saturation-table",
+          "std-sun-earth-ecef-lla-convert"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-pcb-creepage-clearance-ipc2221b\",\"fields\":{}}",
+    "{\"workflow\":\"std-sun-earth-ecef-lla-convert\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Google Open Location Code (Plus Code) <-> WGS84 lat/lon bounds\nReference parameters:\n- code: \"8FW4V75V+\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: DNA/RNA FASTA sequences to GC%, CpG obs/exp ratio & k-mer entropy\nReference parameters:\n- dna: CGCGAATT"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pcb-creepage-clearance-ipc2221b"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clear_um": {
+            "type": "integer"
+          },
+          "high_volt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clear_um",
+          "high_volt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pcb-creepage-clearance-ipc2221b"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pcb-creepage-clearance-ipc2221b"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pharmacokinetic-auc-half-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "auc_seg": {
+            "type": "integer"
+          },
+          "auc_inf": {
+            "type": "integer"
+          },
+          "t_half_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "auc_seg",
+          "auc_inf",
+          "t_half_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pharmacokinetic-auc-half-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pharmacokinetic-auc-half-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-plus-code-olc-codec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lat_e3": {
+            "type": "integer"
+          },
+          "lon_e3": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lat_e3",
+          "lon_e3"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-plus-code-olc-codec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-plus-code-olc-codec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-point-in-polygon-winding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "outer_winding": {
+            "type": "integer"
+          },
+          "in_outer": {
+            "type": "boolean"
+          },
+          "in_hole": {
+            "type": "boolean"
+          },
+          "on_boundary": {
+            "type": "boolean"
+          },
+          "contained": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "outer_winding",
+          "in_outer",
+          "in_hole",
+          "on_boundary",
+          "contained"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-point-in-polygon-winding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_coord",
+              "bad_input",
+              "bad_poly",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-point-in-polygon-winding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-polygon-shoelace-spherical-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "polygon_count": {
+            "type": "integer"
+          },
+          "hole_count": {
+            "type": "integer"
+          },
+          "planar_deg2_e4": {
+            "type": "integer"
+          },
+          "geodesic_km2_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "polygon_count",
+          "hole_count",
+          "planar_deg2_e4",
+          "geodesic_km2_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-polygon-shoelace-spherical-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_geom",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-polygon-shoelace-spherical-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-power-factor-capacitor-kvar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kvar_req": {
+            "type": "integer"
+          },
+          "kva_before": {
+            "type": "integer"
+          },
+          "kva_after": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kvar_req",
+          "kva_before",
+          "kva_after"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-power-factor-capacitor-kvar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-power-factor-capacitor-kvar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-protein-mw-pi-extinction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "len_aa": {
+            "type": "integer"
+          },
+          "mw_da": {
+            "type": "integer"
+          },
+          "eps_a280": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "len_aa",
+          "mw_da",
+          "eps_a280"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-protein-mw-pi-extinction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-protein-mw-pi-extinction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-recipe-usda-nutrition-panel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kcal_total": {
+            "type": "integer"
+          },
+          "kcal_serving": {
+            "type": "integer"
+          },
+          "dv_pct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kcal_total",
+          "kcal_serving",
+          "dv_pct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-recipe-usda-nutrition-panel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-recipe-usda-nutrition-panel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-seismic-magnitude-energy-moment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log10_m0_x10": {
+            "type": "integer"
+          },
+          "log10_e_x10": {
+            "type": "integer"
+          },
+          "quake_class": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log10_m0_x10",
+          "log10_e_x10",
+          "quake_class"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-seismic-magnitude-energy-moment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-seismic-magnitude-energy-moment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sequence-gc-cpg-kmer-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "len_bp": {
+            "type": "integer"
+          },
+          "gc_bps": {
+            "type": "integer"
+          },
+          "cpg_cnt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "len_bp",
+          "gc_bps",
+          "cpg_cnt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sequence-gc-cpg-kmer-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sequence-gc-cpg-kmer-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-si-unit-conversion-exact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "si_int": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "si_int",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-si-unit-conversion-exact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-si-unit-conversion-exact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-signal-fft-bin-nyquist-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nyquist_hz": {
+            "type": "integer"
+          },
+          "bin_mhz": {
+            "type": "integer"
+          },
+          "uniq_bins": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nyquist_hz",
+          "bin_mhz",
+          "uniq_bins"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-signal-fft-bin-nyquist-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-signal-fft-bin-nyquist-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-smiles-formula-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "paren_ok": {
+            "type": "boolean"
+          },
+          "ring_ok": {
+            "type": "boolean"
+          },
+          "carbon_cnt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "paren_ok",
+          "ring_ok",
+          "carbon_cnt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-smiles-formula-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-smiles-formula-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-soil-uscs-usda-texture-class"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fines_pct": {
+            "type": "integer"
+          },
+          "texture": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fines_pct",
+          "texture"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-soil-uscs-usda-texture-class"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-soil-uscs-usda-texture-class"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-solar-lunar-ephemeris-phase"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "jdn": {
+            "type": "integer"
+          },
+          "mjd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "jdn",
+          "mjd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-solar-lunar-ephemeris-phase"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-solar-lunar-ephemeris-phase"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-solar-pv-azimuth-tilt-irrad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "beam_w_m2": {
+            "type": "integer"
+          },
+          "poa_w_m2": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "beam_w_m2",
+          "poa_w_m2"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-solar-pv-azimuth-tilt-irrad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-solar-pv-azimuth-tilt-irrad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spc-xbar-r-cpk-process-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cp_x100": {
+            "type": "integer"
+          },
+          "cpk_x100": {
+            "type": "integer"
+          },
+          "capable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cp_x100",
+          "cpk_x100",
+          "capable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spc-xbar-r-cpk-process-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spc-xbar-r-cpk-process-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spring-helical-rate-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rate_n_mm": {
+            "type": "integer"
+          },
+          "wahl_x100": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rate_n_mm",
+          "wahl_x100"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spring-helical-rate-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-spring-helical-rate-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-steam-iapws-saturation-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "psat_kpa": {
+            "type": "integer"
+          },
+          "above_atm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "psat_kpa",
+          "above_atm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-steam-iapws-saturation-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-steam-iapws-saturation-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sun-earth-ecef-lla-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mode": {
+            "type": "string"
+          },
+          "lat_e4": {
+            "type": "integer"
+          },
+          "lon_e4": {
+            "type": "integer"
+          },
+          "alt_m": {
+            "type": "integer"
+          },
+          "x_m": {
+            "type": "integer"
+          },
+          "y_m": {
+            "type": "integer"
+          },
+          "z_m": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mode",
+          "lat_e4",
+          "lon_e4",
+          "alt_m",
+          "x_m",
+          "y_m",
+          "z_m"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sun-earth-ecef-lla-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_coord",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sun-earth-ecef-lla-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
