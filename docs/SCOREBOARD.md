@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 3,007 canonical workflows packaged & verified (210 skills) · 8,013 awaiting tests
+- **Status:** P90 Certified: 3,047 canonical workflows packaged & verified (212 skills) · 7,973 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 210
-- **Unique blind held-out cases (certified skills):** 8,548
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 25,644 (0 failures on held-out gates)
+- **Verified skills (Zero-Failure Release Bar):** 212
+- **Unique blind held-out cases (certified skills):** 8,628
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 25,884 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 74 | 679 | 2,512 | 7,536 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 76 | 719 | 2,592 | 7,776 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **210** | **3,007** | **8,548** | **25,644** | **0** |
+| **Total Monorepo Certified** | **212** | **3,047** | **8,628** | **25,884** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -47,6 +47,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `editorial-chart-spec` | `data-viz` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 111.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-ar-lockbox-cash-app-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 30 | 3 | 0/90 (0.0%) | 90/90 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 80.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-ar-retro-volume-rebate-ar` | `accounting-bookkeeping` | `lfm-3-1.7b` | - | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.03 | 218.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `fin-gl-accrued-payroll-split` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.02 | 31.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-tax-sales-fips-multi-layer` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 45 | 3 | 0/135 (0.0%) | 135/135 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.01 | 43.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-edu-phd-stipend-tuition-tie` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.02 | 15.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-np-501h-lobbying-cap-math` | `nonprofit-church-civic` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.05 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -65,6 +66,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `hr-immig-itar-ear-deemed-export` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.05 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-jd-wa-epoa-benefits-lint` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.18 | 21.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-offer-zero-template-tokens` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.05 | 84.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `hr-sep-fsa-underspent-cobra` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 33.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-timecard-24h-sleep-exclusion` | `social-services-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.05 | 20.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ics-calendar-event-build` | `office-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 99.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `inventory-rop-eoq-calc` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 55.5 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -254,8 +256,10 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | --- | --- | --- | --- | --- | --- |
 | `charitable-bunching-calc` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `fin-ar-retro-volume-rebate-ar` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
+| `fin-gl-accrued-payroll-split` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `gov-pub-park-field-permit-book` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `hr-aca-4980h-98pct-exempt-cert` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
+| `hr-sep-fsa-underspent-cobra` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `med-caqh-provider-id-npi-link-audit` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `med-cpt-addon-plus-orphan-check` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 

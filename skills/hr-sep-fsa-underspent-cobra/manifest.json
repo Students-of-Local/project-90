@@ -1,0 +1,2214 @@
+{
+  "id": "hr-sep-fsa-underspent-cobra",
+  "name": "hr-sep-fsa-underspent-cobra",
+  "title": "Hr Recruiting Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "hr-recruiting-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-sep-fsa-underspent-cobra",
+    "hr-sep-garden-leave-payroll",
+    "hr-sep-iso-90d-ptew-expiry",
+    "hr-sep-nlrb-mclaren-lint",
+    "hr-sep-ny-6day-benefit-notice",
+    "hr-sick-wa-unlimited-accrual",
+    "hr-std-elimination-salary-coord",
+    "hr-tax-addl-medicare-200k",
+    "hr-tax-co-opt-head-tax-split",
+    "hr-tax-convenience-rule-audit",
+    "hr-tax-f1-j1-fica-exempt-audit",
+    "hr-tax-foreign-earned-911-audit",
+    "hr-tax-imputed-giftcard-deminimis",
+    "hr-tax-imputed-life-gtl-sec79",
+    "hr-tax-ky-local-occ-license",
+    "hr-tax-nra-notice1392-treaty",
+    "hr-tax-ohio-municipal-jedd",
+    "hr-tax-or-transit-trmet-ltd",
+    "hr-tax-pa-act32-eit-psd-match",
+    "hr-tax-pa-lst-52-pro-rata"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "hr-recruiting-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers.\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-sep-fsa-underspent-cobra (Terminated employee Healthcare FSA YTD ledger to COBRA eligibility QA): needs employee_id ytd_deductions_cents approved_claims_cents. err=BAD_BOOL|BAD_CSV|BAD_FIELD|BAD_PAYLOAD|BAD_ROWS|DUP_EMPLOYEE|DUP_GRANT|bad_shape. out={employee_id=string,underspent=boolean,remaining_cents}\nhr-sep-garden-leave-payroll (Executive/garden-leave notice agreements to active-status payroll run): needs employee_id as_of garden_leave_end base_pay_cents benefits_continue accrual_excluded. err=BAD_BOOL|BAD_CSV|BAD_FIELD|BAD_PAYLOAD|BAD_ROWS|DUP_EMPLOYEE|DUP_GRANT|bad_shape. out={employee_id=string,on_garden_leave=boolean,active_base_pay_cents,benefits_continue=boolean,accrual_excluded=boolean}\nhr-sep-iso-90d-ptew-expiry (Terminated option holders CSV to 90-day ISO post-term exercise expiry): needs grants opt=grants_csv alt=grants/grants_csv. err=BAD_BOOL|BAD_CSV|BAD_FIELD|BAD_PAYLOAD|BAD_ROWS|DUP_EMPLOYEE|DUP_GRANT|bad_shape. out={grants=[{employee_id=string,grant_id=string,shares,iso_expiry=string,nso_conversion=string}],count}\nhr-sep-nlrb-mclaren-lint (Separation agreement templates to NLRB McLaren Macomb confidentiality QA): needs template_id clause_text has_sec7_carveout supervisory_role. err=BAD_BOOL|BAD_CSV|BAD_FIELD|BAD_PAYLOAD|BAD_ROWS|DUP_EMPLOYEE|DUP_GRANT|bad_shape. out={template_id=string,broad=boolean,sec7_carveout=boolean,supervisory_exempt=boolean,flagged=boolean}\nhr-sep-ny-6day-benefit-notice (NY terminated employees CSV to Labor Law §195(6) 5-working-day notice): needs employees opt=employees_csv alt=employees/employees_csv. err=BAD_BOOL|BAD_CSV|BAD_FIELD|BAD_PAYLOAD|BAD_ROWS|DUP_EMPLOYEE|DUP_GRANT|bad_shape. out={employees=[{employee_id=string,termination_date=string,notice_date=string,benefit_cancel_date=string,due_date=string,written_notice=boolean,compliant=boolean}],count}\nhr-sick-wa-unlimited-accrual (WA non-exempt hours worked CSV to 1h/40h sick leave & 40h carryover): needs employee_id days_of_service opt=hours_worked hours_worked_csv alt=hours_worked/hours_worked_csv. err=bad_shape|invalid_input. out={accrued_hours,usage_eligible=boolean,usable_hours,next_year_carryover_hours}\nhr-std-elimination-salary-coord (Short-term disability claims CSV to 7/14-day elimination & PTO bridge): needs employee_id claim_id claim_type pto_balance_cents opt=weekly_salary_cents weekly_salary_cents_csv alt=weekly_salary_cents/weekly_salary_cents_csv. err=bad_shape|invalid_input. out={elimination_days,std_weekly_cents,pto_bridge_cents,shortfall_cents}\nhr-tax-addl-medicare-200k (YTD FICA wages crossing $200,000 threshold to 0.9% Additional Medicare): needs employee_id prior_ytd_cents current_pay_cents. err=bad_shape|invalid_input. out={taxable_slice_cents,employee_tax_cents,employer_tax_cents,ytd_after_cents}\nhr-tax-co-opt-head-tax-split (Denver/Aurora/Greenwood Village monthly work CSV to CO OPT head tax): needs employee_id city opt=monthly_cents monthly_cents_csv alt=monthly_cents/monthly_cents_csv. err=bad_shape|invalid_input. out={qualifying=boolean,ee_tax_cents,er_tax_cents,total_tax_cents,monthly_total_cents}\nhr-tax-convenience-rule-audit (Remote worker home-vs-assigned-office states to convenience-rule audit): needs employee_id assigned_state home_state remote. err=bad_shape|invalid_input. out={convenience_rule_flag=boolean,dual_state_withholding_review=boolean,withholding_states}\nhr-tax-f1-j1-fica-exempt-audit (F-1/J-1 OPT/CPT visa entry year & payroll log to IRC §3121(b)(19) FICA): needs visa_type role entry_year pay_year wages_cents. err=bad_field|bad_payload|bad_shape. out={calendar_year_index,exempt_limit_years,fica_exempt=boolean,social_security_cents,medicare_cents,total_fica_cents}\nhr-tax-foreign-earned-911-audit (Expat physical-presence day calendar + payroll to §911 Form 673 check): needs tax_year days_abroad foreign_wages_cents form673_submitted. err=bad_field|bad_payload|bad_shape. out={presence_test_met=boolean,withholding_suspended=boolean,days_short,federal_withholding_cents}\nhr-tax-imputed-giftcard-deminimis (Spot-award gift cards & cash prizes CSV to zero-de-minimis payroll tax): needs awards opt=awards_csv alt=awards/awards_csv. err=bad_field|bad_payload|bad_shape. out={item_count,taxable_count,taxable_total_cents,deminimis_violation_count,all_de_minimis_ok=boolean}\nhr-tax-imputed-life-gtl-sec79 (Basic + supplemental employer-paid life >$50k to IRC §79 Table I tax): needs basic_coverage_cents supplemental_coverage_cents age months_covered employee_paid_cents. err=bad_field|bad_payload|bad_shape. out={rate_cents_per_1000_month,excess_coverage_cents,table1_cost_cents,box12c_cents}\nhr-tax-ky-local-occ-license (Kentucky employee county/city work logs to KY occupational license tax): needs jurisdiction residency wages_cents work_days_in_jurisdiction total_work_days. err=bad_field|bad_payload|bad_shape. out={rate_bp,wage_cap_cents,taxable_wages_cents,occupational_tax_cents}\nhr-tax-nra-notice1392-treaty (Nonresident alien employee payroll + Form 8233 to Notice 1392 add-back): needs employee_id tax_year pay_date gross_wages_cents treaty_exempt_cents form8233_year is_india_student fit_rate_bp. err=string. out={employee_id=string,treaty_status=string,effective_exempt_cents,notice1392_addback_cents,fit_withholding_cents}\nhr-tax-ohio-municipal-jedd (Ohio employee work/live municipality & JEDD logs to RITA/CCA tax split): needs employee_id days_in_work_city work_city live_city work_rate_bp live_rate_bp wages_cents. err=string. out={employee_id=string,occasional_entrant=boolean,work_withholding_cents,resident_tax_cents,resident_credit_cents,resident_balance_cents,total_withheld_cents}\nhr-tax-or-transit-trmet-ltd (Oregon payroll ZIPs + employee wages to OR Statewide Transit & TriMet): needs employee_id state work_zip wages_cents. err=string. out={employee_id=string,work_zip=string,transit_district=string,statewide_transit_tax_cents,employer_payroll_tax_cents,total_tax_cents}\nhr-tax-pa-act32-eit-psd-match (Pennsylvania employee home/work PSD codes to Act 32 EIT higher-rate tax): needs employee_id home_psd work_psd home_rate_bp work_rate_bp wages_cents. err=string. out={employee_id=string,home_psd=string,work_psd=string,resident_eit_cents,nonresident_eit_cents,resident_credit_cents,resident_balance_cents,total_eit_cents,tcd_remittance_cents,higher_rate_bp}\nhr-tax-pa-lst-52-pro-rata (Pennsylvania municipal Local Services Tax CSV to $1/wk & $12k exemption): needs pay_periods employees opt=employees_csv alt=employees/employees_csv. err=string. out={pay_periods,per_period_cents,total_withheld_cents,employees=[{employee_id=string,exempt=boolean,withheld_cents,new_ytd_lst_cents}]}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-sep-fsa-underspent-cobra",
+          "hr-sep-garden-leave-payroll",
+          "hr-sep-iso-90d-ptew-expiry",
+          "hr-sep-nlrb-mclaren-lint",
+          "hr-sep-ny-6day-benefit-notice",
+          "hr-sick-wa-unlimited-accrual",
+          "hr-std-elimination-salary-coord",
+          "hr-tax-addl-medicare-200k",
+          "hr-tax-co-opt-head-tax-split",
+          "hr-tax-convenience-rule-audit",
+          "hr-tax-f1-j1-fica-exempt-audit",
+          "hr-tax-foreign-earned-911-audit",
+          "hr-tax-imputed-giftcard-deminimis",
+          "hr-tax-imputed-life-gtl-sec79",
+          "hr-tax-ky-local-occ-license",
+          "hr-tax-nra-notice1392-treaty",
+          "hr-tax-ohio-municipal-jedd",
+          "hr-tax-or-transit-trmet-ltd",
+          "hr-tax-pa-act32-eit-psd-match",
+          "hr-tax-pa-lst-52-pro-rata"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-sep-fsa-underspent-cobra\",\"fields\":{}}",
+    "{\"workflow\":\"hr-tax-pa-lst-52-pro-rata\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Terminated employee Healthcare FSA YTD ledger to COBRA eligibility QA\nReference parameters:\n- employee_id: P1\n- ytd_deductions_cents: 5000\n- approved_claims_cents: 4000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Remote worker home-vs-assigned-office states to convenience-rule audit\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-fsa-underspent-cobra"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "underspent": {
+            "type": "boolean"
+          },
+          "remaining_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "underspent",
+          "remaining_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-fsa-underspent-cobra"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BOOL",
+              "BAD_CSV",
+              "BAD_FIELD",
+              "BAD_PAYLOAD",
+              "BAD_ROWS",
+              "DUP_EMPLOYEE",
+              "DUP_GRANT",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-fsa-underspent-cobra"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-garden-leave-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "on_garden_leave": {
+            "type": "boolean"
+          },
+          "active_base_pay_cents": {
+            "type": "integer"
+          },
+          "benefits_continue": {
+            "type": "boolean"
+          },
+          "accrual_excluded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "on_garden_leave",
+          "active_base_pay_cents",
+          "benefits_continue",
+          "accrual_excluded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-garden-leave-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BOOL",
+              "BAD_CSV",
+              "BAD_FIELD",
+              "BAD_PAYLOAD",
+              "BAD_ROWS",
+              "DUP_EMPLOYEE",
+              "DUP_GRANT",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-garden-leave-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-iso-90d-ptew-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "employee_id": {
+                  "type": "string"
+                },
+                "grant_id": {
+                  "type": "string"
+                },
+                "shares": {
+                  "type": "integer"
+                },
+                "iso_expiry": {
+                  "type": "string"
+                },
+                "nso_conversion": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "employee_id",
+                "grant_id",
+                "shares",
+                "iso_expiry",
+                "nso_conversion"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grants",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-iso-90d-ptew-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BOOL",
+              "BAD_CSV",
+              "BAD_FIELD",
+              "BAD_PAYLOAD",
+              "BAD_ROWS",
+              "DUP_EMPLOYEE",
+              "DUP_GRANT",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-iso-90d-ptew-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-nlrb-mclaren-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "template_id": {
+            "type": "string"
+          },
+          "broad": {
+            "type": "boolean"
+          },
+          "sec7_carveout": {
+            "type": "boolean"
+          },
+          "supervisory_exempt": {
+            "type": "boolean"
+          },
+          "flagged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "template_id",
+          "broad",
+          "sec7_carveout",
+          "supervisory_exempt",
+          "flagged"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-nlrb-mclaren-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BOOL",
+              "BAD_CSV",
+              "BAD_FIELD",
+              "BAD_PAYLOAD",
+              "BAD_ROWS",
+              "DUP_EMPLOYEE",
+              "DUP_GRANT",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-nlrb-mclaren-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-ny-6day-benefit-notice"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "employee_id": {
+                  "type": "string"
+                },
+                "termination_date": {
+                  "type": "string"
+                },
+                "notice_date": {
+                  "type": "string"
+                },
+                "benefit_cancel_date": {
+                  "type": "string"
+                },
+                "due_date": {
+                  "type": "string"
+                },
+                "written_notice": {
+                  "type": "boolean"
+                },
+                "compliant": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "employee_id",
+                "termination_date",
+                "notice_date",
+                "benefit_cancel_date",
+                "due_date",
+                "written_notice",
+                "compliant"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employees",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-ny-6day-benefit-notice"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BOOL",
+              "BAD_CSV",
+              "BAD_FIELD",
+              "BAD_PAYLOAD",
+              "BAD_ROWS",
+              "DUP_EMPLOYEE",
+              "DUP_GRANT",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-ny-6day-benefit-notice"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sick-wa-unlimited-accrual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "accrued_hours": {
+            "type": "integer"
+          },
+          "usage_eligible": {
+            "type": "boolean"
+          },
+          "usable_hours": {
+            "type": "integer"
+          },
+          "next_year_carryover_hours": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "accrued_hours",
+          "usage_eligible",
+          "usable_hours",
+          "next_year_carryover_hours"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sick-wa-unlimited-accrual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sick-wa-unlimited-accrual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-std-elimination-salary-coord"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elimination_days": {
+            "type": "integer"
+          },
+          "std_weekly_cents": {
+            "type": "integer"
+          },
+          "pto_bridge_cents": {
+            "type": "integer"
+          },
+          "shortfall_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elimination_days",
+          "std_weekly_cents",
+          "pto_bridge_cents",
+          "shortfall_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-std-elimination-salary-coord"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-std-elimination-salary-coord"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-addl-medicare-200k"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "taxable_slice_cents": {
+            "type": "integer"
+          },
+          "employee_tax_cents": {
+            "type": "integer"
+          },
+          "employer_tax_cents": {
+            "type": "integer"
+          },
+          "ytd_after_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "taxable_slice_cents",
+          "employee_tax_cents",
+          "employer_tax_cents",
+          "ytd_after_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-addl-medicare-200k"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-addl-medicare-200k"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-co-opt-head-tax-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qualifying": {
+            "type": "boolean"
+          },
+          "ee_tax_cents": {
+            "type": "integer"
+          },
+          "er_tax_cents": {
+            "type": "integer"
+          },
+          "total_tax_cents": {
+            "type": "integer"
+          },
+          "monthly_total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qualifying",
+          "ee_tax_cents",
+          "er_tax_cents",
+          "total_tax_cents",
+          "monthly_total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-co-opt-head-tax-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-co-opt-head-tax-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-convenience-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "convenience_rule_flag": {
+            "type": "boolean"
+          },
+          "dual_state_withholding_review": {
+            "type": "boolean"
+          },
+          "withholding_states": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "convenience_rule_flag",
+          "dual_state_withholding_review",
+          "withholding_states"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-convenience-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-convenience-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-f1-j1-fica-exempt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "calendar_year_index": {
+            "type": "integer"
+          },
+          "exempt_limit_years": {
+            "type": "integer"
+          },
+          "fica_exempt": {
+            "type": "boolean"
+          },
+          "social_security_cents": {
+            "type": "integer"
+          },
+          "medicare_cents": {
+            "type": "integer"
+          },
+          "total_fica_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "calendar_year_index",
+          "exempt_limit_years",
+          "fica_exempt",
+          "social_security_cents",
+          "medicare_cents",
+          "total_fica_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-f1-j1-fica-exempt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-f1-j1-fica-exempt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-foreign-earned-911-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "presence_test_met": {
+            "type": "boolean"
+          },
+          "withholding_suspended": {
+            "type": "boolean"
+          },
+          "days_short": {
+            "type": "integer"
+          },
+          "federal_withholding_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "presence_test_met",
+          "withholding_suspended",
+          "days_short",
+          "federal_withholding_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-foreign-earned-911-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-foreign-earned-911-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-giftcard-deminimis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "taxable_count": {
+            "type": "integer"
+          },
+          "taxable_total_cents": {
+            "type": "integer"
+          },
+          "deminimis_violation_count": {
+            "type": "integer"
+          },
+          "all_de_minimis_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "item_count",
+          "taxable_count",
+          "taxable_total_cents",
+          "deminimis_violation_count",
+          "all_de_minimis_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-giftcard-deminimis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-giftcard-deminimis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-life-gtl-sec79"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rate_cents_per_1000_month": {
+            "type": "integer"
+          },
+          "excess_coverage_cents": {
+            "type": "integer"
+          },
+          "table1_cost_cents": {
+            "type": "integer"
+          },
+          "box12c_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rate_cents_per_1000_month",
+          "excess_coverage_cents",
+          "table1_cost_cents",
+          "box12c_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-life-gtl-sec79"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-life-gtl-sec79"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ky-local-occ-license"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rate_bp": {
+            "type": "integer"
+          },
+          "wage_cap_cents": {
+            "type": "integer"
+          },
+          "taxable_wages_cents": {
+            "type": "integer"
+          },
+          "occupational_tax_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rate_bp",
+          "wage_cap_cents",
+          "taxable_wages_cents",
+          "occupational_tax_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ky-local-occ-license"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ky-local-occ-license"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-nra-notice1392-treaty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "treaty_status": {
+            "type": "string"
+          },
+          "effective_exempt_cents": {
+            "type": "integer"
+          },
+          "notice1392_addback_cents": {
+            "type": "integer"
+          },
+          "fit_withholding_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "treaty_status",
+          "effective_exempt_cents",
+          "notice1392_addback_cents",
+          "fit_withholding_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-nra-notice1392-treaty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-nra-notice1392-treaty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ohio-municipal-jedd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "occasional_entrant": {
+            "type": "boolean"
+          },
+          "work_withholding_cents": {
+            "type": "integer"
+          },
+          "resident_tax_cents": {
+            "type": "integer"
+          },
+          "resident_credit_cents": {
+            "type": "integer"
+          },
+          "resident_balance_cents": {
+            "type": "integer"
+          },
+          "total_withheld_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "occasional_entrant",
+          "work_withholding_cents",
+          "resident_tax_cents",
+          "resident_credit_cents",
+          "resident_balance_cents",
+          "total_withheld_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ohio-municipal-jedd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ohio-municipal-jedd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-or-transit-trmet-ltd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "work_zip": {
+            "type": "string"
+          },
+          "transit_district": {
+            "type": "string"
+          },
+          "statewide_transit_tax_cents": {
+            "type": "integer"
+          },
+          "employer_payroll_tax_cents": {
+            "type": "integer"
+          },
+          "total_tax_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "work_zip",
+          "transit_district",
+          "statewide_transit_tax_cents",
+          "employer_payroll_tax_cents",
+          "total_tax_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-or-transit-trmet-ltd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-or-transit-trmet-ltd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-pa-act32-eit-psd-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "home_psd": {
+            "type": "string"
+          },
+          "work_psd": {
+            "type": "string"
+          },
+          "resident_eit_cents": {
+            "type": "integer"
+          },
+          "nonresident_eit_cents": {
+            "type": "integer"
+          },
+          "resident_credit_cents": {
+            "type": "integer"
+          },
+          "resident_balance_cents": {
+            "type": "integer"
+          },
+          "total_eit_cents": {
+            "type": "integer"
+          },
+          "tcd_remittance_cents": {
+            "type": "integer"
+          },
+          "higher_rate_bp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "home_psd",
+          "work_psd",
+          "resident_eit_cents",
+          "nonresident_eit_cents",
+          "resident_credit_cents",
+          "resident_balance_cents",
+          "total_eit_cents",
+          "tcd_remittance_cents",
+          "higher_rate_bp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-pa-act32-eit-psd-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-pa-act32-eit-psd-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-pa-lst-52-pro-rata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pay_periods": {
+            "type": "integer"
+          },
+          "per_period_cents": {
+            "type": "integer"
+          },
+          "total_withheld_cents": {
+            "type": "integer"
+          },
+          "employees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "employee_id": {
+                  "type": "string"
+                },
+                "exempt": {
+                  "type": "boolean"
+                },
+                "withheld_cents": {
+                  "type": "integer"
+                },
+                "new_ytd_lst_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "employee_id",
+                "exempt",
+                "withheld_cents",
+                "new_ytd_lst_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pay_periods",
+          "per_period_cents",
+          "total_withheld_cents",
+          "employees"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-pa-lst-52-pro-rata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-pa-lst-52-pro-rata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

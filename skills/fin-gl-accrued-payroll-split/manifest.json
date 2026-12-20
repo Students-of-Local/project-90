@@ -1,0 +1,2231 @@
+{
+  "id": "fin-gl-accrued-payroll-split",
+  "name": "fin-gl-accrued-payroll-split",
+  "title": "Accounting Bookkeeping Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "fin-gl-accrued-payroll-split",
+    "fin-gl-accrued-pto-rollforward",
+    "fin-gl-adyen-interchange-icpp",
+    "fin-gl-amazon-fba-settlement-je",
+    "fin-gl-appstore-play-payout-tie",
+    "fin-gl-braintree-amex-optblue",
+    "fin-gl-camt053-xml-recon",
+    "fin-gl-close-checklist-dag-path",
+    "fin-gl-cogs-inventory-shrink-je",
+    "fin-gl-corp-card-amex-stmt-tie",
+    "fin-gl-crypto-custody-gas-recon",
+    "fin-gl-dta-dtl-basis-rollfwd",
+    "fin-gl-equity-statement-asc505",
+    "fin-gl-escrow-three-way-trust",
+    "fin-gl-espp-lookback-asc718",
+    "fin-gl-interco-fa-gain-elim",
+    "fin-gl-interco-inv-profit-elim",
+    "fin-gl-internal-sw-cap-350-40",
+    "fin-gl-lcm-nrv-writedown-330",
+    "fin-gl-lifo-reserve-conformity"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "accounting-bookkeeping",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers.\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nfin-gl-accrued-payroll-split (Biweekly payroll straddling month-end to workday accrual & Day-1 reversal): needs start_date end_date cutoff_date gross_cents fica_cents match_cents. err=bad_date|bad_field|bad_shape|date_order|no_business_days. out={total_business_days,accrued_business_days,gross_accrual_cents,fica_accrual_cents,match_accrual_cents,reversal_cents}\nfin-gl-accrued-pto-rollforward (Employee PTO hour balances + pay rates + cap/forfeiture rules to PTO JE): needs employee_id begin_hours earned_hours used_hours expired_hours hourly_rate_cents fica_rate_bps cap_hours. err=bad_field|bad_shape|negative_pto. out={employee_id=string|null,ending_hours,liability_cents,fica_burden_cents,total_liability_cents}\nfin-gl-adyen-interchange-icpp (Adyen settlement detail CSV (IC++, scheme fees, markup) to fee-audit JE): needs settlement_csv opt=rows alt=rows/settlement_csv. err=bad_csv|bad_row|bad_shape|empty_rows. out={gross_cents,interchange_cents,scheme_cents,markup_cents,fx_cents,total_fees_cents,net_cents,effective_bps}\nfin-gl-amazon-fba-settlement-je (Amazon Seller Central settlement flat file to FBA/ad/reserve/payout JE): needs principal_cents promo_cents fba_fee_cents referral_fee_cents ads_cents reserve_hold_cents reserve_release_cents. err=bad_field|bad_shape. out={principal_cents,promo_cents,fees_cents,reserve_net_cents,net_deposit_cents}\nfin-gl-appstore-play-payout-tie (Apple App Store & Google Play monthly financial CSV to gross/store-fee JE): needs payout_csv opt=rows alt=rows/payout_csv. err=bad_csv|bad_row|bad_shape|empty_rows. out={gross_usd_cents,store_fee_cents,vat_cents,net_wire_cents}\nfin-gl-braintree-amex-optblue (Braintree & Amex OptBlue batch files to gross/discount/net bank tie-out): needs gross_cents refunds_cents chargebacks_cents fees_cents ach_cents. err=bad_amount|bad_payload|bad_shape|negative_net|tie_mismatch. out={gross_cents,fees_cents,net_cents,ach_cents,ties=boolean}\nfin-gl-camt053-xml-recon (ISO 20022 camt.053 XML bank statement to OPBD/CLBD & Ntry ledger tie-out): needs iban opbd_cents crdt_cents dbit_cents clbd_cents ntry_cents. err=bad_amount|bad_iban|bad_payload|bad_shape|clbd_mismatch|ntry_mismatch. out={iban=string,proof_cents,clbd_cents,ntry_cents,ties=boolean}\nfin-gl-close-checklist-dag-path (Month-end close task list + durations + dependencies to critical path JSON): needs tasks_days edges deadline_day. err=bad_deadline|bad_edges|bad_payload|bad_shape|bad_tasks|cycle. out={critical_days,slack_days,overdue=boolean,task_count}\nfin-gl-cogs-inventory-shrink-je (Opening inventory + purchases + freight - physical count to COGS/shrink JE): needs opening_cents purchases_cents freight_cents book_end_cents physical_cents. err=bad_amount|bad_payload|bad_shape|negative_book_cogs|overcount. out={book_cogs_cents,shrink_cents,cogs_cents,physical_cents}\nfin-gl-corp-card-amex-stmt-tie (Corporate card monthly statement vs approved T&E batches to personal/open): needs stmt_count approved_count personal_count stmt_cents approved_cents personal_cents. err=bad_amount|bad_count|bad_payload|bad_shape|match_exceeds_statement. out={unsubmitted_count,unsubmitted_cents,stmt_count,stmt_cents}\nfin-gl-crypto-custody-gas-recon (On-chain UTXO/ERC-20 txns + exchange CSV to corporate custody & gas JE): needs open_units close_units txns opt=txns_csv alt=txns/txns_csv. err=bad_bool|bad_csv|bad_input|bad_int|bad_kind|bad_shape|bad_txns|unreconciled|unsettled. out={closing_units,net_units,total_gas_units,gas_expense_cents,reconciled=boolean}\nfin-gl-dta-dtl-basis-rollfwd (Book-vs-tax temporary basis diffs (FA/NOL/accruals) to ending DTA/DTL sched): needs book tax rate_bps va. err=bad_input|bad_int|bad_shape|va_exceeds_dta. out={dta_cents,dtl_cents,va_cents,net_dta_cents,net_position_cents}\nfin-gl-equity-statement-asc505 (Common stock, APIC, treasury, AOCI & RE events to Statement of Equity tie): needs cs0 apic0 tsy0 aoci0 re0 cs apic sbc buy div oci ni close. err=bad_input|bad_int|bad_shape|unreconciled. out={closing_common_stock_cents,closing_apic_cents,closing_treasury_cents,closing_aoci_cents,closing_retained_earnings_cents,closing_total_equity_cents,tied=boolean}\nfin-gl-escrow-three-way-trust (Escrow bank statement + trust ledger + client trial balance to 3-way tie): needs bank transit checks book clients. err=bad_client_id|bad_clients|bad_input|bad_int|bad_shape|duplicate_client|negative_client|three_way_mismatch. out={adjusted_bank_cents,book_cash_cents,client_total_cents,client_count,tie=boolean}\nfin-gl-espp-lookback-asc718 (ESPP 15% discount + 6m/24m lookback inputs to ASC 718 comp expense sched): needs start end s0 s1 shares periods. err=bad_date|bad_dates|bad_input|bad_int|bad_shape. out={discount_cents,call_cents,put_cents,comp_per_share_cents,total_comp_cents,offering_days,period_expense_cents,final_period_expense_cents}\nfin-gl-interco-fa-gain-elim (Intercompany fixed-asset sale gain + dep delta to consolidated basis JE): needs sale_cents cost_cents accum_dep_cents buyer_dep_cents seller_dep_cents. err=bad_input|bad_shape. out={gain_cents,dep_delta_cents,net_asset_reduction_cents,total_debit_cents,total_credit_cents}\nfin-gl-interco-inv-profit-elim (Upstream/downstream IC inventory sales + ending unsold % to profit elim): needs sales_cents gm_bps unsold_bps. err=bad_input|bad_shape. out={ending_unsold_inventory_cents,unrealized_gross_profit_cents,elimination_debit_cents,elimination_credit_cents,inventory_reduction_cents}\nfin-gl-internal-sw-cap-350-40 (Eng sprint logs (prelim/app-dev/post-impl) to ASC 350-40 capitalized SW): needs prelim_hours app_hours post_hours rate_cents life_months amort_months. err=bad_input|bad_shape. out={capitalized_cost_cents,expensed_cost_cents,amortization_cents,ending_net_cents}\nfin-gl-lcm-nrv-writedown-330 (SKU inventory cost vs selling price minus disposal cost to ASC 330 NRV JE): needs units unit_cost unit_sell unit_disp prior_wd. err=bad_input|bad_shape. out={cost_cents,nrv_cents,carrying_cents,required_writedown_cents,ending_writedown_cents,additional_writedown_cents,journal_debit_cents,journal_credit_cents}\nfin-gl-lifo-reserve-conformity (FIFO vs LIFO valuation layers to LIFO reserve delta & liquidation impact): needs open_fifo open_lifo close_fifo close_lifo tax_bps liq_layer_cost replacement_cost. err=bad_input|bad_shape. out={opening_reserve_cents,closing_reserve_cents,reserve_change_cents,reserve_increase_cents,reserve_decrease_cents,liquidation_pretax_distortion_cents,liquidation_tax_effect_cents,liquidation_after_tax_cents}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "fin-gl-accrued-payroll-split",
+          "fin-gl-accrued-pto-rollforward",
+          "fin-gl-adyen-interchange-icpp",
+          "fin-gl-amazon-fba-settlement-je",
+          "fin-gl-appstore-play-payout-tie",
+          "fin-gl-braintree-amex-optblue",
+          "fin-gl-camt053-xml-recon",
+          "fin-gl-close-checklist-dag-path",
+          "fin-gl-cogs-inventory-shrink-je",
+          "fin-gl-corp-card-amex-stmt-tie",
+          "fin-gl-crypto-custody-gas-recon",
+          "fin-gl-dta-dtl-basis-rollfwd",
+          "fin-gl-equity-statement-asc505",
+          "fin-gl-escrow-three-way-trust",
+          "fin-gl-espp-lookback-asc718",
+          "fin-gl-interco-fa-gain-elim",
+          "fin-gl-interco-inv-profit-elim",
+          "fin-gl-internal-sw-cap-350-40",
+          "fin-gl-lcm-nrv-writedown-330",
+          "fin-gl-lifo-reserve-conformity"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"fin-gl-accrued-payroll-split\",\"fields\":{}}",
+    "{\"workflow\":\"fin-gl-lifo-reserve-conformity\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Biweekly payroll straddling month-end to workday accrual & Day-1 reversal\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Braintree & Amex OptBlue batch files to gross/discount/net bank tie-out\nReference parameters:\n- gross_cents: 150000\n- refunds_cents: 3000\n- chargebacks_cents: 1000\n- fees_cents: 2000\n- ach_cents: 144000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-accrued-payroll-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_business_days": {
+            "type": "integer"
+          },
+          "accrued_business_days": {
+            "type": "integer"
+          },
+          "gross_accrual_cents": {
+            "type": "integer"
+          },
+          "fica_accrual_cents": {
+            "type": "integer"
+          },
+          "match_accrual_cents": {
+            "type": "integer"
+          },
+          "reversal_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_business_days",
+          "accrued_business_days",
+          "gross_accrual_cents",
+          "fica_accrual_cents",
+          "match_accrual_cents",
+          "reversal_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-accrued-payroll-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_field",
+              "bad_shape",
+              "date_order",
+              "no_business_days"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-accrued-payroll-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-accrued-pto-rollforward"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ending_hours": {
+            "type": "integer"
+          },
+          "liability_cents": {
+            "type": "integer"
+          },
+          "fica_burden_cents": {
+            "type": "integer"
+          },
+          "total_liability_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "ending_hours",
+          "liability_cents",
+          "fica_burden_cents",
+          "total_liability_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-accrued-pto-rollforward"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape",
+              "negative_pto"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-accrued-pto-rollforward"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-adyen-interchange-icpp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_cents": {
+            "type": "integer"
+          },
+          "interchange_cents": {
+            "type": "integer"
+          },
+          "scheme_cents": {
+            "type": "integer"
+          },
+          "markup_cents": {
+            "type": "integer"
+          },
+          "fx_cents": {
+            "type": "integer"
+          },
+          "total_fees_cents": {
+            "type": "integer"
+          },
+          "net_cents": {
+            "type": "integer"
+          },
+          "effective_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_cents",
+          "interchange_cents",
+          "scheme_cents",
+          "markup_cents",
+          "fx_cents",
+          "total_fees_cents",
+          "net_cents",
+          "effective_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-adyen-interchange-icpp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_row",
+              "bad_shape",
+              "empty_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-adyen-interchange-icpp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-amazon-fba-settlement-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "principal_cents": {
+            "type": "integer"
+          },
+          "promo_cents": {
+            "type": "integer"
+          },
+          "fees_cents": {
+            "type": "integer"
+          },
+          "reserve_net_cents": {
+            "type": "integer"
+          },
+          "net_deposit_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "principal_cents",
+          "promo_cents",
+          "fees_cents",
+          "reserve_net_cents",
+          "net_deposit_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-amazon-fba-settlement-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-amazon-fba-settlement-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-appstore-play-payout-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_usd_cents": {
+            "type": "integer"
+          },
+          "store_fee_cents": {
+            "type": "integer"
+          },
+          "vat_cents": {
+            "type": "integer"
+          },
+          "net_wire_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_usd_cents",
+          "store_fee_cents",
+          "vat_cents",
+          "net_wire_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-appstore-play-payout-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_row",
+              "bad_shape",
+              "empty_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-appstore-play-payout-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-braintree-amex-optblue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_cents": {
+            "type": "integer"
+          },
+          "fees_cents": {
+            "type": "integer"
+          },
+          "net_cents": {
+            "type": "integer"
+          },
+          "ach_cents": {
+            "type": "integer"
+          },
+          "ties": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_cents",
+          "fees_cents",
+          "net_cents",
+          "ach_cents",
+          "ties"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-braintree-amex-optblue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount",
+              "bad_payload",
+              "bad_shape",
+              "negative_net",
+              "tie_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-braintree-amex-optblue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-camt053-xml-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "iban": {
+            "type": "string"
+          },
+          "proof_cents": {
+            "type": "integer"
+          },
+          "clbd_cents": {
+            "type": "integer"
+          },
+          "ntry_cents": {
+            "type": "integer"
+          },
+          "ties": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "iban",
+          "proof_cents",
+          "clbd_cents",
+          "ntry_cents",
+          "ties"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-camt053-xml-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount",
+              "bad_iban",
+              "bad_payload",
+              "bad_shape",
+              "clbd_mismatch",
+              "ntry_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-camt053-xml-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-close-checklist-dag-path"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "critical_days": {
+            "type": "integer"
+          },
+          "slack_days": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "task_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "critical_days",
+          "slack_days",
+          "overdue",
+          "task_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-close-checklist-dag-path"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_deadline",
+              "bad_edges",
+              "bad_payload",
+              "bad_shape",
+              "bad_tasks",
+              "cycle"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-close-checklist-dag-path"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-cogs-inventory-shrink-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "book_cogs_cents": {
+            "type": "integer"
+          },
+          "shrink_cents": {
+            "type": "integer"
+          },
+          "cogs_cents": {
+            "type": "integer"
+          },
+          "physical_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "book_cogs_cents",
+          "shrink_cents",
+          "cogs_cents",
+          "physical_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-cogs-inventory-shrink-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount",
+              "bad_payload",
+              "bad_shape",
+              "negative_book_cogs",
+              "overcount"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-cogs-inventory-shrink-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-corp-card-amex-stmt-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsubmitted_count": {
+            "type": "integer"
+          },
+          "unsubmitted_cents": {
+            "type": "integer"
+          },
+          "stmt_count": {
+            "type": "integer"
+          },
+          "stmt_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsubmitted_count",
+          "unsubmitted_cents",
+          "stmt_count",
+          "stmt_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-corp-card-amex-stmt-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount",
+              "bad_count",
+              "bad_payload",
+              "bad_shape",
+              "match_exceeds_statement"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-corp-card-amex-stmt-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-crypto-custody-gas-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "closing_units": {
+            "type": "integer"
+          },
+          "net_units": {
+            "type": "integer"
+          },
+          "total_gas_units": {
+            "type": "integer"
+          },
+          "gas_expense_cents": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "closing_units",
+          "net_units",
+          "total_gas_units",
+          "gas_expense_cents",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-crypto-custody-gas-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_csv",
+              "bad_input",
+              "bad_int",
+              "bad_kind",
+              "bad_shape",
+              "bad_txns",
+              "unreconciled",
+              "unsettled"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-crypto-custody-gas-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-dta-dtl-basis-rollfwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dta_cents": {
+            "type": "integer"
+          },
+          "dtl_cents": {
+            "type": "integer"
+          },
+          "va_cents": {
+            "type": "integer"
+          },
+          "net_dta_cents": {
+            "type": "integer"
+          },
+          "net_position_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dta_cents",
+          "dtl_cents",
+          "va_cents",
+          "net_dta_cents",
+          "net_position_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-dta-dtl-basis-rollfwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_int",
+              "bad_shape",
+              "va_exceeds_dta"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-dta-dtl-basis-rollfwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-equity-statement-asc505"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "closing_common_stock_cents": {
+            "type": "integer"
+          },
+          "closing_apic_cents": {
+            "type": "integer"
+          },
+          "closing_treasury_cents": {
+            "type": "integer"
+          },
+          "closing_aoci_cents": {
+            "type": "integer"
+          },
+          "closing_retained_earnings_cents": {
+            "type": "integer"
+          },
+          "closing_total_equity_cents": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "closing_common_stock_cents",
+          "closing_apic_cents",
+          "closing_treasury_cents",
+          "closing_aoci_cents",
+          "closing_retained_earnings_cents",
+          "closing_total_equity_cents",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-equity-statement-asc505"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_int",
+              "bad_shape",
+              "unreconciled"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-equity-statement-asc505"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-escrow-three-way-trust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adjusted_bank_cents": {
+            "type": "integer"
+          },
+          "book_cash_cents": {
+            "type": "integer"
+          },
+          "client_total_cents": {
+            "type": "integer"
+          },
+          "client_count": {
+            "type": "integer"
+          },
+          "tie": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adjusted_bank_cents",
+          "book_cash_cents",
+          "client_total_cents",
+          "client_count",
+          "tie"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-escrow-three-way-trust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_client_id",
+              "bad_clients",
+              "bad_input",
+              "bad_int",
+              "bad_shape",
+              "duplicate_client",
+              "negative_client",
+              "three_way_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-escrow-three-way-trust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-espp-lookback-asc718"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "discount_cents": {
+            "type": "integer"
+          },
+          "call_cents": {
+            "type": "integer"
+          },
+          "put_cents": {
+            "type": "integer"
+          },
+          "comp_per_share_cents": {
+            "type": "integer"
+          },
+          "total_comp_cents": {
+            "type": "integer"
+          },
+          "offering_days": {
+            "type": "integer"
+          },
+          "period_expense_cents": {
+            "type": "integer"
+          },
+          "final_period_expense_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "discount_cents",
+          "call_cents",
+          "put_cents",
+          "comp_per_share_cents",
+          "total_comp_cents",
+          "offering_days",
+          "period_expense_cents",
+          "final_period_expense_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-espp-lookback-asc718"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_dates",
+              "bad_input",
+              "bad_int",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-espp-lookback-asc718"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-fa-gain-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gain_cents": {
+            "type": "integer"
+          },
+          "dep_delta_cents": {
+            "type": "integer"
+          },
+          "net_asset_reduction_cents": {
+            "type": "integer"
+          },
+          "total_debit_cents": {
+            "type": "integer"
+          },
+          "total_credit_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gain_cents",
+          "dep_delta_cents",
+          "net_asset_reduction_cents",
+          "total_debit_cents",
+          "total_credit_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-fa-gain-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-fa-gain-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-inv-profit-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ending_unsold_inventory_cents": {
+            "type": "integer"
+          },
+          "unrealized_gross_profit_cents": {
+            "type": "integer"
+          },
+          "elimination_debit_cents": {
+            "type": "integer"
+          },
+          "elimination_credit_cents": {
+            "type": "integer"
+          },
+          "inventory_reduction_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ending_unsold_inventory_cents",
+          "unrealized_gross_profit_cents",
+          "elimination_debit_cents",
+          "elimination_credit_cents",
+          "inventory_reduction_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-inv-profit-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-inv-profit-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-internal-sw-cap-350-40"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "capitalized_cost_cents": {
+            "type": "integer"
+          },
+          "expensed_cost_cents": {
+            "type": "integer"
+          },
+          "amortization_cents": {
+            "type": "integer"
+          },
+          "ending_net_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "capitalized_cost_cents",
+          "expensed_cost_cents",
+          "amortization_cents",
+          "ending_net_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-internal-sw-cap-350-40"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-internal-sw-cap-350-40"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-lcm-nrv-writedown-330"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cost_cents": {
+            "type": "integer"
+          },
+          "nrv_cents": {
+            "type": "integer"
+          },
+          "carrying_cents": {
+            "type": "integer"
+          },
+          "required_writedown_cents": {
+            "type": "integer"
+          },
+          "ending_writedown_cents": {
+            "type": "integer"
+          },
+          "additional_writedown_cents": {
+            "type": "integer"
+          },
+          "journal_debit_cents": {
+            "type": "integer"
+          },
+          "journal_credit_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cost_cents",
+          "nrv_cents",
+          "carrying_cents",
+          "required_writedown_cents",
+          "ending_writedown_cents",
+          "additional_writedown_cents",
+          "journal_debit_cents",
+          "journal_credit_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-lcm-nrv-writedown-330"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-lcm-nrv-writedown-330"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-lifo-reserve-conformity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "opening_reserve_cents": {
+            "type": "integer"
+          },
+          "closing_reserve_cents": {
+            "type": "integer"
+          },
+          "reserve_change_cents": {
+            "type": "integer"
+          },
+          "reserve_increase_cents": {
+            "type": "integer"
+          },
+          "reserve_decrease_cents": {
+            "type": "integer"
+          },
+          "liquidation_pretax_distortion_cents": {
+            "type": "integer"
+          },
+          "liquidation_tax_effect_cents": {
+            "type": "integer"
+          },
+          "liquidation_after_tax_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "opening_reserve_cents",
+          "closing_reserve_cents",
+          "reserve_change_cents",
+          "reserve_increase_cents",
+          "reserve_decrease_cents",
+          "liquidation_pretax_distortion_cents",
+          "liquidation_tax_effect_cents",
+          "liquidation_after_tax_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-lifo-reserve-conformity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-lifo-reserve-conformity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
