@@ -1,0 +1,2003 @@
+{
+  "id": "onet-13029-read-scripts-consult-production-staff",
+  "name": "onet-13029-read-scripts-consult-production-staff",
+  "title": "Media Video Audio Pub Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "media-video-audio-pub",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-13029-read-scripts-consult-production-staff",
+    "onet-18653-monitor-log-transmitter-readings",
+    "onet-20887-identify-stations-introduce-close-shows",
+    "onet-21183-proofread-transcripts-correct-spelling-words",
+    "onet-22528-compile-scripts-program-notes-material",
+    "onet-22623-write-commentaries-columns-scripts-computers",
+    "onet-22634-report-news-stories-publication-broadcast",
+    "onet-22672-write-customers-terms-level-script",
+    "onet-3896-monitor-broadcasts-programs-conform-station",
+    "onet-3924-prepare-deliver-news-sports-weather",
+    "onet-4005-develop-manuals-texts-workbooks-use",
+    "onet-4007-maintain-programming-logs-required-station",
+    "onet-4021-schedule-programming-read-television-programming",
+    "onet-4026-design-modify-equipment-employer-specifications",
+    "onet-4027-prepare-reports-outlining-past-future",
+    "onet-4056-verify-key-numbers-time-codes",
+    "onet-4057-organize-string-together-raw-footage",
+    "onet-4059-program-computerized-graphic-effects",
+    "onet-6887-script-plan-create-animated-narrative",
+    "onet-7724-report-equipment-problems-required-repairs"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "media-video-audio-pub",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-13029-read-scripts-consult-production-staff (Read scripts and consult directors and other production staff to develop design concepts and plan productions): needs scenes consulted revisions. err=bad_input|bad_shape. out={unplanned_scenes,plan_bps,plan_ready=boolean} dom:scenes in [1..2000],consulted in [0..2000],revisions in [0..500] inv_if:(consulted>scenes) calc:{unplanned_scenes=(scenes-consulted),plan_bps=div_he((10000*consulted),scenes),plan_ready=(0==(scenes-consulted))}\nonet-18653-monitor-log-transmitter-readings (Monitor and log transmitter readings): needs tx_watts rated_watts log_rows. err=bad_input|bad_shape. out={power_delta_w,load_bps,in_spec=boolean} dom:tx_watts in [1..2000000],rated_watts in [1..2000000],log_rows in [0..1000] calc:{power_delta_w=(tx_watts-rated_watts),load_bps=div_he((10000*tx_watts),rated_watts),in_spec=((9000<=div_he((10000*tx_watts),rated_watts)<=10500) and (4<=log_rows))}\nonet-20887-identify-stations-introduce-close-shows (Identify stations, and introduce or close shows, ad-libbing or using memorized or read scripts): needs show_hrs id_breaks cues_hit. err=bad_input|bad_shape. out={short_ids,cue_bps,fcc_id_ok=boolean} dom:show_hrs in [1..168],id_breaks in [1..500],cues_hit in [0..500] inv_if:(cues_hit>id_breaks) calc:{short_ids=max(0,(show_hrs-id_breaks)),cue_bps=div_he((10000*cues_hit),id_breaks),fcc_id_ok=((0==max(0,(show_hrs-id_breaks))) and (cues_hit==id_breaks))}\nonet-21183-proofread-transcripts-correct-spelling-words (Proofread transcripts for correct spelling of words): needs words typos_found typos_cured. err=bad_input|bad_shape. out={open_typos,typo_bps,clean_copy=boolean} dom:words in [1..500000],typos_found in [0..500000],typos_cured in [0..500000] inv_if:(typos_found>words)|(typos_cured>typos_found) calc:{open_typos=(typos_found-typos_cured),typo_bps=div_he((10000*typos_found),words),clean_copy=(0==(typos_found-typos_cured))}\nonet-22528-compile-scripts-program-notes-material (Compile scripts, program notes, and other material related to productions): needs packets scripts_ok notes_ok. err=bad_input|bad_shape. out={miss_scripts,miss_notes,ready_bps,book_ready=boolean} dom:packets in [1..5000],scripts_ok in [0..5000],notes_ok in [0..5000] inv_if:(scripts_ok>packets)|(notes_ok>packets) calc:{miss_scripts=(packets-scripts_ok),miss_notes=(packets-notes_ok),ready_bps=div_he((10000*min(scripts_ok,notes_ok)),packets),book_ready=((0==(packets-scripts_ok)) and (0==(packets-notes_ok)))}\nonet-22623-write-commentaries-columns-scripts-computers (Write commentaries, columns, or scripts, using computers): needs draft_words goal_words edits_done. err=bad_input|bad_shape. out={word_delta,fill_bps,on_length=boolean} dom:draft_words in [1..100000],goal_words in [10..100000],edits_done in [0..500] calc:{word_delta=(draft_words-goal_words),fill_bps=div_he((10000*draft_words),goal_words),on_length=(abs((draft_words-goal_words))<=div_he(goal_words by 10))}\nonet-22634-report-news-stories-publication-broadcast (Report news stories for publication or broadcast, describing the background and details of events): needs facts sourced lead_words. err=bad_input|bad_shape. out={unsourced_facts,source_bps,air_ready=boolean} dom:facts in [1..5000],sourced in [0..5000],lead_words in [1..500] inv_if:(sourced>facts) calc:{unsourced_facts=(facts-sourced),source_bps=div_he((10000*sourced),facts),air_ready=((0==(facts-sourced)) and (40>=lead_words))}\nonet-22672-write-customers-terms-level-script (Write to customers in their terms and on their level so that the script, story): needs sentences jargon_hits grade_lvl. err=bad_input|bad_shape. out={clear_sentences,clarity_bps,plain_ok=boolean} dom:sentences in [1..10000],jargon_hits in [0..10000],grade_lvl in [1..20] inv_if:(jargon_hits>sentences) calc:{clear_sentences=(sentences-jargon_hits),clarity_bps=div_he((10000*(sentences-jargon_hits)),sentences),plain_ok=((0==jargon_hits) and (8>=grade_lvl))}\nonet-3896-monitor-broadcasts-programs-conform-station (Monitor broadcasts to ensure that programs conform to station or network policies and regulations): needs segments compliant flags_cnt. err=bad_input|bad_shape. out={non_compliant,compliant_bps,policy_pass=boolean} dom:segments in [1..5000],compliant in [0..5000],flags_cnt in [0..5000] inv_if:(compliant>segments) calc:{non_compliant=(segments-compliant),compliant_bps=div_he((10000*compliant),segments),policy_pass=((0==(segments-compliant)) and (0==flags_cnt))}\nonet-3924-prepare-deliver-news-sports-weather (Prepare and deliver news, sports, or weather reports): needs news_sec sports_sec wx_sec slot_sec. err=bad_input|bad_shape. out={total_sec,margin_sec,news_bps,on_clock=boolean} dom:news_sec in [1..7200],sports_sec in [0..7200],wx_sec in [0..7200],slot_sec in [60..14400] calc:{total_sec=((news_sec+sports_sec)+wx_sec),margin_sec=(slot_sec-((news_sec+sports_sec)+wx_sec)),news_bps=div_he((10000*news_sec),((news_sec+sports_sec)+wx_sec)),on_clock=(0<=(slot_sec-((news_sec+sports_sec)+wx_sec)))}\nonet-4005-develop-manuals-texts-workbooks-use (Develop manuals, texts, workbooks): needs chapters drafted reviewed. err=bad_input|bad_shape. out={pending_draft,pending_review,done_bps,pub_ready=boolean} dom:chapters in [1..500],drafted in [0..500],reviewed in [0..500] inv_if:(drafted>chapters)|(reviewed>drafted) calc:{pending_draft=(chapters-drafted),pending_review=(drafted-reviewed),done_bps=div_he((10000*reviewed),chapters),pub_ready=((0==(chapters-drafted)) and (0==(drafted-reviewed)))}\nonet-4007-maintain-programming-logs-required-station (Maintain programming logs as required by station management and the Federal Communications Commission): needs air_blocks logged signed_cnt. err=bad_input|bad_shape. out={unlogged_blocks,log_bps,fcc_log_ok=boolean} dom:air_blocks in [1..5000],logged in [0..5000],signed_cnt in [0..5000] inv_if:(logged>air_blocks)|(signed_cnt>logged) calc:{unlogged_blocks=(air_blocks-logged),log_bps=div_he((10000*logged),air_blocks),fcc_log_ok=((0==(air_blocks-logged)) and (signed_cnt==air_blocks))}\nonet-4021-schedule-programming-read-television-programming (Schedule programming or read television programming logs to determine which programs are to be recorded or aired): needs slots booked conflicts. err=bad_input|bad_shape. out={open_slots,fill_bps,grid_clean=boolean} dom:slots in [1..5000],booked in [0..5000],conflicts in [0..5000] inv_if:(booked>slots)|(conflicts>booked) calc:{open_slots=(slots-booked),fill_bps=div_he((10000*booked),slots),grid_clean=((0==(slots-booked)) and (0==conflicts))}\nonet-4026-design-modify-equipment-employer-specifications (Design and modify equipment to employer specifications): needs specs passed_cnt bench_hrs. err=bad_input|bad_shape. out={failed_specs,spec_bps,signoff_ok=boolean} dom:specs in [1..5000],passed_cnt in [0..5000],bench_hrs in [0..10000] inv_if:(passed_cnt>specs) calc:{failed_specs=(specs-passed_cnt),spec_bps=div_he((10000*passed_cnt),specs),signoff_ok=(0==(specs-passed_cnt))}\nonet-4027-prepare-reports-outlining-past-future (Prepare reports outlining past and future programs, including content): needs past_shows next_shows reviewed_cnt. err=bad_input|bad_shape. out={total_shows,unreviewed,review_bps,report_ready=boolean} dom:past_shows in [0..5000],next_shows in [0..5000],reviewed_cnt in [0..10000] inv_if:(0==(past_shows+next_shows))|(reviewed_cnt>(past_shows+next_shows)) calc:{total_shows=(past_shows+next_shows),unreviewed=((past_shows+next_shows)-reviewed_cnt),review_bps=div_he((10000*reviewed_cnt),(past_shows+next_shows)),report_ready=(0==((past_shows+next_shows)-reviewed_cnt))}\nonet-4056-verify-key-numbers-time-codes (Verify key numbers and time codes on materials): needs reels tc_matched frame_drift. err=bad_input|bad_shape. out={tc_mismatches,match_bps,tc_locked=boolean} dom:reels in [1..5000],tc_matched in [0..5000],frame_drift in [0..10000] inv_if:(tc_matched>reels) calc:{tc_mismatches=(reels-tc_matched),match_bps=div_he((10000*tc_matched),reels),tc_locked=((0==(reels-tc_matched)) and (0==frame_drift))}\nonet-4057-organize-string-together-raw-footage (Organize and string together raw footage into a continuous whole according): needs raw_clips used_clips cut_sec. err=bad_input|bad_shape. out={dropped_clips,select_bps,avg_clip_sec} dom:raw_clips in [1..50000],used_clips in [1..50000],cut_sec in [1..86400] inv_if:(used_clips>raw_clips) calc:{dropped_clips=(raw_clips-used_clips),select_bps=div_he((10000*used_clips),raw_clips),avg_clip_sec=div_he(cut_sec,used_clips)}\nonet-4059-program-computerized-graphic-effects (Program computerized graphic effects): needs frames rend_cnt drop_frames. err=bad_input|bad_shape. out={rem_frames,done_bps,render_clean=boolean} dom:frames in [1..1000000],rend_cnt in [0..1000000],drop_frames in [0..1000000] inv_if:(rend_cnt>frames)|(drop_frames>rend_cnt) calc:{rem_frames=(frames-rend_cnt),done_bps=div_he((10000*rend_cnt),frames),render_clean=((0==(frames-rend_cnt)) and (0==drop_frames))}\nonet-6887-script-plan-create-animated-narrative (Script, plan, and create animated narrative sequences under tight deadlines): needs shots inked_shots days_left. err=bad_input|bad_shape. out={rem_shots,done_bps,centi_shots_day,on_pace=boolean} dom:shots in [1..10000],inked_shots in [0..10000],days_left in [1..365] inv_if:(inked_shots>shots) calc:{rem_shots=(shots-inked_shots),done_bps=div_he((10000*inked_shots),shots),centi_shots_day=div_he((100*(shots-inked_shots)),days_left),on_pace=(500>=div_he((100*(shots-inked_shots)),days_left))}\nonet-7724-report-equipment-problems-required-repairs (Report equipment problems and ensure that required repairs are made): needs faults repaired open_crit. err=bad_input|bad_shape. out={open_faults,repair_bps,studio_clear=boolean} dom:faults in [1..5000],repaired in [0..5000],open_crit in [0..5000] inv_if:(repaired>faults)|(open_crit>(faults-repaired)) calc:{open_faults=(faults-repaired),repair_bps=div_he((10000*repaired),faults),studio_clear=((0==(faults-repaired)) and (0==open_crit))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-13029-read-scripts-consult-production-staff",
+          "onet-18653-monitor-log-transmitter-readings",
+          "onet-20887-identify-stations-introduce-close-shows",
+          "onet-21183-proofread-transcripts-correct-spelling-words",
+          "onet-22528-compile-scripts-program-notes-material",
+          "onet-22623-write-commentaries-columns-scripts-computers",
+          "onet-22634-report-news-stories-publication-broadcast",
+          "onet-22672-write-customers-terms-level-script",
+          "onet-3896-monitor-broadcasts-programs-conform-station",
+          "onet-3924-prepare-deliver-news-sports-weather",
+          "onet-4005-develop-manuals-texts-workbooks-use",
+          "onet-4007-maintain-programming-logs-required-station",
+          "onet-4021-schedule-programming-read-television-programming",
+          "onet-4026-design-modify-equipment-employer-specifications",
+          "onet-4027-prepare-reports-outlining-past-future",
+          "onet-4056-verify-key-numbers-time-codes",
+          "onet-4057-organize-string-together-raw-footage",
+          "onet-4059-program-computerized-graphic-effects",
+          "onet-6887-script-plan-create-animated-narrative",
+          "onet-7724-report-equipment-problems-required-repairs"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-13029-read-scripts-consult-production-staff\",\"fields\":{}}",
+    "{\"workflow\":\"onet-7724-report-equipment-problems-required-repairs\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Read scripts and consult directors and other production staff to develop design concepts and plan productions\nReference parameters:\n- scenes: 12\n- consulted: 11\n- revisions: 1"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Write commentaries, columns, or scripts, using computers\nReference parameters:\n- draft_words: 950\n- goal_words: 1000\n- edits_done: 3"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13029-read-scripts-consult-production-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unplanned_scenes": {
+            "type": "integer"
+          },
+          "plan_bps": {
+            "type": "integer"
+          },
+          "plan_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unplanned_scenes",
+          "plan_bps",
+          "plan_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13029-read-scripts-consult-production-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13029-read-scripts-consult-production-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18653-monitor-log-transmitter-readings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "power_delta_w": {
+            "type": "integer"
+          },
+          "load_bps": {
+            "type": "integer"
+          },
+          "in_spec": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "power_delta_w",
+          "load_bps",
+          "in_spec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18653-monitor-log-transmitter-readings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18653-monitor-log-transmitter-readings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20887-identify-stations-introduce-close-shows"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "short_ids": {
+            "type": "integer"
+          },
+          "cue_bps": {
+            "type": "integer"
+          },
+          "fcc_id_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "short_ids",
+          "cue_bps",
+          "fcc_id_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20887-identify-stations-introduce-close-shows"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20887-identify-stations-introduce-close-shows"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21183-proofread-transcripts-correct-spelling-words"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_typos": {
+            "type": "integer"
+          },
+          "typo_bps": {
+            "type": "integer"
+          },
+          "clean_copy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_typos",
+          "typo_bps",
+          "clean_copy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21183-proofread-transcripts-correct-spelling-words"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21183-proofread-transcripts-correct-spelling-words"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22528-compile-scripts-program-notes-material"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_scripts": {
+            "type": "integer"
+          },
+          "miss_notes": {
+            "type": "integer"
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "book_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_scripts",
+          "miss_notes",
+          "ready_bps",
+          "book_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22528-compile-scripts-program-notes-material"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22528-compile-scripts-program-notes-material"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22623-write-commentaries-columns-scripts-computers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "word_delta": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "on_length": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "word_delta",
+          "fill_bps",
+          "on_length"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22623-write-commentaries-columns-scripts-computers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22623-write-commentaries-columns-scripts-computers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22634-report-news-stories-publication-broadcast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsourced_facts": {
+            "type": "integer"
+          },
+          "source_bps": {
+            "type": "integer"
+          },
+          "air_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsourced_facts",
+          "source_bps",
+          "air_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22634-report-news-stories-publication-broadcast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22634-report-news-stories-publication-broadcast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22672-write-customers-terms-level-script"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clear_sentences": {
+            "type": "integer"
+          },
+          "clarity_bps": {
+            "type": "integer"
+          },
+          "plain_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clear_sentences",
+          "clarity_bps",
+          "plain_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22672-write-customers-terms-level-script"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22672-write-customers-terms-level-script"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3896-monitor-broadcasts-programs-conform-station"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "non_compliant": {
+            "type": "integer"
+          },
+          "compliant_bps": {
+            "type": "integer"
+          },
+          "policy_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "non_compliant",
+          "compliant_bps",
+          "policy_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3896-monitor-broadcasts-programs-conform-station"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3896-monitor-broadcasts-programs-conform-station"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3924-prepare-deliver-news-sports-weather"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_sec": {
+            "type": "integer"
+          },
+          "margin_sec": {
+            "type": "integer"
+          },
+          "news_bps": {
+            "type": "integer"
+          },
+          "on_clock": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_sec",
+          "margin_sec",
+          "news_bps",
+          "on_clock"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3924-prepare-deliver-news-sports-weather"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3924-prepare-deliver-news-sports-weather"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4005-develop-manuals-texts-workbooks-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_draft": {
+            "type": "integer"
+          },
+          "pending_review": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "pub_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_draft",
+          "pending_review",
+          "done_bps",
+          "pub_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4005-develop-manuals-texts-workbooks-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4005-develop-manuals-texts-workbooks-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4007-maintain-programming-logs-required-station"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlogged_blocks": {
+            "type": "integer"
+          },
+          "log_bps": {
+            "type": "integer"
+          },
+          "fcc_log_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlogged_blocks",
+          "log_bps",
+          "fcc_log_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4007-maintain-programming-logs-required-station"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4007-maintain-programming-logs-required-station"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4021-schedule-programming-read-television-programming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_slots": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "grid_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_slots",
+          "fill_bps",
+          "grid_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4021-schedule-programming-read-television-programming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4021-schedule-programming-read-television-programming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4026-design-modify-equipment-employer-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed_specs": {
+            "type": "integer"
+          },
+          "spec_bps": {
+            "type": "integer"
+          },
+          "signoff_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed_specs",
+          "spec_bps",
+          "signoff_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4026-design-modify-equipment-employer-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4026-design-modify-equipment-employer-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4027-prepare-reports-outlining-past-future"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_shows": {
+            "type": "integer"
+          },
+          "unreviewed": {
+            "type": "integer"
+          },
+          "review_bps": {
+            "type": "integer"
+          },
+          "report_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_shows",
+          "unreviewed",
+          "review_bps",
+          "report_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4027-prepare-reports-outlining-past-future"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4027-prepare-reports-outlining-past-future"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4056-verify-key-numbers-time-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tc_mismatches": {
+            "type": "integer"
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "tc_locked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tc_mismatches",
+          "match_bps",
+          "tc_locked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4056-verify-key-numbers-time-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4056-verify-key-numbers-time-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4057-organize-string-together-raw-footage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dropped_clips": {
+            "type": "integer"
+          },
+          "select_bps": {
+            "type": "integer"
+          },
+          "avg_clip_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dropped_clips",
+          "select_bps",
+          "avg_clip_sec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4057-organize-string-together-raw-footage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4057-organize-string-together-raw-footage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4059-program-computerized-graphic-effects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_frames": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "render_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_frames",
+          "done_bps",
+          "render_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4059-program-computerized-graphic-effects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4059-program-computerized-graphic-effects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-6887-script-plan-create-animated-narrative"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_shots": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "centi_shots_day": {
+            "type": "integer"
+          },
+          "on_pace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_shots",
+          "done_bps",
+          "centi_shots_day",
+          "on_pace"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-6887-script-plan-create-animated-narrative"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-6887-script-plan-create-animated-narrative"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7724-report-equipment-problems-required-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_faults": {
+            "type": "integer"
+          },
+          "repair_bps": {
+            "type": "integer"
+          },
+          "studio_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_faults",
+          "repair_bps",
+          "studio_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7724-report-equipment-problems-required-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7724-report-equipment-problems-required-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

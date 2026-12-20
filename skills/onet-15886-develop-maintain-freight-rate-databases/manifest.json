@@ -1,0 +1,1983 @@
+{
+  "id": "onet-15886-develop-maintain-freight-rate-databases",
+  "name": "onet-15886-develop-maintain-freight-rate-databases",
+  "title": "Supply Chain Logistics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-15886-develop-maintain-freight-rate-databases",
+    "onet-15895-prepare-reports-logistics-performance-measures",
+    "onet-15897-monitor-inventory-transactions-warehouse-faciliti",
+    "onet-15898-maintain-databases-logistics",
+    "onet-15899-maintain-logistics-records-accordance-corporate",
+    "onet-15902-compute-reporting-metrics-time-delivery",
+    "onet-15903-interpret-data-logistics-elements-availability",
+    "onet-15974-identify-procure-resources-implement-sustainabili",
+    "onet-16175-identify-evaluate-procure-hardware-software",
+    "onet-17681-efficient-cost-effective-methods-moving",
+    "onet-17686-calculate-weight-volume-cost-goods",
+    "onet-17687-prepare-shipping-documentation-bills-lading",
+    "onet-17692-monitor-record-locations-goods-transit",
+    "onet-17701-complete-customs-paperwork",
+    "onet-17891-coordinate-recycling-collection-schedules-optimiz",
+    "onet-17893-create-manage-recycling-operations-budgets",
+    "onet-17894-design-community-solid-hazardous-waste",
+    "onet-17903-prepare-grant-applications-fund-recycling",
+    "onet-17904-schedule-movement-recycling-out-storage",
+    "onet-17907-maintain-logs-recycling-received-shipped"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "supply-chain-logistics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-15886-develop-maintain-freight-rate-databases (Develop or maintain freight rate databases for use by supply chain departments): needs lanes active_r stale_r max_age_d. err=bad_input|bad_shape. out={fresh_rates,fresh_bps,db_current=boolean} dom:lanes in [1..50000],active_r in [0..50000],stale_r in [0..50000],max_age_d in [0..3650] inv_if:(active_r>lanes)|(stale_r>active_r) calc:{fresh_rates=(active_r-stale_r),fresh_bps=div_he((10000*(active_r-stale_r)),lanes),db_current=(((active_r-stale_r)==lanes) and (90>=max_age_d))}\nonet-15895-prepare-reports-logistics-performance-measures (Prepare reports on logistics performance measures): needs kpis met_kpi otd_bps min_otd. err=bad_input|bad_shape. out={kpi_bps,otd_gap,kpi_green=boolean} dom:kpis in [1..5000],met_kpi in [0..5000],otd_bps in [0..10000],min_otd in [1..10000] inv_if:(met_kpi>kpis) calc:{kpi_bps=div_he((10000*met_kpi),kpis),otd_gap=max(0,(min_otd-otd_bps)),kpi_green=((met_kpi==kpis) and (0==max(0,(min_otd-otd_bps))))}\nonet-15897-monitor-inventory-transactions-warehouse-faciliti (Monitor inventory transactions at warehouse facilities to assess receiving, storage, shipping): needs rcpts ships_n adj_cnt err_cnt. err=bad_input|bad_shape. out={total_txns,err_bps,wh_clean=boolean} dom:rcpts in [0..500000],ships_n in [0..500000],adj_cnt in [0..100000],err_cnt in [0..100000] inv_if:(err_cnt>((rcpts+ships_n)+adj_cnt))|(0==((rcpts+ships_n)+adj_cnt)) calc:{total_txns=((rcpts+ships_n)+adj_cnt),err_bps=div_he((10000*err_cnt),((rcpts+ships_n)+adj_cnt)),wh_clean=(0==err_cnt)}\nonet-15898-maintain-databases-logistics (Maintain databases of logistics information): needs tables synced_t dup_rows lag_min. err=bad_input|bad_shape. out={sync_bps,unsynced,db_healthy=boolean} dom:tables in [1..5000],synced_t in [0..5000],dup_rows in [0..100000],lag_min in [0..10080] inv_if:(synced_t>tables) calc:{sync_bps=div_he((10000*synced_t),tables),unsynced=(tables-synced_t),db_healthy=((synced_t==tables) and (0==dup_rows) and (15>=lag_min))}\nonet-15899-maintain-logistics-records-accordance-corporate (Maintain logistics records in accordance with corporate policies): needs recs pol_ok ret_ok miss_sig. err=bad_input|bad_shape. out={pol_bps,ret_bps,policy_pass=boolean} dom:recs in [1..100000],pol_ok in [0..100000],ret_ok in [0..100000],miss_sig in [0..100000] inv_if:(pol_ok>recs)|(ret_ok>recs)|(miss_sig>recs) calc:{pol_bps=div_he((10000*pol_ok),recs),ret_bps=div_he((10000*ret_ok),recs),policy_pass=((pol_ok==recs) and (ret_ok==recs) and (0==miss_sig))}\nonet-15902-compute-reporting-metrics-time-delivery (Compute reporting metrics, such as on-time delivery rates, order fulfillment rates, or inventory turns): needs orders on_time full_ord turns_x10. err=bad_input|bad_shape. out={otd_bps,fill_bps,otif_ok=boolean} dom:orders in [1..500000],on_time in [0..500000],full_ord in [0..500000],turns_x10 in [1..5000] inv_if:(on_time>orders)|(full_ord>orders) calc:{otd_bps=div_he((10000*on_time),orders),fill_bps=div_he((10000*full_ord),orders),otif_ok=((9500<=div_he((10000*on_time),orders)) and (9500<=div_he((10000*full_ord),orders)) and (60<=turns_x10))}\nonet-15903-interpret-data-logistics-elements-availability (Interpret data on logistics elements): needs lanes avail_l cap_pct min_pct. err=bad_input|bad_shape. out={avail_bps,cap_gap,net_ready=boolean} dom:lanes in [1..5000],avail_l in [0..5000],cap_pct in [0..100],min_pct in [1..100] inv_if:(avail_l>lanes) calc:{avail_bps=div_he((10000*avail_l),lanes),cap_gap=max(0,(min_pct-cap_pct)),net_ready=((avail_l==lanes) and (0==max(0,(min_pct-cap_pct))))}\nonet-15974-identify-procure-resources-implement-sustainabili (Identify or procure needed resources to implement sustainability programs or projects): needs items proc_ok bud_k cap_k. err=bad_input|bad_shape. out={proc_bps,over_k,proj_go=boolean} dom:items in [1..10000],proc_ok in [0..10000],bud_k in [1..10**7],cap_k in [1..10**7] inv_if:(proc_ok>items) calc:{proc_bps=div_he((10000*proc_ok),items),over_k=max(0,(bud_k-cap_k)),proj_go=((proc_ok==items) and (0==max(0,(bud_k-cap_k))))}\nonet-16175-identify-evaluate-procure-hardware-software (Identify, evaluate, or procure hardware or software for implementing online marketing campaigns): needs bids eval_ok score_p min_pts. err=bad_input|bad_shape. out={eval_bps,pt_margin,award_ok=boolean} dom:bids in [1..500],eval_ok in [0..500],score_p in [0..1000],min_pts in [1..1000] inv_if:(eval_ok>bids) calc:{eval_bps=div_he((10000*eval_ok),bids),pt_margin=(score_p-min_pts),award_ok=((eval_ok==bids) and (0<=(score_p-min_pts)))}\nonet-17681-efficient-cost-effective-methods-moving (Determine efficient and cost-effective methods of moving goods from one location to another): needs wt_kg dist_km rate_km bud_cts. err=bad_input|bad_shape. out={move_cts,cts_per_kg,in_budget=boolean} dom:wt_kg in [1..100000],dist_km in [1..20000],rate_km in [1..10000],bud_cts in [1..10**10] calc:{move_cts=(dist_km*rate_km),cts_per_kg=div_he((dist_km*rate_km),wt_kg),in_budget=((dist_km*rate_km)<=bud_cts)}\nonet-17686-calculate-weight-volume-cost-goods (Calculate weight, volume, or cost of goods to be moved): needs boxes wt_kg vol_l rate_kg. err=bad_input|bad_shape. out={chg_kg,total_vol_l,cost_cts} dom:boxes in [1..50000],wt_kg in [1..5000],vol_l in [1..5000],rate_kg in [1..100000] calc:{chg_kg=max((boxes*wt_kg),div_he((boxes*vol_l) by 5)),total_vol_l=(boxes*vol_l),cost_cts=(max((boxes*wt_kg),div_he((boxes*vol_l) by 5))*rate_kg)}\nonet-17687-prepare-shipping-documentation-bills-lading (Prepare shipping documentation, such as bills of lading, packing lists, dock receipts, or certificates of origin): needs loads bol_ok pack_ok orig_ok. err=bad_input|bad_shape. out={doc_bps,doc_gaps,ready_ship=boolean} dom:loads in [1..50000],bol_ok in [0..50000],pack_ok in [0..50000],orig_ok in [0..50000] inv_if:(bol_ok>loads)|(pack_ok>loads)|(orig_ok>loads) calc:{doc_bps=div_he((10000*((bol_ok+pack_ok)+orig_ok)),(3*loads)),doc_gaps=((((3*loads)-bol_ok)-pack_ok)-orig_ok),ready_ship=(0==((((3*loads)-bol_ok)-pack_ok)-orig_ok))}\nonet-17692-monitor-record-locations-goods-transit (Monitor or record locations of goods in transit): needs loads gps_ok delayed max_gap_m. err=bad_input|bad_shape. out={gps_bps,blind_loads,track_ok=boolean} dom:loads in [1..50000],gps_ok in [0..50000],delayed in [0..50000],max_gap_m in [0..1440] inv_if:(gps_ok>loads)|(delayed>loads) calc:{gps_bps=div_he((10000*gps_ok),loads),blind_loads=(loads-gps_ok),track_ok=((gps_ok==loads) and (0==delayed) and (30>=max_gap_m))}\nonet-17701-complete-customs-paperwork (Complete customs paperwork): needs entries hs_ok val_ok hold_cnt. err=bad_input|bad_shape. out={hs_bps,val_bps,cleared=boolean} dom:entries in [1..50000],hs_ok in [0..50000],val_ok in [0..50000],hold_cnt in [0..50000] inv_if:(hs_ok>entries)|(val_ok>entries)|(hold_cnt>entries) calc:{hs_bps=div_he((10000*hs_ok),entries),val_bps=div_he((10000*val_ok),entries),cleared=((hs_ok==entries) and (val_ok==entries) and (0==hold_cnt))}\nonet-17891-coordinate-recycling-collection-schedules-optimiz (Coordinate recycling collection schedules to optimize service and efficiency): needs routes done_r tons_col miss_stp. err=bad_input|bad_shape. out={done_bps,tons_rt_x100,sched_ok=boolean} dom:routes in [1..5000],done_r in [0..5000],tons_col in [0..100000],miss_stp in [0..50000] inv_if:(done_r>routes) calc:{done_bps=div_he((10000*done_r),routes),tons_rt_x100=(div_he((100*tons_col),done_r) if (0<done_r) else 0),sched_ok=((done_r==routes) and (0==miss_stp))}\nonet-17893-create-manage-recycling-operations-budgets (Create or manage recycling operations budgets): needs rev_k ops_k cap_k grant_k. err=bad_input|bad_shape. out={total_spend_k,net_bal_k,funded=boolean} dom:rev_k in [0..10**7],ops_k in [1..10**7],cap_k in [0..10**7],grant_k in [0..10**7] calc:{total_spend_k=(ops_k+cap_k),net_bal_k=((rev_k+grant_k)-(ops_k+cap_k)),funded=(0<=((rev_k+grant_k)-(ops_k+cap_k)))}\nonet-17894-design-community-solid-hazardous-waste (Design community solid and hazardous waste management programs): needs zones cov_z haz_ok div_bps. err=bad_input|bad_shape. out={cov_bps,haz_bps,prog_ok=boolean} dom:zones in [1..1000],cov_z in [0..1000],haz_ok in [0..1000],div_bps in [0..10000] inv_if:(cov_z>zones)|(haz_ok>zones) calc:{cov_bps=div_he((10000*cov_z),zones),haz_bps=div_he((10000*haz_ok),zones),prog_ok=((cov_z==zones) and (haz_ok==zones) and (4000<=div_bps))}\nonet-17903-prepare-grant-applications-fund-recycling (Prepare grant applications to fund recycling programs or program enhancements): needs req_k match_k min_bps docs_ok. err=bad_input|bad_shape. out={proj_tot_k,match_bps,eligible=boolean} dom:req_k in [1..10**7],match_k in [0..10**7],min_bps in [0..10000],docs_ok in [0..50] calc:{proj_tot_k=(req_k+match_k),match_bps=div_he((10000*match_k),(req_k+match_k)),eligible=((div_he((10000*match_k),(req_k+match_k))>=min_bps) and (5<=docs_ok))}\nonet-17904-schedule-movement-recycling-out-storage (Schedule movement of recycling materials into and out of storage areas): needs in_tons out_tons cur_tons cap_tons. err=bad_input|bad_shape. out={end_tons,util_bps,in_cap=boolean} dom:in_tons in [0..100000],out_tons in [0..100000],cur_tons in [0..200000],cap_tons in [1..200000] inv_if:(out_tons>(cur_tons+in_tons)) calc:{end_tons=((cur_tons+in_tons)-out_tons),util_bps=div_he((10000*((cur_tons+in_tons)-out_tons)),cap_tons),in_cap=(((cur_tons+in_tons)-out_tons)<=cap_tons)}\nonet-17907-maintain-logs-recycling-received-shipped (Maintain logs of recycling materials received or shipped to processing companies): needs recv_kg ship_kg proc_kg tol_kg. err=bad_input|bad_shape. out={bal_diff_kg,ship_bps,log_tied=boolean} dom:recv_kg in [1..10**7],ship_kg in [0..10**7],proc_kg in [0..10**7],tol_kg in [0..100000] calc:{bal_diff_kg=abs(((recv_kg-ship_kg)-proc_kg)),ship_bps=div_he((10000*ship_kg),recv_kg),log_tied=(abs(((recv_kg-ship_kg)-proc_kg))<=tol_kg)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-15886-develop-maintain-freight-rate-databases",
+          "onet-15895-prepare-reports-logistics-performance-measures",
+          "onet-15897-monitor-inventory-transactions-warehouse-faciliti",
+          "onet-15898-maintain-databases-logistics",
+          "onet-15899-maintain-logistics-records-accordance-corporate",
+          "onet-15902-compute-reporting-metrics-time-delivery",
+          "onet-15903-interpret-data-logistics-elements-availability",
+          "onet-15974-identify-procure-resources-implement-sustainabili",
+          "onet-16175-identify-evaluate-procure-hardware-software",
+          "onet-17681-efficient-cost-effective-methods-moving",
+          "onet-17686-calculate-weight-volume-cost-goods",
+          "onet-17687-prepare-shipping-documentation-bills-lading",
+          "onet-17692-monitor-record-locations-goods-transit",
+          "onet-17701-complete-customs-paperwork",
+          "onet-17891-coordinate-recycling-collection-schedules-optimiz",
+          "onet-17893-create-manage-recycling-operations-budgets",
+          "onet-17894-design-community-solid-hazardous-waste",
+          "onet-17903-prepare-grant-applications-fund-recycling",
+          "onet-17904-schedule-movement-recycling-out-storage",
+          "onet-17907-maintain-logs-recycling-received-shipped"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-15886-develop-maintain-freight-rate-databases\",\"fields\":{}}",
+    "{\"workflow\":\"onet-17907-maintain-logs-recycling-received-shipped\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Develop or maintain freight rate databases for use by supply chain departments\nReference parameters:\n- lanes: 60\n- active_r: 58\n- stale_r: 4\n- max_age_d: 75"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Determine efficient and cost-effective methods of moving goods from one location to another\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15886-develop-maintain-freight-rate-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fresh_rates": {
+            "type": "integer"
+          },
+          "fresh_bps": {
+            "type": "integer"
+          },
+          "db_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fresh_rates",
+          "fresh_bps",
+          "db_current"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15886-develop-maintain-freight-rate-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15886-develop-maintain-freight-rate-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15895-prepare-reports-logistics-performance-measures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kpi_bps": {
+            "type": "integer"
+          },
+          "otd_gap": {
+            "type": "integer"
+          },
+          "kpi_green": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kpi_bps",
+          "otd_gap",
+          "kpi_green"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15895-prepare-reports-logistics-performance-measures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15895-prepare-reports-logistics-performance-measures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15897-monitor-inventory-transactions-warehouse-faciliti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_txns": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "wh_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_txns",
+          "err_bps",
+          "wh_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15897-monitor-inventory-transactions-warehouse-faciliti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15897-monitor-inventory-transactions-warehouse-faciliti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15898-maintain-databases-logistics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sync_bps": {
+            "type": "integer"
+          },
+          "unsynced": {
+            "type": "integer"
+          },
+          "db_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sync_bps",
+          "unsynced",
+          "db_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15898-maintain-databases-logistics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15898-maintain-databases-logistics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15899-maintain-logistics-records-accordance-corporate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pol_bps": {
+            "type": "integer"
+          },
+          "ret_bps": {
+            "type": "integer"
+          },
+          "policy_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pol_bps",
+          "ret_bps",
+          "policy_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15899-maintain-logistics-records-accordance-corporate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15899-maintain-logistics-records-accordance-corporate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15902-compute-reporting-metrics-time-delivery"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "otd_bps": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "otif_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "otd_bps",
+          "fill_bps",
+          "otif_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15902-compute-reporting-metrics-time-delivery"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15902-compute-reporting-metrics-time-delivery"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15903-interpret-data-logistics-elements-availability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avail_bps": {
+            "type": "integer"
+          },
+          "cap_gap": {
+            "type": "integer"
+          },
+          "net_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avail_bps",
+          "cap_gap",
+          "net_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15903-interpret-data-logistics-elements-availability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15903-interpret-data-logistics-elements-availability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15974-identify-procure-resources-implement-sustainabili"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proc_bps": {
+            "type": "integer"
+          },
+          "over_k": {
+            "type": "integer"
+          },
+          "proj_go": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proc_bps",
+          "over_k",
+          "proj_go"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15974-identify-procure-resources-implement-sustainabili"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15974-identify-procure-resources-implement-sustainabili"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16175-identify-evaluate-procure-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eval_bps": {
+            "type": "integer"
+          },
+          "pt_margin": {
+            "type": "integer"
+          },
+          "award_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eval_bps",
+          "pt_margin",
+          "award_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16175-identify-evaluate-procure-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16175-identify-evaluate-procure-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17681-efficient-cost-effective-methods-moving"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "move_cts": {
+            "type": "integer"
+          },
+          "cts_per_kg": {
+            "type": "integer"
+          },
+          "in_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "move_cts",
+          "cts_per_kg",
+          "in_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17681-efficient-cost-effective-methods-moving"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17681-efficient-cost-effective-methods-moving"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17686-calculate-weight-volume-cost-goods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chg_kg": {
+            "type": "integer"
+          },
+          "total_vol_l": {
+            "type": "integer"
+          },
+          "cost_cts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chg_kg",
+          "total_vol_l",
+          "cost_cts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17686-calculate-weight-volume-cost-goods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17686-calculate-weight-volume-cost-goods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17687-prepare-shipping-documentation-bills-lading"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_bps": {
+            "type": "integer"
+          },
+          "doc_gaps": {
+            "type": "integer"
+          },
+          "ready_ship": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_bps",
+          "doc_gaps",
+          "ready_ship"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17687-prepare-shipping-documentation-bills-lading"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17687-prepare-shipping-documentation-bills-lading"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17692-monitor-record-locations-goods-transit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gps_bps": {
+            "type": "integer"
+          },
+          "blind_loads": {
+            "type": "integer"
+          },
+          "track_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gps_bps",
+          "blind_loads",
+          "track_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17692-monitor-record-locations-goods-transit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17692-monitor-record-locations-goods-transit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17701-complete-customs-paperwork"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hs_bps": {
+            "type": "integer"
+          },
+          "val_bps": {
+            "type": "integer"
+          },
+          "cleared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hs_bps",
+          "val_bps",
+          "cleared"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17701-complete-customs-paperwork"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17701-complete-customs-paperwork"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17891-coordinate-recycling-collection-schedules-optimiz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "tons_rt_x100": {
+            "type": "integer"
+          },
+          "sched_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "done_bps",
+          "tons_rt_x100",
+          "sched_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17891-coordinate-recycling-collection-schedules-optimiz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17891-coordinate-recycling-collection-schedules-optimiz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17893-create-manage-recycling-operations-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_spend_k": {
+            "type": "integer"
+          },
+          "net_bal_k": {
+            "type": "integer"
+          },
+          "funded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_spend_k",
+          "net_bal_k",
+          "funded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17893-create-manage-recycling-operations-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17893-create-manage-recycling-operations-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17894-design-community-solid-hazardous-waste"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "haz_bps": {
+            "type": "integer"
+          },
+          "prog_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "haz_bps",
+          "prog_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17894-design-community-solid-hazardous-waste"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17894-design-community-solid-hazardous-waste"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17903-prepare-grant-applications-fund-recycling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proj_tot_k": {
+            "type": "integer"
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proj_tot_k",
+          "match_bps",
+          "eligible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17903-prepare-grant-applications-fund-recycling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17903-prepare-grant-applications-fund-recycling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17904-schedule-movement-recycling-out-storage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "end_tons": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "in_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "end_tons",
+          "util_bps",
+          "in_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17904-schedule-movement-recycling-out-storage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17904-schedule-movement-recycling-out-storage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17907-maintain-logs-recycling-received-shipped"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bal_diff_kg": {
+            "type": "integer"
+          },
+          "ship_bps": {
+            "type": "integer"
+          },
+          "log_tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bal_diff_kg",
+          "ship_bps",
+          "log_tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17907-maintain-logs-recycling-received-shipped"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17907-maintain-logs-recycling-received-shipped"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

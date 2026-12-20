@@ -1,0 +1,2012 @@
+{
+  "id": "onet-11271-compile-data-records-prepare-periodic",
+  "name": "onet-11271-compile-data-records-prepare-periodic",
+  "title": "Email Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "email-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-11271-compile-data-records-prepare-periodic",
+    "onet-11273-read-incoming-correspondence-ascertain-nature",
+    "onet-11275-review-correspondence-format-typographical-accura",
+    "onet-11276-maintain-files-control-records-show",
+    "onet-11278-complete-form-letters-response-requests",
+    "onet-11279-route-correspondence-departments-reply",
+    "onet-11283-compute-costs-records-furnished-requesters",
+    "onet-11290-compile-data-pertinent-manufacture-special",
+    "onet-2479-sort-file-correspondence-perform-miscellaneous",
+    "onet-2548-prepare-invitation-bid-forms-mail",
+    "onet-2558-process-transactions-term-deposits-retirement",
+    "onet-2776-prepare-responses-correspondence-containing-routin",
+    "onet-750-transmit-documents-customers-computer-mail",
+    "onet-758-process-prepare-memos-correspondence-travel",
+    "onet-776-compile-record-medical-charts-reports",
+    "onet-781-maintain-medical-records-technical-library",
+    "onet-783-transmit-correspondence-medical-records-mail",
+    "onet-789-prepare-correspondence-assist-physicians-medical",
+    "onet-9716-research-compile-prepare-reports-manuals",
+    "ops-email-attachment-type-risk"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "email-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-11271-compile-data-records-prepare-periodic (Compile data from records to prepare periodic reports): needs records compiled errors_n. err=bad_input|bad_shape. out={pending_records,compiled_bps,report_ready=boolean} dom:records in [1..100000],compiled in [0..100000],errors_n in [0..100000] inv_if:(compiled>records)|(errors_n>records) calc:{pending_records=(records-compiled),compiled_bps=div_he((10000*compiled),records),report_ready=((0==(records-compiled)) and (0==errors_n))}\nonet-11273-read-incoming-correspondence-ascertain-nature (Read incoming correspondence to ascertain nature of writers' concerns and): needs letters triaged urgent_n. err=bad_input|bad_shape. out={untriaged_letters,triaged_bps,inbox_triaged=boolean} dom:letters in [1..50000],triaged in [0..50000],urgent_n in [0..50000] inv_if:(triaged>letters)|(urgent_n>letters) calc:{untriaged_letters=(letters-triaged),triaged_bps=div_he((10000*triaged),letters),inbox_triaged=(0==(letters-triaged))}\nonet-11275-review-correspondence-format-typographical-accura (Review correspondence for format and typographical accuracy): needs drafts clean_d typo_hits. err=bad_input|bad_shape. out={rework_drafts,clean_bps,proof_pass=boolean} dom:drafts in [1..50000],clean_d in [0..50000],typo_hits in [0..100000] inv_if:(clean_d>drafts) calc:{rework_drafts=(drafts-clean_d),clean_bps=div_he((10000*clean_d),drafts),proof_pass=((0==(drafts-clean_d)) and (0==typo_hits))}\nonet-11276-maintain-files-control-records-show (Maintain files and control records to show correspondence activities): needs entries logged unclosed. err=bad_input|bad_shape. out={unlogged_entries,closed_entries,logged_bps,control_clean=boolean} dom:entries in [1..100000],logged in [0..100000],unclosed in [0..100000] inv_if:(logged>entries)|(unclosed>logged) calc:{unlogged_entries=(entries-logged),closed_entries=(logged-unclosed),logged_bps=div_he((10000*logged),entries),control_clean=((0==(entries-logged)) and (0==unclosed))}\nonet-11278-complete-form-letters-response-requests (Complete form letters in response to requests or problems identified by correspondence): needs requests sent_ltr sla_miss. err=bad_input|bad_shape. out={unsent_letters,sent_bps,queue_clear=boolean} dom:requests in [1..50000],sent_ltr in [0..50000],sla_miss in [0..50000] inv_if:(sent_ltr>requests)|(sla_miss>requests) calc:{unsent_letters=(requests-sent_ltr),sent_bps=div_he((10000*sent_ltr),requests),queue_clear=((0==(requests-sent_ltr)) and (0==sla_miss))}\nonet-11279-route-correspondence-departments-reply (Route correspondence to other departments for reply): needs items routed misrouted. err=bad_input|bad_shape. out={unrouted_items,accuracy_bps,routing_clean=boolean} dom:items in [1..50000],routed in [0..50000],misrouted in [0..50000] inv_if:(routed>items)|(misrouted>routed) calc:{unrouted_items=(items-routed),accuracy_bps=div_he((10000*(routed-misrouted)),items),routing_clean=((0==(items-routed)) and (0==misrouted))}\nonet-11283-compute-costs-records-furnished-requesters (Compute costs of records furnished to requesters, and write letters to obtain payment): needs pages cts_page post_cts. err=bad_input|bad_shape. out={copy_cents,total_due_cents,waive_eligible=boolean} dom:pages in [1..100000],cts_page in [1..500],post_cts in [0..50000] calc:{copy_cents=(pages*cts_page),total_due_cents=((pages*cts_page)+post_cts),waive_eligible=(500>((pages*cts_page)+post_cts))}\nonet-11290-compile-data-pertinent-manufacture-special (Compile data pertinent to manufacture of special products for customers): needs specs verified tol_gaps. err=bad_input|bad_shape. out={unverified_specs,verified_bps,shop_ready=boolean} dom:specs in [1..10000],verified in [0..10000],tol_gaps in [0..10000] inv_if:(verified>specs)|(tol_gaps>specs) calc:{unverified_specs=(specs-verified),verified_bps=div_he((10000*verified),specs),shop_ready=((0==(specs-verified)) and (0==tol_gaps))}\nonet-2479-sort-file-correspondence-perform-miscellaneous (Sort and file correspondence and perform miscellaneous clerical duties): needs docs filed_ok misfiled. err=bad_input|bad_shape. out={unfiled_docs,filed_bps,filing_clean=boolean} dom:docs in [1..100000],filed_ok in [0..100000],misfiled in [0..100000] inv_if:((filed_ok+misfiled)>docs) calc:{unfiled_docs=((docs-filed_ok)-misfiled),filed_bps=div_he((10000*filed_ok),docs),filing_clean=((0==((docs-filed_ok)-misfiled)) and (0==misfiled))}\nonet-2548-prepare-invitation-bid-forms-mail (Prepare invitation-of-bid forms, and mail forms to supplier firms or distribute forms for public posting): needs vendors mailed bounced. err=bad_input|bad_shape. out={delivered_bids,delivered_bps,quorum_met=boolean} dom:vendors in [1..10000],mailed in [0..10000],bounced in [0..10000] inv_if:(mailed>vendors)|(bounced>mailed) calc:{delivered_bids=(mailed-bounced),delivered_bps=div_he((10000*(mailed-bounced)),vendors),quorum_met=((3<=(mailed-bounced)) and (0==bounced))}\nonet-2558-process-transactions-term-deposits-retirement (Process transactions, such as term deposits, retirement savings plan contributions, automated teller transactions): needs tx_cnt settled held_aml. err=bad_input|bad_shape. out={pending_tx,settled_bps,batch_clear=boolean} dom:tx_cnt in [1..100000],settled in [0..100000],held_aml in [0..100000] inv_if:((settled+held_aml)>tx_cnt) calc:{pending_tx=((tx_cnt-settled)-held_aml),settled_bps=div_he((10000*settled),tx_cnt),batch_clear=((0==((tx_cnt-settled)-held_aml)) and (0==held_aml))}\nonet-2776-prepare-responses-correspondence-containing-routin (Prepare responses to correspondence containing routine inquiries): needs inquiries replied escalated. err=bad_input|bad_shape. out={open_inquiries,replied_bps,desk_clear=boolean} dom:inquiries in [1..50000],replied in [0..50000],escalated in [0..50000] inv_if:((replied+escalated)>inquiries) calc:{open_inquiries=((inquiries-replied)-escalated),replied_bps=div_he((10000*replied),inquiries),desk_clear=(0==((inquiries-replied)-escalated))}\nonet-750-transmit-documents-customers-computer-mail (Transmit information or documents to customers, using computer, mail, or facsimile machine): needs docs acked_ok failed_tx. err=bad_input|bad_shape. out={in_flight_docs,acked_bps,dispatch_ok=boolean} dom:docs in [1..50000],acked_ok in [0..50000],failed_tx in [0..50000] inv_if:((acked_ok+failed_tx)>docs) calc:{in_flight_docs=((docs-acked_ok)-failed_tx),acked_bps=div_he((10000*acked_ok),docs),dispatch_ok=((0==((docs-acked_ok)-failed_tx)) and (0==failed_tx))}\nonet-758-process-prepare-memos-correspondence-travel (Process and prepare memos, correspondence, travel vouchers, or other documents): needs vouchers approved rec_miss. err=bad_input|bad_shape. out={pending_vouchers,approved_bps,reimb_ready=boolean} dom:vouchers in [1..10000],approved in [0..10000],rec_miss in [0..10000] inv_if:((approved+rec_miss)>vouchers) calc:{pending_vouchers=((vouchers-approved)-rec_miss),approved_bps=div_he((10000*approved),vouchers),reimb_ready=((0==((vouchers-approved)-rec_miss)) and (0==rec_miss))}\nonet-776-compile-record-medical-charts-reports (Compile and record medical charts, reports, or correspondence, using typewriter or personal computer): needs charts signed_ok defic_cnt. err=bad_input|bad_shape. out={unsigned_charts,signed_bps,charts_complete=boolean} dom:charts in [1..50000],signed_ok in [0..50000],defic_cnt in [0..50000] inv_if:(signed_ok>charts) calc:{unsigned_charts=(charts-signed_ok),signed_bps=div_he((10000*signed_ok),charts),charts_complete=((0==(charts-signed_ok)) and (0==defic_cnt))}\nonet-781-maintain-medical-records-technical-library (Maintain medical records, technical library, or correspondence files): needs files indexed expired. err=bad_input|bad_shape. out={unindexed_files,indexed_bps,library_current=boolean} dom:files in [1..100000],indexed in [0..100000],expired in [0..100000] inv_if:(indexed>files)|(expired>files) calc:{unindexed_files=(files-indexed),indexed_bps=div_he((10000*indexed),files),library_current=((0==(files-indexed)) and (0==expired))}\nonet-783-transmit-correspondence-medical-records-mail (Transmit correspondence or medical records by mail, e-mail, or fax): needs packets encrypted consented. err=bad_input|bad_shape. out={unencrypted_pkts,unconsented_pkts,hipaa_safe_bps,release_compliant=boolean} dom:packets in [1..50000],encrypted in [0..50000],consented in [0..50000] inv_if:(encrypted>packets)|(consented>packets) calc:{unencrypted_pkts=(packets-encrypted),unconsented_pkts=(packets-consented),hipaa_safe_bps=div_he((10000*min(encrypted,consented)),packets),release_compliant=((0==(packets-encrypted)) and (0==(packets-consented)))}\nonet-789-prepare-correspondence-assist-physicians-medical (Prepare correspondence or assist physicians or medical scientists with preparation of reports, speeches, articles): needs drafts reviewed cite_ok. err=bad_input|bad_shape. out={unreviewed_drafts,citation_gaps,ready_bps,manuscript_ready=boolean} dom:drafts in [1..10000],reviewed in [0..10000],cite_ok in [0..10000] inv_if:(reviewed>drafts)|(cite_ok>drafts) calc:{unreviewed_drafts=(drafts-reviewed),citation_gaps=(drafts-cite_ok),ready_bps=div_he((10000*min(reviewed,cite_ok)),drafts),manuscript_ready=((0==(drafts-reviewed)) and (0==(drafts-cite_ok)))}\nonet-9716-research-compile-prepare-reports-manuals (Research, compile, and prepare reports, manuals, correspondence): needs sections complete qa_issues. err=bad_input|bad_shape. out={remaining_sections,complete_bps,manual_ready=boolean} dom:sections in [1..5000],complete in [0..5000],qa_issues in [0..50000] inv_if:(complete>sections) calc:{remaining_sections=(sections-complete),complete_bps=div_he((10000*complete),sections),manual_ready=((0==(sections-complete)) and (0==qa_issues))}\nops-email-attachment-type-risk (Inbound MIME attachment manifest to double-ext, macro & archive flags): needs mime_manifest. err=bad_input|bad_shape. out={file_count,double_ext_files=[string],macro_files=[string],archive_files=[string],quarantine_needed=boolean} dom:mime_manifest single-line printable ASCII [1..2000] '|'-separated 1..50 'filename@type/subtype' entries (no spaces, filename has >=1 dot and no slashes). rules: flag double_ext_files when >=2 dots with last ext in exe/scr/bat/cmd/js/vbs/ps1/hta/com/msi/lnk after doc ext (pdf/doc/docx/xls/xlsx/ppt/pptx/txt/jpg/png), macro_files for docm/xlsm/pptm/dotm/xltm or mime containing 'macroenabled', archive_files for zip/rar/7z/tar/gz/iso/img/cab or archive mime; sort each list; quarantine_needed=(any list non-empty).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-11271-compile-data-records-prepare-periodic",
+          "onet-11273-read-incoming-correspondence-ascertain-nature",
+          "onet-11275-review-correspondence-format-typographical-accura",
+          "onet-11276-maintain-files-control-records-show",
+          "onet-11278-complete-form-letters-response-requests",
+          "onet-11279-route-correspondence-departments-reply",
+          "onet-11283-compute-costs-records-furnished-requesters",
+          "onet-11290-compile-data-pertinent-manufacture-special",
+          "onet-2479-sort-file-correspondence-perform-miscellaneous",
+          "onet-2548-prepare-invitation-bid-forms-mail",
+          "onet-2558-process-transactions-term-deposits-retirement",
+          "onet-2776-prepare-responses-correspondence-containing-routin",
+          "onet-750-transmit-documents-customers-computer-mail",
+          "onet-758-process-prepare-memos-correspondence-travel",
+          "onet-776-compile-record-medical-charts-reports",
+          "onet-781-maintain-medical-records-technical-library",
+          "onet-783-transmit-correspondence-medical-records-mail",
+          "onet-789-prepare-correspondence-assist-physicians-medical",
+          "onet-9716-research-compile-prepare-reports-manuals",
+          "ops-email-attachment-type-risk"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-11271-compile-data-records-prepare-periodic\",\"fields\":{}}",
+    "{\"workflow\":\"ops-email-attachment-type-risk\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Compile data from records to prepare periodic reports\nReference parameters:\n- records: 40\n- compiled: 38\n- errors_n: 1"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Route correspondence to other departments for reply\nReference parameters:\n- items: 25\n- routed: 24\n- misrouted: 1"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11271-compile-data-records-prepare-periodic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_records": {
+            "type": "integer"
+          },
+          "compiled_bps": {
+            "type": "integer"
+          },
+          "report_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_records",
+          "compiled_bps",
+          "report_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11271-compile-data-records-prepare-periodic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11271-compile-data-records-prepare-periodic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11273-read-incoming-correspondence-ascertain-nature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untriaged_letters": {
+            "type": "integer"
+          },
+          "triaged_bps": {
+            "type": "integer"
+          },
+          "inbox_triaged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untriaged_letters",
+          "triaged_bps",
+          "inbox_triaged"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11273-read-incoming-correspondence-ascertain-nature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11273-read-incoming-correspondence-ascertain-nature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11275-review-correspondence-format-typographical-accura"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rework_drafts": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "proof_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rework_drafts",
+          "clean_bps",
+          "proof_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11275-review-correspondence-format-typographical-accura"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11275-review-correspondence-format-typographical-accura"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11276-maintain-files-control-records-show"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlogged_entries": {
+            "type": "integer"
+          },
+          "closed_entries": {
+            "type": "integer"
+          },
+          "logged_bps": {
+            "type": "integer"
+          },
+          "control_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlogged_entries",
+          "closed_entries",
+          "logged_bps",
+          "control_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11276-maintain-files-control-records-show"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11276-maintain-files-control-records-show"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11278-complete-form-letters-response-requests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsent_letters": {
+            "type": "integer"
+          },
+          "sent_bps": {
+            "type": "integer"
+          },
+          "queue_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsent_letters",
+          "sent_bps",
+          "queue_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11278-complete-form-letters-response-requests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11278-complete-form-letters-response-requests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11279-route-correspondence-departments-reply"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unrouted_items": {
+            "type": "integer"
+          },
+          "accuracy_bps": {
+            "type": "integer"
+          },
+          "routing_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unrouted_items",
+          "accuracy_bps",
+          "routing_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11279-route-correspondence-departments-reply"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11279-route-correspondence-departments-reply"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11283-compute-costs-records-furnished-requesters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "copy_cents": {
+            "type": "integer"
+          },
+          "total_due_cents": {
+            "type": "integer"
+          },
+          "waive_eligible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "copy_cents",
+          "total_due_cents",
+          "waive_eligible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11283-compute-costs-records-furnished-requesters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11283-compute-costs-records-furnished-requesters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11290-compile-data-pertinent-manufacture-special"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unverified_specs": {
+            "type": "integer"
+          },
+          "verified_bps": {
+            "type": "integer"
+          },
+          "shop_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unverified_specs",
+          "verified_bps",
+          "shop_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11290-compile-data-pertinent-manufacture-special"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11290-compile-data-pertinent-manufacture-special"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2479-sort-file-correspondence-perform-miscellaneous"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unfiled_docs": {
+            "type": "integer"
+          },
+          "filed_bps": {
+            "type": "integer"
+          },
+          "filing_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unfiled_docs",
+          "filed_bps",
+          "filing_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2479-sort-file-correspondence-perform-miscellaneous"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2479-sort-file-correspondence-perform-miscellaneous"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2548-prepare-invitation-bid-forms-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delivered_bids": {
+            "type": "integer"
+          },
+          "delivered_bps": {
+            "type": "integer"
+          },
+          "quorum_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delivered_bids",
+          "delivered_bps",
+          "quorum_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2548-prepare-invitation-bid-forms-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2548-prepare-invitation-bid-forms-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2558-process-transactions-term-deposits-retirement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_tx": {
+            "type": "integer"
+          },
+          "settled_bps": {
+            "type": "integer"
+          },
+          "batch_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_tx",
+          "settled_bps",
+          "batch_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2558-process-transactions-term-deposits-retirement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2558-process-transactions-term-deposits-retirement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2776-prepare-responses-correspondence-containing-routin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_inquiries": {
+            "type": "integer"
+          },
+          "replied_bps": {
+            "type": "integer"
+          },
+          "desk_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_inquiries",
+          "replied_bps",
+          "desk_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2776-prepare-responses-correspondence-containing-routin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2776-prepare-responses-correspondence-containing-routin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-750-transmit-documents-customers-computer-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "in_flight_docs": {
+            "type": "integer"
+          },
+          "acked_bps": {
+            "type": "integer"
+          },
+          "dispatch_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "in_flight_docs",
+          "acked_bps",
+          "dispatch_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-750-transmit-documents-customers-computer-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-750-transmit-documents-customers-computer-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-758-process-prepare-memos-correspondence-travel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_vouchers": {
+            "type": "integer"
+          },
+          "approved_bps": {
+            "type": "integer"
+          },
+          "reimb_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_vouchers",
+          "approved_bps",
+          "reimb_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-758-process-prepare-memos-correspondence-travel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-758-process-prepare-memos-correspondence-travel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-776-compile-record-medical-charts-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsigned_charts": {
+            "type": "integer"
+          },
+          "signed_bps": {
+            "type": "integer"
+          },
+          "charts_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsigned_charts",
+          "signed_bps",
+          "charts_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-776-compile-record-medical-charts-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-776-compile-record-medical-charts-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-781-maintain-medical-records-technical-library"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unindexed_files": {
+            "type": "integer"
+          },
+          "indexed_bps": {
+            "type": "integer"
+          },
+          "library_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unindexed_files",
+          "indexed_bps",
+          "library_current"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-781-maintain-medical-records-technical-library"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-781-maintain-medical-records-technical-library"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-783-transmit-correspondence-medical-records-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unencrypted_pkts": {
+            "type": "integer"
+          },
+          "unconsented_pkts": {
+            "type": "integer"
+          },
+          "hipaa_safe_bps": {
+            "type": "integer"
+          },
+          "release_compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unencrypted_pkts",
+          "unconsented_pkts",
+          "hipaa_safe_bps",
+          "release_compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-783-transmit-correspondence-medical-records-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-783-transmit-correspondence-medical-records-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-789-prepare-correspondence-assist-physicians-medical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unreviewed_drafts": {
+            "type": "integer"
+          },
+          "citation_gaps": {
+            "type": "integer"
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "manuscript_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unreviewed_drafts",
+          "citation_gaps",
+          "ready_bps",
+          "manuscript_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-789-prepare-correspondence-assist-physicians-medical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-789-prepare-correspondence-assist-physicians-medical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9716-research-compile-prepare-reports-manuals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining_sections": {
+            "type": "integer"
+          },
+          "complete_bps": {
+            "type": "integer"
+          },
+          "manual_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining_sections",
+          "complete_bps",
+          "manual_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9716-research-compile-prepare-reports-manuals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9716-research-compile-prepare-reports-manuals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-attachment-type-risk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "double_ext_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "macro_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "archive_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "quarantine_needed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "file_count",
+          "double_ext_files",
+          "macro_files",
+          "archive_files",
+          "quarantine_needed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-attachment-type-risk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-attachment-type-risk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
