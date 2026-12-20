@@ -1,0 +1,2018 @@
+{
+  "id": "onet-951-identify-develop-evaluate-marketing-strategy",
+  "name": "onet-951-identify-develop-evaluate-marketing-strategy",
+  "title": "Finance Accounting Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "finance-accounting",
+  "version": "1.0.0",
+  "fulfills": [
+    "gpx-race-aid-cutoffs",
+    "onet-951-identify-develop-evaluate-marketing-strategy",
+    "onet-952-evaluate-financial-aspects-product-development",
+    "ops-fit-archery-round-score-qa",
+    "ops-fit-bike-fit-stack-reach",
+    "ops-fit-carbo-load-3day-plan",
+    "ops-fit-hike-naismith-time-est",
+    "ops-fit-intramural-field-slot",
+    "ops-fit-karvonen-hr-zones-calc",
+    "ops-fit-marathon-taper-volume",
+    "ops-fit-pickleball-ladder-pairs",
+    "ops-fit-rowing-2k-500m-split",
+    "ops-fit-sinclair-olympic-total",
+    "ops-fit-ski-din-binding-table",
+    "ops-fit-sweat-rate-sodium-loss",
+    "ops-fit-swim-css-pace-zones",
+    "std-vlan-8021q-range-expand",
+    "std-vtt-srt-subtitles-sync",
+    "std-w3c-clf-access-log-parse",
+    "std-web-manifest-w3c-lint"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "finance-accounting",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ngpx-race-aid-cutoffs (Ultra/marathon aid-station miles + cutoff times to required pace band): needs miles_x10 cutoff_min. err=bad_input|bad_shape. out={req_pace_sec,sub_15min_mi=boolean} dom:miles_x10 in [10..2000],cutoff_min in [10..10000] calc:{req_pace_sec=div_he((10*(60*cutoff_min)),miles_x10),sub_15min_mi=(900>=div_he((10*(60*cutoff_min)),miles_x10))}\nonet-951-identify-develop-evaluate-marketing-strategy (Identify, develop, or evaluate marketing strategy): needs spend_usd leads_n conv_n. err=bad_input|bad_shape. out={cpl_c,conv_bps} dom:spend_usd in [100..100000000],leads_n in [1..10000000],conv_n in [0..10000000] inv_if:(conv_n>leads_n) calc:{cpl_c=div_he((100*spend_usd),leads_n),conv_bps=div_he((10000*conv_n),leads_n)}\nonet-952-evaluate-financial-aspects-product-development (Evaluate the financial aspects of product development): needs dev_usd unit_margin est_units. err=bad_input|bad_shape. out={breakeven_units,proj_net_usd,profitable=boolean} dom:dev_usd in [100..100000000],unit_margin in [1..1000000],est_units in [1..10000000] calc:{breakeven_units=(((dev_usd+unit_margin) minus 1)//unit_margin),proj_net_usd=((unit_margin*est_units)-dev_usd),profitable=(0<((unit_margin*est_units)-dev_usd))}\nops-fit-archery-round-score-qa (Archery end-by-end arrow scores (X/10..M) to running total & X-count QA): needs end1_pts end2_pts x_cnt. err=bad_input|bad_shape. out={running_total,avg_arrow_x10} dom:end1_pts in [0..60],end2_pts in [0..60],x_cnt in [0..12] inv_if:((10*x_cnt)>(end1_pts+end2_pts)) calc:{running_total=(end1_pts+end2_pts),avg_arrow_x10=div_he((10*(end1_pts+end2_pts)) by 12)}\nops-fit-bike-fit-stack-reach (Bike frame stack/reach + stem/spacer specs to handlebar XY delta JSON): needs frame_stk frame_rch spacer_mm stem_mm. err=bad_input|bad_shape. out={bar_y_mm,bar_x_mm,spacer_safe=boolean} dom:frame_stk in [400..750],frame_rch in [300..500],spacer_mm in [0..60],stem_mm in [40..150] calc:{bar_y_mm=(frame_stk+spacer_mm),bar_x_mm=(frame_rch+stem_mm),spacer_safe=(40>=spacer_mm)}\nops-fit-carbo-load-3day-plan (Athlete mass kg + 10g/kg carb target to 3-day marathon carb-load grid): needs mass_kg g_per_kg meals_day. err=bad_input|bad_shape. out={daily_carb_g,three_day_g,per_meal_g} dom:mass_kg in [35..160],g_per_kg in [5..14],meals_day in [2..8] calc:{daily_carb_g=(mass_kg*g_per_kg),three_day_g=(3*(mass_kg*g_per_kg)),per_meal_g=div_he((mass_kg*g_per_kg),meals_day)}\nops-fit-hike-naismith-time-est (Trail distance mi, gain ft & sunrise/sunset times to turnaround clock): needs dist_km_x10 gain_m. err=bad_input|bad_shape. out={flat_min,climb_min,total_min} dom:dist_km_x10 in [10..1000],gain_m in [0..5000] calc:{flat_min=div_he((12*dist_km_x10) by 10),climb_min=div_he(gain_m by 10),total_min=(div_he((12*dist_km_x10) by 10)+div_he(gain_m by 10))}\nops-fit-intramural-field-slot (League teams, field light hours & blackouts to balanced turf schedule): needs teams_n fields_n slots_day. err=bad_input|bad_shape. out={games_per_round,daily_cap,fits_one_day=boolean} dom:teams_n in [2..64],fields_n in [1..20],slots_day in [1..16] calc:{games_per_round=floor(teams_n by 2),daily_cap=(fields_n*slots_day),fits_one_day=(floor(teams_n by 2)<=(fields_n*slots_day))}\nops-fit-karvonen-hr-zones-calc (Resting HR + max/LTHR BPM to 5-zone Karvonen %HRR contiguous BPM table): needs rest_hr max_hr pct_hrr. err=bad_input|bad_shape. out={hrr_bpm,target_bpm} dom:rest_hr in [35..100],max_hr in [120..220],pct_hrr in [50..100] inv_if:(rest_hr>=max_hr) calc:{hrr_bpm=(max_hr-rest_hr),target_bpm=(rest_hr+div_he(((max_hr-rest_hr)*pct_hrr) by 100))}\nops-fit-marathon-taper-volume (Peak mileage + 3-week taper % rules to daily race-countdown schedule): needs peak_mi wk1_pct wk2_pct wk3_pct. err=bad_input|bad_shape. out={wk1_mi,wk2_mi,wk3_mi,monotone_down=boolean} dom:peak_mi in [20..150],wk1_pct in [50..100],wk2_pct in [30..90],wk3_pct in [15..70] calc:{wk1_mi=div_he((peak_mi*wk1_pct) by 100),wk2_mi=div_he((peak_mi*wk2_pct) by 100),wk3_mi=div_he((peak_mi*wk3_pct) by 100),monotone_down=(wk1_pct>wk2_pct>wk3_pct)}\nops-fit-pickleball-ladder-pairs (Doubles pickleball/padel player list + courts to zero-repeat mixer grid): needs players_n courts_n. err=bad_input|bad_shape. out={active_players,byes_n,full_courts} dom:players_n in [4..128],courts_n in [1..32] calc:{active_players=(4*min(floor(players_n by 4),courts_n)),byes_n=(players_n-(4*min(floor(players_n by 4),courts_n))),full_courts=floor((4*min(floor(players_n by 4),courts_n)) by 4)}\nops-fit-rowing-2k-500m-split (Concept2 2K/5K target time & watts to exact 500m split & kcal/hr table): needs sec_2k kcal_hr. err=bad_input|bad_shape. out={split_500_x10,race_kcal,sub_7min=boolean} dom:sec_2k in [300..900],kcal_hr in [300..2000] calc:{split_500_x10=div_he((10*sec_2k) by 4),race_kcal=div_he((kcal_hr*sec_2k) by 3600),sub_7min=(420>sec_2k)}\nops-fit-sinclair-olympic-total (Snatch + clean-and-jerk kg + bodyweight to Sinclair coefficient & rank): needs snatch_kg cj_kg coeff_x1000. err=bad_input|bad_shape. out={olympic_total_kg,sinclair_x10} dom:snatch_kg in [20..250],cj_kg in [25..300],coeff_x1000 in [1000..2500] calc:{olympic_total_kg=(snatch_kg+cj_kg),sinclair_x10=div_he(((snatch_kg+cj_kg)*coeff_x1000) by 100)}\nops-fit-ski-din-binding-table (Skier weight, height, age, boot sole mm & skier type to ISO 11088 DIN): needs wt_kg boot_mm skier_type. err=bad_input|bad_shape. out={din_x10,high_din=boolean} dom:wt_kg in [20..150],boot_mm in [200..380],skier_type in [1..3] calc:{din_x10=((div_he((8*wt_kg) by 10)+(15*(skier_type minus 1)))-(5 if (310<=boot_mm) else 0)),high_din=(80<=((div_he((8*wt_kg) by 10)+(15*(skier_type minus 1)))-(5 if (310<=boot_mm) else 0)))}\nops-fit-sweat-rate-sodium-loss (Pre/post workout weigh-in, fluid mL & duration to L/hr sweat & Na+ plan): needs loss_ml intake_ml dur_min. err=bad_input|bad_shape. out={sweat_ml_hr,na_mg_hr,heavy_sweater=boolean} dom:loss_ml in [100..10000],intake_ml in [0..10000],dur_min in [15..600] calc:{sweat_ml_hr=div_he((60*(loss_ml+intake_ml)),dur_min),na_mg_hr=div_he((900*div_he((60*(loss_ml+intake_ml)),dur_min)) by 1000),heavy_sweater=(1200<=div_he((60*(loss_ml+intake_ml)),dur_min))}\nops-fit-swim-css-pace-zones (400m + 200m swim time-trial seconds to CSS pace & 100m zone table): needs trial_spec. err=bad_input|bad_shape. out={pool=string,css_100_sec,css_1500_sec,speed_cm_s,zones_100_sec=[integer]} dom:trial_spec 'pool=25m|50m|25yd,t400=200..1200,t200=90..600' with t400-t200>=80. rules: css_100_sec=div_he(t400-t200,2); css_1500_sec=css_100_sec*15; speed_cm_s=div_he(20000,t400-t200); zones_100_sec=[css+12,css+6,css,css-3,css-7].\nstd-vlan-8021q-range-expand (IEEE 802.1Q VLAN list expression parser & range compressor): needs vid_lo vid_hi. err=bad_input|bad_shape. out={vlan_count,uses_extended=boolean} dom:vid_lo in [1..4094],vid_hi in [1..4094] inv_if:(vid_lo>vid_hi) calc:{vlan_count=((vid_hi-vid_lo) plus 1),uses_extended=(1006<=vid_hi)}\nstd-vtt-srt-subtitles-sync (WebVTT <-> SubRip .srt converter, ms offset shifter & overlap check): needs sub_txt shift_ms. err=bad_input|bad_shape. out={src_fmt=string,dst_fmt=string,cue_count,overlap_count,clamped_count,first_start_ms,last_end_ms,sync_clean=boolean} dom:shift_ms in [-60000..60000], sub_txt '|'-delimited WebVTT ('WEBVTT|HH:MM:SS.mmm --> ...|txt') or SRT ('1|HH:MM:SS,mmm --> ...|txt') with 1..20 cues and end>start. rules: shift timestamps by shift_ms (clamping negative starts to 0 and counting clamped_count); count adjacent overlaps (start[i]<end[i-1]); sync_clean=(overlap_count==0 and clamped_count==0).\nstd-w3c-clf-access-log-parse (Apache/Nginx Common & Combined HTTP access log to RFC 3339 JSONL): needs log_lines. err=bad_input|bad_shape. out={line_count,err_4xx,err_5xx,total_bytes,first_ts_rfc3339=string,err_5xx_bps,slo_met=boolean} dom:log_lines '|'-delimited 1..20 CLF lines 'IP ident user [DD/Mon/YYYY:HH:MM:SS +0000] \\'METHOD PATH PROTO\\' status bytes'. rules: validate IPv4/date/time/method/status[100..599]/bytes('-'->0); convert first timestamp to RFC3339 UTC; count 4xx/5xx; err_5xx_bps=div_he(err_5xx*10000,line_count); slo_met=(err_5xx_bps<=100).\nstd-web-manifest-w3c-lint (W3C Web App Manifest validator (icons, scope, display & start_url)): needs manifest_kv. err=bad_input|bad_shape. out={icon_count,has_192=boolean,has_512=boolean,display_ok=boolean,scope_ok=boolean,installable=boolean} dom:manifest_kv '|'-delimited k=v (name/short_name/start_url/scope/display in standalone|fullscreen|minimal-ui|browser/icons=WxH:png|webp|svg). rules: display_ok=(display!='browser'); scope_ok=(start_url and scope start with '/' and start_url starts with scope); has_192/has_512 check square icons >=192/>=512; installable=(has_name and display_ok and scope_ok and has_192 and has_512).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "gpx-race-aid-cutoffs",
+          "onet-951-identify-develop-evaluate-marketing-strategy",
+          "onet-952-evaluate-financial-aspects-product-development",
+          "ops-fit-archery-round-score-qa",
+          "ops-fit-bike-fit-stack-reach",
+          "ops-fit-carbo-load-3day-plan",
+          "ops-fit-hike-naismith-time-est",
+          "ops-fit-intramural-field-slot",
+          "ops-fit-karvonen-hr-zones-calc",
+          "ops-fit-marathon-taper-volume",
+          "ops-fit-pickleball-ladder-pairs",
+          "ops-fit-rowing-2k-500m-split",
+          "ops-fit-sinclair-olympic-total",
+          "ops-fit-ski-din-binding-table",
+          "ops-fit-sweat-rate-sodium-loss",
+          "ops-fit-swim-css-pace-zones",
+          "std-vlan-8021q-range-expand",
+          "std-vtt-srt-subtitles-sync",
+          "std-w3c-clf-access-log-parse",
+          "std-web-manifest-w3c-lint"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"gpx-race-aid-cutoffs\",\"fields\":{}}",
+    "{\"workflow\":\"std-web-manifest-w3c-lint\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Ultra/marathon aid-station miles + cutoff times to required pace band\nReference parameters:\n- miles_x10: 131\n- cutoff_min: 180"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Resting HR + max/LTHR BPM to 5-zone Karvonen %HRR contiguous BPM table\nReference parameters:\n- rest_hr: 50\n- max_hr: 190\n- pct_hrr: 75"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gpx-race-aid-cutoffs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_pace_sec": {
+            "type": "integer"
+          },
+          "sub_15min_mi": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_pace_sec",
+          "sub_15min_mi"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gpx-race-aid-cutoffs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gpx-race-aid-cutoffs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-951-identify-develop-evaluate-marketing-strategy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cpl_c": {
+            "type": "integer"
+          },
+          "conv_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cpl_c",
+          "conv_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-951-identify-develop-evaluate-marketing-strategy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-951-identify-develop-evaluate-marketing-strategy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-952-evaluate-financial-aspects-product-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "breakeven_units": {
+            "type": "integer"
+          },
+          "proj_net_usd": {
+            "type": "integer"
+          },
+          "profitable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "breakeven_units",
+          "proj_net_usd",
+          "profitable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-952-evaluate-financial-aspects-product-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-952-evaluate-financial-aspects-product-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-archery-round-score-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "running_total": {
+            "type": "integer"
+          },
+          "avg_arrow_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "running_total",
+          "avg_arrow_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-archery-round-score-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-archery-round-score-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-bike-fit-stack-reach"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bar_y_mm": {
+            "type": "integer"
+          },
+          "bar_x_mm": {
+            "type": "integer"
+          },
+          "spacer_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bar_y_mm",
+          "bar_x_mm",
+          "spacer_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-bike-fit-stack-reach"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-bike-fit-stack-reach"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-carbo-load-3day-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "daily_carb_g": {
+            "type": "integer"
+          },
+          "three_day_g": {
+            "type": "integer"
+          },
+          "per_meal_g": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "daily_carb_g",
+          "three_day_g",
+          "per_meal_g"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-carbo-load-3day-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-carbo-load-3day-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-hike-naismith-time-est"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flat_min": {
+            "type": "integer"
+          },
+          "climb_min": {
+            "type": "integer"
+          },
+          "total_min": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flat_min",
+          "climb_min",
+          "total_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-hike-naismith-time-est"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-hike-naismith-time-est"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-intramural-field-slot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "games_per_round": {
+            "type": "integer"
+          },
+          "daily_cap": {
+            "type": "integer"
+          },
+          "fits_one_day": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "games_per_round",
+          "daily_cap",
+          "fits_one_day"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-intramural-field-slot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-intramural-field-slot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-karvonen-hr-zones-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hrr_bpm": {
+            "type": "integer"
+          },
+          "target_bpm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hrr_bpm",
+          "target_bpm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-karvonen-hr-zones-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-karvonen-hr-zones-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-marathon-taper-volume"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wk1_mi": {
+            "type": "integer"
+          },
+          "wk2_mi": {
+            "type": "integer"
+          },
+          "wk3_mi": {
+            "type": "integer"
+          },
+          "monotone_down": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wk1_mi",
+          "wk2_mi",
+          "wk3_mi",
+          "monotone_down"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-marathon-taper-volume"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-marathon-taper-volume"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-pickleball-ladder-pairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_players": {
+            "type": "integer"
+          },
+          "byes_n": {
+            "type": "integer"
+          },
+          "full_courts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_players",
+          "byes_n",
+          "full_courts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-pickleball-ladder-pairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-pickleball-ladder-pairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-rowing-2k-500m-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "split_500_x10": {
+            "type": "integer"
+          },
+          "race_kcal": {
+            "type": "integer"
+          },
+          "sub_7min": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "split_500_x10",
+          "race_kcal",
+          "sub_7min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-rowing-2k-500m-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-rowing-2k-500m-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-sinclair-olympic-total"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "olympic_total_kg": {
+            "type": "integer"
+          },
+          "sinclair_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "olympic_total_kg",
+          "sinclair_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-sinclair-olympic-total"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-sinclair-olympic-total"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-ski-din-binding-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "din_x10": {
+            "type": "integer"
+          },
+          "high_din": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "din_x10",
+          "high_din"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-ski-din-binding-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-ski-din-binding-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-sweat-rate-sodium-loss"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sweat_ml_hr": {
+            "type": "integer"
+          },
+          "na_mg_hr": {
+            "type": "integer"
+          },
+          "heavy_sweater": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sweat_ml_hr",
+          "na_mg_hr",
+          "heavy_sweater"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-sweat-rate-sodium-loss"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-sweat-rate-sodium-loss"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-swim-css-pace-zones"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pool": {
+            "type": "string"
+          },
+          "css_100_sec": {
+            "type": "integer"
+          },
+          "css_1500_sec": {
+            "type": "integer"
+          },
+          "speed_cm_s": {
+            "type": "integer"
+          },
+          "zones_100_sec": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pool",
+          "css_100_sec",
+          "css_1500_sec",
+          "speed_cm_s",
+          "zones_100_sec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-swim-css-pace-zones"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-fit-swim-css-pace-zones"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vlan-8021q-range-expand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vlan_count": {
+            "type": "integer"
+          },
+          "uses_extended": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vlan_count",
+          "uses_extended"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vlan-8021q-range-expand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vlan-8021q-range-expand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vtt-srt-subtitles-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "src_fmt": {
+            "type": "string"
+          },
+          "dst_fmt": {
+            "type": "string"
+          },
+          "cue_count": {
+            "type": "integer"
+          },
+          "overlap_count": {
+            "type": "integer"
+          },
+          "clamped_count": {
+            "type": "integer"
+          },
+          "first_start_ms": {
+            "type": "integer"
+          },
+          "last_end_ms": {
+            "type": "integer"
+          },
+          "sync_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "src_fmt",
+          "dst_fmt",
+          "cue_count",
+          "overlap_count",
+          "clamped_count",
+          "first_start_ms",
+          "last_end_ms",
+          "sync_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vtt-srt-subtitles-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vtt-srt-subtitles-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-w3c-clf-access-log-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "err_4xx": {
+            "type": "integer"
+          },
+          "err_5xx": {
+            "type": "integer"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "first_ts_rfc3339": {
+            "type": "string"
+          },
+          "err_5xx_bps": {
+            "type": "integer"
+          },
+          "slo_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "err_4xx",
+          "err_5xx",
+          "total_bytes",
+          "first_ts_rfc3339",
+          "err_5xx_bps",
+          "slo_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-w3c-clf-access-log-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-w3c-clf-access-log-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-web-manifest-w3c-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "icon_count": {
+            "type": "integer"
+          },
+          "has_192": {
+            "type": "boolean"
+          },
+          "has_512": {
+            "type": "boolean"
+          },
+          "display_ok": {
+            "type": "boolean"
+          },
+          "scope_ok": {
+            "type": "boolean"
+          },
+          "installable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "icon_count",
+          "has_192",
+          "has_512",
+          "display_ok",
+          "scope_ok",
+          "installable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-web-manifest-w3c-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-web-manifest-w3c-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

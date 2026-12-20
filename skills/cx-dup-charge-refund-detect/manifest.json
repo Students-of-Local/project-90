@@ -1,0 +1,1934 @@
+{
+  "id": "cx-dup-charge-refund-detect",
+  "name": "cx-dup-charge-refund-detect",
+  "title": "Customer Support Cx Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "customer-support-cx",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-dup-charge-refund-detect",
+    "cx-email-reply-alias-spf-audit",
+    "cx-export-backup-expiry-check",
+    "cx-fcr-7day-reopen-audit",
+    "cx-field-dispatch-packet-qa",
+    "cx-firmware-log-version-extract",
+    "cx-follow-sun-shift-handoff",
+    "cx-hipaa-baa-phi-gate-check",
+    "cx-hub-holiday-calendar-audit",
+    "cx-incident-comms-fact-sync",
+    "cx-ofac-sanctions-hit-triage",
+    "cx-onboarding-step-email-fill",
+    "cx-oncall-rotation-fair-check",
+    "cx-org-hierarchy-sla-rollup",
+    "cx-outage-impacted-tenant-list",
+    "cx-outage-ticket-spike-group",
+    "cx-owner-transfer-auth-check",
+    "cx-pause-clock-resolution-calc",
+    "cx-pci-pan-ticket-redactor",
+    "cx-phish-brand-header-triage"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "customer-support-cx",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncx-dup-charge-refund-detect (Customer billing ticket + gateway charge log to accidental double-charge verify): needs amt_a amt_b gap_sec same_card. err=bad_input|bad_shape. out={is_dup=boolean,refund_cents} dom:amt_a in [1..10**9],amt_b in [1..10**9],gap_sec in [0..86400] calc:{is_dup=((amt_a==amt_b) and (300>=gap_sec) and same_card),refund_cents=(amt_b if ((amt_a==amt_b) and (300>=gap_sec) and same_card) else 0)}\ncx-email-reply-alias-spf-audit (Helpdesk inbound/outbound brand email domain config to SPF/DKIM/forwarding QA): needs spf_ok dkim_ok fwd_ok. err=bad_input|bad_shape. out={auth_pass=boolean,alias_ready=boolean} dom:valid non-empty strings/dates/records calc:{auth_pass=(spf_ok and dkim_ok),alias_ready=(spf_ok and dkim_ok and fwd_ok)}\ncx-export-backup-expiry-check (Customer account export request log to SHA-256 digest & 7-day signed URL QA): needs sha_match age_hrs max_hrs. err=bad_input|bad_shape. out={expired=boolean,download_ok=boolean} dom:age_hrs in [0..2000],max_hrs in [1..720] calc:{expired=(age_hrs>max_hrs),download_ok=(sha_match and (not (age_hrs>max_hrs)))}\ncx-fcr-7day-reopen-audit (Resolved ticket log + customer follow-up contacts to strict 7-day FCR accuracy): needs solved_cnt reopen_7d. err=bad_input|bad_shape. out={true_fcr,fcr_bps} dom:solved_cnt in [1..100000],reopen_7d in [0..100000] inv_if:(reopen_7d>solved_cnt) calc:{true_fcr=(solved_cnt-reopen_7d),fcr_bps=div_he((10000*(solved_cnt-reopen_7d)),solved_cnt)}\ncx-field-dispatch-packet-qa (Field technician dispatch ticket JSON to serial, parts, site access & window QA): needs has_ser has_parts has_access has_win. err=bad_input|bad_shape. out={checks_met,dispatch_go=boolean} dom:valid non-empty strings/dates/records calc:{checks_met=(((int(has_ser)+int(has_parts))+int(has_access))+int(has_win)),dispatch_go=(4==(((int(has_ser)+int(has_parts))+int(has_access))+int(has_win)))}\ncx-firmware-log-version-extract (Diagnostic device support bundle logs to firmware SemVer & min-version check): needs cur_maj cur_min min_maj min_min. err=bad_input|bad_shape. out={meets_min=boolean,upgrade_req=boolean} dom:cur_maj in [0..99],cur_min in [0..999],min_maj in [0..99],min_min in [0..999] calc:{meets_min=((cur_maj,cur_min)>=(min_maj,min_min)),upgrade_req=(not ((cur_maj,cur_min)>=(min_maj,min_min)))}\ncx-follow-sun-shift-handoff (US/EU/APAC shift-end open Sev1/Sev2 tickets to structured follow-the-sun handoff): needs sev1_cnt sev2_cnt acked_cnt. err=bad_input|bad_shape. out={open_crit,unacked,handoff_clean=boolean} dom:sev1_cnt in [0..100],sev2_cnt in [0..500],acked_cnt in [0..600] inv_if:(acked_cnt>(sev1_cnt+sev2_cnt)) calc:{open_crit=(sev1_cnt+sev2_cnt),unacked=((sev1_cnt+sev2_cnt)-acked_cnt),handoff_clean=(0==((sev1_cnt+sev2_cnt)-acked_cnt))}\ncx-hipaa-baa-phi-gate-check (Healthcare tenant ticket attachment check + CRM BAA flag to PHI quarantine gate): needs has_phi baa_signed quarantined. err=bad_input|bad_shape. out={quarantine_req=boolean,hipaa_ok=boolean} dom:valid non-empty strings/dates/records calc:{quarantine_req=(has_phi and (not baa_signed)),hipaa_ok=((not (has_phi and (not baa_signed))) or quarantined)}\ncx-hub-holiday-calendar-audit (Regional support hub SLA holiday JSON across US/UK/DE/JP/AU to missing-date QA): needs hubs_cnt cal_hubs missing_dates. err=bad_input|bad_shape. out={uncovered_hubs,cal_complete=boolean} dom:hubs_cnt in [1..50],cal_hubs in [0..50],missing_dates in [0..500] inv_if:(cal_hubs>hubs_cnt) calc:{uncovered_hubs=(hubs_cnt-cal_hubs),cal_complete=((cal_hubs==hubs_cnt) and (0==missing_dates))}\ncx-incident-comms-fact-sync (Status-page banner, customer outage email & ticket macro to 3-way fact parity): needs eta_banner eta_email eta_macro. err=bad_input|bad_shape. out={eta_drift_min,parity_ok=boolean} dom:eta_banner in [1..1440],eta_email in [1..1440],eta_macro in [1..1440] calc:{eta_drift_min=(max(eta_banner,eta_email,eta_macro)-min(eta_banner,eta_email,eta_macro)),parity_ok=(0==(max(eta_banner,eta_email,eta_macro)-min(eta_banner,eta_email,eta_macro)))}\ncx-ofac-sanctions-hit-triage (Sanctions screening hold queue (DOB/country/name) to false-positive clearance): needs name_bps dob_match ctry_match. err=bad_input|bad_shape. out={escalate_comp=boolean,false_pos=boolean} dom:name_bps in [0..10000] calc:{escalate_comp=((9000<=name_bps) and (dob_match or ctry_match)),false_pos=(not ((9000<=name_bps) and (dob_match or ctry_match)))}\ncx-onboarding-step-email-fill (Workspace setup telemetry JSON to personalized Day-3 onboarding nudge email): needs steps_tot steps_done day_num. err=bad_input|bad_shape. out={rem_steps,send_nudge=boolean} dom:steps_tot in [1..50],steps_done in [0..50],day_num in [1..60] inv_if:(steps_done>steps_tot) calc:{rem_steps=(steps_tot-steps_done),send_nudge=((3<=day_num) and (0<(steps_tot-steps_done)))}\ncx-oncall-rotation-fair-check (Tier-3 engineering escalation roster + PTO dates to conflict-free rotation .ics): needs roster_spec. err=bad_input|bad_shape. out={assigned_days,unfilled_days,max_consec,fair_roster=boolean,ics_vevents=[string]} dom:roster_spec single-line printable ASCII [1..2000] ';'-separated keys start YYYY-MM-DD, days in [1..14], eng 1..10 unique lowercase names, pto 'none' or 1..20 name@YYYY-MM-DD pairs for names in eng. rules: for each day from start, assign round-robin from cursor among non-PTO engineers avoiding >2 consecutive days when another non-PTO engineer is available (count unfilled_days if all on PTO); emit 'BEGIN:VEVENT|DTSTART=<YYYYMMDD>|SUMMARY=ONCALL-<eng>|END:VEVENT' per assigned day; fair_roster=(unfilled_days==0 and max_consec<=2).\ncx-org-hierarchy-sla-rollup (Parent-subsidiary org tree JSON to inherited Enterprise support SLA entitlement): needs parent_ent sub_ent sla_min. err=bad_input|bad_shape. out={ent_entitled=boolean,eff_sla_min} dom:sla_min in [15..2880] calc:{ent_entitled=(parent_ent or sub_ent),eff_sla_min=(min(sla_min,60) if (parent_ent or sub_ent) else sla_min)}\ncx-outage-impacted-tenant-list (API gateway 5xx error logs during outage window to impacted tenant SLA ledger): needs req_tot err_5xx min_err_bps. err=bad_input|bad_shape. out={err_bps,impacted=boolean} dom:req_tot in [1..10**8],err_5xx in [0..10**8],min_err_bps in [1..10000] inv_if:(err_5xx>req_tot) calc:{err_bps=div_he((10000*err_5xx),req_tot),impacted=(div_he((10000*err_5xx),req_tot)>=min_err_bps)}\ncx-outage-ticket-spike-group (Live incoming ticket stream + rolling 15-min baseline to incident spike cluster): needs cur_15m base_15m mult_x10. err=bad_input|bad_shape. out={ratio_x10,is_spike=boolean} dom:cur_15m in [0..100000],base_15m in [1..100000],mult_x10 in [15..200] calc:{ratio_x10=div_he((10*cur_15m),base_15m),is_spike=((10*cur_15m)>=(base_15m*mult_x10))}\ncx-owner-transfer-auth-check (Workspace admin ownership-transfer ticket + domain/billing proof to sign-off gate): needs dom_ok bill_ok cur_signed. err=bad_input|bad_shape. out={proofs_met,transfer_ok=boolean} dom:valid non-empty strings/dates/records calc:{proofs_met=((int(dom_ok)+int(bill_ok))+int(cur_signed)),transfer_ok=(dom_ok and bill_ok and cur_signed)}\ncx-pause-clock-resolution-calc (Ticket status-transition audit log to active-agent vs pending-customer hold time): needs audit_log. err=bad_input|bad_shape. out={total_min,active_min,cust_hold_min,sla_met=boolean} dom:audit_log single-line printable ASCII [1..2000] 'sla=<int>; events=<min>@<state>,...' with sla in [1..100000], 2..30 events with strictly increasing min in [0..1000000], first state 'open', last 'resolved', intermediate in open/pending_customer. rules: sum interval durations while state=='open' into active_min and while 'pending_customer' into cust_hold_min; total_min=active_min+cust_hold_min; sla_met=(active_min<=sla).\ncx-pci-pan-ticket-redactor (Helpdesk ticket comments & log attachments to Luhn-verified credit-card scrubber): needs pan. err=bad_input|bad_shape. out={luhn_ok=boolean,redact=boolean,last4=string} dom:valid non-empty strings/dates/records inv_if:(not (13<=len(pan)<=19))|any(((not ('0'<=ch<='9')) for ch in pan)) rules:Luhn Mod-10 checksum on reversed pan digits (double odd indices, subtract 9 if >9); luhn_ok=(sum%10==0); redact=luhn_ok; last4=pan[-4:].\ncx-phish-brand-header-triage (User-reported phishing email headers (Authentication-Results) to spoof verdict): needs spf_pass dkim_pass dmarc_pass. err=bad_input|bad_shape. out={verdict=string,block_sender=boolean} dom:valid non-empty strings/dates/records calc:{verdict=('authentic' if (spf_pass and dkim_pass and dmarc_pass) else ('spoof' if ((not dmarc_pass) and (not spf_pass) and (not dkim_pass)) else 'suspicious')),block_sender=('spoof'==('authentic' if (spf_pass and dkim_pass and dmarc_pass) else ('spoof' if ((not dmarc_pass) and (not spf_pass) and (not dkim_pass)) else 'suspicious')))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-dup-charge-refund-detect",
+          "cx-email-reply-alias-spf-audit",
+          "cx-export-backup-expiry-check",
+          "cx-fcr-7day-reopen-audit",
+          "cx-field-dispatch-packet-qa",
+          "cx-firmware-log-version-extract",
+          "cx-follow-sun-shift-handoff",
+          "cx-hipaa-baa-phi-gate-check",
+          "cx-hub-holiday-calendar-audit",
+          "cx-incident-comms-fact-sync",
+          "cx-ofac-sanctions-hit-triage",
+          "cx-onboarding-step-email-fill",
+          "cx-oncall-rotation-fair-check",
+          "cx-org-hierarchy-sla-rollup",
+          "cx-outage-impacted-tenant-list",
+          "cx-outage-ticket-spike-group",
+          "cx-owner-transfer-auth-check",
+          "cx-pause-clock-resolution-calc",
+          "cx-pci-pan-ticket-redactor",
+          "cx-phish-brand-header-triage"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-dup-charge-refund-detect\",\"fields\":{}}",
+    "{\"workflow\":\"cx-phish-brand-header-triage\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Resolved ticket log + customer follow-up contacts to strict 7-day FCR accuracy\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Status-page banner, customer outage email & ticket macro to 3-way fact parity\nReference parameters:\n- eta_banner: 30\n- eta_email: 30\n- eta_macro: 45"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-dup-charge-refund-detect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "is_dup": {
+            "type": "boolean"
+          },
+          "refund_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "is_dup",
+          "refund_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-dup-charge-refund-detect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-dup-charge-refund-detect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-reply-alias-spf-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "auth_pass": {
+            "type": "boolean"
+          },
+          "alias_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "auth_pass",
+          "alias_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-reply-alias-spf-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-reply-alias-spf-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-export-backup-expiry-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "download_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expired",
+          "download_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-export-backup-expiry-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-export-backup-expiry-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-fcr-7day-reopen-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "true_fcr": {
+            "type": "integer"
+          },
+          "fcr_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "true_fcr",
+          "fcr_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-fcr-7day-reopen-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-fcr-7day-reopen-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-field-dispatch-packet-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "checks_met": {
+            "type": "integer"
+          },
+          "dispatch_go": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "checks_met",
+          "dispatch_go"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-field-dispatch-packet-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-field-dispatch-packet-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-firmware-log-version-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "meets_min": {
+            "type": "boolean"
+          },
+          "upgrade_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "meets_min",
+          "upgrade_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-firmware-log-version-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-firmware-log-version-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-follow-sun-shift-handoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_crit": {
+            "type": "integer"
+          },
+          "unacked": {
+            "type": "integer"
+          },
+          "handoff_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_crit",
+          "unacked",
+          "handoff_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-follow-sun-shift-handoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-follow-sun-shift-handoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hipaa-baa-phi-gate-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quarantine_req": {
+            "type": "boolean"
+          },
+          "hipaa_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quarantine_req",
+          "hipaa_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hipaa-baa-phi-gate-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hipaa-baa-phi-gate-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hub-holiday-calendar-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncovered_hubs": {
+            "type": "integer"
+          },
+          "cal_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncovered_hubs",
+          "cal_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hub-holiday-calendar-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hub-holiday-calendar-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-incident-comms-fact-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eta_drift_min": {
+            "type": "integer"
+          },
+          "parity_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eta_drift_min",
+          "parity_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-incident-comms-fact-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-incident-comms-fact-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ofac-sanctions-hit-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "escalate_comp": {
+            "type": "boolean"
+          },
+          "false_pos": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "escalate_comp",
+          "false_pos"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ofac-sanctions-hit-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ofac-sanctions-hit-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-onboarding-step-email-fill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_steps": {
+            "type": "integer"
+          },
+          "send_nudge": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_steps",
+          "send_nudge"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-onboarding-step-email-fill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-onboarding-step-email-fill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-oncall-rotation-fair-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "assigned_days": {
+            "type": "integer"
+          },
+          "unfilled_days": {
+            "type": "integer"
+          },
+          "max_consec": {
+            "type": "integer"
+          },
+          "fair_roster": {
+            "type": "boolean"
+          },
+          "ics_vevents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "assigned_days",
+          "unfilled_days",
+          "max_consec",
+          "fair_roster",
+          "ics_vevents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-oncall-rotation-fair-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-oncall-rotation-fair-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-org-hierarchy-sla-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ent_entitled": {
+            "type": "boolean"
+          },
+          "eff_sla_min": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ent_entitled",
+          "eff_sla_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-org-hierarchy-sla-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-org-hierarchy-sla-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-outage-impacted-tenant-list"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "impacted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "err_bps",
+          "impacted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-outage-impacted-tenant-list"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-outage-impacted-tenant-list"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-outage-ticket-spike-group"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ratio_x10": {
+            "type": "integer"
+          },
+          "is_spike": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ratio_x10",
+          "is_spike"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-outage-ticket-spike-group"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-outage-ticket-spike-group"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-owner-transfer-auth-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proofs_met": {
+            "type": "integer"
+          },
+          "transfer_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proofs_met",
+          "transfer_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-owner-transfer-auth-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-owner-transfer-auth-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pause-clock-resolution-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "active_min": {
+            "type": "integer"
+          },
+          "cust_hold_min": {
+            "type": "integer"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_min",
+          "active_min",
+          "cust_hold_min",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pause-clock-resolution-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pause-clock-resolution-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pci-pan-ticket-redactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "luhn_ok": {
+            "type": "boolean"
+          },
+          "redact": {
+            "type": "boolean"
+          },
+          "last4": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "luhn_ok",
+          "redact",
+          "last4"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pci-pan-ticket-redactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pci-pan-ticket-redactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-phish-brand-header-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "block_sender": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "verdict",
+          "block_sender"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-phish-brand-header-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-phish-brand-header-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
