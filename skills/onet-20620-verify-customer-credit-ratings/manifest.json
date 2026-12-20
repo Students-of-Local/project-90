@@ -1,0 +1,1967 @@
+{
+  "id": "onet-20620-verify-customer-credit-ratings",
+  "name": "onet-20620-verify-customer-credit-ratings",
+  "title": "Sales Revops Crm Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "sales-revops-crm",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-20620-verify-customer-credit-ratings",
+    "onet-20900-record-maintain-clients-vendors-travel",
+    "onet-23197-complete-sales-order-tickets-submit",
+    "onet-23198-report-positions-trading-results",
+    "onet-23204-develop-financial-plans-analysis-clients",
+    "onet-23205-review-securities-transactions-accuracy-conforman",
+    "onet-23208-track-analyze-factors-affect-price",
+    "onet-23211-evaluate-costs-revenue-agreements-continued",
+    "onet-23213-calculate-costs-billings-commissions",
+    "onet-23214-prepare-financial-reports-monitor-client",
+    "onet-23219-prepare-send-requests-price-quotations",
+    "onet-23224-compute-compare-costs-services",
+    "onet-23227-create-forms-agreements-complete-sales",
+    "onet-23231-identify-prospective-customers-business-directori",
+    "onet-23234-monitor-market-conditions-innovations-competitors",
+    "onet-2405-establish-identify-prices-goods-services",
+    "onet-2411-calculate-total-payments-received-during",
+    "onet-2412-compute-record-totals-transactions",
+    "onet-2421-compile-maintain-monetary-reports-records",
+    "onet-2423-post-charges-against-guests-patients"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "sales-revops-crm",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-20620-verify-customer-credit-ratings (Verify customer credit ratings): needs scr_val dti_bps dlq_cnt lim_cts. err=bad_input|bad_shape. out={appr_cts,crd_ok=boolean} dom:scr_val in [300..850],dti_bps in [0..10000],dlq_cnt in [0..50],lim_cts in [100..10**8] calc:{appr_cts=(lim_cts if ((680<=scr_val) and (4000>=dti_bps) and (0==dlq_cnt)) else div_he(lim_cts by 2)),crd_ok=((680<=scr_val) and (4000>=dti_bps) and (0==dlq_cnt))}\nonet-20900-record-maintain-clients-vendors-travel (Record and maintain information on clients, vendors, and travel packages): needs pkg_tot cnf_ok vnd_ok pay_ok. err=bad_input|bad_shape. out={gap_sum,pkg_pass=boolean} dom:pkg_tot in [1..5000],cnf_ok in [0..5000],vnd_ok in [0..5000],pay_ok in [0..5000] inv_if:(cnf_ok>pkg_tot)|(vnd_ok>pkg_tot)|(pay_ok>pkg_tot) calc:{gap_sum=(((pkg_tot-cnf_ok)+(pkg_tot-vnd_ok))+(pkg_tot-pay_ok)),pkg_pass=(0==(((pkg_tot-cnf_ok)+(pkg_tot-vnd_ok))+(pkg_tot-pay_ok)))}\nonet-23197-complete-sales-order-tickets-submit (Complete sales order tickets and submit for processing of client-requested transactions): needs shr_cnt lim_cts buy_cts sig_ok. err=bad_input|bad_shape. out={notl_cts,rem_cts,tkt_ok=boolean} dom:shr_cnt in [1..100000],lim_cts in [1..10**6],buy_cts in [0..10**11],sig_ok in [0..1] calc:{notl_cts=(shr_cnt*lim_cts),rem_cts=(buy_cts-(shr_cnt*lim_cts)),tkt_ok=(((shr_cnt*lim_cts)<=buy_cts) and (1==sig_ok))}\nonet-23198-report-positions-trading-results (Report all positions or trading results): needs beg_cts end_cts fee_cts pnl_rpt. err=bad_input|bad_shape. out={net_pnl,ret_bps,tie_ok=boolean} dom:beg_cts in [100..10**10],end_cts in [0..10**10],fee_cts in [0..10**7],pnl_rpt in [-10**10..10**10] calc:{net_pnl=((end_cts-beg_cts)-fee_cts),ret_bps=div_he((10000*((end_cts-beg_cts)-fee_cts)),beg_cts),tie_ok=(((end_cts-beg_cts)-fee_cts)==pnl_rpt)}\nonet-23204-develop-financial-plans-analysis-clients (Develop financial plans, based on analysis of clients' financial status): needs inc_cts sav_cts dbt_cts emg_mo. err=bad_input|bad_shape. out={sav_bps,dbt_bps,pln_ok=boolean} dom:inc_cts in [100..10**9],sav_cts in [0..10**9],dbt_cts in [0..10**9],emg_mo in [0..60] calc:{sav_bps=div_he((10000*sav_cts),inc_cts),dbt_bps=div_he((10000*dbt_cts),inc_cts),pln_ok=((1500<=div_he((10000*sav_cts),inc_cts)) and (3600>=div_he((10000*dbt_cts),inc_cts)) and (6<=emg_mo))}\nonet-23205-review-securities-transactions-accuracy-conforman (Review all securities transactions to ensure accuracy of information and conformance): needs txn_tot acc_ok reg_ok brch_c. err=bad_input|bad_shape. out={gap_sum,conf_ok=boolean} dom:txn_tot in [1..50000],acc_ok in [0..50000],reg_ok in [0..50000],brch_c in [0..50000] inv_if:(acc_ok>txn_tot)|(reg_ok>txn_tot) calc:{gap_sum=((txn_tot-acc_ok)+(txn_tot-reg_ok)),conf_ok=((0==((txn_tot-acc_ok)+(txn_tot-reg_ok))) and (0==brch_c))}\nonet-23208-track-analyze-factors-affect-price (Track and analyze factors that affect price movement): needs old_cts new_cts vol_bps alt_bps. err=bad_input|bad_shape. out={chg_bps,abs_bps,alert=boolean} dom:old_cts in [1..10**8],new_cts in [1..10**8],vol_bps in [0..10000],alt_bps in [1..5000] calc:{chg_bps=div_he((10000*(new_cts-old_cts)),old_cts),abs_bps=abs(div_he((10000*(new_cts-old_cts)),old_cts)),alert=(abs(div_he((10000*(new_cts-old_cts)),old_cts))>=alt_bps)}\nonet-23211-evaluate-costs-revenue-agreements-continued (Evaluate costs and revenue of agreements to determine continued profitability): needs rev_cts cst_cts min_bps rem_mo. err=bad_input|bad_shape. out={prf_cts,mrg_bps,keep_ok=boolean} dom:rev_cts in [100..10**9],cst_cts in [0..10**9],min_bps in [0..9000],rem_mo in [1..120] calc:{prf_cts=(rev_cts-cst_cts),mrg_bps=div_he((10000*(rev_cts-cst_cts)),rev_cts),keep_ok=(div_he((10000*(rev_cts-cst_cts)),rev_cts)>=min_bps)}\nonet-23213-calculate-costs-billings-commissions (Calculate costs for billings or commissions): needs hrs_cnt rate_ct com_bps exp_cts. err=bad_input|bad_shape. out={fee_cts,com_cts,bil_cts} dom:hrs_cnt in [1..5000],rate_ct in [100..10**6],com_bps in [0..5000],exp_cts in [0..10**8] calc:{fee_cts=(hrs_cnt*rate_ct),com_cts=div_he(((hrs_cnt*rate_ct)*com_bps) by 10000),bil_cts=((hrs_cnt*rate_ct)+exp_cts)}\nonet-23214-prepare-financial-reports-monitor-client (Prepare financial reports to monitor client or corporate finances): needs cur_ast cur_lia cash_ct burn_ct. err=bad_input|bad_shape. out={cur_x100,run_mo,liq_ok=boolean} dom:cur_ast in [0..10**10],cur_lia in [1..10**10],cash_ct in [0..10**10],burn_ct in [1..10**9] calc:{cur_x100=div_he((100*cur_ast),cur_lia),run_mo=(cash_ct//burn_ct),liq_ok=((150<=div_he((100*cur_ast),cur_lia)) and (12<=(cash_ct//burn_ct)))}\nonet-23219-prepare-send-requests-price-quotations (Prepare and send requests for price quotations to all companies in a particular market): needs vnd_tot snt_cnt rsp_cnt min_rsp. err=bad_input|bad_shape. out={unsent,rsp_bps,rfq_ok=boolean} dom:vnd_tot in [1..500],snt_cnt in [0..500],rsp_cnt in [0..500],min_rsp in [1..500] inv_if:(snt_cnt>vnd_tot)|(rsp_cnt>snt_cnt) calc:{unsent=(vnd_tot-snt_cnt),rsp_bps=div_he((10000*rsp_cnt),vnd_tot),rfq_ok=((snt_cnt==vnd_tot) and (rsp_cnt>=min_rsp))}\nonet-23224-compute-compare-costs-services (Compute and compare costs of services): needs bid_a bid_b bid_c bgt_cts. err=bad_input|bad_shape. out={low_cts,sav_cts,bgt_ok=boolean} dom:bid_a in [100..10**9],bid_b in [100..10**9],bid_c in [100..10**9],bgt_cts in [100..10**9] calc:{low_cts=min(bid_a,bid_b,bid_c),sav_cts=(max(bid_a,bid_b,bid_c)-min(bid_a,bid_b,bid_c)),bgt_ok=(min(bid_a,bid_b,bid_c)<=bgt_cts)}\nonet-23227-create-forms-agreements-complete-sales (Create forms or agreements to complete sales): needs cls_tot cls_ok sig_cnt sig_req. err=bad_input|bad_shape. out={cls_gap,sig_gap,agr_ok=boolean} dom:cls_tot in [1..200],cls_ok in [0..200],sig_cnt in [0..20],sig_req in [1..20] inv_if:(cls_ok>cls_tot)|(sig_cnt>sig_req) calc:{cls_gap=(cls_tot-cls_ok),sig_gap=(sig_req-sig_cnt),agr_ok=((0==(cls_tot-cls_ok)) and (0==(sig_req-sig_cnt)))}\nonet-23231-identify-prospective-customers-business-directori (Identify prospective customers using business directories, leads from clients): needs dir_cnt ref_cnt qul_cnt dup_cnt. err=bad_input|bad_shape. out={uniq_cnt,qul_bps,pipe_ok=boolean} dom:dir_cnt in [0..50000],ref_cnt in [0..50000],qul_cnt in [0..100000],dup_cnt in [0..100000] inv_if:(0==(dir_cnt+ref_cnt))|(dup_cnt>=(dir_cnt+ref_cnt))|(qul_cnt>((dir_cnt+ref_cnt)-dup_cnt)) calc:{uniq_cnt=((dir_cnt+ref_cnt)-dup_cnt),qul_bps=div_he((10000*qul_cnt),((dir_cnt+ref_cnt)-dup_cnt)),pipe_ok=(2500<=div_he((10000*qul_cnt),((dir_cnt+ref_cnt)-dup_cnt)))}\nonet-23234-monitor-market-conditions-innovations-competitors (Monitor market conditions, innovations, and competitors' services, prices, and sales): needs our_cts cmp_cts fea_our fea_cmp. err=bad_input|bad_shape. out={prc_bps,fea_net,adv_ok=boolean} dom:our_cts in [100..10**8],cmp_cts in [100..10**8],fea_our in [0..500],fea_cmp in [0..500] calc:{prc_bps=div_he((10000*(our_cts-cmp_cts)),cmp_cts),fea_net=(fea_our-fea_cmp),adv_ok=((500>=div_he((10000*(our_cts-cmp_cts)),cmp_cts)) and (0<=(fea_our-fea_cmp)))}\nonet-2405-establish-identify-prices-goods-services (Establish or identify prices of goods, services, or admission, and tabulate bills): needs qty_cnt prc_cts tax_bps tip_cts. err=bad_input|bad_shape. out={sub_cts,tax_cts,bil_cts} dom:qty_cnt in [1..10000],prc_cts in [1..10**6],tax_bps in [0..2500],tip_cts in [0..10**7] calc:{sub_cts=(qty_cnt*prc_cts),tax_cts=div_he(((qty_cnt*prc_cts)*tax_bps) by 10000),bil_cts=(((qty_cnt*prc_cts)+div_he(((qty_cnt*prc_cts)*tax_bps) by 10000))+tip_cts)}\nonet-2411-calculate-total-payments-received-during (Calculate total payments received during a time period, and reconcile this with total sales): needs csh_cts crd_cts chk_cts sls_cts. err=bad_input|bad_shape. out={pay_cts,var_cts,rec_ok=boolean} dom:csh_cts in [0..10**9],crd_cts in [0..10**9],chk_cts in [0..10**9],sls_cts in [0..3*10**9] calc:{pay_cts=((csh_cts+crd_cts)+chk_cts),var_cts=(((csh_cts+crd_cts)+chk_cts)-sls_cts),rec_ok=(0==(((csh_cts+crd_cts)+chk_cts)-sls_cts))}\nonet-2412-compute-record-totals-transactions (Compute and record totals of transactions): needs pos_cnt pos_cts ref_cts net_rpt. err=bad_input|bad_shape. out={net_cts,avg_cts,tie_ok=boolean} dom:pos_cnt in [1..50000],pos_cts in [0..10**9],ref_cts in [0..10**9],net_rpt in [-10**9..10**9] calc:{net_cts=(pos_cts-ref_cts),avg_cts=div_he(pos_cts,pos_cnt),tie_ok=((pos_cts-ref_cts)==net_rpt)}\nonet-2421-compile-maintain-monetary-reports-records (Compile and maintain non-monetary reports and records): needs log_tot ver_ok lag_day cap_day. err=bad_input|bad_shape. out={unver,rpt_ok=boolean} dom:log_tot in [1..50000],ver_ok in [0..50000],lag_day in [0..365],cap_day in [1..365] inv_if:(ver_ok>log_tot) calc:{unver=(log_tot-ver_ok),rpt_ok=((0==(log_tot-ver_ok)) and (lag_day<=cap_day))}\nonet-2423-post-charges-against-guests-patients (Post charges against guests' or patients' accounts): needs rm_cts svc_cts dep_cts bal_rpt. err=bad_input|bad_shape. out={chg_cts,due_cts,tie_ok=boolean} dom:rm_cts in [0..10**8],svc_cts in [0..10**8],dep_cts in [0..10**8],bal_rpt in [-10**8..2*10**8] calc:{chg_cts=(rm_cts+svc_cts),due_cts=((rm_cts+svc_cts)-dep_cts),tie_ok=(((rm_cts+svc_cts)-dep_cts)==bal_rpt)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-20620-verify-customer-credit-ratings",
+          "onet-20900-record-maintain-clients-vendors-travel",
+          "onet-23197-complete-sales-order-tickets-submit",
+          "onet-23198-report-positions-trading-results",
+          "onet-23204-develop-financial-plans-analysis-clients",
+          "onet-23205-review-securities-transactions-accuracy-conforman",
+          "onet-23208-track-analyze-factors-affect-price",
+          "onet-23211-evaluate-costs-revenue-agreements-continued",
+          "onet-23213-calculate-costs-billings-commissions",
+          "onet-23214-prepare-financial-reports-monitor-client",
+          "onet-23219-prepare-send-requests-price-quotations",
+          "onet-23224-compute-compare-costs-services",
+          "onet-23227-create-forms-agreements-complete-sales",
+          "onet-23231-identify-prospective-customers-business-directori",
+          "onet-23234-monitor-market-conditions-innovations-competitors",
+          "onet-2405-establish-identify-prices-goods-services",
+          "onet-2411-calculate-total-payments-received-during",
+          "onet-2412-compute-record-totals-transactions",
+          "onet-2421-compile-maintain-monetary-reports-records",
+          "onet-2423-post-charges-against-guests-patients"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-20620-verify-customer-credit-ratings\",\"fields\":{}}",
+    "{\"workflow\":\"onet-2423-post-charges-against-guests-patients\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Verify customer credit ratings\nReference parameters:\n- scr_val: 710\n- dti_bps: 3100\n- dlq_cnt: 0\n- lim_cts: 600000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Calculate costs for billings or commissions\nReference parameters:\n- hrs_cnt: 30\n- rate_ct: 10000\n- com_bps: 800\n- exp_cts: 5000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20620-verify-customer-credit-ratings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "appr_cts": {
+            "type": "integer"
+          },
+          "crd_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "appr_cts",
+          "crd_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20620-verify-customer-credit-ratings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20620-verify-customer-credit-ratings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20900-record-maintain-clients-vendors-travel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "pkg_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "pkg_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20900-record-maintain-clients-vendors-travel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20900-record-maintain-clients-vendors-travel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23197-complete-sales-order-tickets-submit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "notl_cts": {
+            "type": "integer"
+          },
+          "rem_cts": {
+            "type": "integer"
+          },
+          "tkt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "notl_cts",
+          "rem_cts",
+          "tkt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23197-complete-sales-order-tickets-submit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23197-complete-sales-order-tickets-submit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23198-report-positions-trading-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_pnl": {
+            "type": "integer"
+          },
+          "ret_bps": {
+            "type": "integer"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_pnl",
+          "ret_bps",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23198-report-positions-trading-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23198-report-positions-trading-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23204-develop-financial-plans-analysis-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sav_bps": {
+            "type": "integer"
+          },
+          "dbt_bps": {
+            "type": "integer"
+          },
+          "pln_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sav_bps",
+          "dbt_bps",
+          "pln_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23204-develop-financial-plans-analysis-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23204-develop-financial-plans-analysis-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23205-review-securities-transactions-accuracy-conforman"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "conf_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "conf_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23205-review-securities-transactions-accuracy-conforman"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23205-review-securities-transactions-accuracy-conforman"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23208-track-analyze-factors-affect-price"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chg_bps": {
+            "type": "integer"
+          },
+          "abs_bps": {
+            "type": "integer"
+          },
+          "alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chg_bps",
+          "abs_bps",
+          "alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23208-track-analyze-factors-affect-price"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23208-track-analyze-factors-affect-price"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23211-evaluate-costs-revenue-agreements-continued"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prf_cts": {
+            "type": "integer"
+          },
+          "mrg_bps": {
+            "type": "integer"
+          },
+          "keep_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prf_cts",
+          "mrg_bps",
+          "keep_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23211-evaluate-costs-revenue-agreements-continued"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23211-evaluate-costs-revenue-agreements-continued"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23213-calculate-costs-billings-commissions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fee_cts": {
+            "type": "integer"
+          },
+          "com_cts": {
+            "type": "integer"
+          },
+          "bil_cts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fee_cts",
+          "com_cts",
+          "bil_cts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23213-calculate-costs-billings-commissions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23213-calculate-costs-billings-commissions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23214-prepare-financial-reports-monitor-client"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cur_x100": {
+            "type": "integer"
+          },
+          "run_mo": {
+            "type": "integer"
+          },
+          "liq_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cur_x100",
+          "run_mo",
+          "liq_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23214-prepare-financial-reports-monitor-client"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23214-prepare-financial-reports-monitor-client"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23219-prepare-send-requests-price-quotations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsent": {
+            "type": "integer"
+          },
+          "rsp_bps": {
+            "type": "integer"
+          },
+          "rfq_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsent",
+          "rsp_bps",
+          "rfq_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23219-prepare-send-requests-price-quotations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23219-prepare-send-requests-price-quotations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23224-compute-compare-costs-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "low_cts": {
+            "type": "integer"
+          },
+          "sav_cts": {
+            "type": "integer"
+          },
+          "bgt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "low_cts",
+          "sav_cts",
+          "bgt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23224-compute-compare-costs-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23224-compute-compare-costs-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23227-create-forms-agreements-complete-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cls_gap": {
+            "type": "integer"
+          },
+          "sig_gap": {
+            "type": "integer"
+          },
+          "agr_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cls_gap",
+          "sig_gap",
+          "agr_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23227-create-forms-agreements-complete-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23227-create-forms-agreements-complete-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23231-identify-prospective-customers-business-directori"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uniq_cnt": {
+            "type": "integer"
+          },
+          "qul_bps": {
+            "type": "integer"
+          },
+          "pipe_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uniq_cnt",
+          "qul_bps",
+          "pipe_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23231-identify-prospective-customers-business-directori"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23231-identify-prospective-customers-business-directori"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23234-monitor-market-conditions-innovations-competitors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prc_bps": {
+            "type": "integer"
+          },
+          "fea_net": {
+            "type": "integer"
+          },
+          "adv_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prc_bps",
+          "fea_net",
+          "adv_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23234-monitor-market-conditions-innovations-competitors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23234-monitor-market-conditions-innovations-competitors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2405-establish-identify-prices-goods-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sub_cts": {
+            "type": "integer"
+          },
+          "tax_cts": {
+            "type": "integer"
+          },
+          "bil_cts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sub_cts",
+          "tax_cts",
+          "bil_cts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2405-establish-identify-prices-goods-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2405-establish-identify-prices-goods-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2411-calculate-total-payments-received-during"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pay_cts": {
+            "type": "integer"
+          },
+          "var_cts": {
+            "type": "integer"
+          },
+          "rec_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pay_cts",
+          "var_cts",
+          "rec_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2411-calculate-total-payments-received-during"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2411-calculate-total-payments-received-during"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2412-compute-record-totals-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_cts": {
+            "type": "integer"
+          },
+          "avg_cts": {
+            "type": "integer"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_cts",
+          "avg_cts",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2412-compute-record-totals-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2412-compute-record-totals-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2421-compile-maintain-monetary-reports-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unver": {
+            "type": "integer"
+          },
+          "rpt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unver",
+          "rpt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2421-compile-maintain-monetary-reports-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2421-compile-maintain-monetary-reports-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2423-post-charges-against-guests-patients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chg_cts": {
+            "type": "integer"
+          },
+          "due_cts": {
+            "type": "integer"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chg_cts",
+          "due_cts",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2423-post-charges-against-guests-patients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2423-post-charges-against-guests-patients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

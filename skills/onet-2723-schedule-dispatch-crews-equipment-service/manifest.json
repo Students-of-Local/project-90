@@ -1,0 +1,1987 @@
+{
+  "id": "onet-2723-schedule-dispatch-crews-equipment-service",
+  "name": "onet-2723-schedule-dispatch-crews-equipment-service",
+  "title": "Supply Chain Logistics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-2723-schedule-dispatch-crews-equipment-service",
+    "onet-2727-prepare-daily-run-schedules",
+    "onet-2730-monitor-personnel-equipment-locations-utilization",
+    "onet-2731-record-maintain-files-records-customer",
+    "onet-2732-types-amounts-equipment-vehicles-personnel",
+    "onet-66-monitor-analyze-sales-records-trends",
+    "onet-745-receive-payment-record-receipts-services",
+    "onet-778-receive-route-messages-documents-laboratory",
+    "onet-784-perform-various-clerical-administrative-functions",
+    "onet-8153-verify-ownership-transaction-dividend-distribution",
+    "onet-832-maintain-update-filing-inventory-mailing",
+    "onet-8564-transmit-explain-orders",
+    "onet-8565-check-specifications-loaded-unloaded-against",
+    "onet-8570-prepare-maintain-records-reports-employee",
+    "onet-8577-schedule-times-shipment-modes-transportation",
+    "onet-8579-estimate-material-time-staffing-requirements",
+    "onet-8589-review-orders-production-schedules-blueprints",
+    "onet-8592-maintain-verify-records-time-expenditures",
+    "onet-8593-interpret-transportation-tariff-regulations-shippi",
+    "onet-8595-prepare-compile-submit-reports-operations"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "supply-chain-logistics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-2723-schedule-dispatch-crews-equipment-service (Schedule or dispatch workers, work crews, equipment, or service vehicles to appropriate locations): needs jobs assign_j crews max_j. err=bad_input|bad_shape. out={assign_bps,crew_cap,disp_ok=boolean} dom:jobs in [1..50000],assign_j in [0..50000],crews in [1..5000],max_j in [1..100] inv_if:(assign_j>jobs) calc:{assign_bps=div_he((10000*assign_j),jobs),crew_cap=(crews*max_j),disp_ok=((assign_j==jobs) and (assign_j<=(crews*max_j)))}\nonet-2727-prepare-daily-run-schedules (Prepare daily work and run schedules): needs runs on_sched hrs_tot cap_hrs. err=bad_input|bad_shape. out={sched_bps,hrs_over,day_ok=boolean} dom:runs in [1..10000],on_sched in [0..10000],hrs_tot in [1..100000],cap_hrs in [1..100000] inv_if:(on_sched>runs) calc:{sched_bps=div_he((10000*on_sched),runs),hrs_over=max(0,(hrs_tot-cap_hrs)),day_ok=((on_sched==runs) and (0==max(0,(hrs_tot-cap_hrs))))}\nonet-2730-monitor-personnel-equipment-locations-utilization (Monitor personnel or equipment locations and utilization to coordinate service and schedules): needs units act_u idle_u min_bps. err=bad_input|bad_shape. out={util_bps,maint_u,util_met=boolean} dom:units in [1..50000],act_u in [0..50000],idle_u in [0..50000],min_bps in [1..10000] inv_if:((act_u+idle_u)>units) calc:{util_bps=div_he((10000*act_u),units),maint_u=((units-act_u)-idle_u),util_met=(div_he((10000*act_u),units)>=min_bps)}\nonet-2731-record-maintain-files-records-customer (Record and maintain files or records of customer requests, work or services performed, charges, expenses): needs reqs logged_r billed_c exp_c. err=bad_input|bad_shape. out={log_bps,net_cts,acct_ok=boolean} dom:reqs in [1..100000],logged_r in [0..100000],billed_c in [0..10**10],exp_c in [0..10**10] inv_if:(logged_r>reqs) calc:{log_bps=div_he((10000*logged_r),reqs),net_cts=(billed_c-exp_c),acct_ok=((logged_r==reqs) and (0<=(billed_c-exp_c)))}\nonet-2732-types-amounts-equipment-vehicles-personnel (Determine types or amounts of equipment, vehicles, materials, or personnel required): needs sites trucks_s crew_s avail_c. err=bad_input|bad_shape. out={req_trucks,req_crew,short_crew,staffed=boolean} dom:sites in [1..5000],trucks_s in [1..50],crew_s in [1..100],avail_c in [0..500000] calc:{req_trucks=(sites*trucks_s),req_crew=(sites*crew_s),short_crew=max(0,((sites*crew_s)-avail_c)),staffed=(0==max(0,((sites*crew_s)-avail_c)))}\nonet-66-monitor-analyze-sales-records-trends (Monitor and analyze sales records, trends, or economic conditions to anticipate consumer buying patterns): needs cur_k prev_k tgt_bps skus_up. err=bad_input|bad_shape. out={sales_delta_k,growth_bps,beat_tgt=boolean} dom:cur_k in [0..10**8],prev_k in [1..10**8],tgt_bps in [0..50000],skus_up in [0..100000] calc:{sales_delta_k=(cur_k-prev_k),growth_bps=div_he((10000*(cur_k-prev_k)),prev_k),beat_tgt=(div_he((10000*(cur_k-prev_k)),prev_k)>=tgt_bps)}\nonet-745-receive-payment-record-receipts-services (Receive payment and record receipts for services): needs due_cts paid_cts rcpt_cnt inv_cnt. err=bad_input|bad_shape. out={bal_due_cts,rcpt_bps,settled=boolean} dom:due_cts in [1..10**10],paid_cts in [0..10**10],rcpt_cnt in [0..100000],inv_cnt in [1..100000] inv_if:(rcpt_cnt>inv_cnt) calc:{bal_due_cts=max(0,(due_cts-paid_cts)),rcpt_bps=div_he((10000*rcpt_cnt),inv_cnt),settled=((0==max(0,(due_cts-paid_cts))) and (rcpt_cnt==inv_cnt))}\nonet-778-receive-route-messages-documents-laboratory (Receive and route messages or documents, such as laboratory results, to appropriate staff): needs docs routed_d sla_min max_min. err=bad_input|bad_shape. out={routed_bps,sla_over_m,routing_ok=boolean} dom:docs in [1..100000],routed_d in [0..100000],sla_min in [1..1440],max_min in [1..1440] inv_if:(routed_d>docs) calc:{routed_bps=div_he((10000*routed_d),docs),sla_over_m=max(0,(max_min-sla_min)),routing_ok=((routed_d==docs) and (0==max(0,(max_min-sla_min))))}\nonet-784-perform-various-clerical-administrative-functions (Perform various clerical or administrative functions, such as ordering and maintaining an inventory of supplies): needs items in_stock min_qty open_po. err=bad_input|bad_shape. out={stock_bps,low_items,supplies_ok=boolean} dom:items in [1..50000],in_stock in [0..50000],min_qty in [1..50000],open_po in [0..5000] inv_if:(in_stock>items) calc:{stock_bps=div_he((10000*in_stock),items),low_items=(items-in_stock),supplies_ok=((0==(items-in_stock)) or (open_po>=(items-in_stock)))}\nonet-8153-verify-ownership-transaction-dividend-distribution (Verify ownership and transaction information and dividend distribution instructions to ensure conformance): needs shares div_cts verified holders. err=bad_input|bad_shape. out={payout_cts,ver_bps,ready_pay=boolean} dom:shares in [1..10**8],div_cts in [1..100000],verified in [0..100000],holders in [1..100000] inv_if:(verified>holders) calc:{payout_cts=(shares*div_cts),ver_bps=div_he((10000*verified),holders),ready_pay=(verified==holders)}\nonet-832-maintain-update-filing-inventory-mailing (Maintain and update filing, inventory, mailing, and database systems, either manually or using a computer): needs recs updated mail_ok err_cnt. err=bad_input|bad_shape. out={upd_bps,mail_bps,sys_clean=boolean} dom:recs in [1..200000],updated in [0..200000],mail_ok in [0..200000],err_cnt in [0..200000] inv_if:(updated>recs)|(mail_ok>recs) calc:{upd_bps=div_he((10000*updated),recs),mail_bps=div_he((10000*mail_ok),recs),sys_clean=((updated==recs) and (mail_ok==recs) and (0==err_cnt))}\nonet-8564-transmit-explain-orders (Transmit and explain work orders to laborers): needs orders sent_o ack_o clar_cnt. err=bad_input|bad_shape. out={ack_bps,pending_ack,all_acked=boolean} dom:orders in [1..50000],sent_o in [0..50000],ack_o in [0..50000],clar_cnt in [0..50000] inv_if:(sent_o>orders)|(ack_o>sent_o) calc:{ack_bps=div_he((10000*ack_o),orders),pending_ack=(orders-ack_o),all_acked=(0==(orders-ack_o))}\nonet-8565-check-specifications-loaded-unloaded-against (Check specifications of materials loaded or unloaded against information contained in work orders): needs items match_it wt_act wt_ord. err=bad_input|bad_shape. out={match_bps,wt_diff,spec_match=boolean} dom:items in [1..50000],match_it in [0..50000],wt_act in [1..10**6],wt_ord in [1..10**6] inv_if:(match_it>items) calc:{match_bps=div_he((10000*match_it),items),wt_diff=abs((wt_act-wt_ord)),spec_match=((match_it==items) and (50>=abs((wt_act-wt_ord))))}\nonet-8570-prepare-maintain-records-reports-employee (Prepare and maintain work records and reports of information such as employee time and wages, daily receipts): needs workers hrs_tot wage_cts rcpt_cts. err=bad_input|bad_shape. out={payroll_cts,avg_hrs_x10,net_rcpt_cts} dom:workers in [1..10000],hrs_tot in [1..100000],wage_cts in [1..100000],rcpt_cts in [0..10**10] calc:{payroll_cts=(hrs_tot*wage_cts),avg_hrs_x10=div_he((10*hrs_tot),workers),net_rcpt_cts=(rcpt_cts-(hrs_tot*wage_cts))}\nonet-8577-schedule-times-shipment-modes-transportation (Schedule times of shipment and modes of transportation for materials): needs ships booked_s air_s sea_s. err=bad_input|bad_shape. out={book_bps,ground_s,all_booked=boolean} dom:ships in [1..50000],booked_s in [0..50000],air_s in [0..50000],sea_s in [0..50000] inv_if:(booked_s>ships)|((air_s+sea_s)>booked_s) calc:{book_bps=div_he((10000*booked_s),ships),ground_s=((booked_s-air_s)-sea_s),all_booked=(booked_s==ships)}\nonet-8579-estimate-material-time-staffing-requirements (Estimate material, time, and staffing requirements for a given project): needs units_p hrs_u crew_n mat_cts. err=bad_input|bad_shape. out={total_hrs,crew_days,mat_total_cts} dom:units_p in [1..50000],hrs_u in [1..500],crew_n in [1..500],mat_cts in [1..10**6] calc:{total_hrs=(units_p*hrs_u),crew_days=((((units_p*hrs_u)+(8*crew_n)) minus 1)//(8*crew_n)),mat_total_cts=(units_p*mat_cts)}\nonet-8589-review-orders-production-schedules-blueprints (Review orders, production schedules, blueprints): needs orders rev_ok bp_ok conflict. err=bad_input|bad_shape. out={rev_bps,bp_bps,sched_clear=boolean} dom:orders in [1..50000],rev_ok in [0..50000],bp_ok in [0..50000],conflict in [0..50000] inv_if:(rev_ok>orders)|(bp_ok>orders) calc:{rev_bps=div_he((10000*rev_ok),orders),bp_bps=div_he((10000*bp_ok),orders),sched_clear=((rev_ok==orders) and (bp_ok==orders) and (0==conflict))}\nonet-8592-maintain-verify-records-time-expenditures (Maintain or verify records of time, materials, expenditures, or crew activities): needs claims ver_c spent_k bud_k. err=bad_input|bad_shape. out={ver_bps,over_bud_k,exp_clean=boolean} dom:claims in [1..50000],ver_c in [0..50000],spent_k in [0..10**7],bud_k in [1..10**7] inv_if:(ver_c>claims) calc:{ver_bps=div_he((10000*ver_c),claims),over_bud_k=max(0,(spent_k-bud_k)),exp_clean=((ver_c==claims) and (0==max(0,(spent_k-bud_k))))}\nonet-8593-interpret-transportation-tariff-regulations-shippi (Interpret transportation or tariff regulations, shipping orders, safety regulations): needs loads tariff_ok safe_ok fine_cts. err=bad_input|bad_shape. out={tariff_bps,safe_bps,reg_pass=boolean} dom:loads in [1..50000],tariff_ok in [0..50000],safe_ok in [0..50000],fine_cts in [0..10**9] inv_if:(tariff_ok>loads)|(safe_ok>loads) calc:{tariff_bps=div_he((10000*tariff_ok),loads),safe_bps=div_he((10000*safe_ok),loads),reg_pass=((tariff_ok==loads) and (safe_ok==loads) and (0==fine_cts))}\nonet-8595-prepare-compile-submit-reports-operations (Prepare, compile, and submit reports on work activities, operations, production, or work-related accidents): needs reports sub_on_t acc_cnt rev_ok. err=bad_input|bad_shape. out={on_time_bps,rev_bps,ops_clean=boolean} dom:reports in [1..5000],sub_on_t in [0..5000],acc_cnt in [0..5000],rev_ok in [0..5000] inv_if:(sub_on_t>reports)|(rev_ok>reports) calc:{on_time_bps=div_he((10000*sub_on_t),reports),rev_bps=div_he((10000*rev_ok),reports),ops_clean=((sub_on_t==reports) and (rev_ok==reports) and (0==acc_cnt))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-2723-schedule-dispatch-crews-equipment-service",
+          "onet-2727-prepare-daily-run-schedules",
+          "onet-2730-monitor-personnel-equipment-locations-utilization",
+          "onet-2731-record-maintain-files-records-customer",
+          "onet-2732-types-amounts-equipment-vehicles-personnel",
+          "onet-66-monitor-analyze-sales-records-trends",
+          "onet-745-receive-payment-record-receipts-services",
+          "onet-778-receive-route-messages-documents-laboratory",
+          "onet-784-perform-various-clerical-administrative-functions",
+          "onet-8153-verify-ownership-transaction-dividend-distribution",
+          "onet-832-maintain-update-filing-inventory-mailing",
+          "onet-8564-transmit-explain-orders",
+          "onet-8565-check-specifications-loaded-unloaded-against",
+          "onet-8570-prepare-maintain-records-reports-employee",
+          "onet-8577-schedule-times-shipment-modes-transportation",
+          "onet-8579-estimate-material-time-staffing-requirements",
+          "onet-8589-review-orders-production-schedules-blueprints",
+          "onet-8592-maintain-verify-records-time-expenditures",
+          "onet-8593-interpret-transportation-tariff-regulations-shippi",
+          "onet-8595-prepare-compile-submit-reports-operations"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-2723-schedule-dispatch-crews-equipment-service\",\"fields\":{}}",
+    "{\"workflow\":\"onet-8595-prepare-compile-submit-reports-operations\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Determine types or amounts of equipment, vehicles, materials, or personnel required\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Verify ownership and transaction information and dividend distribution instructions to ensure conformance\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2723-schedule-dispatch-crews-equipment-service"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "assign_bps": {
+            "type": "integer"
+          },
+          "crew_cap": {
+            "type": "integer"
+          },
+          "disp_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "assign_bps",
+          "crew_cap",
+          "disp_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2723-schedule-dispatch-crews-equipment-service"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2723-schedule-dispatch-crews-equipment-service"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2727-prepare-daily-run-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sched_bps": {
+            "type": "integer"
+          },
+          "hrs_over": {
+            "type": "integer"
+          },
+          "day_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sched_bps",
+          "hrs_over",
+          "day_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2727-prepare-daily-run-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2727-prepare-daily-run-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2730-monitor-personnel-equipment-locations-utilization"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "maint_u": {
+            "type": "integer"
+          },
+          "util_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "util_bps",
+          "maint_u",
+          "util_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2730-monitor-personnel-equipment-locations-utilization"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2730-monitor-personnel-equipment-locations-utilization"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2731-record-maintain-files-records-customer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log_bps": {
+            "type": "integer"
+          },
+          "net_cts": {
+            "type": "integer"
+          },
+          "acct_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log_bps",
+          "net_cts",
+          "acct_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2731-record-maintain-files-records-customer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2731-record-maintain-files-records-customer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2732-types-amounts-equipment-vehicles-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_trucks": {
+            "type": "integer"
+          },
+          "req_crew": {
+            "type": "integer"
+          },
+          "short_crew": {
+            "type": "integer"
+          },
+          "staffed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_trucks",
+          "req_crew",
+          "short_crew",
+          "staffed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2732-types-amounts-equipment-vehicles-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2732-types-amounts-equipment-vehicles-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-66-monitor-analyze-sales-records-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sales_delta_k": {
+            "type": "integer"
+          },
+          "growth_bps": {
+            "type": "integer"
+          },
+          "beat_tgt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sales_delta_k",
+          "growth_bps",
+          "beat_tgt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-66-monitor-analyze-sales-records-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-66-monitor-analyze-sales-records-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-745-receive-payment-record-receipts-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bal_due_cts": {
+            "type": "integer"
+          },
+          "rcpt_bps": {
+            "type": "integer"
+          },
+          "settled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bal_due_cts",
+          "rcpt_bps",
+          "settled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-745-receive-payment-record-receipts-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-745-receive-payment-record-receipts-services"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-778-receive-route-messages-documents-laboratory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "routed_bps": {
+            "type": "integer"
+          },
+          "sla_over_m": {
+            "type": "integer"
+          },
+          "routing_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "routed_bps",
+          "sla_over_m",
+          "routing_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-778-receive-route-messages-documents-laboratory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-778-receive-route-messages-documents-laboratory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-784-perform-various-clerical-administrative-functions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stock_bps": {
+            "type": "integer"
+          },
+          "low_items": {
+            "type": "integer"
+          },
+          "supplies_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stock_bps",
+          "low_items",
+          "supplies_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-784-perform-various-clerical-administrative-functions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-784-perform-various-clerical-administrative-functions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8153-verify-ownership-transaction-dividend-distribution"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payout_cts": {
+            "type": "integer"
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "ready_pay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payout_cts",
+          "ver_bps",
+          "ready_pay"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8153-verify-ownership-transaction-dividend-distribution"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8153-verify-ownership-transaction-dividend-distribution"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-832-maintain-update-filing-inventory-mailing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "upd_bps": {
+            "type": "integer"
+          },
+          "mail_bps": {
+            "type": "integer"
+          },
+          "sys_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "upd_bps",
+          "mail_bps",
+          "sys_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-832-maintain-update-filing-inventory-mailing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-832-maintain-update-filing-inventory-mailing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8564-transmit-explain-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ack_bps": {
+            "type": "integer"
+          },
+          "pending_ack": {
+            "type": "integer"
+          },
+          "all_acked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ack_bps",
+          "pending_ack",
+          "all_acked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8564-transmit-explain-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8564-transmit-explain-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8565-check-specifications-loaded-unloaded-against"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "wt_diff": {
+            "type": "integer"
+          },
+          "spec_match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "match_bps",
+          "wt_diff",
+          "spec_match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8565-check-specifications-loaded-unloaded-against"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8565-check-specifications-loaded-unloaded-against"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8570-prepare-maintain-records-reports-employee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payroll_cts": {
+            "type": "integer"
+          },
+          "avg_hrs_x10": {
+            "type": "integer"
+          },
+          "net_rcpt_cts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payroll_cts",
+          "avg_hrs_x10",
+          "net_rcpt_cts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8570-prepare-maintain-records-reports-employee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8570-prepare-maintain-records-reports-employee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8577-schedule-times-shipment-modes-transportation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "book_bps": {
+            "type": "integer"
+          },
+          "ground_s": {
+            "type": "integer"
+          },
+          "all_booked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "book_bps",
+          "ground_s",
+          "all_booked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8577-schedule-times-shipment-modes-transportation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8577-schedule-times-shipment-modes-transportation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8579-estimate-material-time-staffing-requirements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_hrs": {
+            "type": "integer"
+          },
+          "crew_days": {
+            "type": "integer"
+          },
+          "mat_total_cts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_hrs",
+          "crew_days",
+          "mat_total_cts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8579-estimate-material-time-staffing-requirements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8579-estimate-material-time-staffing-requirements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8589-review-orders-production-schedules-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rev_bps": {
+            "type": "integer"
+          },
+          "bp_bps": {
+            "type": "integer"
+          },
+          "sched_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rev_bps",
+          "bp_bps",
+          "sched_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8589-review-orders-production-schedules-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8589-review-orders-production-schedules-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8592-maintain-verify-records-time-expenditures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "over_bud_k": {
+            "type": "integer"
+          },
+          "exp_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "over_bud_k",
+          "exp_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8592-maintain-verify-records-time-expenditures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8592-maintain-verify-records-time-expenditures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8593-interpret-transportation-tariff-regulations-shippi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tariff_bps": {
+            "type": "integer"
+          },
+          "safe_bps": {
+            "type": "integer"
+          },
+          "reg_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tariff_bps",
+          "safe_bps",
+          "reg_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8593-interpret-transportation-tariff-regulations-shippi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8593-interpret-transportation-tariff-regulations-shippi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8595-prepare-compile-submit-reports-operations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "on_time_bps": {
+            "type": "integer"
+          },
+          "rev_bps": {
+            "type": "integer"
+          },
+          "ops_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "on_time_bps",
+          "rev_bps",
+          "ops_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8595-prepare-compile-submit-reports-operations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8595-prepare-compile-submit-reports-operations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

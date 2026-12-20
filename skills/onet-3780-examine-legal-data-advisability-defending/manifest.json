@@ -1,0 +1,1991 @@
+{
+  "id": "onet-3780-examine-legal-data-advisability-defending",
+  "name": "onet-3780-examine-legal-data-advisability-defending",
+  "title": "Legal Admin Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "legal-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-3780-examine-legal-data-advisability-defending",
+    "onet-3785-prepare-legal-briefs-opinions-file",
+    "onet-5647-read-documents-pleadings-motions-ascertain",
+    "onet-7618-review-evaluate-data-documents-claim",
+    "onet-7625-conduct-hearings-review-decide-claims",
+    "onet-9231-examine-documentation-mortgages-liens-judgments",
+    "onet-9232-read-search-requests-ascertain-types",
+    "onet-9234-examine-individual-titles-restrictions-delinquent",
+    "onet-9235-prepare-reports-describing-any-title",
+    "onet-9236-verify-accuracy-completeness-land-documents",
+    "onet-9238-enter-record-keeping-data-create",
+    "onet-9241-prepare-issue-title-commitments-title",
+    "onet-9244-prepare-real-estate-closing-statements",
+    "onet-9245-whether-land-documents-registered-under",
+    "onet-9246-assess-fees-registration-property-documents",
+    "policy-diff-summary",
+    "privacy-data-inventory",
+    "redline-clause-summary",
+    "sla-credit-clause-parse",
+    "soc2-evidence-index"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "legal-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-3780-examine-legal-data-advisability-defending (Examine legal data to determine advisability of defending or prosecuting lawsuit): needs exp_k win_bps def_k set_k. err=bad_input|bad_shape. out={lit_ev_k,set_sav_k,rec_set=boolean} dom:exp_k in [1..10000000],win_bps in [0..10000],def_k in [1..1000000],set_k in [0..10000000] calc:{lit_ev_k=(div_he((exp_k*(10000-win_bps)) by 10000)+def_k),set_sav_k=((div_he((exp_k*(10000-win_bps)) by 10000)+def_k)-set_k),rec_set=(set_k<(div_he((exp_k*(10000-win_bps)) by 10000)+def_k))}\nonet-3785-prepare-legal-briefs-opinions-file (Prepare legal briefs and opinions, and file appeals in state and federal courts of appeal): needs elap_d lim_d rec_ok rec_req. err=bad_input|bad_shape. out={days_left,miss_rec,file_ok=boolean} dom:elap_d in [0..365],lim_d in [10..180],rec_ok in [0..500],rec_req in [1..500] inv_if:(rec_ok>rec_req) calc:{days_left=max(0,(lim_d-elap_d)),miss_rec=(rec_req-rec_ok),file_ok=((elap_d<=lim_d) and (0==(rec_req-rec_ok)))}\nonet-5647-read-documents-pleadings-motions-ascertain (Read documents on pleadings and motions to ascertain facts and issues): needs counts_n disp_n fact_n pages. err=bad_input|bad_shape. out={open_cnt,disp_bps,all_disp=boolean} dom:counts_n in [1..500],disp_n in [0..500],fact_n in [0..5000],pages in [1..10000] inv_if:(disp_n>counts_n) calc:{open_cnt=(counts_n-disp_n),disp_bps=div_he((10000*disp_n),counts_n),all_disp=(0==(counts_n-disp_n))}\nonet-7618-review-evaluate-data-documents-claim (Review and evaluate data on documents): needs clm_usd sup_usd ded_usd docs_n. err=bad_input|bad_shape. out={pay_usd,sup_bps,full_sup=boolean} dom:clm_usd in [100..10000000],sup_usd in [0..10000000],ded_usd in [0..1000000],docs_n in [1..500] inv_if:(sup_usd>clm_usd) calc:{pay_usd=max(0,(sup_usd-ded_usd)),sup_bps=div_he((10000*sup_usd),clm_usd),full_sup=(sup_usd==clm_usd)}\nonet-7625-conduct-hearings-review-decide-claims (Conduct hearings to review and decide claims regarding issues): needs clms_n grt_n den_n rem_d. err=bad_input|bad_shape. out={pend_clm,grt_bps,all_dec=boolean} dom:clms_n in [1..5000],grt_n in [0..5000],den_n in [0..5000],rem_d in [0..365] inv_if:((grt_n+den_n)>clms_n) calc:{pend_clm=((clms_n-grt_n)-den_n),grt_bps=div_he((10000*grt_n),clms_n),all_dec=(0==((clms_n-grt_n)-den_n))}\nonet-9231-examine-documentation-mortgages-liens-judgments (Examine documentation such as mortgages, liens, judgments, easements, plat books, maps, contracts): needs val_k mtg_k lin_k jdg_k. err=bad_input|bad_shape. out={enc_k,eq_k,ltv_bps,clear_eq=boolean} dom:val_k in [10..10000000],mtg_k in [0..10000000],lin_k in [0..10000000],jdg_k in [0..10000000] calc:{enc_k=((mtg_k+lin_k)+jdg_k),eq_k=(val_k-((mtg_k+lin_k)+jdg_k)),ltv_bps=div_he((10000*((mtg_k+lin_k)+jdg_k)),val_k),clear_eq=((0<(val_k-((mtg_k+lin_k)+jdg_k))) and (0==lin_k) and (0==jdg_k))}\nonet-9232-read-search-requests-ascertain-types (Read search requests to ascertain types of title evidence required and): needs yrs_req yrs_cov parcels rush_d. err=bad_input|bad_shape. out={yr_gap,cov_bps,scope_met=boolean} dom:yrs_req in [1..150],yrs_cov in [0..150],parcels in [1..500],rush_d in [1..60] calc:{yr_gap=max(0,(yrs_req-yrs_cov)),cov_bps=div_he((10000*min(yrs_cov,yrs_req)),yrs_req),scope_met=(0==max(0,(yrs_req-yrs_cov)))}\nonet-9234-examine-individual-titles-restrictions-delinquent (Examine individual titles to determine if restrictions): needs tax_due pen_usd rest_n ease_n. err=bad_input|bad_shape. out={delq_usd,enc_cnt,mkt_ok=boolean} dom:tax_due in [0..1000000],pen_usd in [0..500000],rest_n in [0..100],ease_n in [0..100] calc:{delq_usd=(tax_due+pen_usd),enc_cnt=(rest_n+ease_n),mkt_ok=((0==(tax_due+pen_usd)) and (0==rest_n))}\nonet-9235-prepare-reports-describing-any-title (Prepare reports describing any title encumbrances encountered during searching activities and outlining actions): needs enc_n cur_n cur_usd esc_usd. err=bad_input|bad_shape. out={open_enc,esc_short,clear_cls=boolean} dom:enc_n in [1..500],cur_n in [0..500],cur_usd in [0..10000000],esc_usd in [0..10000000] inv_if:(cur_n>enc_n) calc:{open_enc=(enc_n-cur_n),esc_short=max(0,(cur_usd-esc_usd)),clear_cls=((0==(enc_n-cur_n)) and (0==max(0,(cur_usd-esc_usd))))}\nonet-9236-verify-accuracy-completeness-land-documents (Verify accuracy and completeness of land-related documents accepted for registration): needs flds_n flds_ok sig_n sig_req. err=bad_input|bad_shape. out={miss_fld,fld_bps,reg_ready=boolean} dom:flds_n in [1..200],flds_ok in [0..200],sig_n in [0..50],sig_req in [1..50] inv_if:(flds_ok>flds_n)|(sig_n>sig_req) calc:{miss_fld=(flds_n-flds_ok),fld_bps=div_he((10000*flds_ok),flds_n),reg_ready=((0==(flds_n-flds_ok)) and (sig_n==sig_req))}\nonet-9238-enter-record-keeping-data-create (Enter into record-keeping systems appropriate data needed to create new title records or to update existing ones): needs recs_n new_n upd_n rej_n. err=bad_input|bad_shape. out={acc_n,acc_bps,clean_bat=boolean} dom:recs_n in [1..10000],new_n in [0..10000],upd_n in [0..10000],rej_n in [0..5000] inv_if:(((new_n+upd_n)+rej_n)!=recs_n) calc:{acc_n=(new_n+upd_n),acc_bps=div_he((10000*(new_n+upd_n)),recs_n),clean_bat=(0==rej_n)}\nonet-9241-prepare-issue-title-commitments-title (Prepare and issue title commitments and title insurance policies, based on information compiled from title searches): needs cov_k rate_bps end_usd exc_n. err=bad_input|bad_shape. out={prem_usd,tot_usd,std_exc=boolean} dom:cov_k in [10..10000000],rate_bps in [5..200],end_usd in [0..50000],exc_n in [0..100] calc:{prem_usd=div_he(((1000*cov_k)*rate_bps) by 10000),tot_usd=(div_he(((1000*cov_k)*rate_bps) by 10000)+end_usd),std_exc=(5>=exc_n)}\nonet-9244-prepare-real-estate-closing-statements (Prepare real estate closing statements, using knowledge and expertise in real estate procedures): needs price_k loan_k cost_k ear_k. err=bad_input|bad_shape. out={cash_k,ltv_bps,pmi_req=boolean} dom:price_k in [10..10000000],loan_k in [0..10000000],cost_k in [0..1000000],ear_k in [0..1000000] calc:{cash_k=(((price_k+cost_k)-loan_k)-ear_k),ltv_bps=div_he((10000*loan_k),price_k),pmi_req=(8000<div_he((10000*loan_k),price_k))}\nonet-9245-whether-land-documents-registered-under (Determine whether land-related documents can be registered under the relevant legislation): needs req_chk met_chk def_cnt stamp_ok. err=bad_input|bad_shape. out={miss_chk,chk_bps,can_reg=boolean} dom:req_chk in [1..100],met_chk in [0..100],def_cnt in [0..100],stamp_ok in [0..50] inv_if:(met_chk>req_chk) calc:{miss_chk=(req_chk-met_chk),chk_bps=div_he((10000*met_chk),req_chk),can_reg=((0==(req_chk-met_chk)) and (0==def_cnt) and (1<=stamp_ok))}\nonet-9246-assess-fees-registration-property-documents (Assess fees related to registration of property-related documents): needs pages base_usd pg_usd val_k. err=bad_input|bad_shape. out={rec_usd,tax_usd,tot_usd,high_fee=boolean} dom:pages in [1..500],base_usd in [10..500],pg_usd in [1..50],val_k in [1..10000000] calc:{rec_usd=(base_usd+(max(0,(pages minus 1))*pg_usd)),tax_usd=div_he((2*val_k) by 1),tot_usd=((base_usd+(max(0,(pages minus 1))*pg_usd))+div_he((2*val_k) by 1)),high_fee=(1000<=((base_usd+(max(0,(pages minus 1))*pg_usd))+div_he((2*val_k) by 1)))}\npolicy-diff-summary (Old vs new policy text to structured change log): needs added removed mod_n break_n. err=bad_input|bad_shape. out={tot_chg,net_cl,major_chg=boolean} dom:added in [0..5000],removed in [0..5000],mod_n in [0..5000],break_n in [0..1000] inv_if:(0==((added+removed)+mod_n)) calc:{tot_chg=((added+removed)+mod_n),net_cl=(added-removed),major_chg=(0<break_n)}\nprivacy-data-inventory (Schema & forms to PII field inventory JSON): needs cols_n pii_n enc_n ret_ok. err=bad_input|bad_shape. out={unenc_pii,pii_bps,pii_ok=boolean} dom:cols_n in [1..10000],pii_n in [0..10000],enc_n in [0..10000],ret_ok in [0..10000] inv_if:(pii_n>cols_n)|(enc_n>pii_n)|(ret_ok>pii_n) calc:{unenc_pii=(pii_n-enc_n),pii_bps=div_he((10000*pii_n),cols_n),pii_ok=((0==(pii_n-enc_n)) and (ret_ok==pii_n))}\nredline-clause-summary (Old vs counter-party redline clause pairs to structured issue-list JSON): needs cl_cnt acc_n rej_n hi_rsk. err=bad_input|bad_shape. out={open_cl,acc_bps,ready_sig=boolean} dom:cl_cnt in [1..2000],acc_n in [0..2000],rej_n in [0..2000],hi_rsk in [0..500] inv_if:((acc_n+rej_n)>cl_cnt) calc:{open_cl=((cl_cnt-acc_n)-rej_n),acc_bps=div_he((10000*acc_n),cl_cnt),ready_sig=((0==((cl_cnt-acc_n)-rej_n)) and (0==hi_rsk))}\nsla-credit-clause-parse (Cloud SLA contract text to uptime-tier & credit-% lookup JSON): needs up_bps tgt_bps inv_usd crd_bps. err=bad_input|bad_shape. out={miss_bps,crd_usd,sla_breach=boolean} dom:up_bps in [9000..10000],tgt_bps in [9500..10000],inv_usd in [100..10000000],crd_bps in [0..5000] calc:{miss_bps=max(0,(tgt_bps-up_bps)),crd_usd=(div_he((inv_usd*crd_bps) by 10000) if (0<max(0,(tgt_bps-up_bps))) else 0),sla_breach=(0<max(0,(tgt_bps-up_bps)))}\nsoc2-evidence-index (Audit folder filenames + Trust Services Criteria to evidence matrix): needs tsc_n cov_n ev_files stale_n. err=bad_input|bad_shape. out={gap_tsc,cov_bps,aud_ready=boolean} dom:tsc_n in [1..500],cov_n in [0..500],ev_files in [0..50000],stale_n in [0..500] inv_if:(cov_n>tsc_n) calc:{gap_tsc=(tsc_n-cov_n),cov_bps=div_he((10000*cov_n),tsc_n),aud_ready=((0==(tsc_n-cov_n)) and (0==stale_n))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-3780-examine-legal-data-advisability-defending",
+          "onet-3785-prepare-legal-briefs-opinions-file",
+          "onet-5647-read-documents-pleadings-motions-ascertain",
+          "onet-7618-review-evaluate-data-documents-claim",
+          "onet-7625-conduct-hearings-review-decide-claims",
+          "onet-9231-examine-documentation-mortgages-liens-judgments",
+          "onet-9232-read-search-requests-ascertain-types",
+          "onet-9234-examine-individual-titles-restrictions-delinquent",
+          "onet-9235-prepare-reports-describing-any-title",
+          "onet-9236-verify-accuracy-completeness-land-documents",
+          "onet-9238-enter-record-keeping-data-create",
+          "onet-9241-prepare-issue-title-commitments-title",
+          "onet-9244-prepare-real-estate-closing-statements",
+          "onet-9245-whether-land-documents-registered-under",
+          "onet-9246-assess-fees-registration-property-documents",
+          "policy-diff-summary",
+          "privacy-data-inventory",
+          "redline-clause-summary",
+          "sla-credit-clause-parse",
+          "soc2-evidence-index"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-3780-examine-legal-data-advisability-defending\",\"fields\":{}}",
+    "{\"workflow\":\"soc2-evidence-index\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Examine legal data to determine advisability of defending or prosecuting lawsuit\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Examine documentation such as mortgages, liens, judgments, easements, plat books, maps, contracts\nReference parameters:\n- val_k: 600\n- mtg_k: 300\n- lin_k: 0\n- jdg_k: 0"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3780-examine-legal-data-advisability-defending"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lit_ev_k": {
+            "type": "integer"
+          },
+          "set_sav_k": {
+            "type": "integer"
+          },
+          "rec_set": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lit_ev_k",
+          "set_sav_k",
+          "rec_set"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3780-examine-legal-data-advisability-defending"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3780-examine-legal-data-advisability-defending"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3785-prepare-legal-briefs-opinions-file"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "days_left": {
+            "type": "integer"
+          },
+          "miss_rec": {
+            "type": "integer"
+          },
+          "file_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "days_left",
+          "miss_rec",
+          "file_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3785-prepare-legal-briefs-opinions-file"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3785-prepare-legal-briefs-opinions-file"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5647-read-documents-pleadings-motions-ascertain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_cnt": {
+            "type": "integer"
+          },
+          "disp_bps": {
+            "type": "integer"
+          },
+          "all_disp": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_cnt",
+          "disp_bps",
+          "all_disp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5647-read-documents-pleadings-motions-ascertain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5647-read-documents-pleadings-motions-ascertain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7618-review-evaluate-data-documents-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pay_usd": {
+            "type": "integer"
+          },
+          "sup_bps": {
+            "type": "integer"
+          },
+          "full_sup": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pay_usd",
+          "sup_bps",
+          "full_sup"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7618-review-evaluate-data-documents-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7618-review-evaluate-data-documents-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7625-conduct-hearings-review-decide-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pend_clm": {
+            "type": "integer"
+          },
+          "grt_bps": {
+            "type": "integer"
+          },
+          "all_dec": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pend_clm",
+          "grt_bps",
+          "all_dec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7625-conduct-hearings-review-decide-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7625-conduct-hearings-review-decide-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9231-examine-documentation-mortgages-liens-judgments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "enc_k": {
+            "type": "integer"
+          },
+          "eq_k": {
+            "type": "integer"
+          },
+          "ltv_bps": {
+            "type": "integer"
+          },
+          "clear_eq": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "enc_k",
+          "eq_k",
+          "ltv_bps",
+          "clear_eq"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9231-examine-documentation-mortgages-liens-judgments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9231-examine-documentation-mortgages-liens-judgments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9232-read-search-requests-ascertain-types"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yr_gap": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "scope_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yr_gap",
+          "cov_bps",
+          "scope_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9232-read-search-requests-ascertain-types"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9232-read-search-requests-ascertain-types"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9234-examine-individual-titles-restrictions-delinquent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delq_usd": {
+            "type": "integer"
+          },
+          "enc_cnt": {
+            "type": "integer"
+          },
+          "mkt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delq_usd",
+          "enc_cnt",
+          "mkt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9234-examine-individual-titles-restrictions-delinquent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9234-examine-individual-titles-restrictions-delinquent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9235-prepare-reports-describing-any-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_enc": {
+            "type": "integer"
+          },
+          "esc_short": {
+            "type": "integer"
+          },
+          "clear_cls": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_enc",
+          "esc_short",
+          "clear_cls"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9235-prepare-reports-describing-any-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9235-prepare-reports-describing-any-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9236-verify-accuracy-completeness-land-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_fld": {
+            "type": "integer"
+          },
+          "fld_bps": {
+            "type": "integer"
+          },
+          "reg_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_fld",
+          "fld_bps",
+          "reg_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9236-verify-accuracy-completeness-land-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9236-verify-accuracy-completeness-land-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9238-enter-record-keeping-data-create"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acc_n": {
+            "type": "integer"
+          },
+          "acc_bps": {
+            "type": "integer"
+          },
+          "clean_bat": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "acc_n",
+          "acc_bps",
+          "clean_bat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9238-enter-record-keeping-data-create"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9238-enter-record-keeping-data-create"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9241-prepare-issue-title-commitments-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prem_usd": {
+            "type": "integer"
+          },
+          "tot_usd": {
+            "type": "integer"
+          },
+          "std_exc": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prem_usd",
+          "tot_usd",
+          "std_exc"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9241-prepare-issue-title-commitments-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9241-prepare-issue-title-commitments-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9244-prepare-real-estate-closing-statements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cash_k": {
+            "type": "integer"
+          },
+          "ltv_bps": {
+            "type": "integer"
+          },
+          "pmi_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cash_k",
+          "ltv_bps",
+          "pmi_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9244-prepare-real-estate-closing-statements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9244-prepare-real-estate-closing-statements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9245-whether-land-documents-registered-under"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_chk": {
+            "type": "integer"
+          },
+          "chk_bps": {
+            "type": "integer"
+          },
+          "can_reg": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_chk",
+          "chk_bps",
+          "can_reg"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9245-whether-land-documents-registered-under"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9245-whether-land-documents-registered-under"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9246-assess-fees-registration-property-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rec_usd": {
+            "type": "integer"
+          },
+          "tax_usd": {
+            "type": "integer"
+          },
+          "tot_usd": {
+            "type": "integer"
+          },
+          "high_fee": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rec_usd",
+          "tax_usd",
+          "tot_usd",
+          "high_fee"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9246-assess-fees-registration-property-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9246-assess-fees-registration-property-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "policy-diff-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_chg": {
+            "type": "integer"
+          },
+          "net_cl": {
+            "type": "integer"
+          },
+          "major_chg": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_chg",
+          "net_cl",
+          "major_chg"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "policy-diff-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "policy-diff-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "privacy-data-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unenc_pii": {
+            "type": "integer"
+          },
+          "pii_bps": {
+            "type": "integer"
+          },
+          "pii_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unenc_pii",
+          "pii_bps",
+          "pii_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "privacy-data-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "privacy-data-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "redline-clause-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_cl": {
+            "type": "integer"
+          },
+          "acc_bps": {
+            "type": "integer"
+          },
+          "ready_sig": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_cl",
+          "acc_bps",
+          "ready_sig"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "redline-clause-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "redline-clause-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sla-credit-clause-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_bps": {
+            "type": "integer"
+          },
+          "crd_usd": {
+            "type": "integer"
+          },
+          "sla_breach": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_bps",
+          "crd_usd",
+          "sla_breach"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sla-credit-clause-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sla-credit-clause-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "soc2-evidence-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_tsc": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "aud_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_tsc",
+          "cov_bps",
+          "aud_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "soc2-evidence-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "soc2-evidence-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

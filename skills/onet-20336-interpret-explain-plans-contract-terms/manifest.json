@@ -1,0 +1,2074 @@
+{
+  "id": "onet-20336-interpret-explain-plans-contract-terms",
+  "name": "onet-20336-interpret-explain-plans-contract-terms",
+  "title": "Business Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "business-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-20336-interpret-explain-plans-contract-terms",
+    "onet-20701-prepare-staff-schedules-assign-duties",
+    "onet-20768-schedule-manage-staff-volunteer-usher",
+    "onet-20842-monitor-employees-schedules-attendance-payroll",
+    "onet-21040-create-school-improvement-plans-student",
+    "onet-21042-prepare-reports-academic-institutional-data",
+    "onet-21217-analyze-marketing-sales-trends-forecast",
+    "onet-21232-draft-speeches-company-executives-arrange",
+    "onet-21234-evaluate-advertising-promotion-programs-compatibi",
+    "onet-21256-evaluate-advertising-promotion-programs-compatibi",
+    "onet-21336-monitor-permit-requirements-updates",
+    "onet-21338-prepare-reports-operations-productivity-efficienc",
+    "onet-21347-develop-document-standard-emergency-operating",
+    "onet-21348-monitor-operations-staff-members-comply",
+    "onet-21354-prepare-management-recommendations-proposed-fee",
+    "onet-21378-prepare-reports-required-state-federal",
+    "onet-21395-evaluate-marketing-sales-alternatives-products",
+    "onet-21402-calculate-record-department-expenses-revenue",
+    "onet-21415-write-present-strategies-recreational-facility",
+    "onet-21466-develop-update-project-plans-objectives"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "business-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-20336-interpret-explain-plans-contract-terms (Interpret and explain plans and contract terms to representatives of the owner or developer): needs contract_value_cents explained_amount_cents terms_count explained_terms audience_count session_minutes. err=bad_input|bad_shape. out={coverage_bps,term_coverage_bps,minutes_per_attendee_bps} dom:contract_value_cents in [1..10**12],explained_amount_cents in [0..10**12],terms_count in [1..10000],explained_terms in [0..10000],audience_count in [1..100000],session_minutes in [1..100000] inv_if:(explained_amount_cents>contract_value_cents)|(explained_terms>terms_count) calc:{coverage_bps=div_he((10000*explained_amount_cents),contract_value_cents),term_coverage_bps=div_he((10000*explained_terms),terms_count),minutes_per_attendee_bps=div_he((10000*session_minutes),audience_count)}\nonet-20701-prepare-staff-schedules-assign-duties (Prepare staff work schedules and assign specific duties): needs staff_count shift_count total_hours max_hours_per_staff assigned_duties required_duties. err=bad_input|bad_shape. out={avg_hours_bps,shifts_per_staff_bps,duty_coverage_bps} dom:staff_count in [1..10000],shift_count in [1..10000],total_hours in [0..10**9],max_hours_per_staff in [1..1000],assigned_duties in [0..10000],required_duties in [1..10000] inv_if:(total_hours>(staff_count*max_hours_per_staff))|(assigned_duties>required_duties) calc:{avg_hours_bps=div_he((10000*total_hours),staff_count),shifts_per_staff_bps=div_he((10000*shift_count),staff_count),duty_coverage_bps=div_he((10000*assigned_duties),required_duties)}\nonet-20768-schedule-manage-staff-volunteer-usher (Schedule or manage staff, such as volunteer usher corps): needs usher_count event_count slots_per_event filled_slots volunteer_hours min_hours_per_usher. err=bad_input|bad_shape. out={required_slots,fill_bps,hours_per_usher_bps} dom:usher_count in [1..100000],event_count in [1..10000],slots_per_event in [1..100000],filled_slots in [0..10**9],volunteer_hours in [0..10**9],min_hours_per_usher in [0..1000] inv_if:(filled_slots>(event_count*slots_per_event))|(volunteer_hours<(usher_count*min_hours_per_usher)) calc:{required_slots=(event_count*slots_per_event),fill_bps=div_he((10000*filled_slots),(event_count*slots_per_event)),hours_per_usher_bps=div_he((10000*volunteer_hours),usher_count)}\nonet-20842-monitor-employees-schedules-attendance-payroll (Monitor employees' work schedules and attendance for payroll purposes): needs employee_count scheduled_hours attended_hours hourly_rate_cents overtime_hours overtime_multiplier_bps. err=bad_input|bad_shape. out={attend_bps,payroll_cents,overtime_premium_cents,avg_payroll_per_employee_bps} dom:employee_count in [1..100000],scheduled_hours in [1..10**9],attended_hours in [0..10**9],hourly_rate_cents in [0..10**9],overtime_hours in [0..10**9],overtime_multiplier_bps in [10000..30000] inv_if:(attended_hours>scheduled_hours)|(overtime_hours>attended_hours) calc:{attend_bps=div_he((10000*attended_hours),scheduled_hours),payroll_cents=((attended_hours*hourly_rate_cents)+div_he(((overtime_hours*hourly_rate_cents)*(overtime_multiplier_bps minus 10000)) by 10000)),overtime_premium_cents=div_he(((overtime_hours*hourly_rate_cents)*(overtime_multiplier_bps minus 10000)) by 10000),avg_payroll_per_employee_bps=div_he((10000*((attended_hours*hourly_rate_cents)+div_he(((overtime_hours*hourly_rate_cents)*(overtime_multiplier_bps minus 10000)) by 10000))),employee_count)}\nonet-21040-create-school-improvement-plans-student (Create school improvement plans, using student performance data): needs student_count proficient_count target_proficient_count baseline_score_bps target_score_bps plan_weeks. err=bad_input|bad_shape. out={proficiency_bps,target_proficiency_bps,score_gain_bps,weeks_per_gain_bps} dom:student_count in [1..10**7],proficient_count in [0..10**7],target_proficient_count in [0..10**7],baseline_score_bps in [0..10000],target_score_bps in [0..10000],plan_weeks in [1..520] inv_if:(proficient_count>student_count)|(target_proficient_count>student_count)|(target_proficient_count<proficient_count)|(target_score_bps<=baseline_score_bps) calc:{proficiency_bps=div_he((10000*proficient_count),student_count),target_proficiency_bps=div_he((10000*target_proficient_count),student_count),score_gain_bps=(target_score_bps-baseline_score_bps),weeks_per_gain_bps=div_he((10000*plan_weeks),(target_score_bps-baseline_score_bps))}\nonet-21042-prepare-reports-academic-institutional-data (Prepare reports on academic or institutional data): needs term enrolled completed budget_cents spent_cents. err=bad_input|bad_shape. out={term=string,completion_rate_bps,budget_util_bps,over_budget=boolean} dom:enrolled in [0..1000000],completed in [0..1000000],budget_cents in [0..1000000000000],spent_cents in [0..1000000000000] inv_if:(set(d)-set(req))|(completed>enrolled) calc:{term=term,completion_rate_bps=(div_he((10000*completed),enrolled) if enrolled else 0),budget_util_bps=(div_he((10000*spent_cents),budget_cents) if budget_cents else 0),over_budget=(spent_cents>budget_cents)}\nonet-21217-analyze-marketing-sales-trends-forecast (Analyze marketing or sales trends to forecast future conditions): needs period sales_cents prev_sales_cents months. err=bad_input|bad_shape. out={period=string,growth_bps,forecast_cents} dom:sales_cents in [0..1000000000000],prev_sales_cents in [0..1000000000000],months in [1..60] inv_if:(set(d)-set(req)) calc:{period=period,growth_bps=(div_he((10000*(sales_cents-prev_sales_cents)),prev_sales_cents) if prev_sales_cents else 0),forecast_cents=(sales_cents+((sales_cents-prev_sales_cents)*months))}\nonet-21232-draft-speeches-company-executives-arrange (Draft speeches for company executives and arrange interviews and other forms of contact for them): needs exec_id speech_minutes prep_minutes interviews contacts. err=bad_input|bad_shape. out={exec_id=string,total_minutes,contact_load,prep_ratio_bps} dom:speech_minutes in [1..600],prep_minutes in [0..600],interviews in [0..1000],contacts in [0..1000] inv_if:(set(d)-set(req)) calc:{exec_id=exec_id,total_minutes=(speech_minutes+prep_minutes),contact_load=(interviews+contacts),prep_ratio_bps=div_he((10000*prep_minutes),speech_minutes)}\nonet-21234-evaluate-advertising-promotion-programs-compatibi (Evaluate advertising and promotion programs for compatibility with public relations efforts): needs program_id ad_spend_cents pr_spend_cents shared_messages total_messages. err=bad_input|bad_shape. out={program_id=string,compat_bps,spend_ratio_bps,compatible=boolean} dom:ad_spend_cents in [0..1000000000000],pr_spend_cents in [0..1000000000000],shared_messages in [0..1000000],total_messages in [1..1000000] inv_if:(set(d)-set(req))|(shared_messages>total_messages) calc:{program_id=program_id,compat_bps=div_he((10000*shared_messages),total_messages),spend_ratio_bps=(div_he((10000*pr_spend_cents),ad_spend_cents) if ad_spend_cents else 0),compatible=(5000<=div_he((10000*shared_messages),total_messages))}\nonet-21256-evaluate-advertising-promotion-programs-compatibi (Evaluate advertising and promotion programs for compatibility with fundraising efforts): needs campaign_id ad_spend_cents fund_spend_cents shared_messages total_messages. err=bad_input|bad_shape. out={campaign_id=string,compat_bps,spend_ratio_bps,compatible=boolean} dom:ad_spend_cents in [0..1000000000000],fund_spend_cents in [0..1000000000000],shared_messages in [0..1000000],total_messages in [1..1000000] inv_if:(set(d)-set(req))|(shared_messages>total_messages) calc:{campaign_id=campaign_id,compat_bps=div_he((10000*shared_messages),total_messages),spend_ratio_bps=(div_he((10000*fund_spend_cents),ad_spend_cents) if ad_spend_cents else 0),compatible=(5000<=div_he((10000*shared_messages),total_messages))}\nonet-21336-monitor-permit-requirements-updates (Monitor permit requirements for updates): needs permit_id current_fee_cents proposed_fee_cents notice_days required_notice_days. err=bad_input|bad_shape. out={permit_id=string,fee_delta_cents,notice_gap_days,update_required=boolean} dom:current_fee_cents in [0..10**12],proposed_fee_cents in [0..10**12],notice_days in [0..3650],required_notice_days in [0..3650] calc:{permit_id=permit_id,fee_delta_cents=(proposed_fee_cents-current_fee_cents),notice_gap_days=(required_notice_days-notice_days),update_required=((0!=(proposed_fee_cents-current_fee_cents)) or (0<(required_notice_days-notice_days)))}\nonet-21338-prepare-reports-operations-productivity-efficienc (Prepare reports on operations and system productivity or efficiency): needs report_id units_produced labor_hours planned_units planned_hours. err=bad_input|bad_shape. out={report_id=string,productivity_bps,efficiency_bps,unit_delta} dom:units_produced in [0..10**12],labor_hours in [1..10**9],planned_units in [1..10**12],planned_hours in [1..10**9] calc:{report_id=report_id,productivity_bps=div_he((10000*units_produced),labor_hours),efficiency_bps=div_he((10000*units_produced),planned_units),unit_delta=(units_produced-planned_units)}\nonet-21347-develop-document-standard-emergency-operating (Develop and document standard and emergency operating procedures for receiving, handling, storing, shipping): needs procedure_id procedure_type steps_count review_days max_review_days. err=bad_input|bad_shape. out={procedure_id=string,steps_count,review_gap_days,compliant=boolean} dom:steps_count in [1..1000],review_days in [0..3650],max_review_days in [0..3650] inv_if:(procedure_type not in {standard|emergency}) calc:{procedure_id=procedure_id,steps_count=steps_count,review_gap_days=(max_review_days-review_days),compliant=(0<=(max_review_days-review_days))}\nonet-21348-monitor-operations-staff-members-comply (Monitor operations to ensure that staff members comply with administrative policies and procedures, safety rules): needs audit_id staff_count compliant_count violations_count. err=bad_input|bad_shape. out={audit_id=string,compliant_bps,violation_rate_bps,compliant=boolean} dom:staff_count in [1..10**9],compliant_count in [0..10**9],violations_count in [0..10**9] inv_if:(compliant_count>staff_count)|(violations_count>staff_count) calc:{audit_id=audit_id,compliant_bps=div_he((10000*compliant_count),staff_count),violation_rate_bps=div_he((10000*violations_count),staff_count),compliant=((0==violations_count) and (compliant_count==staff_count))}\nonet-21354-prepare-management-recommendations-proposed-fee (Prepare management recommendations, such as proposed fee and tariff increases or schedule changes): needs recommendation_id current_fee_cents proposed_fee_cents current_volume projected_volume schedule_change_days. err=bad_input|bad_shape. out={recommendation_id=string,fee_delta_cents,revenue_delta_cents,schedule_change_days} dom:current_fee_cents in [0..10**12],proposed_fee_cents in [0..10**12],current_volume in [0..10**12],projected_volume in [0..10**12],schedule_change_days in [-3650..3650] calc:{recommendation_id=recommendation_id,fee_delta_cents=(proposed_fee_cents-current_fee_cents),revenue_delta_cents=((proposed_fee_cents*projected_volume)-(current_fee_cents*current_volume)),schedule_change_days=schedule_change_days}\nonet-21378-prepare-reports-required-state-federal (Prepare reports required by state and federal laws): needs state_reports federal_reports completed_reports penalty_per_report_cents. err=bad_input|bad_shape. out={required_fields=[string],total_required,remaining_reports,report_rate_bps,penalty_cents} dom:state_reports,federal_reports,completed_reports,penalty_per_report_cents in [0..1000000] rules: total_required=state_reports+federal_reports; completed_reports<=total_required else bad_input; remaining_reports=total_required-completed_reports; report_rate_bps=10000 if total_required==0 else div_he(10000*completed_reports,total_required); penalty_cents=remaining_reports*penalty_per_report_cents; required_fields=['state_reports','federal_reports','completed_reports','penalty_per_report_cents'].\nonet-21395-evaluate-marketing-sales-alternatives-products (Evaluate marketing or sales alternatives for products): needs option_a_revenue_cents option_a_cost_cents option_b_revenue_cents option_b_cost_cents. err=bad_input|bad_shape. out={required_fields=[string],profit_a_cents,profit_b_cents,best_option,margin_a_bps,margin_b_bps} dom:option_a_revenue_cents,option_a_cost_cents,option_b_revenue_cents,option_b_cost_cents in [0..1000000000000] rules: profit_a_cents=option_a_revenue_cents-option_a_cost_cents; profit_b_cents=option_b_revenue_cents-option_b_cost_cents; best_option=1 if profit_a_cents>=profit_b_cents else 2; margin_a_bps=0 if option_a_revenue_cents==0 else div_he(10000*profit_a_cents,option_a_revenue_cents); margin_b_bps=0 if option_b_revenue_cents==0 else div_he(10000*profit_b_cents,option_b_revenue_cents); required_fields=['option_a_revenue_cents','option_a_cost_cents','option_b_revenue_cents','option_b_cost_cents'].\nonet-21402-calculate-record-department-expenses-revenue (Calculate and record department expenses and revenue): needs revenue_cents expense_cents adjustment_cents. err=bad_input|bad_shape. out={required_fields=[string],net_cents,margin_bps,expense_ratio_bps} dom:revenue_cents,expense_cents in [0..1000000000000],adjustment_cents in [-1000000000000..1000000000000] rules: net_cents=revenue_cents-expense_cents+adjustment_cents; margin_bps=0 if revenue_cents==0 else div_he(10000*net_cents,revenue_cents); expense_ratio_bps=0 if revenue_cents==0 else div_he(10000*expense_cents,revenue_cents); required_fields=['revenue_cents','expense_cents','adjustment_cents'].\nonet-21415-write-present-strategies-recreational-facility (Write and present strategies for recreational facility programming using customer or employee data): needs customer_survey_score_bps employee_feedback_score_bps attendee_count capacity_count. err=bad_input|bad_shape. out={required_fields=[string],utilization_bps,strategy_score_bps} dom:customer_survey_score_bps,employee_feedback_score_bps in [0..10000],attendee_count,capacity_count in [0..1000000] rules: utilization_bps=0 if capacity_count==0 else div_he(10000*attendee_count,capacity_count); strategy_score_bps=div_he(3*customer_survey_score_bps+2*employee_feedback_score_bps,5); required_fields=['customer_survey_score_bps','employee_feedback_score_bps','attendee_count','capacity_count'].\nonet-21466-develop-update-project-plans-objectives (Develop or update project plans including information such as objectives, technologies, schedules, funding): needs budget_cents spent_cents planned_days elapsed_days completed_tasks total_tasks. err=bad_input|bad_shape. out={required_fields=[string],remaining_budget_cents,schedule_gap_days,completion_bps,budget_used_bps} dom:budget_cents,spent_cents in [0..1000000000000],planned_days in [1..10000],elapsed_days,completed_tasks in [0..10000],total_tasks in [1..10000] rules: completed_tasks<=total_tasks else bad_input; remaining_budget_cents=budget_cents-spent_cents; schedule_gap_days=planned_days-elapsed_days; completion_bps=div_he(10000*completed_tasks,total_tasks); budget_used_bps=0 if budget_cents==0 else div_he(10000*spent_cents,budget_cents); required_fields=['budget_cents','spent_cents','planned_days','elapsed_days','completed_tasks','total_tasks'].",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-20336-interpret-explain-plans-contract-terms",
+          "onet-20701-prepare-staff-schedules-assign-duties",
+          "onet-20768-schedule-manage-staff-volunteer-usher",
+          "onet-20842-monitor-employees-schedules-attendance-payroll",
+          "onet-21040-create-school-improvement-plans-student",
+          "onet-21042-prepare-reports-academic-institutional-data",
+          "onet-21217-analyze-marketing-sales-trends-forecast",
+          "onet-21232-draft-speeches-company-executives-arrange",
+          "onet-21234-evaluate-advertising-promotion-programs-compatibi",
+          "onet-21256-evaluate-advertising-promotion-programs-compatibi",
+          "onet-21336-monitor-permit-requirements-updates",
+          "onet-21338-prepare-reports-operations-productivity-efficienc",
+          "onet-21347-develop-document-standard-emergency-operating",
+          "onet-21348-monitor-operations-staff-members-comply",
+          "onet-21354-prepare-management-recommendations-proposed-fee",
+          "onet-21378-prepare-reports-required-state-federal",
+          "onet-21395-evaluate-marketing-sales-alternatives-products",
+          "onet-21402-calculate-record-department-expenses-revenue",
+          "onet-21415-write-present-strategies-recreational-facility",
+          "onet-21466-develop-update-project-plans-objectives"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-20336-interpret-explain-plans-contract-terms\",\"fields\":{}}",
+    "{\"workflow\":\"onet-21466-develop-update-project-plans-objectives\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Interpret and explain plans and contract terms to representatives of the owner or developer\nReference parameters:\n- contract_value_cents: 3000000\n- explained_amount_cents: 2700000\n- terms_count: 24\n- explained_terms: 20\n- audience_count: 8\n- session_minutes: 60"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Prepare reports on academic or institutional data\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20336-interpret-explain-plans-contract-terms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "coverage_bps": {
+            "type": "integer"
+          },
+          "term_coverage_bps": {
+            "type": "integer"
+          },
+          "minutes_per_attendee_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "coverage_bps",
+          "term_coverage_bps",
+          "minutes_per_attendee_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20336-interpret-explain-plans-contract-terms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20336-interpret-explain-plans-contract-terms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20701-prepare-staff-schedules-assign-duties"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_hours_bps": {
+            "type": "integer"
+          },
+          "shifts_per_staff_bps": {
+            "type": "integer"
+          },
+          "duty_coverage_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_hours_bps",
+          "shifts_per_staff_bps",
+          "duty_coverage_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20701-prepare-staff-schedules-assign-duties"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20701-prepare-staff-schedules-assign-duties"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20768-schedule-manage-staff-volunteer-usher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_slots": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "hours_per_usher_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_slots",
+          "fill_bps",
+          "hours_per_usher_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20768-schedule-manage-staff-volunteer-usher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20768-schedule-manage-staff-volunteer-usher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20842-monitor-employees-schedules-attendance-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "attend_bps": {
+            "type": "integer"
+          },
+          "payroll_cents": {
+            "type": "integer"
+          },
+          "overtime_premium_cents": {
+            "type": "integer"
+          },
+          "avg_payroll_per_employee_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "attend_bps",
+          "payroll_cents",
+          "overtime_premium_cents",
+          "avg_payroll_per_employee_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20842-monitor-employees-schedules-attendance-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20842-monitor-employees-schedules-attendance-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21040-create-school-improvement-plans-student"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proficiency_bps": {
+            "type": "integer"
+          },
+          "target_proficiency_bps": {
+            "type": "integer"
+          },
+          "score_gain_bps": {
+            "type": "integer"
+          },
+          "weeks_per_gain_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proficiency_bps",
+          "target_proficiency_bps",
+          "score_gain_bps",
+          "weeks_per_gain_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21040-create-school-improvement-plans-student"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21040-create-school-improvement-plans-student"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21042-prepare-reports-academic-institutional-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "term": {
+            "type": "string"
+          },
+          "completion_rate_bps": {
+            "type": "integer"
+          },
+          "budget_util_bps": {
+            "type": "integer"
+          },
+          "over_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "term",
+          "completion_rate_bps",
+          "budget_util_bps",
+          "over_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21042-prepare-reports-academic-institutional-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21042-prepare-reports-academic-institutional-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21217-analyze-marketing-sales-trends-forecast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "period": {
+            "type": "string"
+          },
+          "growth_bps": {
+            "type": "integer"
+          },
+          "forecast_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "period",
+          "growth_bps",
+          "forecast_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21217-analyze-marketing-sales-trends-forecast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21217-analyze-marketing-sales-trends-forecast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21232-draft-speeches-company-executives-arrange"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exec_id": {
+            "type": "string"
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "contact_load": {
+            "type": "integer"
+          },
+          "prep_ratio_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exec_id",
+          "total_minutes",
+          "contact_load",
+          "prep_ratio_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21232-draft-speeches-company-executives-arrange"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21232-draft-speeches-company-executives-arrange"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21234-evaluate-advertising-promotion-programs-compatibi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "program_id": {
+            "type": "string"
+          },
+          "compat_bps": {
+            "type": "integer"
+          },
+          "spend_ratio_bps": {
+            "type": "integer"
+          },
+          "compatible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "program_id",
+          "compat_bps",
+          "spend_ratio_bps",
+          "compatible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21234-evaluate-advertising-promotion-programs-compatibi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21234-evaluate-advertising-promotion-programs-compatibi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21256-evaluate-advertising-promotion-programs-compatibi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "campaign_id": {
+            "type": "string"
+          },
+          "compat_bps": {
+            "type": "integer"
+          },
+          "spend_ratio_bps": {
+            "type": "integer"
+          },
+          "compatible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "campaign_id",
+          "compat_bps",
+          "spend_ratio_bps",
+          "compatible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21256-evaluate-advertising-promotion-programs-compatibi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21256-evaluate-advertising-promotion-programs-compatibi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21336-monitor-permit-requirements-updates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "permit_id": {
+            "type": "string"
+          },
+          "fee_delta_cents": {
+            "type": "integer"
+          },
+          "notice_gap_days": {
+            "type": "integer"
+          },
+          "update_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "permit_id",
+          "fee_delta_cents",
+          "notice_gap_days",
+          "update_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21336-monitor-permit-requirements-updates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21336-monitor-permit-requirements-updates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21338-prepare-reports-operations-productivity-efficienc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "report_id": {
+            "type": "string"
+          },
+          "productivity_bps": {
+            "type": "integer"
+          },
+          "efficiency_bps": {
+            "type": "integer"
+          },
+          "unit_delta": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "report_id",
+          "productivity_bps",
+          "efficiency_bps",
+          "unit_delta"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21338-prepare-reports-operations-productivity-efficienc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21338-prepare-reports-operations-productivity-efficienc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21347-develop-document-standard-emergency-operating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "procedure_id": {
+            "type": "string"
+          },
+          "steps_count": {
+            "type": "integer"
+          },
+          "review_gap_days": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "procedure_id",
+          "steps_count",
+          "review_gap_days",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21347-develop-document-standard-emergency-operating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21347-develop-document-standard-emergency-operating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21348-monitor-operations-staff-members-comply"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audit_id": {
+            "type": "string"
+          },
+          "compliant_bps": {
+            "type": "integer"
+          },
+          "violation_rate_bps": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "audit_id",
+          "compliant_bps",
+          "violation_rate_bps",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21348-monitor-operations-staff-members-comply"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21348-monitor-operations-staff-members-comply"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21354-prepare-management-recommendations-proposed-fee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "recommendation_id": {
+            "type": "string"
+          },
+          "fee_delta_cents": {
+            "type": "integer"
+          },
+          "revenue_delta_cents": {
+            "type": "integer"
+          },
+          "schedule_change_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "recommendation_id",
+          "fee_delta_cents",
+          "revenue_delta_cents",
+          "schedule_change_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21354-prepare-management-recommendations-proposed-fee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21354-prepare-management-recommendations-proposed-fee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21378-prepare-reports-required-state-federal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_required": {
+            "type": "integer"
+          },
+          "remaining_reports": {
+            "type": "integer"
+          },
+          "report_rate_bps": {
+            "type": "integer"
+          },
+          "penalty_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_fields",
+          "total_required",
+          "remaining_reports",
+          "report_rate_bps",
+          "penalty_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21378-prepare-reports-required-state-federal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21378-prepare-reports-required-state-federal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21395-evaluate-marketing-sales-alternatives-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "profit_a_cents": {
+            "type": "integer"
+          },
+          "profit_b_cents": {
+            "type": "integer"
+          },
+          "best_option": {
+            "type": "integer"
+          },
+          "margin_a_bps": {
+            "type": "integer"
+          },
+          "margin_b_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_fields",
+          "profit_a_cents",
+          "profit_b_cents",
+          "best_option",
+          "margin_a_bps",
+          "margin_b_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21395-evaluate-marketing-sales-alternatives-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21395-evaluate-marketing-sales-alternatives-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21402-calculate-record-department-expenses-revenue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "net_cents": {
+            "type": "integer"
+          },
+          "margin_bps": {
+            "type": "integer"
+          },
+          "expense_ratio_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_fields",
+          "net_cents",
+          "margin_bps",
+          "expense_ratio_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21402-calculate-record-department-expenses-revenue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21402-calculate-record-department-expenses-revenue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21415-write-present-strategies-recreational-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "utilization_bps": {
+            "type": "integer"
+          },
+          "strategy_score_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_fields",
+          "utilization_bps",
+          "strategy_score_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21415-write-present-strategies-recreational-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21415-write-present-strategies-recreational-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21466-develop-update-project-plans-objectives"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remaining_budget_cents": {
+            "type": "integer"
+          },
+          "schedule_gap_days": {
+            "type": "integer"
+          },
+          "completion_bps": {
+            "type": "integer"
+          },
+          "budget_used_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_fields",
+          "remaining_budget_cents",
+          "schedule_gap_days",
+          "completion_bps",
+          "budget_used_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21466-develop-update-project-plans-objectives"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21466-develop-update-project-plans-objectives"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

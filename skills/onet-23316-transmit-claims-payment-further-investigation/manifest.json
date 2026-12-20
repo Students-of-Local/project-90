@@ -1,0 +1,1991 @@
+{
+  "id": "onet-23316-transmit-claims-payment-further-investigation",
+  "name": "onet-23316-transmit-claims-payment-further-investigation",
+  "title": "Insurance Actuarial Claims Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "insurance-actuarial-claims",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-23316-transmit-claims-payment-further-investigation",
+    "onet-23318-review-insurance-policy-coverage",
+    "onet-23319-process-record-new-insurance-policies",
+    "onet-23320-organize-detailed-office-warehouse-records",
+    "onet-23322-correspond-insured-agent-obtain-inform",
+    "onet-23323-review-verify-data-age-name",
+    "onet-23325-examine-letters-policyholders-agents-original",
+    "onet-23326-transcribe-data-worksheets-enter-data",
+    "onet-23327-notify-insurance-agent-accounting-department",
+    "onet-23329-process-prepare-submit-business-government",
+    "onet-23330-collect-initial-premiums-issue-receipts",
+    "onet-23336-calculate-premiums-refunds-commissions-adjustment",
+    "onet-23337-enter-insurance-claims-database",
+    "onet-23339-organize-detailed-office-warehouse-records",
+    "onet-2587-review-insurance-policy-terms-whether",
+    "onet-3361-develop-implement-administer-evaluate-personnel",
+    "onet-719-calculate-premiums-establish-payment-method",
+    "onet-7246-estimate-parts-labor-repair-damage",
+    "onet-7247-review-repair-cost-estimates-automobile",
+    "onet-7249-evaluate-practicality-repair-opposed-payment"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "insurance-actuarial-claims",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-23316-transmit-claims-payment-further-investigation (Transmit claims for payment or further investigation): needs clm_c auth_c flag_n docs_ok. err=bad_input|bad_shape. out={over_auth_c,pay_now=boolean,inv_req=boolean} dom:clm_c in [100..10**9],auth_c in [100..10**9],flag_n in [0..100],docs_ok in [0..100] calc:{over_auth_c=max(0,(clm_c-auth_c)),pay_now=((clm_c<=auth_c) and (0==flag_n) and (2<=docs_ok)),inv_req=(not ((clm_c<=auth_c) and (0==flag_n) and (2<=docs_ok)))}\nonet-23318-review-insurance-policy-coverage (Review insurance policy to determine coverage): needs loss_c ded_c sub_lim endor_n. err=bad_input|bad_shape. out={cov_c,uncov_c,sub_hit=boolean} dom:loss_c in [100..10**9],ded_c in [0..10**8],sub_lim in [1000..10**9],endor_n in [0..50] calc:{cov_c=min(sub_lim,max(0,(loss_c-ded_c))),uncov_c=max(0,(max(0,(loss_c-ded_c))-min(sub_lim,max(0,(loss_c-ded_c))))),sub_hit=(max(0,(loss_c-ded_c))>sub_lim)}\nonet-23319-process-record-new-insurance-policies (Process and record new insurance policies and claims): needs apps_n iss_n pend_n min_bps. err=bad_input|bad_shape. out={iss_bps,decl_n,kpi_met=boolean} dom:apps_n in [1..20000],iss_n in [0..20000],pend_n in [0..20000],min_bps in [100..10000] inv_if:((iss_n+pend_n)>apps_n) calc:{iss_bps=div_he((10000*iss_n),apps_n),decl_n=((apps_n-iss_n)-pend_n),kpi_met=(div_he((10000*iss_n),apps_n)>=min_bps)}\nonet-23320-organize-detailed-office-warehouse-records (Organize or work with detailed office or warehouse records): needs boxes_n lbl_ok loc_ok min_bps. err=bad_input|bad_shape. out={org_bps,gap_boxes,wh_ok=boolean} dom:boxes_n in [1..50000],lbl_ok in [0..50000],loc_ok in [0..50000],min_bps in [100..10000] inv_if:(lbl_ok>boxes_n)|(loc_ok>boxes_n) calc:{org_bps=div_he((10000*min(lbl_ok,loc_ok)),boxes_n),gap_boxes=(boxes_n-min(lbl_ok,loc_ok)),wh_ok=(div_he((10000*min(lbl_ok,loc_ok)),boxes_n)>=min_bps)}\nonet-23322-correspond-insured-agent-obtain-inform (Correspond with insured or agent to obtain information or to inform them of account status or changes): needs out_n rpl_n esc_n sla_d. err=bad_input|bad_shape. out={open_n,rpl_bps,clean_q=boolean} dom:out_n in [1..20000],rpl_n in [0..20000],esc_n in [0..20000],sla_d in [1..90] inv_if:(rpl_n>out_n)|(esc_n>(out_n-rpl_n)) calc:{open_n=(out_n-rpl_n),rpl_bps=div_he((10000*rpl_n),out_n),clean_q=((0==esc_n) and (8000<=div_he((10000*rpl_n),out_n)))}\nonet-23323-review-verify-data-age-name (Review and verify data, such as age, name, address, and principal sum and value of property): needs age_yr princ_c prop_c ver_cnt. err=bad_input|bad_shape. out={cov_bps,over_val=boolean,ver_ok=boolean} dom:age_yr in [18..120],princ_c in [1000..10**10],prop_c in [1000..10**10],ver_cnt in [0..10] calc:{cov_bps=div_he((10000*princ_c),prop_c),over_val=(princ_c>prop_c),ver_ok=((4<=ver_cnt) and (princ_c<=prop_c))}\nonet-23325-examine-letters-policyholders-agents-original (Examine letters from policyholders or agents, original insurance applications): needs ltrs_n mat_n disc_n max_dsc. err=bad_input|bad_shape. out={match_bps,unmat_n,exam_ok=boolean} dom:ltrs_n in [1..10000],mat_n in [0..10000],disc_n in [0..10000],max_dsc in [0..5000] inv_if:(mat_n>ltrs_n)|(disc_n>ltrs_n) calc:{match_bps=div_he((10000*mat_n),ltrs_n),unmat_n=(ltrs_n-mat_n),exam_ok=((mat_n==ltrs_n) and (disc_n<=max_dsc))}\nonet-23326-transcribe-data-worksheets-enter-data (Transcribe data to worksheets, and enter data into computer for use in preparing documents and adjusting accounts): needs cells_n ent_n err_n max_bps. err=bad_input|bad_shape. out={rem_cells,err_bps,qa_pass=boolean} dom:cells_n in [1..200000],ent_n in [0..200000],err_n in [0..200000],max_bps in [1..5000] inv_if:(ent_n>cells_n)|(err_n>ent_n) calc:{rem_cells=(cells_n-ent_n),err_bps=(div_he((10000*err_n),ent_n) if (0<ent_n) else 0),qa_pass=((ent_n==cells_n) and ((div_he((10000*err_n),ent_n) if (0<ent_n) else 0)<=max_bps))}\nonet-23327-notify-insurance-agent-accounting-department (Notify insurance agent and accounting department of policy cancellation): needs cxl_n agt_ok acc_ok ref_c. err=bad_input|bad_shape. out={noti_bps,gap_n,all_noti=boolean} dom:cxl_n in [1..10000],agt_ok in [0..10000],acc_ok in [0..10000],ref_c in [0..10**9] inv_if:(agt_ok>cxl_n)|(acc_ok>cxl_n) calc:{noti_bps=div_he((10000*min(agt_ok,acc_ok)),cxl_n),gap_n=(cxl_n-min(agt_ok,acc_ok)),all_noti=(min(agt_ok,acc_ok)==cxl_n)}\nonet-23329-process-prepare-submit-business-government (Process, prepare, and submit business or government forms): needs frms_n sub_n rej_n min_bps. err=bad_input|bad_shape. out={acc_n,acc_bps,filing_ok=boolean} dom:frms_n in [1..10000],sub_n in [0..10000],rej_n in [0..10000],min_bps in [100..10000] inv_if:(sub_n>frms_n)|(rej_n>sub_n) calc:{acc_n=(sub_n-rej_n),acc_bps=div_he((10000*(sub_n-rej_n)),frms_n),filing_ok=((div_he((10000*(sub_n-rej_n)),frms_n)>=min_bps) and (0==rej_n))}\nonet-23330-collect-initial-premiums-issue-receipts (Collect initial premiums and issue receipts): needs due_c coll_c rcpt_n pols_n. err=bad_input|bad_shape. out={short_c,rcpt_bps,bind_ok=boolean} dom:due_c in [100..10**9],coll_c in [0..10**9],rcpt_n in [0..10000],pols_n in [1..10000] inv_if:(rcpt_n>pols_n) calc:{short_c=max(0,(due_c-coll_c)),rcpt_bps=div_he((10000*rcpt_n),pols_n),bind_ok=((0==max(0,(due_c-coll_c))) and (rcpt_n==pols_n))}\nonet-23336-calculate-premiums-refunds-commissions-adjustment (Calculate premiums, refunds, commissions, adjustments, or new reserve requirements, using insurance rate standards): needs prem_c ref_c com_bps adj_c. err=bad_input|bad_shape. out={net_prem_c,comm_c,remit_c,net_pos=boolean} dom:prem_c in [100..10**9],ref_c in [0..10**9],com_bps in [0..5000],adj_c in [0..10**8] inv_if:(ref_c>prem_c) calc:{net_prem_c=((prem_c-ref_c)+adj_c),comm_c=div_he((((prem_c-ref_c)+adj_c)*com_bps) by 10000),remit_c=(((prem_c-ref_c)+adj_c)-div_he((((prem_c-ref_c)+adj_c)*com_bps) by 10000)),net_pos=(0<((prem_c-ref_c)+adj_c))}\nonet-23337-enter-insurance-claims-database (Enter insurance- and claims-related information into database systems): needs clms_n ent_n dup_n min_bps. err=bad_input|bad_shape. out={uniq_ent,ent_bps,db_clean=boolean} dom:clms_n in [1..50000],ent_n in [0..50000],dup_n in [0..50000],min_bps in [100..10000] inv_if:(ent_n>clms_n)|(dup_n>ent_n) calc:{uniq_ent=(ent_n-dup_n),ent_bps=div_he((10000*(ent_n-dup_n)),clms_n),db_clean=((div_he((10000*(ent_n-dup_n)),clms_n)>=min_bps) and (0==dup_n))}\nonet-23339-organize-detailed-office-warehouse-records (Organize or work with detailed office or warehouse records, maintaining files for each policyholder): needs hld_n fil_n aud_ok min_bps. err=bad_input|bad_shape. out={aud_bps,miss_fil,rec_pass=boolean} dom:hld_n in [1..50000],fil_n in [0..50000],aud_ok in [0..50000],min_bps in [100..10000] inv_if:(fil_n>hld_n)|(aud_ok>fil_n) calc:{aud_bps=div_he((10000*aud_ok),hld_n),miss_fil=(hld_n-fil_n),rec_pass=(div_he((10000*aud_ok),hld_n)>=min_bps)}\nonet-2587-review-insurance-policy-terms-whether (Review insurance policy terms to determine whether a particular loss is covered by insurance): needs loss_c ded_c lim_c wait_ok. err=bad_input|bad_shape. out={elig_c,pay_c,term_cov=boolean} dom:loss_c in [100..10**9],ded_c in [0..10**8],lim_c in [1000..10**9],wait_ok in [0..365] calc:{elig_c=max(0,(loss_c-ded_c)),pay_c=(min(lim_c,max(0,(loss_c-ded_c))) if (30<=wait_ok) else 0),term_cov=(0<(min(lim_c,max(0,(loss_c-ded_c))) if (30<=wait_ok) else 0))}\nonet-3361-develop-implement-administer-evaluate-personnel (Develop, implement, administer, and evaluate personnel and labor relations programs): needs staff_n grv_n res_n min_bps. err=bad_input|bad_shape. out={res_bps,open_grv,rel_ok=boolean} dom:staff_n in [1..100000],grv_n in [1..10000],res_n in [0..10000],min_bps in [100..10000] inv_if:(res_n>grv_n) calc:{res_bps=div_he((10000*res_n),grv_n),open_grv=(grv_n-res_n),rel_ok=(div_he((10000*res_n),grv_n)>=min_bps)}\nonet-719-calculate-premiums-establish-payment-method (Calculate premiums and establish payment method): needs ann_c pay_n fee_c disc_bp. err=bad_input|bad_shape. out={tot_due_c,per_pay_c,full_disc=boolean} dom:ann_c in [1000..10**9],pay_n in [1..12],fee_c in [0..100000],disc_bp in [0..3000] calc:{tot_due_c=((ann_c-(div_he((ann_c*disc_bp) by 10000) if (1==pay_n) else 0))+(fee_c*pay_n)),per_pay_c=div_he(((ann_c-(div_he((ann_c*disc_bp) by 10000) if (1==pay_n) else 0))+(fee_c*pay_n)),pay_n),full_disc=((1==pay_n) and (0<(div_he((ann_c*disc_bp) by 10000) if (1==pay_n) else 0)))}\nonet-7246-estimate-parts-labor-repair-damage (Estimate parts and labor to repair damage): needs parts_c hrs_n rate_c tax_bps. err=bad_input|bad_shape. out={labor_c,tax_c,est_tot_c,heavy_lbr=boolean} dom:parts_c in [0..10**8],hrs_n in [1..500],rate_c in [100..100000],tax_bps in [0..2000] calc:{labor_c=(hrs_n*rate_c),tax_c=div_he((parts_c*tax_bps) by 10000),est_tot_c=((parts_c+(hrs_n*rate_c))+div_he((parts_c*tax_bps) by 10000)),heavy_lbr=((hrs_n*rate_c)>parts_c)}\nonet-7247-review-repair-cost-estimates-automobile (Review repair cost estimates with automobile repair shop to secure agreement on cost of repairs): needs shop_c adj_c tol_bps sup_c. err=bad_input|bad_shape. out={shop_tot_c,gap_bps,agreed=boolean} dom:shop_c in [100..10**8],adj_c in [100..10**8],tol_bps in [10..5000],sup_c in [0..10**8] calc:{shop_tot_c=(shop_c+sup_c),gap_bps=div_he((10000*abs(((shop_c+sup_c)-adj_c))),adj_c),agreed=(div_he((10000*abs(((shop_c+sup_c)-adj_c))),adj_c)<=tol_bps)}\nonet-7249-evaluate-practicality-repair-opposed-payment (Evaluate practicality of repair as opposed to payment of market value of vehicle before accident): needs rep_c acv_c salv_c thr_bps. err=bad_input|bad_shape. out={rep_bps,net_tl_c,total_loss=boolean} dom:rep_c in [100..10**9],acv_c in [100..10**9],salv_c in [0..10**9],thr_bps in [4000..10000] inv_if:(salv_c>acv_c) calc:{rep_bps=div_he((10000*rep_c),acv_c),net_tl_c=(acv_c-salv_c),total_loss=((div_he((10000*rep_c),acv_c)>=thr_bps) or ((rep_c+salv_c)>=acv_c))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-23316-transmit-claims-payment-further-investigation",
+          "onet-23318-review-insurance-policy-coverage",
+          "onet-23319-process-record-new-insurance-policies",
+          "onet-23320-organize-detailed-office-warehouse-records",
+          "onet-23322-correspond-insured-agent-obtain-inform",
+          "onet-23323-review-verify-data-age-name",
+          "onet-23325-examine-letters-policyholders-agents-original",
+          "onet-23326-transcribe-data-worksheets-enter-data",
+          "onet-23327-notify-insurance-agent-accounting-department",
+          "onet-23329-process-prepare-submit-business-government",
+          "onet-23330-collect-initial-premiums-issue-receipts",
+          "onet-23336-calculate-premiums-refunds-commissions-adjustment",
+          "onet-23337-enter-insurance-claims-database",
+          "onet-23339-organize-detailed-office-warehouse-records",
+          "onet-2587-review-insurance-policy-terms-whether",
+          "onet-3361-develop-implement-administer-evaluate-personnel",
+          "onet-719-calculate-premiums-establish-payment-method",
+          "onet-7246-estimate-parts-labor-repair-damage",
+          "onet-7247-review-repair-cost-estimates-automobile",
+          "onet-7249-evaluate-practicality-repair-opposed-payment"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-23316-transmit-claims-payment-further-investigation\",\"fields\":{}}",
+    "{\"workflow\":\"onet-7249-evaluate-practicality-repair-opposed-payment\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Review insurance policy to determine coverage\nReference parameters:\n- loss_c: 1200000\n- ded_c: 200000\n- sub_lim: 1200000\n- endor_n: 4"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Review and verify data, such as age, name, address, and principal sum and value of property\nReference parameters:\n- age_yr: 36\n- princ_c: 28000000\n- prop_c: 36000000\n- ver_cnt: 6"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23316-transmit-claims-payment-further-investigation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_auth_c": {
+            "type": "integer"
+          },
+          "pay_now": {
+            "type": "boolean"
+          },
+          "inv_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_auth_c",
+          "pay_now",
+          "inv_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23316-transmit-claims-payment-further-investigation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23316-transmit-claims-payment-further-investigation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23318-review-insurance-policy-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_c": {
+            "type": "integer"
+          },
+          "uncov_c": {
+            "type": "integer"
+          },
+          "sub_hit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_c",
+          "uncov_c",
+          "sub_hit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23318-review-insurance-policy-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23318-review-insurance-policy-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23319-process-record-new-insurance-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "iss_bps": {
+            "type": "integer"
+          },
+          "decl_n": {
+            "type": "integer"
+          },
+          "kpi_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "iss_bps",
+          "decl_n",
+          "kpi_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23319-process-record-new-insurance-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23319-process-record-new-insurance-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23320-organize-detailed-office-warehouse-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "org_bps": {
+            "type": "integer"
+          },
+          "gap_boxes": {
+            "type": "integer"
+          },
+          "wh_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "org_bps",
+          "gap_boxes",
+          "wh_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23320-organize-detailed-office-warehouse-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23320-organize-detailed-office-warehouse-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23322-correspond-insured-agent-obtain-inform"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_n": {
+            "type": "integer"
+          },
+          "rpl_bps": {
+            "type": "integer"
+          },
+          "clean_q": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_n",
+          "rpl_bps",
+          "clean_q"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23322-correspond-insured-agent-obtain-inform"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23322-correspond-insured-agent-obtain-inform"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23323-review-verify-data-age-name"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "over_val": {
+            "type": "boolean"
+          },
+          "ver_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "over_val",
+          "ver_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23323-review-verify-data-age-name"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23323-review-verify-data-age-name"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23325-examine-letters-policyholders-agents-original"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "unmat_n": {
+            "type": "integer"
+          },
+          "exam_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "match_bps",
+          "unmat_n",
+          "exam_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23325-examine-letters-policyholders-agents-original"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23325-examine-letters-policyholders-agents-original"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23326-transcribe-data-worksheets-enter-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_cells": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "qa_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_cells",
+          "err_bps",
+          "qa_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23326-transcribe-data-worksheets-enter-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23326-transcribe-data-worksheets-enter-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23327-notify-insurance-agent-accounting-department"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "noti_bps": {
+            "type": "integer"
+          },
+          "gap_n": {
+            "type": "integer"
+          },
+          "all_noti": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "noti_bps",
+          "gap_n",
+          "all_noti"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23327-notify-insurance-agent-accounting-department"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23327-notify-insurance-agent-accounting-department"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23329-process-prepare-submit-business-government"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acc_n": {
+            "type": "integer"
+          },
+          "acc_bps": {
+            "type": "integer"
+          },
+          "filing_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "acc_n",
+          "acc_bps",
+          "filing_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23329-process-prepare-submit-business-government"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23329-process-prepare-submit-business-government"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23330-collect-initial-premiums-issue-receipts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "short_c": {
+            "type": "integer"
+          },
+          "rcpt_bps": {
+            "type": "integer"
+          },
+          "bind_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "short_c",
+          "rcpt_bps",
+          "bind_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23330-collect-initial-premiums-issue-receipts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23330-collect-initial-premiums-issue-receipts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23336-calculate-premiums-refunds-commissions-adjustment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_prem_c": {
+            "type": "integer"
+          },
+          "comm_c": {
+            "type": "integer"
+          },
+          "remit_c": {
+            "type": "integer"
+          },
+          "net_pos": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_prem_c",
+          "comm_c",
+          "remit_c",
+          "net_pos"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23336-calculate-premiums-refunds-commissions-adjustment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23336-calculate-premiums-refunds-commissions-adjustment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23337-enter-insurance-claims-database"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uniq_ent": {
+            "type": "integer"
+          },
+          "ent_bps": {
+            "type": "integer"
+          },
+          "db_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uniq_ent",
+          "ent_bps",
+          "db_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23337-enter-insurance-claims-database"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23337-enter-insurance-claims-database"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23339-organize-detailed-office-warehouse-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "aud_bps": {
+            "type": "integer"
+          },
+          "miss_fil": {
+            "type": "integer"
+          },
+          "rec_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "aud_bps",
+          "miss_fil",
+          "rec_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23339-organize-detailed-office-warehouse-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23339-organize-detailed-office-warehouse-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2587-review-insurance-policy-terms-whether"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elig_c": {
+            "type": "integer"
+          },
+          "pay_c": {
+            "type": "integer"
+          },
+          "term_cov": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elig_c",
+          "pay_c",
+          "term_cov"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2587-review-insurance-policy-terms-whether"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2587-review-insurance-policy-terms-whether"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3361-develop-implement-administer-evaluate-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "res_bps": {
+            "type": "integer"
+          },
+          "open_grv": {
+            "type": "integer"
+          },
+          "rel_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "res_bps",
+          "open_grv",
+          "rel_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3361-develop-implement-administer-evaluate-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3361-develop-implement-administer-evaluate-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-719-calculate-premiums-establish-payment-method"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_due_c": {
+            "type": "integer"
+          },
+          "per_pay_c": {
+            "type": "integer"
+          },
+          "full_disc": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_due_c",
+          "per_pay_c",
+          "full_disc"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-719-calculate-premiums-establish-payment-method"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-719-calculate-premiums-establish-payment-method"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7246-estimate-parts-labor-repair-damage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "labor_c": {
+            "type": "integer"
+          },
+          "tax_c": {
+            "type": "integer"
+          },
+          "est_tot_c": {
+            "type": "integer"
+          },
+          "heavy_lbr": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "labor_c",
+          "tax_c",
+          "est_tot_c",
+          "heavy_lbr"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7246-estimate-parts-labor-repair-damage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7246-estimate-parts-labor-repair-damage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7247-review-repair-cost-estimates-automobile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shop_tot_c": {
+            "type": "integer"
+          },
+          "gap_bps": {
+            "type": "integer"
+          },
+          "agreed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shop_tot_c",
+          "gap_bps",
+          "agreed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7247-review-repair-cost-estimates-automobile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7247-review-repair-cost-estimates-automobile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7249-evaluate-practicality-repair-opposed-payment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rep_bps": {
+            "type": "integer"
+          },
+          "net_tl_c": {
+            "type": "integer"
+          },
+          "total_loss": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rep_bps",
+          "net_tl_c",
+          "total_loss"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7249-evaluate-practicality-repair-opposed-payment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7249-evaluate-practicality-repair-opposed-payment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
