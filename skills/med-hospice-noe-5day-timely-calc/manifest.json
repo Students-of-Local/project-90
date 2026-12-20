@@ -1,0 +1,2116 @@
+{
+  "id": "med-hospice-noe-5day-timely-calc",
+  "name": "med-hospice-noe-5day-timely-calc",
+  "title": "Healthcare Bio Lab Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-hospice-noe-5day-timely-calc",
+    "med-hospice-tiered-rhc-sia-calc",
+    "med-hospital-bed-board-census-tie",
+    "med-hospital-charity-100pct-retro",
+    "med-hospital-charity-agb-lookback",
+    "med-hospital-dsh-ucp-ssi-factor",
+    "med-hospital-mrf-45cfr180-lint",
+    "med-hospital-oncall-stipend-payroll",
+    "med-icd10-coder-productivity-rollup",
+    "med-icd10-risk-adj-elixhauser-hhs",
+    "med-icd10cm-7th-char-encounter-ext",
+    "med-icd10cm-diabetes-combo-audit",
+    "med-icd10cm-excludes1-pair-audit",
+    "med-icd10cm-excludes2-seq-order",
+    "med-icd10cm-external-cause-seq",
+    "med-icd10cm-fy-effective-window",
+    "med-icd10cm-laterality-bilateral-dup",
+    "med-icd10cm-laterality-digit-check",
+    "med-icd10cm-mce-age-sex-conflict",
+    "med-icd10cm-neoplasm-behavior-table"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "healthcare-bio-lab",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmed-hospice-noe-5day-timely-calc (Hospice election start date vs Notice of Election (NOE) 5-day penalty calc): needs hospice_start_date noe_receipt_date daily_rate_cents. err=bad_rate|bad_receipt_date|bad_shape|bad_start_date|payload_not_object|receipt_before_start. out={days_to_noe,timely=boolean,penalty_days,penalty_cents} dom:daily_rate_cents in [0..1000000000] rules: valid ISO dates with days=(noe_receipt_date-hospice_start_date).days>=0 (receipt_before_start); timely=(days<=5); penalty_days=days if days>5 else 0; penalty_cents=penalty_days*daily_rate_cents.\nmed-hospice-tiered-rhc-sia-calc (Hospice Routine Home Care days 1-60 vs 61+ & last-7-day SIA billing math): needs prior_election_days current_days tier1_rate_cents tier2_rate_cents rn_minutes sw_minutes sia_rate_cents. err=bad_current_days|bad_prior_days|bad_rn_minutes|bad_shape|bad_sia_rate|bad_sw_minutes|bad_tier1_rate|bad_tier2_rate|payload_not_object. out={tier1_days,tier2_days,rhc_cents,rn_units,sw_units,sia_units,sia_cents,total_cents} dom:prior_election_days in [0..1000000],current_days in [1..100000],tier1_rate_cents,tier2_rate_cents,sia_rate_cents in [0..1000000000],rn_minutes,sw_minutes in [0..1000000] rules: tier1_days=clamp(min(prior+current,60)-min(prior,60),0,current); tier2_days=current-tier1_days; rhc_cents=tier1_days*tier1_rate_cents+tier2_days*tier2_rate_cents; rn_units=div_he(rn_minutes,15), sw_units=div_he(sw_minutes,15), sia_units=rn_units+sw_units, sia_cents=sia_units*sia_rate_cents, total_cents=rhc_cents+sia_cents.\nmed-hospital-bed-board-census-tie (Hospital unit ADT midnight census reconciliation (admit/transfer/discharge)): needs units. err=bad_census_value|bad_shape|bad_unit_id|bad_unit_item|bad_units|duplicate_unit_id|payload_not_object. out={balanced=boolean,checked_units,mismatch_count,total_midnight_current,total_expected_midnight} dom:units len [1..100],each midnight_prev/admits/discharges/transfers_in/transfers_out/midnight_current in [0..1000000] rules: unique unit_id<=80 (duplicate_unit_id); per unit exp=midnight_prev+admits-discharges+transfers_in-transfers_out; count mismatches (midnight_current!=exp), sum cur & exp, balanced=(mismatch_count==0).\nmed-hospital-charity-100pct-retro (Approved 501(r) charity application retroactive 240-day account refund calc): needs application_date approval_date account_balance_cents payments. err=approval_before_application|bad_application_date|bad_approval_date|bad_balance|bad_payment_amount|bad_payment_date|bad_payment_item|bad_payments|bad_self_pay|bad_shape|payload_not_object. out={lookback_days,qualifying_payment_count,refund_cents,remaining_ar_writeoff_cents} dom:account_balance_cents,amount_cents in [0..1000000000000],len(payments) in [0..200] rules: valid ISO dates with approval_date>=application_date (else approval_before_application); each payment dict needs payment_date (ISO), amount_cents int, self_pay bool; qualifying payments have self_pay==true and application_date-240d<=payment_date<=application_date; lookback_days=240, qualifying_payment_count=count(qualifying), refund_cents=sum(qualifying amount_cents), remaining_ar_writeoff_cents=account_balance_cents.\nmed-hospital-charity-agb-lookback (12-month Medicare/commercial allowed claims CSV to IRS 501(r) AGB % calc): needs claims opt=claims_csv alt=claims/claims_csv. err=allowed_exceeds_gross|bad_allowed_cents|bad_claim_item|bad_claim_row|bad_claims|bad_claims_csv|bad_closed|bad_gross_cents|bad_shape|payload_not_object|zero_gross. out={qualifying_claims,total_gross_charge_cents,total_allowed_cents,agb_pct_bps} dom:len in [1..50],gross_charge_cents,allowed_cents in [0..1000000000000] rules: supply claims (list of {closed:bool,gross_charge_cents,allowed_cents}) or claims_csv (header closed,gross_charge_cents,allowed_cents), never both (bad_shape) and if neither non-null return missing=[claims]; every row needs allowed_cents<=gross_charge_cents (allowed_exceeds_gross); filter closed==true to sum qualifying_claims, total_gross_charge_cents (>0 else zero_gross), total_allowed_cents; agb_pct_bps=div_he(total_allowed_cents*10000,total_gross_charge_cents).\nmed-hospital-dsh-ucp-ssi-factor (CMS Medicare DSH SSI-ratio + Medicaid-fraction DPP % calculation audit): needs medicare_ssi_days medicare_days medicaid_nonmedicare_days total_days. err=bad_input|bad_shape. out={dpp_bps,meets_threshold=boolean,dsh_factor_bps} dom:medicare_ssi_days,medicare_days,medicaid_nonmedicare_days,total_days in [0..100000000] rules: require medicare_days>0, total_days>0, medicare_ssi_days<=medicare_days, medicaid_nonmedicare_days<=total_days; dpp_bps=div_he((medicare_ssi_days*total_days+medicaid_nonmedicare_days*medicare_days)*10000,medicare_days*total_days); meets_threshold=(dpp_bps>=1500); dsh_factor_bps=10000 if dpp_bps<=1500 else div_he(dpp_bps*10000,1500).\nmed-hospital-mrf-45cfr180-lint (Hospital price-transparency CMS 2.0 machine-readable JSON/CSV schema audit): needs state license items opt=items_csv alt=items/items_csv. err=bad_input|bad_shape. out={line_count,active_count,total_gross_cents} dom:state<=2,license<=40,each gross/disc/neg/dmin/dmax in [0..1000000000],items_csv rows in [1..50] rules: supply items [{gross,disc,neg,dmin,dmax,mods,active}] or items_csv (header gross,disc,neg,dmin,dmax,mods,active), never both (bad_shape) and if neither non-null include items in missing; require dmin<=dmax<=gross, neg<=gross, disc<=gross; output line_count, active_count (active==true), total_gross_cents=sum(gross).\nmed-hospital-oncall-stipend-payroll (Physician/specialist ED on-call calendar shifts vs contract stipend payout): needs sh wd wk hd ct opt=ho. err=bad_input|bad_shape. out={payout_cents,delta_cents,matches=boolean,weekday_count,weekend_count,holiday_count,primary_count} dom:wd,wk,hd,ct in [0..1000000000],len(sh) in [1..500],len(ho) in [0..500] rules: each shift dict {k<=40,s:ISO,e:ISO,p:bool} needs e>=s; optional ho is list of ISO dates; reject overlapping inclusive [s..e] spans for same k when both have p==true; classify each shift by start date s: holiday if s in ho (+hd), else weekend if Sat/Sun (+wk), else weekday (+wd); primary_count=count(p==true), payout_cents=sum(rates), delta_cents=payout_cents-ct, matches=(delta_cents==0).\nmed-icd10-coder-productivity-rollup (HIM inpatient/outpatient coding queue timestamps to charts/hr & CMI math): needs logs coder. err=bad_input|bad_shape. out={productive_minutes,charts,ip_cph_centi,op_cph_centi,cmi_bps} dom:logs non-empty,each m in [1..1440],w in [0..1000000] rules: each log {c,t,m,w} must have c==coder and t in {ip,op}; productive_minutes=sum(m), charts=len(logs), cmi_bps=div_he(sum(w),charts), ip_cph_centi=div_he(ip_cnt*6000,ip_min) if ip_min>0 else 0, op_cph_centi=div_he(op_cnt*6000,op_min) if op_min>0 else 0.\nmed-icd10-risk-adj-elixhauser-hhs (ACA Marketplace HHS-HCC risk-adjustment edge-server ICD-10 mapping check): needs age dx. err=bad_input|bad_shape. out={tier=string,active,risk_bps} dom:age in [0..120],dx non-empty list rules: tier='infant' if age<=1, 'child' if age<18, else 'adult'; map 3-char upper prefix to (hcc,adult,child,infant): E11=(19,3000,2000,1000), I50=(85,3500,2500,1500), J44=(111,2500,1500,1000), N18=(134,2000,1000,500) else bad_input; dedup by hcc; if 85 and 19 both present drop 19; active=len, risk_bps=sum(weights).\nmed-icd10cm-7th-char-encounter-ext (Injury/fracture ICD-10-CM 7th-char (A/D/S/B-R) vs encounter type audit): needs seventh_char encounter_phase fracture_type. err=bad_7th_char|bad_fracture|bad_payload|bad_phase|bad_shape|fracture_mismatch|phase_mismatch. out={phase_ok=boolean,fracture_ok=boolean,consistent=boolean} dom:len(seventh_char)==1 in ABCDEFGHJKMNPS,encounter_phase in {initial,subsequent,sequela},fracture_type in {open,closed,unspecified} rules: reject bad_7th_char, bad_phase, bad_fracture; require seventh_char in {initial:ABC,subsequent:DEFGHJKMNP,sequela:S}[encounter_phase] (phase_mismatch); if fracture_type==open require seventh_char in BE, if closed require in AD (fracture_mismatch); return phase_ok=true, fracture_ok=true, consistent=true.\nmed-icd10cm-diabetes-combo-audit (ICD-10-CM E08-E13 diabetes combination code & Z79.4 insulin pairing): needs dx_codes med_status med_codes. err=bad_dx_codes|bad_med_code|bad_med_codes|bad_med_status|bad_payload|bad_shape|e10_e11_conflict|missing_med_status_code|no_diabetes_code. out={conflict=boolean,med_status_ok=boolean,code_count} dom:len(dx_codes) in [1..50] each len [1..20],len(med_codes) in [0..50],med_status in {insulin,oral,injectable,none} rules: each med_codes entry must be in {Z79.4,Z79.84,Z79.85} (bad_med_code); reject both E10* and E11* in dx_codes (e10_e11_conflict); require at least one E10*/E11*/E13* code (no_diabetes_code); require Z79.4 for insulin, Z79.84 for oral, Z79.85 for injectable in med_codes (missing_med_status_code); return conflict=false, med_status_ok=true, code_count=len(dx_codes).\nmed-icd10cm-excludes1-pair-audit (Claim ICD-10-CM diagnosis array vs CMS Excludes1 mutual-exclusion check): needs dx_codes excludes_pairs. err=bad_dx_codes|bad_excludes_map|bad_payload|bad_shape|excludes1_conflict. out={violations,pair_count} dom:len(dx_codes) in [1..50] each len [1..20],len(excludes_pairs) in [0..100] rules: each excludes_pairs item must be dict {a,b} with strings len 1..20 (bad_excludes_map); if any pair has both a and b in dx_codes return invalid excludes1_conflict; otherwise return valid with violations=0, pair_count=len(excludes_pairs).\nmed-icd10cm-excludes2-seq-order (ICD-10-CM Code first / Use additional code sequencing order validator): needs dx_codes seq_pairs. err=bad_dx_codes|bad_payload|bad_seq_map|bad_shape|sequence_violation. out={out_of_order,pair_count} dom:len(dx_codes) in [1..50] each len [1..20],len(seq_pairs) in [0..100] rules: each seq_pairs item must be dict {first,after} with strings len 1..20 (bad_seq_map); using first-occurrence index pos in dx_codes, if any pair has both present with pos[first]>=pos[after] return invalid sequence_violation; otherwise return valid with out_of_order=0, pair_count=len(seq_pairs).\nmed-icd10cm-external-cause-seq (Injury/trauma claims V00-Y99 external cause, activity & status sequencing): needs dx_codes encounter_phase. err=bad_dx_codes|bad_payload|bad_phase|bad_shape|duplicate_y92|duplicate_y93|encounter_mismatch|external_primary. out={primary_ok=boolean,y92_ok=boolean,y93_ok=boolean,encounter_ok=boolean} dom:len(dx_codes) in [1..50] each len [1..20],encounter_phase in {initial,subsequent,sequela} rules: reject if dx_codes[0] starts with V/W/X/Y (external_primary), if >1 code starts with Y92 (duplicate_y92), or if >1 starts with Y93 (duplicate_y93); map phase to last char {initial:A,subsequent:D,sequela:S} and require every V/W/X/Y code not starting with Y92/Y93 to end in that char (encounter_mismatch); return primary_ok=true, y92_ok=true, y93_ok=true, encounter_ok=true.\nmed-icd10cm-fy-effective-window (ICD-10-CM encounter diagnosis batch vs Oct-1 fiscal-year validity check): needs codes dos. err=bad_shape|invalid_code_value|invalid_codes|invalid_dos|invalid_payload. out={flags=[string],flag_count} dom:codes len [1..50] each<=16,valid ISO dos rules: check table {E11.9:(2016-10-01,None,1),E11.8:(2016-10-01,2024-10-01,1),E11:(2016-10-01,None,0),R40.2:(2011-10-01,None,0),R40.20:(2011-10-01,None,1),Z00.00:(2016-10-01,None,1),Z00:(2016-10-01,None,0),F01.50:(2016-10-01,None,1)}; emit c:unknown, c:not_effective (dos<eff), c:deleted (dos>=del), c:nonbillable (bill==0); flags sorted unique, flag_count=len.\nmed-icd10cm-laterality-bilateral-dup (Claim diagnosis list bilateral code vs separate left+right code conflict): needs codes. err=bad_shape|invalid_code_value|invalid_codes|invalid_payload. out={conflicts=[string],conflict_count} dom:codes len [1..60] each<=16 rules: group codes of len>=3 ending in 1/2/3 by stem=code[:-1]; emit stem:3+1 if both 3 and 1 present, stem:3+2 if both 3 and 2 present; conflicts sorted, conflict_count=len.\nmed-icd10cm-laterality-digit-check (ICD-10-CM laterality code position vs explicit Left/Right/Bilateral tag): needs code side. err=bad_shape|invalid_code|invalid_laterality_code|invalid_payload|invalid_side. out={digit,matches=boolean,issues=[string]} dom:code len [3..16] ending in {1,2,3,9},side in {left,right,bilateral,unspecified} rules: digit=int(code[-1]) maps 1:right,2:left,3:bilateral,9:unspecified; matches=(exp==side); issues sorted list adding 'side_mismatch' if exp!=side and 'unspecified_leak' if digit==9 and side!='unspecified'.\nmed-icd10cm-mce-age-sex-conflict (ICD-10-CM diagnosis codes vs patient age & sex CMS MCE edit validator): needs age sex codes. err=bad_shape|invalid_age|invalid_code_value|invalid_codes|invalid_payload|invalid_sex. out={issues=[string],issue_count} dom:age in [0..130],sex in {male,female},codes len [1..50] each<=16 rules: longest-prefix match in {P:(0,17,''),F90:(0,17,''),O:(12,55,'female'),Z34:(12,55,'female'),Z3A:(12,55,'female'),N40:(18,999,'male'),N41:(18,999,'male'),C61:(18,999,'male'),N80:(18,999,'female'),N81:(18,999,'female'),G30:(18,999,'')}; emit c:age if out of [lo..hi], c:sex if req!='' and sex!=req; issues sorted unique, issue_count=len.\nmed-icd10cm-neoplasm-behavior-table (Oncology registry ICD-10-CM C/D0-D4 codes vs morphology behavior table): needs code behavior. err=bad_shape|invalid_behavior|invalid_code|invalid_neoplasm_code|invalid_payload. out={expected=string,matches=boolean,behavior=string} dom:code len [3..16],behavior in {/0,/1,/2,/3,/6} rules: code must start with C or D followed by 2 digits n (else invalid_neoplasm_code); table: C00-C76 and C80-C96 -> expected=/3, C77-C79 -> /6 (C97-C99 invalid_neoplasm_code), D00-D09 -> /2, D10-D36 -> /0, D37-D49 -> /1 (D50-D99 invalid_neoplasm_code); return expected, matches=(expected==behavior), behavior.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-hospice-noe-5day-timely-calc",
+          "med-hospice-tiered-rhc-sia-calc",
+          "med-hospital-bed-board-census-tie",
+          "med-hospital-charity-100pct-retro",
+          "med-hospital-charity-agb-lookback",
+          "med-hospital-dsh-ucp-ssi-factor",
+          "med-hospital-mrf-45cfr180-lint",
+          "med-hospital-oncall-stipend-payroll",
+          "med-icd10-coder-productivity-rollup",
+          "med-icd10-risk-adj-elixhauser-hhs",
+          "med-icd10cm-7th-char-encounter-ext",
+          "med-icd10cm-diabetes-combo-audit",
+          "med-icd10cm-excludes1-pair-audit",
+          "med-icd10cm-excludes2-seq-order",
+          "med-icd10cm-external-cause-seq",
+          "med-icd10cm-fy-effective-window",
+          "med-icd10cm-laterality-bilateral-dup",
+          "med-icd10cm-laterality-digit-check",
+          "med-icd10cm-mce-age-sex-conflict",
+          "med-icd10cm-neoplasm-behavior-table"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"med-hospice-noe-5day-timely-calc\",\"fields\":{}}",
+    "{\"workflow\":\"med-icd10cm-neoplasm-behavior-table\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: 12-month Medicare/commercial allowed claims CSV to IRS 501(r) AGB % calc\nReference parameters:\n- claims: [{\"closed\":true,\"gross_charge_cents\":123456,\"allowed_cents\":45678}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Hospital price-transparency CMS 2.0 machine-readable JSON/CSV schema audit\nReference parameters:\n- state: WA\n- license: H999\n- items: [{\"gross\":50000,\"disc\":40000,\"neg\":39000,\"dmin\":1000,\"dmax\":40000,\"mods\":[\"AP\"],\"active\":true}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-noe-5day-timely-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "days_to_noe": {
+            "type": "integer"
+          },
+          "timely": {
+            "type": "boolean"
+          },
+          "penalty_days": {
+            "type": "integer"
+          },
+          "penalty_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "days_to_noe",
+          "timely",
+          "penalty_days",
+          "penalty_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-noe-5day-timely-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rate",
+              "bad_receipt_date",
+              "bad_shape",
+              "bad_start_date",
+              "payload_not_object",
+              "receipt_before_start"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-noe-5day-timely-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-tiered-rhc-sia-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tier1_days": {
+            "type": "integer"
+          },
+          "tier2_days": {
+            "type": "integer"
+          },
+          "rhc_cents": {
+            "type": "integer"
+          },
+          "rn_units": {
+            "type": "integer"
+          },
+          "sw_units": {
+            "type": "integer"
+          },
+          "sia_units": {
+            "type": "integer"
+          },
+          "sia_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tier1_days",
+          "tier2_days",
+          "rhc_cents",
+          "rn_units",
+          "sw_units",
+          "sia_units",
+          "sia_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-tiered-rhc-sia-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_current_days",
+              "bad_prior_days",
+              "bad_rn_minutes",
+              "bad_shape",
+              "bad_sia_rate",
+              "bad_sw_minutes",
+              "bad_tier1_rate",
+              "bad_tier2_rate",
+              "payload_not_object"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-tiered-rhc-sia-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-bed-board-census-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "checked_units": {
+            "type": "integer"
+          },
+          "mismatch_count": {
+            "type": "integer"
+          },
+          "total_midnight_current": {
+            "type": "integer"
+          },
+          "total_expected_midnight": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "balanced",
+          "checked_units",
+          "mismatch_count",
+          "total_midnight_current",
+          "total_expected_midnight"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-bed-board-census-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_census_value",
+              "bad_shape",
+              "bad_unit_id",
+              "bad_unit_item",
+              "bad_units",
+              "duplicate_unit_id",
+              "payload_not_object"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-bed-board-census-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-charity-100pct-retro"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lookback_days": {
+            "type": "integer"
+          },
+          "qualifying_payment_count": {
+            "type": "integer"
+          },
+          "refund_cents": {
+            "type": "integer"
+          },
+          "remaining_ar_writeoff_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lookback_days",
+          "qualifying_payment_count",
+          "refund_cents",
+          "remaining_ar_writeoff_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-charity-100pct-retro"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "approval_before_application",
+              "bad_application_date",
+              "bad_approval_date",
+              "bad_balance",
+              "bad_payment_amount",
+              "bad_payment_date",
+              "bad_payment_item",
+              "bad_payments",
+              "bad_self_pay",
+              "bad_shape",
+              "payload_not_object"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-charity-100pct-retro"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-charity-agb-lookback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qualifying_claims": {
+            "type": "integer"
+          },
+          "total_gross_charge_cents": {
+            "type": "integer"
+          },
+          "total_allowed_cents": {
+            "type": "integer"
+          },
+          "agb_pct_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qualifying_claims",
+          "total_gross_charge_cents",
+          "total_allowed_cents",
+          "agb_pct_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-charity-agb-lookback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "allowed_exceeds_gross",
+              "bad_allowed_cents",
+              "bad_claim_item",
+              "bad_claim_row",
+              "bad_claims",
+              "bad_claims_csv",
+              "bad_closed",
+              "bad_gross_cents",
+              "bad_shape",
+              "payload_not_object",
+              "zero_gross"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-charity-agb-lookback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-dsh-ucp-ssi-factor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dpp_bps": {
+            "type": "integer"
+          },
+          "meets_threshold": {
+            "type": "boolean"
+          },
+          "dsh_factor_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dpp_bps",
+          "meets_threshold",
+          "dsh_factor_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-dsh-ucp-ssi-factor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-dsh-ucp-ssi-factor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-mrf-45cfr180-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "active_count": {
+            "type": "integer"
+          },
+          "total_gross_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "active_count",
+          "total_gross_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-mrf-45cfr180-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-mrf-45cfr180-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-oncall-stipend-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payout_cents": {
+            "type": "integer"
+          },
+          "delta_cents": {
+            "type": "integer"
+          },
+          "matches": {
+            "type": "boolean"
+          },
+          "weekday_count": {
+            "type": "integer"
+          },
+          "weekend_count": {
+            "type": "integer"
+          },
+          "holiday_count": {
+            "type": "integer"
+          },
+          "primary_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payout_cents",
+          "delta_cents",
+          "matches",
+          "weekday_count",
+          "weekend_count",
+          "holiday_count",
+          "primary_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-oncall-stipend-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospital-oncall-stipend-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10-coder-productivity-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "productive_minutes": {
+            "type": "integer"
+          },
+          "charts": {
+            "type": "integer"
+          },
+          "ip_cph_centi": {
+            "type": "integer"
+          },
+          "op_cph_centi": {
+            "type": "integer"
+          },
+          "cmi_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "productive_minutes",
+          "charts",
+          "ip_cph_centi",
+          "op_cph_centi",
+          "cmi_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10-coder-productivity-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10-coder-productivity-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10-risk-adj-elixhauser-hhs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tier": {
+            "type": "string"
+          },
+          "active": {
+            "type": "integer"
+          },
+          "risk_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tier",
+          "active",
+          "risk_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10-risk-adj-elixhauser-hhs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10-risk-adj-elixhauser-hhs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-7th-char-encounter-ext"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "phase_ok": {
+            "type": "boolean"
+          },
+          "fracture_ok": {
+            "type": "boolean"
+          },
+          "consistent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "phase_ok",
+          "fracture_ok",
+          "consistent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-7th-char-encounter-ext"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_7th_char",
+              "bad_fracture",
+              "bad_payload",
+              "bad_phase",
+              "bad_shape",
+              "fracture_mismatch",
+              "phase_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-7th-char-encounter-ext"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-diabetes-combo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conflict": {
+            "type": "boolean"
+          },
+          "med_status_ok": {
+            "type": "boolean"
+          },
+          "code_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conflict",
+          "med_status_ok",
+          "code_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-diabetes-combo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dx_codes",
+              "bad_med_code",
+              "bad_med_codes",
+              "bad_med_status",
+              "bad_payload",
+              "bad_shape",
+              "e10_e11_conflict",
+              "missing_med_status_code",
+              "no_diabetes_code"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-diabetes-combo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-excludes1-pair-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "pair_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "violations",
+          "pair_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-excludes1-pair-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dx_codes",
+              "bad_excludes_map",
+              "bad_payload",
+              "bad_shape",
+              "excludes1_conflict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-excludes1-pair-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-excludes2-seq-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "out_of_order": {
+            "type": "integer"
+          },
+          "pair_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "out_of_order",
+          "pair_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-excludes2-seq-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dx_codes",
+              "bad_payload",
+              "bad_seq_map",
+              "bad_shape",
+              "sequence_violation"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-excludes2-seq-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-external-cause-seq"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "primary_ok": {
+            "type": "boolean"
+          },
+          "y92_ok": {
+            "type": "boolean"
+          },
+          "y93_ok": {
+            "type": "boolean"
+          },
+          "encounter_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "primary_ok",
+          "y92_ok",
+          "y93_ok",
+          "encounter_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-external-cause-seq"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dx_codes",
+              "bad_payload",
+              "bad_phase",
+              "bad_shape",
+              "duplicate_y92",
+              "duplicate_y93",
+              "encounter_mismatch",
+              "external_primary"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-external-cause-seq"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-fy-effective-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flag_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flags",
+          "flag_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-fy-effective-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_code_value",
+              "invalid_codes",
+              "invalid_dos",
+              "invalid_payload"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-fy-effective-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-laterality-bilateral-dup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conflict_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conflicts",
+          "conflict_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-laterality-bilateral-dup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_code_value",
+              "invalid_codes",
+              "invalid_payload"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-laterality-bilateral-dup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-laterality-digit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "digit": {
+            "type": "integer"
+          },
+          "matches": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "digit",
+          "matches",
+          "issues"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-laterality-digit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_code",
+              "invalid_laterality_code",
+              "invalid_payload",
+              "invalid_side"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-laterality-digit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-mce-age-sex-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "issue_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "issues",
+          "issue_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-mce-age-sex-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_age",
+              "invalid_code_value",
+              "invalid_codes",
+              "invalid_payload",
+              "invalid_sex"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-mce-age-sex-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-neoplasm-behavior-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expected": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "boolean"
+          },
+          "behavior": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expected",
+          "matches",
+          "behavior"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-neoplasm-behavior-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_behavior",
+              "invalid_code",
+              "invalid_neoplasm_code",
+              "invalid_payload"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-neoplasm-behavior-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

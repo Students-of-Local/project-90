@@ -1,0 +1,2111 @@
+{
+  "id": "med-hipaa-roi-authorization-lint",
+  "name": "med-hipaa-roi-authorization-lint",
+  "title": "Healthcare Bio Lab Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-hipaa-roi-authorization-lint",
+    "med-hipaa-sanction-policy-log-audit",
+    "med-hipaa-sra-risk-register-matrix",
+    "med-hipaa-training-completion-roster",
+    "med-hipaa-user-termination-deprov",
+    "med-hipaa-workstation-encryption-tie",
+    "med-home-health-evv-gps-visit-audit",
+    "med-home-health-pdgm-lupa-calc",
+    "med-home-health-rap-noa-5day-audit",
+    "med-hospice-cap-aggregate-calc",
+    "med-icd10cm-placeholder-x-pad",
+    "med-icd10cm-poa-exempt-validator",
+    "med-icd10cm-syntax-dot-normalize",
+    "med-icd10cm-to-icd9-gems-crosswalk",
+    "med-icd10cm-trimester-gest-week",
+    "med-inpatient-transfer-drg-math",
+    "med-interpreter-vendor-invoice-tie",
+    "med-ipf-perdiem-ect-ed-adjust",
+    "med-iv-admixture-overfill-osmolarity",
+    "med-lockbox-era-cash-tieout"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "healthcare-bio-lab",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmed-hipaa-roi-authorization-lint: needs elements. err=bad_element_type|bad_elements|bad_payload|bad_shape|incomplete_roi. out={required_present,complete=boolean} dom:elements list of strings rules: all 9 required strings {info,recipient,purpose,expire,sig,date,revoke,redisclose,noncond} must appear in elements (else incomplete_roi). Return required_present=9, complete=true.\nmed-hipaa-sanction-policy-log-audit: needs tickets. err=bad_date|bad_dates|bad_disposition|bad_payload|bad_shape|bad_sign|bad_sla|bad_ticket|bad_ticket_id|bad_tickets. out={on_time,late,signed,unsigned} dom:len(tickets)>=1,t.sla in [1..365] rules: empty tickets->needs_more_data. Each dict needs id<=80 (bad_ticket_id), intake/closed ISO dates with closed>=intake (bad_date/bad_dates), sla 1..365 (bad_sla), disp in {unintentional,snooping,misdirected_fax} (bad_disposition), sign bool (bad_sign). Count on_time=((closed-intake).days<=sla), late=(>sla), signed=(sign), unsigned=(not sign).\nmed-hipaa-sra-risk-register-matrix: needs as_of assets. err=bad_as_of|bad_asset|bad_asset_id|bad_assets|bad_date|bad_done|bad_owner|bad_payload|bad_score|bad_shape|missing_remediation. out={max_risk,high_count,overdue} dom:len(assets)>=1,a.l in [1..5],a.i in [1..5] rules: empty assets->needs_more_data. as_of ISO (bad_as_of). Each asset dict needs id<=80, l/i 1..5 (bad_score), owner str (bad_owner), due ISO (bad_date), done bool (bad_done). risk=l*i; max_risk=max(risk); high_count=count(risk>=10) and any risk>=10 with blank owner->missing_remediation; overdue=count(not done and due<as_of).\nmed-hipaa-training-completion-roster: needs as_of staff. err=bad_active|bad_as_of|bad_date|bad_payload|bad_shape|bad_staff|bad_staff_id|bad_staff_row. out={active,expired,new_overdue,compliant} dom:len(staff)>=1 rules: empty staff->needs_more_data. as_of ISO. Each staff dict needs id<=80, hire ISO, active bool, optional done (''/None or ISO). Skip inactive; for active: if done is None -> new_overdue if (as_of-hire).days>30 else compliant; elif (as_of-done).days>365 -> expired; else compliant.\nmed-hipaa-user-termination-deprov: needs users. err=bad_active|bad_date|bad_dates|bad_payload|bad_shape|bad_user|bad_user_id|bad_users. out={total,orphaned,lag_over_24h} dom:len(users)>=1 rules: empty users->needs_more_data. Each user dict needs id<=80, term ISO, active bool, optional dis (''/None or ISO; if dis<term -> bad_dates). total=len(users); orphaned=count(active); lag_over_24h=count(dis is not None and (dis-term).days>1).\nmed-hipaa-workstation-encryption-tie: needs endpoints_csv patch_sla_days. err=bad_input|bad_shape. out={active,encrypted,lock_ok,patch_ok,compliant,passed=boolean} dom:patch_sla_days in [0..3650],autolock_min in [0..1440],patch_days in [0..3650] rules: endpoints_csv header=(device_id,active,encrypted,autolock_min,patch_days). Count active rows (0->bad_input); among active: encrypted=count(encrypted), lock_ok=count(autolock_min<=15), patch_ok=count(patch_days<=patch_sla_days), compliant=count(encrypted and autolock_min<=15 and patch_days<=patch_sla_days); passed=(compliant==active).\nmed-home-health-evv-gps-visit-audit: needs visits_csv geofence_m. err=bad_input|bad_shape. out={visits,geofence_failures,unit_mismatches,overlap_pairs,passed=boolean} dom:geofence_m in [1..100000],start_min in [0..1439],end_min in [1..1440] (end>start),lat in [-9e7..9e7],lon in [-1.8e8..1.8e8],billed_units in [0..96] rules: visits_csv header=(visit_id,patient_id,day,start_min,end_min,lat_micro,lon_micro,home_lat_micro,home_lon_micro,billed_units). Haversine distance dist_m with R=6371000m (integer fixed-point S=10^9, PI=3141592653, 7-term sin Taylor truncating each term toward 0, a_s2=sh^2+((c1*c2//S)*(sl^2)//S) clamped to [0..S^2], x=isqrt(a_s2), asin(x)=x+x^3/6): geofence_failures=count(dist_m>geofence_m). unit_mismatches=count(billed_units!=(end_min-start_min)//15). overlap_pairs=count(pairs i<j with same patient_id, same day, max(st_i,st_j)<min(en_i,en_j)). passed=(all 3 counts==0).\nmed-home-health-pdgm-lupa-calc: needs visits_csv lupa_threshold full_period_cents per_visit_cents. err=bad_input|bad_shape. out={skilled_visits,lupa=boolean,payment_cents} dom:lupa_threshold in [2..6],full_period_cents,per_visit_cents in [0..10^9] rules: visits_csv header=(visit_id,skilled,visit_date). skilled_visits=count(skilled==true); lupa=(skilled_visits<lupa_threshold); payment_cents=skilled_visits*per_visit_cents if lupa else full_period_cents.\nmed-home-health-rap-noa-5day-audit: needs soc_date noa_date period_rate_cents. err=bad_input|bad_shape. out={elapsed_days,timely=boolean,late_days,penalty_cents,payment_cents} dom:period_rate_cents in [0..10^9] rules: soc_date,noa_date ISO; elapsed_days=(noa_date-soc_date).days (>=0 else bad_input); timely=(elapsed_days<=5); late_days=max(0,elapsed_days-5); penalty_cents=div_he(period_rate_cents*min(late_days,30),30); payment_cents=period_rate_cents-penalty_cents.\nmed-hospice-cap-aggregate-calc: needs cap_amount_cents beneficiaries_csv. err=bad_input|bad_shape. out={beneficiaries,aggregate_cap_cents,total_payments_cents,streamlined_repay_cents,patient_repay_cents,cap_exceeded=boolean} dom:cap_amount_cents in [0..10^9],covered_days in [1..366],payments_cents in [0..10^9] rules: beneficiaries_csv header=(beneficiary_id,covered_days,payments_cents) non-empty. beneficiaries=len(rows); aggregate_cap_cents=cap_amount_cents*beneficiaries; total_payments_cents=sum(payments_cents); streamlined_repay_cents=max(0,total_payments_cents-aggregate_cap_cents); patient_repay_cents=sum(max(0,payments_cents-div_he(cap_amount_cents*covered_days,365))); cap_exceeded=(total_payments_cents>aggregate_cap_cents).\nmed-icd10cm-placeholder-x-pad: needs codes. err=bad_shape|invalid. out={codes=[string],count} dom:len(codes) in [1..50],len(undotted) in [3..7] rules: each code uppercase trimmed, optional single '.' at index 3 stripped; all A-Z0-9, starts with S/T/O/M followed by 2 digits. Pad right with 'X' to length 7. count=len(codes).\nmed-icd10cm-poa-exempt-validator: needs rows. err=bad_shape|invalid. out={codes=[string],exempt_count,count} dom:len(rows) in [1..50],len(undotted) in [3..7] rules: each row dict {code,poa}; code uppercase trimmed, optional '.' at index 3 stripped, len 3..7 A-Z0-9, first char A-Z != 'U'; poa in {'','Y','N','U','W','1'}. exempt=(code[0]=='Z' or (code[0]=='E' and len>=4 and code[1:4] digits in '800'..'999')). Exempt requires poa in {'','1'} (else invalid); non-exempt requires poa in {'Y','N','U','W'}. Output undotted codes, exempt_count, count=len(rows).\nmed-icd10cm-syntax-dot-normalize: needs codes format. err=bad_shape|invalid. out={codes=[string],count} dom:len(codes) in [1..50],format in {dotted,plain},len(undotted) in [3..7] rules: each code uppercase trimmed, optional '.' at index 3 stripped; len 3..7, no 'U' anywhere, c[0] in A-T|V-Z, c[1] digit, c[2] digit or A|B, rest A-Z0-9. Output c[:3]+'.'+c[3:] if format=='dotted' and len(c)>3 else c; count=len(codes).\nmed-icd10cm-to-icd9-gems-crosswalk: needs direction code records. err=bad_shape|invalid. out={exact=boolean,approximate=boolean,combination=boolean,cluster=boolean,targets=[string],count} dom:direction in {forward,backward},len(code) in [1..80],len(records) in [1..50],k in [0..99] rules: each record dict has s,t (1..80), optional a/c bool (default False), k int 0..99 (default 0). Match s==code (forward->t) or t==code (backward->s); require >=1 match. targets=sorted unique matched targets; count=len(targets). Flags (all False initially): if len(targets)>1 or len(matches)>1 -> cluster=true; elif a -> approximate=true; elif c -> combination=true; elif k>0 -> cluster=true; else exact=true.\nmed-icd10cm-trimester-gest-week: needs codes. err=bad_shape|invalid. out={trimester,weeks,o_count,match=boolean} dom:len(codes) in [1..50],weeks in [0..42] rules: uppercase trimmed, optional '.' at index 3 stripped, len 3..7, A-Z0-9 no 'U'. Z3Axx codes give weeks=int(xx) in 0..42; O-codes (len>=4, last char in 0..3) collect trimester digits. Require >=1 O-code, >=1 Z3A code, all Z3A weeks equal; trimester=1 if weeks<14 else 2 if weeks<28 else 3; every O-code last digit must equal str(trimester) (else invalid). o_count=len(o_digits); match=true.\nmed-inpatient-transfer-drg-math: needs discharge_status drg_payment_cents geometric_mean_los length_of_stay. err=bad_discharge_status|bad_number|bad_payload|bad_shape. out={transfer_applies=boolean,per_diem_cents,payment_cents,capped=boolean} dom:drg_payment_cents in [0..10^9],geometric_mean_los,length_of_stay in [1..365] rules: discharge_status 2 digits (bad_discharge_status). If in {'02','03','05','06','62','63','65'}: transfer_applies=true, per_diem_cents=div_he(drg_payment_cents,geometric_mean_los), raw=per_diem_cents*(length_of_stay+1), capped=(raw>drg_payment_cents), payment_cents=min(raw,drg_payment_cents); else transfer_applies=false, per_diem_cents=0, payment_cents=drg_payment_cents, capped=false.\nmed-interpreter-vendor-invoice-tie: needs modality unit duration_minutes min_minutes rate_cents invoice_cents. err=bad_modality|bad_number|bad_payload|bad_shape|bad_unit. out={billable_minutes,expected_cents,variance_cents,tied=boolean} dom:duration_minutes in [1..1440],min_minutes in [0..1440],rate_cents in [1..10^7],invoice_cents in [0..10^9],modality in {VRI,OPI,IN_PERSON},unit in {MINUTE,HOUR} rules: billable_minutes=max(duration_minutes,min_minutes); expected_cents=billable_minutes*rate_cents if unit=='MINUTE' else div_he(billable_minutes*rate_cents,60); variance_cents=invoice_cents-expected_cents; tied=(variance_cents==0).\nmed-ipf-perdiem-ect-ed-adjust: needs base_rate_cents length_of_stay_days ed_admission comorbidity_bp ect_count ect_addon_cents. err=bad_ed_flag|bad_number|bad_payload|bad_shape. out={per_diem_cents,ect_addon_cents,total_cents} dom:base_rate_cents in [1..10^6],length_of_stay_days in [1..365],comorbidity_bp in [10000..20000],ect_count in [0..100],ect_addon_cents in [0..10^6] rules: ed_admission bool (bad_ed_flag). Sum over day=1..length_of_stay_days of div_he(base_rate_cents*factor*comorbidity_bp,10^8) where factor=11900 if (day==1 and ed_admission) else 10000 if day<=5 else 9500 if day<=10 else 9000 if day<=15 else 8500 if day<=22 else 8000 -> per_diem_cents; out ect_addon_cents=ect_count*in_ect_addon_cents; total_cents=per_diem_cents+out_ect_addon_cents.\nmed-iv-admixture-overfill-osmolarity: needs base_bag_ml additive_ml drug_mg solute_mosm opt=overfill_ml peripheral_limit_mosm_l. err=bad_limit|bad_number|bad_overfill|bad_payload|bad_shape. out={final_volume_ml,final_conc_mg_ml_milli,solute_mosm_per_l,peripheral_safe=boolean,overfill_ml} dom:base_bag_ml in [1..2000],additive_ml in [0..1000],drug_mg,solute_mosm in [0..100000],overfill_ml in [0..500] (default 0),peripheral_limit_mosm_l in [100..2000] (default 900) rules: final_volume_ml=base_bag_ml+additive_ml+overfill_ml; final_conc_mg_ml_milli=div_he(drug_mg*1000,final_volume_ml); solute_mosm_per_l=div_he(solute_mosm*1000,final_volume_ml); peripheral_safe=(solute_mosm_per_l<=peripheral_limit_mosm_l).\nmed-lockbox-era-cash-tieout: needs deposit_trace posted_trace bank_deposit_cents eft_835_cents check_cents card_batch_cents. err=bad_number|bad_payload|bad_shape|bad_trace. out={trace_match=boolean,posted_total_cents,variance_cents,zero_variance=boolean} dom:bank_deposit_cents,eft_835_cents,check_cents,card_batch_cents in [0..10^9],traces non-empty<=80 rules: trace_match=(deposit_trace==posted_trace); posted_total_cents=eft_835_cents+check_cents+card_batch_cents; variance_cents=bank_deposit_cents-posted_total_cents; zero_variance=(trace_match and variance_cents==0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-hipaa-roi-authorization-lint",
+          "med-hipaa-sanction-policy-log-audit",
+          "med-hipaa-sra-risk-register-matrix",
+          "med-hipaa-training-completion-roster",
+          "med-hipaa-user-termination-deprov",
+          "med-hipaa-workstation-encryption-tie",
+          "med-home-health-evv-gps-visit-audit",
+          "med-home-health-pdgm-lupa-calc",
+          "med-home-health-rap-noa-5day-audit",
+          "med-hospice-cap-aggregate-calc",
+          "med-icd10cm-placeholder-x-pad",
+          "med-icd10cm-poa-exempt-validator",
+          "med-icd10cm-syntax-dot-normalize",
+          "med-icd10cm-to-icd9-gems-crosswalk",
+          "med-icd10cm-trimester-gest-week",
+          "med-inpatient-transfer-drg-math",
+          "med-interpreter-vendor-invoice-tie",
+          "med-ipf-perdiem-ect-ed-adjust",
+          "med-iv-admixture-overfill-osmolarity",
+          "med-lockbox-era-cash-tieout"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"med-hipaa-roi-authorization-lint\",\"fields\":{}}",
+    "{\"workflow\":\"med-lockbox-era-cash-tieout\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: HIPAA 45 CFR 164.508 Release of Information (ROI) form field validator\nReference parameters:\n- elements: [\"purpose\",\"info\",\"recipient\",\"expire\",\"sig\",\"date\",\"revoke\",\"redisclose\",\"noncond\"]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Clinical endpoint inventory (MDM/EDR) vs ePHI full-disk encryption audit\nReference parameters:\n- endpoints_csv: \"device_id,active,encrypted,autolock_min,patch_days\\np1,true,true,8,12\"\n- patch_sla_days: 15"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-roi-authorization-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_present": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_present",
+          "complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-roi-authorization-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_element_type",
+              "bad_elements",
+              "bad_payload",
+              "bad_shape",
+              "incomplete_roi"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-roi-authorization-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-sanction-policy-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "on_time": {
+            "type": "integer"
+          },
+          "late": {
+            "type": "integer"
+          },
+          "signed": {
+            "type": "integer"
+          },
+          "unsigned": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "on_time",
+          "late",
+          "signed",
+          "unsigned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-sanction-policy-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_dates",
+              "bad_disposition",
+              "bad_payload",
+              "bad_shape",
+              "bad_sign",
+              "bad_sla",
+              "bad_ticket",
+              "bad_ticket_id",
+              "bad_tickets"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-sanction-policy-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-sra-risk-register-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_risk": {
+            "type": "integer"
+          },
+          "high_count": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_risk",
+          "high_count",
+          "overdue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-sra-risk-register-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_as_of",
+              "bad_asset",
+              "bad_asset_id",
+              "bad_assets",
+              "bad_date",
+              "bad_done",
+              "bad_owner",
+              "bad_payload",
+              "bad_score",
+              "bad_shape",
+              "missing_remediation"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-sra-risk-register-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-training-completion-roster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active": {
+            "type": "integer"
+          },
+          "expired": {
+            "type": "integer"
+          },
+          "new_overdue": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active",
+          "expired",
+          "new_overdue",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-training-completion-roster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_active",
+              "bad_as_of",
+              "bad_date",
+              "bad_payload",
+              "bad_shape",
+              "bad_staff",
+              "bad_staff_id",
+              "bad_staff_row"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-training-completion-roster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-user-termination-deprov"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "orphaned": {
+            "type": "integer"
+          },
+          "lag_over_24h": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "orphaned",
+          "lag_over_24h"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-user-termination-deprov"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_active",
+              "bad_date",
+              "bad_dates",
+              "bad_payload",
+              "bad_shape",
+              "bad_user",
+              "bad_user_id",
+              "bad_users"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-user-termination-deprov"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-workstation-encryption-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active": {
+            "type": "integer"
+          },
+          "encrypted": {
+            "type": "integer"
+          },
+          "lock_ok": {
+            "type": "integer"
+          },
+          "patch_ok": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active",
+          "encrypted",
+          "lock_ok",
+          "patch_ok",
+          "compliant",
+          "passed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-workstation-encryption-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-workstation-encryption-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-evv-gps-visit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "visits": {
+            "type": "integer"
+          },
+          "geofence_failures": {
+            "type": "integer"
+          },
+          "unit_mismatches": {
+            "type": "integer"
+          },
+          "overlap_pairs": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "visits",
+          "geofence_failures",
+          "unit_mismatches",
+          "overlap_pairs",
+          "passed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-evv-gps-visit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-evv-gps-visit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-pdgm-lupa-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "skilled_visits": {
+            "type": "integer"
+          },
+          "lupa": {
+            "type": "boolean"
+          },
+          "payment_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "skilled_visits",
+          "lupa",
+          "payment_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-pdgm-lupa-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-pdgm-lupa-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-rap-noa-5day-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elapsed_days": {
+            "type": "integer"
+          },
+          "timely": {
+            "type": "boolean"
+          },
+          "late_days": {
+            "type": "integer"
+          },
+          "penalty_cents": {
+            "type": "integer"
+          },
+          "payment_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elapsed_days",
+          "timely",
+          "late_days",
+          "penalty_cents",
+          "payment_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-rap-noa-5day-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-home-health-rap-noa-5day-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-cap-aggregate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "beneficiaries": {
+            "type": "integer"
+          },
+          "aggregate_cap_cents": {
+            "type": "integer"
+          },
+          "total_payments_cents": {
+            "type": "integer"
+          },
+          "streamlined_repay_cents": {
+            "type": "integer"
+          },
+          "patient_repay_cents": {
+            "type": "integer"
+          },
+          "cap_exceeded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "beneficiaries",
+          "aggregate_cap_cents",
+          "total_payments_cents",
+          "streamlined_repay_cents",
+          "patient_repay_cents",
+          "cap_exceeded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-cap-aggregate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hospice-cap-aggregate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-placeholder-x-pad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "codes",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-placeholder-x-pad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-placeholder-x-pad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-poa-exempt-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exempt_count": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "codes",
+          "exempt_count",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-poa-exempt-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-poa-exempt-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-syntax-dot-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "codes",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-syntax-dot-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-syntax-dot-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-to-icd9-gems-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exact": {
+            "type": "boolean"
+          },
+          "approximate": {
+            "type": "boolean"
+          },
+          "combination": {
+            "type": "boolean"
+          },
+          "cluster": {
+            "type": "boolean"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exact",
+          "approximate",
+          "combination",
+          "cluster",
+          "targets",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-to-icd9-gems-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-to-icd9-gems-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-trimester-gest-week"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trimester": {
+            "type": "integer"
+          },
+          "weeks": {
+            "type": "integer"
+          },
+          "o_count": {
+            "type": "integer"
+          },
+          "match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trimester",
+          "weeks",
+          "o_count",
+          "match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-trimester-gest-week"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-icd10cm-trimester-gest-week"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-inpatient-transfer-drg-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "transfer_applies": {
+            "type": "boolean"
+          },
+          "per_diem_cents": {
+            "type": "integer"
+          },
+          "payment_cents": {
+            "type": "integer"
+          },
+          "capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "transfer_applies",
+          "per_diem_cents",
+          "payment_cents",
+          "capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-inpatient-transfer-drg-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_discharge_status",
+              "bad_number",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-inpatient-transfer-drg-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-interpreter-vendor-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "billable_minutes": {
+            "type": "integer"
+          },
+          "expected_cents": {
+            "type": "integer"
+          },
+          "variance_cents": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "billable_minutes",
+          "expected_cents",
+          "variance_cents",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-interpreter-vendor-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_modality",
+              "bad_number",
+              "bad_payload",
+              "bad_shape",
+              "bad_unit"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-interpreter-vendor-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ipf-perdiem-ect-ed-adjust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "per_diem_cents": {
+            "type": "integer"
+          },
+          "ect_addon_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "per_diem_cents",
+          "ect_addon_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ipf-perdiem-ect-ed-adjust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_ed_flag",
+              "bad_number",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ipf-perdiem-ect-ed-adjust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-iv-admixture-overfill-osmolarity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "final_volume_ml": {
+            "type": "integer"
+          },
+          "final_conc_mg_ml_milli": {
+            "type": "integer"
+          },
+          "solute_mosm_per_l": {
+            "type": "integer"
+          },
+          "peripheral_safe": {
+            "type": "boolean"
+          },
+          "overfill_ml": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "final_volume_ml",
+          "final_conc_mg_ml_milli",
+          "solute_mosm_per_l",
+          "peripheral_safe",
+          "overfill_ml"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-iv-admixture-overfill-osmolarity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_limit",
+              "bad_number",
+              "bad_overfill",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-iv-admixture-overfill-osmolarity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lockbox-era-cash-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trace_match": {
+            "type": "boolean"
+          },
+          "posted_total_cents": {
+            "type": "integer"
+          },
+          "variance_cents": {
+            "type": "integer"
+          },
+          "zero_variance": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trace_match",
+          "posted_total_cents",
+          "variance_cents",
+          "zero_variance"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lockbox-era-cash-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_number",
+              "bad_payload",
+              "bad_shape",
+              "bad_trace"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lockbox-era-cash-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

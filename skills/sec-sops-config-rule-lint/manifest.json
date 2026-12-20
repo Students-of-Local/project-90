@@ -1,0 +1,2145 @@
+{
+  "id": "sec-sops-config-rule-lint",
+  "name": "sec-sops-config-rule-lint",
+  "title": "Security Compliance Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "security-compliance",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-sops-config-rule-lint",
+    "sec-sri-script-tag-audit",
+    "sec-ssh-ca-principals-lint",
+    "sec-ssrf-egress-allowlist",
+    "sec-sudoers-visudo-audit",
+    "sec-terraform-tfsec-waiver",
+    "sec-tls-pkcs12-chain-verify",
+    "sec-tls-rpt-dmarc-audit",
+    "sec-vault-hcl-policy-audit",
+    "sec-vault-lease-ttl-audit",
+    "sec-waf-rule-false-pos",
+    "sec-wasm-wasi-cap-audit",
+    "sec-webhook-replay-guard",
+    "sec-xml-xxe-parser-audit",
+    "sec-yara-rule-syntax-check",
+    "sec-zero-trust-device-posture",
+    "secret-fp-triage",
+    "sql-injection-sink-scan",
+    "sshd-config-harden",
+    "tls-cipher-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "security-compliance",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsec-sops-config-rule-lint (.sops.yaml creation rules to key-coverage & regex audit): needs rules_raw files_raw. err=bad_input|bad_shape. out={rule_count,file_count,covered_count,uncovered_files=[string],findings=[string],lint_pass=boolean} dom:rules_raw & files_raw non-empty strings (<=220c) rules:parse path/key/enc creation rules (split | outside parens); match target files via glob; flag missing_key, overbroad_path_regex, weak_enc_regex, uncovered_file; lint_pass=no findings\nsec-sri-script-tag-audit (HTML document external CDN tags to missing SRI hash audit): needs html_raw. err=bad_input|bad_shape. out={cdn_count,sri_ok_count,inline_count,findings=[string],sri_pass=boolean} dom:html_raw non-empty pipe-separated script/link tags (<=220c) rules:strip single/double quotes on attrs (reject malformed quote-prefixed URLs); flag inline_script, external http:// CDN (insecure_cdn_http), missing_sri/weak_or_bad_sri (need sha256/384/512-), missing_crossorigin; sri_pass=no findings\nsec-ssh-ca-principals-lint (OpenSSH CA principals & cert metadata to expiry & option audit): needs certs ttl_hrs max_ttl wild_prin. err=bad_input|bad_shape. out={ttl_excess,wild_bps,ca_pass=boolean} dom:certs in [1..50000],ttl_hrs in [1..8760],max_ttl in [1..8760],wild_prin in [0..50000] inv_if:(wild_prin>certs) calc:{ttl_excess=max(0,(ttl_hrs-max_ttl)),wild_bps=div_he((10000*wild_prin),certs),ca_pass=((0==max(0,(ttl_hrs-max_ttl))) and (0==wild_prin))}\nsec-ssrf-egress-allowlist (Outbound URL/proxy allowlist to IMDS & RFC1918 SSRF audit): needs entries imds_hits rfc1918 wild_dom. err=bad_input|bad_shape. out={risk_hits,safe_bps,egress_safe=boolean} dom:entries in [1..50000],imds_hits in [0..50000],rfc1918 in [0..50000],wild_dom in [0..50000] inv_if:((imds_hits+rfc1918)>entries)|(wild_dom>entries) calc:{risk_hits=((imds_hits+rfc1918)+wild_dom),safe_bps=div_he((10000*max(0,((entries-imds_hits)-rfc1918))),entries),egress_safe=(0==((imds_hits+rfc1918)+wild_dom))}\nsec-sudoers-visudo-audit (Linux /etc/sudoers dump to NOPASSWD & wildcard binary audit): needs sudoers_raw. err=bad_input|bad_shape. out={rule_count,nopasswd_count,wildcard_count,findings=[string],sudo_clean=boolean} dom:sudoers_raw non-empty pipe-separated sudoers lines (<=220c) rules:skip #/Defaults; strip per-command tags (NOPASSWD:/PASSWD:/NOEXEC:/EXEC:/SETENV:/NOSETENV:); flag nopasswd_rule, wildcard_binary (* or ?), root_all_rule, shell_escape_bin, relative_cmd_path; sudo_clean=no findings\nsec-terraform-tfsec-waiver (Trivy/Checkov IaC JSON + waiver file to expired-ignore audit): needs findings waived exp_waiv crit_open. err=bad_input|bad_shape. out={active_waiv,unwaived,waiv_bps,gate_pass=boolean} dom:findings in [1..100000],waived in [0..100000],exp_waiv in [0..100000],crit_open in [0..100000] inv_if:(waived>findings)|(exp_waiv>waived)|(crit_open>findings) calc:{active_waiv=(waived-exp_waiv),unwaived=(findings-(waived-exp_waiv)),waiv_bps=div_he((10000*(waived-exp_waiv)),findings),gate_pass=((0==exp_waiv) and (0==crit_open))}\nsec-tls-pkcs12-chain-verify (X.509 leaf & intermediate metadata to keyUsage & chain audit): needs today certs. err=bad_input|bad_shape. out={cert_count,ku_failures=[string],broken_links=[string],expiring_soon=[string],min_days_left,chain_pass=boolean} dom:today=YYYY-MM-DD, certs=str(1..220) '|'-delimited role;cn;issuer;key_usage_csv;not_after(YYYY-MM-DD) rules:role in leaf|intermediate|root, leaf needs digitalSignature and CA needs keyCertSign else ku_failures, leaf/intermediate issuer must match an intermediate/root cn else broken_links, days_left=(not_after-today).days<30 -> expiring_soon; chain_pass when all 3 lists empty\nsec-tls-rpt-dmarc-audit (TLSRPT & DMARC DNS TXT records to rua URI & pct=100 audit): needs dmarc_txt tlsrpt_txt. err=bad_input|bad_shape. out={dmarc_policy=string,dmarc_pct,dmarc_rua_count,tlsrpt_rua_count,findings=[string],dmarc_pass=boolean} dom:dmarc_txt (v=DMARC1) & tlsrpt_txt (v=TLSRPTv1) semicolon-separated tags (<=220c) rules:flag weak_dmarc_policy (p=none), partial_pct (<100), missing_dmarc_rua, missing_tlsrpt_rua; dmarc_pass=no findings\nsec-vault-hcl-policy-audit (HashiCorp Vault ACL HCL policy to sudo & wildcard path audit): needs hcl_raw. err=bad_input|bad_shape. out={path_count,sudo_count,wildcard_count,findings=[string],policy_ok=boolean} dom:hcl_raw non-empty pipe-separated Vault path blocks (<=220c) rules:validate single-block path/capabilities syntax; flag sudo_capability, wildcard_path (* or +), root_wildcard, broad_delete; policy_ok=no findings\nsec-vault-lease-ttl-audit (Vault auth & secret mount JSON to lease TTL & audit check): needs mounts lease_hrs max_hrs audit_on. err=bad_input|bad_shape. out={ttl_excess,audit_bps,vault_ok=boolean} dom:mounts in [1..5000],lease_hrs in [1..8760],max_hrs in [1..8760],audit_on in [0..5000] inv_if:(audit_on>mounts) calc:{ttl_excess=max(0,(lease_hrs-max_hrs)),audit_bps=div_he((10000*audit_on),mounts),vault_ok=((0==max(0,(lease_hrs-max_hrs))) and (audit_on==mounts))}\nsec-waf-rule-false-pos (WAF alert JSON logs to false-positive URI & rule-tuning map): needs alerts fp_cnt tuned_r block_cnt. err=bad_input|bad_shape. out={true_alerts,fp_bps,needs_tuning=boolean} dom:alerts in [1..10**7],fp_cnt in [0..10**7],tuned_r in [0..50000],block_cnt in [0..10**7] inv_if:(fp_cnt>alerts)|(block_cnt>alerts) calc:{true_alerts=(alerts-fp_cnt),fp_bps=div_he((10000*fp_cnt),alerts),needs_tuning=(500<div_he((10000*fp_cnt),alerts))}\nsec-wasm-wasi-cap-audit (WASI runtime manifest JSON to preopen & network cap audit): needs mods preopen_d net_caps max_caps. err=bad_input|bad_shape. out={total_caps,excess_caps,caps_x100,sandbox_ok=boolean} dom:mods in [1..5000],preopen_d in [0..50000],net_caps in [0..50000],max_caps in [0..50000] calc:{total_caps=(preopen_d+net_caps),excess_caps=max(0,((preopen_d+net_caps)-max_caps)),caps_x100=div_he((100*(preopen_d+net_caps)),mods),sandbox_ok=(0==max(0,((preopen_d+net_caps)-max_caps)))}\nsec-webhook-replay-guard (Webhook verifier spec to replay window & constant-time check): needs hooks win_sec max_win ct_cmp. err=bad_input|bad_shape. out={win_excess,ct_bps,guard_pass=boolean} dom:hooks in [1..10000],win_sec in [1..86400],max_win in [1..86400],ct_cmp in [0..10000] inv_if:(ct_cmp>hooks) calc:{win_excess=max(0,(win_sec-max_win)),ct_bps=div_he((10000*ct_cmp),hooks),guard_pass=((0==max(0,(win_sec-max_win))) and (ct_cmp==hooks))}\nsec-xml-xxe-parser-audit (Python/Java/Go XML parser snippet to XXE disablement diff): needs lang code_raw. err=bad_input|bad_shape. out={lang=string,line_count,findings=[string],safe_diff=string,xxe_safe=boolean} dom:lang in {python|java|go}, code_raw non-empty pipe-separated lines (<=220c) rules:audit python stdlib/lxml DTD/entities, java disallow-doctype=true & external-entities=false/empty & xinclude, go per-line .Entity!=nil & Strict=false; emit safe_diff; xxe_safe=no findings\nsec-yara-rule-syntax-check (YARA rule source to string-ref & modifier syntax audit): needs rules_src. err=bad_input|bad_shape. out={rule_count,dup_rules=[string],bad_modifiers=[string],undef_refs=[string],syntax_ok=boolean} dom:rules_src=str(1..220) '|'-delimited rule_name;strings_csv($id:mods);cond_refs_csv($id) rules:valid mods nocase|wide|ascii|fullword|xor|base64|private (or none), xor+base64 conflict -> bad_modifiers, duplicate rule_name -> dup_rules, cond_refs not in rule strings -> undef_refs (as rule:$id); syntax_ok when all 3 lists empty\nsec-zero-trust-device-posture (MDM endpoint inventory JSON to zero-trust posture scorecard): needs devices. err=bad_input|bad_shape. out={device_count,no_edr=[string],unencrypted=[string],stale_patch=[string],posture_bps,zt_ready=boolean} dom:devices=str(1..220) '|'-delimited host;edr(0|1);enc(0|1);patch_age_d(0..365) rules:flag edr==0 in no_edr, enc==0 in unencrypted, patch_age_d>14 in stale_patch; posture_bps=div_he(10000*(3*device_count-len(no_edr)-len(unencrypted)-len(stale_patch)),3*device_count); zt_ready when all 3 lists empty\nsecret-fp-triage (Secret-scanner hits to true-positive vs test-fixture triage): needs hits true_pos test_fix rev_done. err=bad_input|bad_shape. out={pending_rev,tp_bps,all_revoked=boolean} dom:hits in [1..100000],true_pos in [0..100000],test_fix in [0..100000],rev_done in [0..100000] inv_if:((true_pos+test_fix)>hits)|(rev_done>true_pos) calc:{pending_rev=(true_pos-rev_done),tp_bps=div_he((10000*true_pos),hits),all_revoked=(0==(true_pos-rev_done))}\nsql-injection-sink-scan (Python/JS DB snippet to string-interpolated SQL query flag & parameterized fix): needs lang code_raw. err=bad_input|bad_shape. out={query_count,param_count,sink_count,findings=[string],fix_hint=string,sqli_safe=boolean} dom:lang in {python|js}, code_raw non-empty pipe-separated lines (<=220c) rules:scan execute/query/raw calls (single/double quotes) for fstring_sql, concat_sql, format_sql, unparameterized_sql (require separate bound-param arg); sqli_safe=(sink_count==0)\nsshd-config-harden (Raw /etc/ssh/sshd_config to hardened CIS diff & checklist): needs hosts root_off pw_off max_auth. err=bad_input|bad_shape. out={root_off_bps,pw_off_bps,cis_ssh=boolean} dom:hosts in [1..50000],root_off in [0..50000],pw_off in [0..50000],max_auth in [1..20] inv_if:(root_off>hosts)|(pw_off>hosts) calc:{root_off_bps=div_he((10000*root_off),hosts),pw_off_bps=div_he((10000*pw_off),hosts),cis_ssh=((root_off==hosts) and (pw_off==hosts) and (4>=max_auth))}\ntls-cipher-audit (Web server TLS config to Mozilla Intermediate compliance diff): needs suites moz_ok weak_cbc min_ver. err=bad_input|bad_shape. out={moz_bps,non_moz,tls_pass=boolean} dom:suites in [1..200],moz_ok in [0..200],weak_cbc in [0..200],min_ver in [10..15] inv_if:(moz_ok>suites)|(weak_cbc>suites) calc:{moz_bps=div_he((10000*moz_ok),suites),non_moz=(suites-moz_ok),tls_pass=((moz_ok==suites) and (0==weak_cbc) and (12<=min_ver))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-sops-config-rule-lint",
+          "sec-sri-script-tag-audit",
+          "sec-ssh-ca-principals-lint",
+          "sec-ssrf-egress-allowlist",
+          "sec-sudoers-visudo-audit",
+          "sec-terraform-tfsec-waiver",
+          "sec-tls-pkcs12-chain-verify",
+          "sec-tls-rpt-dmarc-audit",
+          "sec-vault-hcl-policy-audit",
+          "sec-vault-lease-ttl-audit",
+          "sec-waf-rule-false-pos",
+          "sec-wasm-wasi-cap-audit",
+          "sec-webhook-replay-guard",
+          "sec-xml-xxe-parser-audit",
+          "sec-yara-rule-syntax-check",
+          "sec-zero-trust-device-posture",
+          "secret-fp-triage",
+          "sql-injection-sink-scan",
+          "sshd-config-harden",
+          "tls-cipher-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-sops-config-rule-lint\",\"fields\":{}}",
+    "{\"workflow\":\"tls-cipher-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: OpenSSH CA principals & cert metadata to expiry & option audit\nReference parameters:\n- certs: 18\n- ttl_hrs: 4\n- max_ttl: 10\n- wild_prin: 0"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Vault auth & secret mount JSON to lease TTL & audit check\nReference parameters:\n- mounts: 5\n- lease_hrs: 14\n- max_hrs: 18\n- audit_on: 5"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sops-config-rule-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "covered_count": {
+            "type": "integer"
+          },
+          "uncovered_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lint_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "file_count",
+          "covered_count",
+          "uncovered_files",
+          "findings",
+          "lint_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sops-config-rule-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sops-config-rule-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sri-script-tag-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cdn_count": {
+            "type": "integer"
+          },
+          "sri_ok_count": {
+            "type": "integer"
+          },
+          "inline_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sri_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cdn_count",
+          "sri_ok_count",
+          "inline_count",
+          "findings",
+          "sri_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sri-script-tag-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sri-script-tag-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ssh-ca-principals-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ttl_excess": {
+            "type": "integer"
+          },
+          "wild_bps": {
+            "type": "integer"
+          },
+          "ca_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ttl_excess",
+          "wild_bps",
+          "ca_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ssh-ca-principals-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ssh-ca-principals-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ssrf-egress-allowlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risk_hits": {
+            "type": "integer"
+          },
+          "safe_bps": {
+            "type": "integer"
+          },
+          "egress_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risk_hits",
+          "safe_bps",
+          "egress_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ssrf-egress-allowlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ssrf-egress-allowlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sudoers-visudo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "nopasswd_count": {
+            "type": "integer"
+          },
+          "wildcard_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sudo_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "nopasswd_count",
+          "wildcard_count",
+          "findings",
+          "sudo_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sudoers-visudo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sudoers-visudo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-terraform-tfsec-waiver"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_waiv": {
+            "type": "integer"
+          },
+          "unwaived": {
+            "type": "integer"
+          },
+          "waiv_bps": {
+            "type": "integer"
+          },
+          "gate_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_waiv",
+          "unwaived",
+          "waiv_bps",
+          "gate_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-terraform-tfsec-waiver"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-terraform-tfsec-waiver"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tls-pkcs12-chain-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "broken_links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cert_count": {
+            "type": "integer"
+          },
+          "chain_pass": {
+            "type": "boolean"
+          },
+          "expiring_soon": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ku_failures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_days_left": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "broken_links",
+          "cert_count",
+          "chain_pass",
+          "expiring_soon",
+          "ku_failures",
+          "min_days_left"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tls-pkcs12-chain-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tls-pkcs12-chain-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tls-rpt-dmarc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dmarc_policy": {
+            "type": "string"
+          },
+          "dmarc_pct": {
+            "type": "integer"
+          },
+          "dmarc_rua_count": {
+            "type": "integer"
+          },
+          "tlsrpt_rua_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dmarc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dmarc_policy",
+          "dmarc_pct",
+          "dmarc_rua_count",
+          "tlsrpt_rua_count",
+          "findings",
+          "dmarc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tls-rpt-dmarc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tls-rpt-dmarc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vault-hcl-policy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "path_count": {
+            "type": "integer"
+          },
+          "sudo_count": {
+            "type": "integer"
+          },
+          "wildcard_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policy_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "path_count",
+          "sudo_count",
+          "wildcard_count",
+          "findings",
+          "policy_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vault-hcl-policy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vault-hcl-policy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vault-lease-ttl-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ttl_excess": {
+            "type": "integer"
+          },
+          "audit_bps": {
+            "type": "integer"
+          },
+          "vault_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ttl_excess",
+          "audit_bps",
+          "vault_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vault-lease-ttl-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vault-lease-ttl-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-waf-rule-false-pos"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "true_alerts": {
+            "type": "integer"
+          },
+          "fp_bps": {
+            "type": "integer"
+          },
+          "needs_tuning": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "true_alerts",
+          "fp_bps",
+          "needs_tuning"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-waf-rule-false-pos"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-waf-rule-false-pos"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wasm-wasi-cap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_caps": {
+            "type": "integer"
+          },
+          "excess_caps": {
+            "type": "integer"
+          },
+          "caps_x100": {
+            "type": "integer"
+          },
+          "sandbox_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_caps",
+          "excess_caps",
+          "caps_x100",
+          "sandbox_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wasm-wasi-cap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wasm-wasi-cap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-webhook-replay-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "win_excess": {
+            "type": "integer"
+          },
+          "ct_bps": {
+            "type": "integer"
+          },
+          "guard_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "win_excess",
+          "ct_bps",
+          "guard_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-webhook-replay-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-webhook-replay-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xml-xxe-parser-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lang": {
+            "type": "string"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "safe_diff": {
+            "type": "string"
+          },
+          "xxe_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lang",
+          "line_count",
+          "findings",
+          "safe_diff",
+          "xxe_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xml-xxe-parser-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xml-xxe-parser-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-yara-rule-syntax-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_modifiers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dup_rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "syntax_ok": {
+            "type": "boolean"
+          },
+          "undef_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_modifiers",
+          "dup_rules",
+          "rule_count",
+          "syntax_ok",
+          "undef_refs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-yara-rule-syntax-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-yara-rule-syntax-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zero-trust-device-posture"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "device_count": {
+            "type": "integer"
+          },
+          "no_edr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "posture_bps": {
+            "type": "integer"
+          },
+          "stale_patch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unencrypted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "zt_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "device_count",
+          "no_edr",
+          "posture_bps",
+          "stale_patch",
+          "unencrypted",
+          "zt_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zero-trust-device-posture"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zero-trust-device-posture"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "secret-fp-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_rev": {
+            "type": "integer"
+          },
+          "tp_bps": {
+            "type": "integer"
+          },
+          "all_revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_rev",
+          "tp_bps",
+          "all_revoked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "secret-fp-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "secret-fp-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sql-injection-sink-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "query_count": {
+            "type": "integer"
+          },
+          "param_count": {
+            "type": "integer"
+          },
+          "sink_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fix_hint": {
+            "type": "string"
+          },
+          "sqli_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "query_count",
+          "param_count",
+          "sink_count",
+          "findings",
+          "fix_hint",
+          "sqli_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sql-injection-sink-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sql-injection-sink-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sshd-config-harden"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "root_off_bps": {
+            "type": "integer"
+          },
+          "pw_off_bps": {
+            "type": "integer"
+          },
+          "cis_ssh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "root_off_bps",
+          "pw_off_bps",
+          "cis_ssh"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sshd-config-harden"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sshd-config-harden"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tls-cipher-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "moz_bps": {
+            "type": "integer"
+          },
+          "non_moz": {
+            "type": "integer"
+          },
+          "tls_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "moz_bps",
+          "non_moz",
+          "tls_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tls-cipher-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tls-cipher-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
