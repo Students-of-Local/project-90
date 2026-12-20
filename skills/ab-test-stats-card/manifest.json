@@ -1,0 +1,1987 @@
+{
+  "id": "ab-test-stats-card",
+  "name": "ab-test-stats-card",
+  "title": "Data Sql Analytics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "data-sql-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "ab-test-stats-card",
+    "dag-topo-cycle-check",
+    "dbt-metric-yaml",
+    "funnel-cohort-math",
+    "grok-log-pattern-synth",
+    "onet-14644-create-maintain-databases-known-test",
+    "onet-14673-identify-data-hardware-software-components",
+    "onet-14704-develop-databases-support-web-applications",
+    "onet-14728-document-technical-factors-server-load",
+    "onet-14749-track-compile-analyze-web-site",
+    "onet-16101-identify-evaluate-recommend-hardware-software",
+    "onet-16104-identify-correct-deviations-database-development",
+    "onet-16105-document-communicate-database-schemas-accepted",
+    "onet-16106-develop-maintain-archived-procedural-codes",
+    "onet-16108-develop-data-models-applications-metadata",
+    "onet-16110-design-database-applications-interfaces-data",
+    "onet-16112-create-enforce-database-development-standards",
+    "onet-16114-develop-database-architectural-strategies-modelin",
+    "onet-16115-develop-document-database-architectures",
+    "onet-16116-test-software-applications-software-enhancements"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "data-sql-analytics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nab-test-stats-card (Control vs variant counts to verified lift & z-test JSON): needs ctrl_n ctrl_conv var_n var_conv. err=bad_input|bad_shape. out={ctrl_bps,var_bps,lift_bps,z_x100=number,sig_95=boolean} dom:ctrl_n in [10..10000000],ctrl_conv in [0..10000000],var_n in [10..10000000],var_conv in [0..10000000] inv_if:(ctrl_conv>ctrl_n)|(var_conv>var_n) rules: ctrl_bps=div_he(10000*ctrl_conv, ctrl_n); var_bps=div_he(10000*var_conv, var_n); lift_bps=var_bps-ctrl_bps; pooled z-test with p1=ctrl_conv/ctrl_n, p2=var_conv/var_n, p_pool=(ctrl_conv+var_conv)/(ctrl_n+var_n), se=sqrt(p_pool*(1-p_pool)*(1/ctrl_n+1/var_n)), z_x100=0 if se==0 else round(((p2-p1)/se)*100); sig_95=(abs(z_x100)>=196).\ndag-topo-cycle-check (Pipeline task dependency list to valid topological execution order): needs nodes edge_a edge_b. err=bad_input|bad_shape. out={has_cycle=boolean,root_count,topo_valid=boolean} dom:nodes in [2..100],edge_a in [0..99],edge_b in [0..99] inv_if:(edge_a>=nodes)|(edge_b>=nodes) calc:{has_cycle=(edge_a==edge_b),root_count=(nodes if (edge_a==edge_b) else (nodes minus 1)),topo_valid=(not (edge_a==edge_b))}\ndbt-metric-yaml (SQL aggregation & spec to valid dbt schema/semantic YAML): needs metric_name agg_fn expr_col grain. err=bad_input|bad_shape. out={metric_key=string,sql_expr=string,time_grain=string,yaml_ready=boolean} dom:valid non-empty strings/dates/records rules: metric_name and expr_col are valid IDs (<=64 chars); agg_fn in {sum,count,avg,min,max}; grain in {day,week,month}; metric_key=lower(metric_name), sql_expr=UPPER(agg_fn)+'('+lower(expr_col)+')', time_grain=grain, yaml_ready=true.\nfunnel-cohort-math (Raw step counts to exact conversion & drop-off funnel JSON): needs step1 step2 step3. err=bad_input|bad_shape. out={s1_to_s2_bps,s1_to_s3_bps,drop_total} dom:step1 in [1..100000000],step2 in [0..100000000],step3 in [0..100000000] inv_if:(step2>step1)|(step3>step2) calc:{s1_to_s2_bps=div_he((10000*step2),step1),s1_to_s3_bps=div_he((10000*step3),step1),drop_total=(step1-step3)}\ngrok-log-pattern-synth (Sample raw log lines to verified named-capture regex/Grok pattern): needs log_level status_code latency_ms. err=bad_input|bad_shape. out={grok_fields,severity,alert=boolean} dom:status_code in [100..599],latency_ms in [0..600000] inv_if:(log_level not in {INFO|WARN|ERROR}) calc:{grok_fields=3,severity=(3 if (('ERROR'==log_level) or (500<=status_code)) else (2 if (('WARN'==log_level) or (400<=status_code) or (1000<=latency_ms)) else 1)),alert=(3<=(3 if (('ERROR'==log_level) or (500<=status_code)) else (2 if (('WARN'==log_level) or (400<=status_code) or (1000<=latency_ms)) else 1)))}\nonet-14644-create-maintain-databases-known-test (Create or maintain databases of known test defects): needs open_sev1 open_sev2 closed_wk. err=bad_input|bad_shape. out={open_total,risk_points,net_backlog,release_blocked=boolean} dom:open_sev1 in [0..10000],open_sev2 in [0..10000],closed_wk in [0..10000] calc:{open_total=(open_sev1+open_sev2),risk_points=((5*open_sev1)+(2*open_sev2)),net_backlog=((open_sev1+open_sev2)-closed_wk),release_blocked=(0<open_sev1)}\nonet-14673-identify-data-hardware-software-components (Identify system data, hardware, or software components required to meet user needs): needs ram_gb cpu_cores req_tps. err=bad_input|bad_shape. out={cap_tps,headroom_tps,meets_sla=boolean} dom:ram_gb in [1..4096],cpu_cores in [1..512],req_tps in [1..1000000] calc:{cap_tps=min((250*cpu_cores),(100*ram_gb)),headroom_tps=(min((250*cpu_cores),(100*ram_gb))-req_tps),meets_sla=(min((250*cpu_cores),(100*ram_gb))>=req_tps)}\nonet-14704-develop-databases-support-web-applications (Develop databases that support Web applications and Web sites): needs tables fk_links indexed_fk. err=bad_input|bad_shape. out={unindexed_fk,fk_cov_bps,schema_ok=boolean} dom:tables in [1..5000],fk_links in [0..20000],indexed_fk in [0..20000] inv_if:(indexed_fk>fk_links) calc:{unindexed_fk=(fk_links-indexed_fk),fk_cov_bps=(10000 if (0==fk_links) else div_he((10000*indexed_fk),fk_links)),schema_ok=(fk_links==indexed_fk)}\nonet-14728-document-technical-factors-server-load (Document technical factors such as server load, bandwidth, database performance, and browser and device types): needs cpu_pct bw_mbps bw_cap_mbps db_ms. err=bad_input|bad_shape. out={bw_util_bps,overloaded=boolean} dom:cpu_pct in [0..100],bw_mbps in [0..100000],bw_cap_mbps in [1..100000],db_ms in [0..60000] inv_if:(bw_mbps>bw_cap_mbps) calc:{bw_util_bps=div_he((10000*bw_mbps),bw_cap_mbps),overloaded=((80<=cpu_pct) or (8000<=div_he((10000*bw_mbps),bw_cap_mbps)) or (200<=db_ms))}\nonet-14749-track-compile-analyze-web-site (Track, compile, and analyze Web site usage data): needs visits bounces pageviews. err=bad_input|bad_shape. out={bounce_bps,pv_per_visit_x100} dom:visits in [1..100000000],bounces in [0..100000000],pageviews in [1..1000000000] inv_if:(bounces>visits)|(pageviews<visits) calc:{bounce_bps=div_he((10000*bounces),visits),pv_per_visit_x100=div_he((100*pageviews),visits)}\nonet-16101-identify-evaluate-recommend-hardware-software (Identify, evaluate and recommend hardware or software technologies to achieve desired database performance): needs iops_need disk_iops raid_disks. err=bad_input|bad_shape. out={total_iops,util_bps,meets_iops=boolean} dom:iops_need in [1..10000000],disk_iops in [1..1000000],raid_disks in [1..128] calc:{total_iops=(disk_iops*raid_disks),util_bps=div_he((10000*iops_need),(disk_iops*raid_disks)),meets_iops=((disk_iops*raid_disks)>=iops_need)}\nonet-16104-identify-correct-deviations-database-development (Identify and correct deviations from database development standards): needs checked_obj naming_err pk_missing. err=bad_input|bad_shape. out={total_deviations,pk_fail=boolean,compliant=boolean} dom:checked_obj in [1..100000],naming_err in [0..100000],pk_missing in [0..100000] inv_if:(naming_err>checked_obj)|(pk_missing>checked_obj) calc:{total_deviations=(naming_err+pk_missing),pk_fail=(0<pk_missing),compliant=(0==(naming_err+pk_missing))}\nonet-16105-document-communicate-database-schemas-accepted (Document and communicate database schemas, using accepted notations): needs entities attrs doc_attrs. err=bad_input|bad_shape. out={doc_cov_bps,undoc_attrs,attrs_per_ent_x10} dom:entities in [1..5000],attrs in [1..100000],doc_attrs in [0..100000] inv_if:(doc_attrs>attrs) calc:{doc_cov_bps=div_he((10000*doc_attrs),attrs),undoc_attrs=(attrs-doc_attrs),attrs_per_ent_x10=div_he((10*attrs),entities)}\nonet-16106-develop-maintain-archived-procedural-codes (Develop or maintain archived procedures, procedural codes, or queries for applications): needs procs_total deprecated archived. err=bad_input|bad_shape. out={active_procs,pending_archive,archive_done=boolean} dom:procs_total in [1..50000],deprecated in [0..50000],archived in [0..50000] inv_if:(deprecated>procs_total)|(archived>deprecated) calc:{active_procs=(procs_total-deprecated),pending_archive=(deprecated-archived),archive_done=(deprecated==archived)}\nonet-16108-develop-data-models-applications-metadata (Develop data models for applications, metadata tables, views or related database structures): needs base_tables views meta_cols. err=bad_input|bad_shape. out={total_objects,view_share_bps,meta_per_table_x10} dom:base_tables in [1..5000],views in [0..5000],meta_cols in [0..100000] calc:{total_objects=(base_tables+views),view_share_bps=div_he((10000*views),(base_tables+views)),meta_per_table_x10=div_he((10*meta_cols),base_tables)}\nonet-16110-design-database-applications-interfaces-data (Design database applications): needs endpoints auth_ep p99_ms. err=bad_input|bad_shape. out={auth_cov_bps,unauth_ep,fast_enough=boolean} dom:endpoints in [1..5000],auth_ep in [0..5000],p99_ms in [1..60000] inv_if:(auth_ep>endpoints) calc:{auth_cov_bps=div_he((10000*auth_ep),endpoints),unauth_ep=(endpoints-auth_ep),fast_enough=(250>=p99_ms)}\nonet-16112-create-enforce-database-development-standards (Create and enforce database development standards): needs pr_total pr_lint_ok pr_mig_ok. err=bad_input|bad_shape. out={lint_bps,mig_bps,gate_pass=boolean} dom:pr_total in [1..50000],pr_lint_ok in [0..50000],pr_mig_ok in [0..50000] inv_if:(pr_lint_ok>pr_total)|(pr_mig_ok>pr_total) calc:{lint_bps=div_he((10000*pr_lint_ok),pr_total),mig_bps=div_he((10000*pr_mig_ok),pr_total),gate_pass=((9500<=div_he((10000*pr_lint_ok),pr_total)) and (10000==div_he((10000*pr_mig_ok),pr_total)))}\nonet-16114-develop-database-architectural-strategies-modelin (Develop database architectural strategies at the modeling): needs shards rows_k max_k_per_shard. err=bad_input|bad_shape. out={avg_k_per_shard,min_shards_needed,rebalance_needed=boolean} dom:shards in [1..1024],rows_k in [1..100000000],max_k_per_shard in [1..10000000] calc:{avg_k_per_shard=div_he(rows_k,shards),min_shards_needed=(((rows_k+max_k_per_shard) minus 1)//max_k_per_shard),rebalance_needed=(shards<(((rows_k+max_k_per_shard) minus 1)//max_k_per_shard))}\nonet-16115-develop-document-database-architectures (Develop and document database architectures): needs replicas rpo_sec rto_sec. err=bad_input|bad_shape. out={quorum_size,tier1_ha=boolean} dom:replicas in [1..16],rpo_sec in [0..86400],rto_sec in [1..86400] calc:{quorum_size=(floor(replicas by 2) plus 1),tier1_ha=((3<=replicas) and (60>=rpo_sec) and (300>=rto_sec))}\nonet-16116-test-software-applications-software-enhancements (Test software systems or applications for software enhancements or new products): needs cases_run cases_pass crit_fail. err=bad_input|bad_shape. out={pass_bps,failed_cases,ship_ready=boolean} dom:cases_run in [1..1000000],cases_pass in [0..1000000],crit_fail in [0..1000000] inv_if:(cases_pass>cases_run)|(crit_fail>(cases_run-cases_pass)) calc:{pass_bps=div_he((10000*cases_pass),cases_run),failed_cases=(cases_run-cases_pass),ship_ready=((0==crit_fail) and (9800<=div_he((10000*cases_pass),cases_run)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ab-test-stats-card",
+          "dag-topo-cycle-check",
+          "dbt-metric-yaml",
+          "funnel-cohort-math",
+          "grok-log-pattern-synth",
+          "onet-14644-create-maintain-databases-known-test",
+          "onet-14673-identify-data-hardware-software-components",
+          "onet-14704-develop-databases-support-web-applications",
+          "onet-14728-document-technical-factors-server-load",
+          "onet-14749-track-compile-analyze-web-site",
+          "onet-16101-identify-evaluate-recommend-hardware-software",
+          "onet-16104-identify-correct-deviations-database-development",
+          "onet-16105-document-communicate-database-schemas-accepted",
+          "onet-16106-develop-maintain-archived-procedural-codes",
+          "onet-16108-develop-data-models-applications-metadata",
+          "onet-16110-design-database-applications-interfaces-data",
+          "onet-16112-create-enforce-database-development-standards",
+          "onet-16114-develop-database-architectural-strategies-modelin",
+          "onet-16115-develop-document-database-architectures",
+          "onet-16116-test-software-applications-software-enhancements"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ab-test-stats-card\",\"fields\":{}}",
+    "{\"workflow\":\"onet-16116-test-software-applications-software-enhancements\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Control vs variant counts to verified lift & z-test JSON\nReference parameters:\n- ctrl_n: 500\n- ctrl_conv: 50\n- var_n: 500\n- var_conv: 75"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Document technical factors such as server load, bandwidth, database performance, and browser and device types\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ab-test-stats-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ctrl_bps": {
+            "type": "integer"
+          },
+          "var_bps": {
+            "type": "integer"
+          },
+          "lift_bps": {
+            "type": "integer"
+          },
+          "z_x100": {
+            "type": "number"
+          },
+          "sig_95": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ctrl_bps",
+          "var_bps",
+          "lift_bps",
+          "z_x100",
+          "sig_95"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ab-test-stats-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ab-test-stats-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dag-topo-cycle-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "has_cycle": {
+            "type": "boolean"
+          },
+          "root_count": {
+            "type": "integer"
+          },
+          "topo_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "has_cycle",
+          "root_count",
+          "topo_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dag-topo-cycle-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dag-topo-cycle-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dbt-metric-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "metric_key": {
+            "type": "string"
+          },
+          "sql_expr": {
+            "type": "string"
+          },
+          "time_grain": {
+            "type": "string"
+          },
+          "yaml_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "metric_key",
+          "sql_expr",
+          "time_grain",
+          "yaml_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dbt-metric-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dbt-metric-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "funnel-cohort-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "s1_to_s2_bps": {
+            "type": "integer"
+          },
+          "s1_to_s3_bps": {
+            "type": "integer"
+          },
+          "drop_total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "s1_to_s2_bps",
+          "s1_to_s3_bps",
+          "drop_total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "funnel-cohort-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "funnel-cohort-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grok-log-pattern-synth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grok_fields": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "integer"
+          },
+          "alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grok_fields",
+          "severity",
+          "alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grok-log-pattern-synth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grok-log-pattern-synth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14644-create-maintain-databases-known-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_total": {
+            "type": "integer"
+          },
+          "risk_points": {
+            "type": "integer"
+          },
+          "net_backlog": {
+            "type": "integer"
+          },
+          "release_blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_total",
+          "risk_points",
+          "net_backlog",
+          "release_blocked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14644-create-maintain-databases-known-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14644-create-maintain-databases-known-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14673-identify-data-hardware-software-components"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_tps": {
+            "type": "integer"
+          },
+          "headroom_tps": {
+            "type": "integer"
+          },
+          "meets_sla": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap_tps",
+          "headroom_tps",
+          "meets_sla"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14673-identify-data-hardware-software-components"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14673-identify-data-hardware-software-components"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14704-develop-databases-support-web-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unindexed_fk": {
+            "type": "integer"
+          },
+          "fk_cov_bps": {
+            "type": "integer"
+          },
+          "schema_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unindexed_fk",
+          "fk_cov_bps",
+          "schema_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14704-develop-databases-support-web-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14704-develop-databases-support-web-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14728-document-technical-factors-server-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bw_util_bps": {
+            "type": "integer"
+          },
+          "overloaded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bw_util_bps",
+          "overloaded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14728-document-technical-factors-server-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14728-document-technical-factors-server-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14749-track-compile-analyze-web-site"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bounce_bps": {
+            "type": "integer"
+          },
+          "pv_per_visit_x100": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bounce_bps",
+          "pv_per_visit_x100"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14749-track-compile-analyze-web-site"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14749-track-compile-analyze-web-site"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16101-identify-evaluate-recommend-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_iops": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "meets_iops": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_iops",
+          "util_bps",
+          "meets_iops"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16101-identify-evaluate-recommend-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16101-identify-evaluate-recommend-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16104-identify-correct-deviations-database-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_deviations": {
+            "type": "integer"
+          },
+          "pk_fail": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_deviations",
+          "pk_fail",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16104-identify-correct-deviations-database-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16104-identify-correct-deviations-database-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16105-document-communicate-database-schemas-accepted"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_cov_bps": {
+            "type": "integer"
+          },
+          "undoc_attrs": {
+            "type": "integer"
+          },
+          "attrs_per_ent_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_cov_bps",
+          "undoc_attrs",
+          "attrs_per_ent_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16105-document-communicate-database-schemas-accepted"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16105-document-communicate-database-schemas-accepted"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16106-develop-maintain-archived-procedural-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_procs": {
+            "type": "integer"
+          },
+          "pending_archive": {
+            "type": "integer"
+          },
+          "archive_done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_procs",
+          "pending_archive",
+          "archive_done"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16106-develop-maintain-archived-procedural-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16106-develop-maintain-archived-procedural-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16108-develop-data-models-applications-metadata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_objects": {
+            "type": "integer"
+          },
+          "view_share_bps": {
+            "type": "integer"
+          },
+          "meta_per_table_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_objects",
+          "view_share_bps",
+          "meta_per_table_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16108-develop-data-models-applications-metadata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16108-develop-data-models-applications-metadata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16110-design-database-applications-interfaces-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "auth_cov_bps": {
+            "type": "integer"
+          },
+          "unauth_ep": {
+            "type": "integer"
+          },
+          "fast_enough": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "auth_cov_bps",
+          "unauth_ep",
+          "fast_enough"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16110-design-database-applications-interfaces-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16110-design-database-applications-interfaces-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16112-create-enforce-database-development-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lint_bps": {
+            "type": "integer"
+          },
+          "mig_bps": {
+            "type": "integer"
+          },
+          "gate_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lint_bps",
+          "mig_bps",
+          "gate_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16112-create-enforce-database-development-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16112-create-enforce-database-development-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16114-develop-database-architectural-strategies-modelin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_k_per_shard": {
+            "type": "integer"
+          },
+          "min_shards_needed": {
+            "type": "integer"
+          },
+          "rebalance_needed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_k_per_shard",
+          "min_shards_needed",
+          "rebalance_needed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16114-develop-database-architectural-strategies-modelin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16114-develop-database-architectural-strategies-modelin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16115-develop-document-database-architectures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quorum_size": {
+            "type": "integer"
+          },
+          "tier1_ha": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quorum_size",
+          "tier1_ha"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16115-develop-document-database-architectures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16115-develop-document-database-architectures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16116-test-software-applications-software-enhancements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "failed_cases": {
+            "type": "integer"
+          },
+          "ship_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "failed_cases",
+          "ship_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16116-test-software-applications-software-enhancements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16116-test-software-applications-software-enhancements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

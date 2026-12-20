@@ -1,0 +1,1997 @@
+{
+  "id": "cap-table-dilution-check",
+  "name": "cap-table-dilution-check",
+  "title": "Business Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "business-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "cap-table-dilution-check",
+    "contract-renewal-calendar",
+    "hr-biz-agency-fee-guarantee-calc",
+    "hr-biz-board-headcount-variance",
+    "hr-biz-commuter-parking-lot-wait",
+    "hr-biz-conference-booths-staffing",
+    "kpi-weekly-table",
+    "okr-progress-rollup",
+    "onet-1000-prepare-personnel-forecast-project-employment",
+    "onet-1005-develop-administer-special-projects-areas",
+    "onet-10873-review-company-contracts-actions-required",
+    "onet-1130-evaluate-staff-volunteers-programs-quality",
+    "onet-1212-review-event-bills-accuracy-approve",
+    "onet-12865-collect-fees-commissions-payments-according",
+    "onet-12868-schedule-promotional-performance-engagements-clie",
+    "onet-13138-assign-schedules-following-requirements-quality",
+    "onet-15423-document-testing-methodologies-criteria",
+    "onet-15436-record-review-maintain-daily-logs",
+    "onet-15444-develop-operating-plans-schedules-geothermal",
+    "onet-15456-review-logs-datasheets-reports-adequate"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "business-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncap-table-dilution-check (Shareholder ledger + new round terms to post-money cap table JSON): needs pre_sh new_sh own_sh pre_val. err=bad_input|bad_shape. out={post_sh,pre_bps,post_bps,dil_bps} dom:pre_sh in [1..10**9],new_sh in [0..10**9],own_sh in [0..10**9],pre_val in [1..10**11] inv_if:(own_sh>pre_sh) calc:{post_sh=(pre_sh+new_sh),pre_bps=div_he((10000*own_sh),pre_sh),post_bps=div_he((10000*own_sh),(pre_sh+new_sh)),dil_bps=(div_he((10000*own_sh),pre_sh)-div_he((10000*own_sh),(pre_sh+new_sh)))}\ncontract-renewal-calendar (Vendor contract abstracts to opt-out deadline & renewal .ics pack): needs contracts_spec as_of_date. err=bad_input|bad_shape. out={contract_count,auto_renew_count,missed_vendors=[string],ics_events=[string],all_on_time=boolean} dom:contracts_spec ';'-separated 'vendor|YYYY-MM-DD|notice_days(1..365)|true/false' ASCII [1..2000], as_of_date YYYY-MM-DD. rules: reject dup vendors; opt_out=end_date-notice_days; missed_vendors=sorted auto_renew vendors with opt_out<as_of_date; ics_events='VEVENT/vendor/YYYYMMDD' sorted by (opt_out,vendor); all_on_time=(no missed_vendors).\nhr-biz-agency-fee-guarantee-calc (Recruiting agency placement invoices + 90-day attrition log to rebate): needs fee_cts guar_days stay_days reb_bps. err=bad_input|bad_shape. out={reb_elig=boolean,reb_cts,net_fee} dom:fee_cts in [100..10**9],guar_days in [30..365],stay_days in [0..3650],reb_bps in [0..10000] calc:{reb_elig=(stay_days<guar_days),reb_cts=(div_he((fee_cts*reb_bps) by 10000) if (stay_days<guar_days) else 0),net_fee=(fee_cts-(div_he((fee_cts*reb_bps) by 10000) if (stay_days<guar_days) else 0))}\nhr-biz-board-headcount-variance (Approved AOP hiring plan vs actual HRIS/ATS run-rate to quarterly walk): needs plan_hc act_hc open_req attr_cnt. err=bad_input|bad_shape. out={hc_var,proj_hc,over_plan=boolean} dom:plan_hc in [1..100000],act_hc in [0..100000],open_req in [0..50000],attr_cnt in [0..50000] calc:{hc_var=(act_hc-plan_hc),proj_hc=((act_hc+open_req)-attr_cnt),over_plan=(act_hc>plan_hc)}\nhr-biz-commuter-parking-lot-wait (HQ garage permit roster + hybrid attendance swipes to waitlist assign): needs cap_sp iss_prm wait_cnt avg_swp. err=bad_input|bad_shape. out={free_sp,asgn_cnt,rem_wait} dom:cap_sp in [1..10000],iss_prm in [0..20000],wait_cnt in [0..20000],avg_swp in [0..10000] calc:{free_sp=max(0,(cap_sp-avg_swp)),asgn_cnt=min(max(0,(cap_sp-avg_swp)),wait_cnt),rem_wait=(wait_cnt-min(max(0,(cap_sp-avg_swp)),wait_cnt))}\nhr-biz-conference-booths-staffing (Trade-show booth hours + employee flight times to covered demo roster): needs slot_tot cov_slot stf_cnt min_per. err=bad_input|bad_shape. out={gap_slot,cov_bps,stf_pass=boolean} dom:slot_tot in [1..500],cov_slot in [0..500],stf_cnt in [1..500],min_per in [1..50] inv_if:(cov_slot>slot_tot) calc:{gap_slot=(slot_tot-cov_slot),cov_bps=div_he((10000*cov_slot),slot_tot),stf_pass=((0==(slot_tot-cov_slot)) and (stf_cnt>=min_per))}\nkpi-weekly-table (Raw weekly metrics to WoW delta table): needs prev_val cur_val tgt_val warn_bps. err=bad_input|bad_shape. out={delta,wow_bps,on_tgt=boolean,drop_alrt=boolean} dom:prev_val in [1..10**9],cur_val in [0..10**9],tgt_val in [1..10**9],warn_bps in [100..10000] calc:{delta=(cur_val-prev_val),wow_bps=div_he((10000*(cur_val-prev_val)),prev_val),on_tgt=(cur_val>=tgt_val),drop_alrt=(div_he((10000*(cur_val-prev_val)),prev_val)<(-warn_bps))}\nokr-progress-rollup (Key-result metrics JSON to weighted objective completion rollup): needs kr1_bps kr2_bps w1_bps w2_bps. err=bad_input|bad_shape. out={obj_bps,on_track=boolean} dom:kr1_bps in [0..10000],kr2_bps in [0..10000],w1_bps in [1..10000],w2_bps in [1..10000] inv_if:(10000!=(w1_bps+w2_bps)) calc:{obj_bps=div_he(((kr1_bps*w1_bps)+(kr2_bps*w2_bps)) by 10000),on_track=(7000<=div_he(((kr1_bps*w1_bps)+(kr2_bps*w2_bps)) by 10000))}\nonet-1000-prepare-personnel-forecast-project-employment (Prepare personnel forecast to project employment needs): needs cur_hc grow_bps attr_bps int_fill. err=bad_input|bad_shape. out={gross_hire,ext_hire,end_hc} dom:cur_hc in [1..100000],grow_bps in [0..10000],attr_bps in [0..5000],int_fill in [0..50000] calc:{gross_hire=(div_he((cur_hc*grow_bps) by 10000)+div_he((cur_hc*attr_bps) by 10000)),ext_hire=max(0,((div_he((cur_hc*grow_bps) by 10000)+div_he((cur_hc*attr_bps) by 10000))-int_fill)),end_hc=(cur_hc+div_he((cur_hc*grow_bps) by 10000))}\nonet-1005-develop-administer-special-projects-areas (Develop or administer special projects in areas such as pay equity, savings bond programs, day care): needs proj_tot on_trk bud_cts spd_cts. err=bad_input|bad_shape. out={at_risk,over_cts,prog_ok=boolean} dom:proj_tot in [1..500],on_trk in [0..500],bud_cts in [100..10**10],spd_cts in [0..10**10] inv_if:(on_trk>proj_tot) calc:{at_risk=(proj_tot-on_trk),over_cts=max(0,(spd_cts-bud_cts)),prog_ok=((0==(proj_tot-on_trk)) and (0==max(0,(spd_cts-bud_cts))))}\nonet-10873-review-company-contracts-actions-required (Review company contracts to determine actions required to meet governmental equal opportunity provisions): needs ctr_tot eeo_ok act_req act_done. err=bad_input|bad_shape. out={eeo_gap,act_open,eeo_pass=boolean} dom:ctr_tot in [1..5000],eeo_ok in [0..5000],act_req in [0..5000],act_done in [0..5000] inv_if:(eeo_ok>ctr_tot)|(act_done>act_req) calc:{eeo_gap=(ctr_tot-eeo_ok),act_open=(act_req-act_done),eeo_pass=((0==(ctr_tot-eeo_ok)) and (0==(act_req-act_done)))}\nonet-1130-evaluate-staff-volunteers-programs-quality (Evaluate the work of staff and volunteers): needs rev_tot met_std avg_scr min_scr. err=bad_input|bad_shape. out={below_cnt,met_bps,eval_ok=boolean} dom:rev_tot in [1..5000],met_std in [0..5000],avg_scr in [0..100],min_scr in [50..100] inv_if:(met_std>rev_tot) calc:{below_cnt=(rev_tot-met_std),met_bps=div_he((10000*met_std),rev_tot),eval_ok=((0==(rev_tot-met_std)) and (avg_scr>=min_scr))}\nonet-1212-review-event-bills-accuracy-approve (Review event bills for accuracy and approve payment): needs bill_cts po_cts tax_cts var_cap. err=bad_input|bad_shape. out={tot_cts,var_cts,approve=boolean} dom:bill_cts in [1..10**10],po_cts in [1..10**10],tax_cts in [0..10**9],var_cap in [0..10**8] calc:{tot_cts=(bill_cts+tax_cts),var_cts=abs((bill_cts-po_cts)),approve=(abs((bill_cts-po_cts))<=var_cap)}\nonet-12865-collect-fees-commissions-payments-according (Collect fees, commissions, or other payments, according to contract terms): needs gross_cts comm_bps recv_cts fee_cts. err=bad_input|bad_shape. out={due_cts,bal_cts,settled=boolean} dom:gross_cts in [1..10**11],comm_bps in [0..5000],recv_cts in [0..10**11],fee_cts in [0..10**9] calc:{due_cts=(div_he((gross_cts*comm_bps) by 10000)+fee_cts),bal_cts=max(0,((div_he((gross_cts*comm_bps) by 10000)+fee_cts)-recv_cts)),settled=(recv_cts>=(div_he((gross_cts*comm_bps) by 10000)+fee_cts))}\nonet-12868-schedule-promotional-performance-engagements-clie (Schedule promotional or performance engagements for clients): needs req_cnt book_cnt conf_cnt ovlp_cnt. err=bad_input|bad_shape. out={unbook,unconf,sch_pass=boolean} dom:req_cnt in [1..2000],book_cnt in [0..2000],conf_cnt in [0..2000],ovlp_cnt in [0..2000] inv_if:(book_cnt>req_cnt)|(conf_cnt>book_cnt) calc:{unbook=(req_cnt-book_cnt),unconf=(book_cnt-conf_cnt),sch_pass=((0==(req_cnt-book_cnt)) and (0==(book_cnt-conf_cnt)) and (0==ovlp_cnt))}\nonet-13138-assign-schedules-following-requirements-quality (Assign work schedules, following work requirements, to ensure quality and timely delivery of service): needs shf_tot cov_shf ot_hrs cap_ot. err=bad_input|bad_shape. out={uncov,over_ot,sch_ok=boolean} dom:shf_tot in [1..5000],cov_shf in [0..5000],ot_hrs in [0..5000],cap_ot in [0..5000] inv_if:(cov_shf>shf_tot) calc:{uncov=(shf_tot-cov_shf),over_ot=max(0,(ot_hrs-cap_ot)),sch_ok=((0==(shf_tot-cov_shf)) and (0==max(0,(ot_hrs-cap_ot))))}\nonet-15423-document-testing-methodologies-criteria (Document testing procedures, methodologies, or criteria): needs proc_tot doc_cnt crit_ok rev_ok. err=bad_input|bad_shape. out={undoc,doc_bps,doc_pass=boolean} dom:proc_tot in [1..2000],doc_cnt in [0..2000],crit_ok in [0..2000],rev_ok in [0..2000] inv_if:(doc_cnt>proc_tot)|(crit_ok>doc_cnt)|(rev_ok>doc_cnt) calc:{undoc=(proc_tot-doc_cnt),doc_bps=div_he((10000*doc_cnt),proc_tot),doc_pass=((0==(proc_tot-doc_cnt)) and (crit_ok==proc_tot) and (rev_ok==proc_tot))}\nonet-15436-record-review-maintain-daily-logs (Record, review, or maintain daily logs, reports, maintenance): needs days_tot log_cnt rev_cnt mnt_open. err=bad_input|bad_shape. out={miss_log,unrev,log_pass=boolean} dom:days_tot in [1..366],log_cnt in [0..366],rev_cnt in [0..366],mnt_open in [0..500] inv_if:(log_cnt>days_tot)|(rev_cnt>log_cnt) calc:{miss_log=(days_tot-log_cnt),unrev=(log_cnt-rev_cnt),log_pass=((0==(days_tot-log_cnt)) and (0==(log_cnt-rev_cnt)) and (0==mnt_open))}\nonet-15444-develop-operating-plans-schedules-geothermal (Develop operating plans and schedules for geothermal operations): needs well_cnt mw_plan mw_act out_hrs. err=bad_input|bad_shape. out={mw_short,ach_bps,geo_pass=boolean} dom:well_cnt in [1..500],mw_plan in [1..50000],mw_act in [0..50000],out_hrs in [0..8760] calc:{mw_short=max(0,(mw_plan-mw_act)),ach_bps=div_he((10000*mw_act),mw_plan),geo_pass=((0==max(0,(mw_plan-mw_act))) and (24>=out_hrs))}\nonet-15456-review-logs-datasheets-reports-adequate (Review logs, datasheets, or reports to ensure adequate production levels or to identify abnormalities): needs unit_out unit_min abn_cnt log_ok. err=bad_input|bad_shape. out={unit_gap,prod_ok=boolean} dom:unit_out in [0..10**7],unit_min in [1..10**7],abn_cnt in [0..5000],log_ok in [0..100] calc:{unit_gap=max(0,(unit_min-unit_out)),prod_ok=((0==max(0,(unit_min-unit_out))) and (0==abn_cnt) and (1<=log_ok))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cap-table-dilution-check",
+          "contract-renewal-calendar",
+          "hr-biz-agency-fee-guarantee-calc",
+          "hr-biz-board-headcount-variance",
+          "hr-biz-commuter-parking-lot-wait",
+          "hr-biz-conference-booths-staffing",
+          "kpi-weekly-table",
+          "okr-progress-rollup",
+          "onet-1000-prepare-personnel-forecast-project-employment",
+          "onet-1005-develop-administer-special-projects-areas",
+          "onet-10873-review-company-contracts-actions-required",
+          "onet-1130-evaluate-staff-volunteers-programs-quality",
+          "onet-1212-review-event-bills-accuracy-approve",
+          "onet-12865-collect-fees-commissions-payments-according",
+          "onet-12868-schedule-promotional-performance-engagements-clie",
+          "onet-13138-assign-schedules-following-requirements-quality",
+          "onet-15423-document-testing-methodologies-criteria",
+          "onet-15436-record-review-maintain-daily-logs",
+          "onet-15444-develop-operating-plans-schedules-geothermal",
+          "onet-15456-review-logs-datasheets-reports-adequate"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cap-table-dilution-check\",\"fields\":{}}",
+    "{\"workflow\":\"onet-15456-review-logs-datasheets-reports-adequate\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Shareholder ledger + new round terms to post-money cap table JSON\nReference parameters:\n- pre_sh: 800000\n- new_sh: 200000\n- own_sh: 100000\n- pre_val: 8000000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Raw weekly metrics to WoW delta table\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cap-table-dilution-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "post_sh": {
+            "type": "integer"
+          },
+          "pre_bps": {
+            "type": "integer"
+          },
+          "post_bps": {
+            "type": "integer"
+          },
+          "dil_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "post_sh",
+          "pre_bps",
+          "post_bps",
+          "dil_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cap-table-dilution-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cap-table-dilution-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "contract-renewal-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contract_count": {
+            "type": "integer"
+          },
+          "auto_renew_count": {
+            "type": "integer"
+          },
+          "missed_vendors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ics_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_on_time": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contract_count",
+          "auto_renew_count",
+          "missed_vendors",
+          "ics_events",
+          "all_on_time"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "contract-renewal-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "contract-renewal-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-agency-fee-guarantee-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reb_elig": {
+            "type": "boolean"
+          },
+          "reb_cts": {
+            "type": "integer"
+          },
+          "net_fee": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reb_elig",
+          "reb_cts",
+          "net_fee"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-agency-fee-guarantee-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-agency-fee-guarantee-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-board-headcount-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hc_var": {
+            "type": "integer"
+          },
+          "proj_hc": {
+            "type": "integer"
+          },
+          "over_plan": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hc_var",
+          "proj_hc",
+          "over_plan"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-board-headcount-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-board-headcount-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-commuter-parking-lot-wait"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "free_sp": {
+            "type": "integer"
+          },
+          "asgn_cnt": {
+            "type": "integer"
+          },
+          "rem_wait": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "free_sp",
+          "asgn_cnt",
+          "rem_wait"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-commuter-parking-lot-wait"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-commuter-parking-lot-wait"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-conference-booths-staffing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_slot": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "stf_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_slot",
+          "cov_bps",
+          "stf_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-conference-booths-staffing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-conference-booths-staffing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "kpi-weekly-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "wow_bps": {
+            "type": "integer"
+          },
+          "on_tgt": {
+            "type": "boolean"
+          },
+          "drop_alrt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta",
+          "wow_bps",
+          "on_tgt",
+          "drop_alrt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "kpi-weekly-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "kpi-weekly-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "okr-progress-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "obj_bps": {
+            "type": "integer"
+          },
+          "on_track": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "obj_bps",
+          "on_track"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "okr-progress-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "okr-progress-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1000-prepare-personnel-forecast-project-employment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_hire": {
+            "type": "integer"
+          },
+          "ext_hire": {
+            "type": "integer"
+          },
+          "end_hc": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_hire",
+          "ext_hire",
+          "end_hc"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1000-prepare-personnel-forecast-project-employment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1000-prepare-personnel-forecast-project-employment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1005-develop-administer-special-projects-areas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "at_risk": {
+            "type": "integer"
+          },
+          "over_cts": {
+            "type": "integer"
+          },
+          "prog_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "at_risk",
+          "over_cts",
+          "prog_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1005-develop-administer-special-projects-areas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1005-develop-administer-special-projects-areas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10873-review-company-contracts-actions-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eeo_gap": {
+            "type": "integer"
+          },
+          "act_open": {
+            "type": "integer"
+          },
+          "eeo_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eeo_gap",
+          "act_open",
+          "eeo_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10873-review-company-contracts-actions-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10873-review-company-contracts-actions-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1130-evaluate-staff-volunteers-programs-quality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "below_cnt": {
+            "type": "integer"
+          },
+          "met_bps": {
+            "type": "integer"
+          },
+          "eval_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "below_cnt",
+          "met_bps",
+          "eval_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1130-evaluate-staff-volunteers-programs-quality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1130-evaluate-staff-volunteers-programs-quality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1212-review-event-bills-accuracy-approve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_cts": {
+            "type": "integer"
+          },
+          "var_cts": {
+            "type": "integer"
+          },
+          "approve": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_cts",
+          "var_cts",
+          "approve"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1212-review-event-bills-accuracy-approve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1212-review-event-bills-accuracy-approve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12865-collect-fees-commissions-payments-according"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "due_cts": {
+            "type": "integer"
+          },
+          "bal_cts": {
+            "type": "integer"
+          },
+          "settled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "due_cts",
+          "bal_cts",
+          "settled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12865-collect-fees-commissions-payments-according"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12865-collect-fees-commissions-payments-according"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12868-schedule-promotional-performance-engagements-clie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unbook": {
+            "type": "integer"
+          },
+          "unconf": {
+            "type": "integer"
+          },
+          "sch_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unbook",
+          "unconf",
+          "sch_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12868-schedule-promotional-performance-engagements-clie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12868-schedule-promotional-performance-engagements-clie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13138-assign-schedules-following-requirements-quality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncov": {
+            "type": "integer"
+          },
+          "over_ot": {
+            "type": "integer"
+          },
+          "sch_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncov",
+          "over_ot",
+          "sch_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13138-assign-schedules-following-requirements-quality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13138-assign-schedules-following-requirements-quality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15423-document-testing-methodologies-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "undoc": {
+            "type": "integer"
+          },
+          "doc_bps": {
+            "type": "integer"
+          },
+          "doc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "undoc",
+          "doc_bps",
+          "doc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15423-document-testing-methodologies-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15423-document-testing-methodologies-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15436-record-review-maintain-daily-logs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_log": {
+            "type": "integer"
+          },
+          "unrev": {
+            "type": "integer"
+          },
+          "log_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_log",
+          "unrev",
+          "log_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15436-record-review-maintain-daily-logs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15436-record-review-maintain-daily-logs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15444-develop-operating-plans-schedules-geothermal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mw_short": {
+            "type": "integer"
+          },
+          "ach_bps": {
+            "type": "integer"
+          },
+          "geo_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mw_short",
+          "ach_bps",
+          "geo_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15444-develop-operating-plans-schedules-geothermal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15444-develop-operating-plans-schedules-geothermal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15456-review-logs-datasheets-reports-adequate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unit_gap": {
+            "type": "integer"
+          },
+          "prod_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unit_gap",
+          "prod_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15456-review-logs-datasheets-reports-adequate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15456-review-logs-datasheets-reports-adequate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
