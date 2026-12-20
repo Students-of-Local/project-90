@@ -1,0 +1,2019 @@
+{
+  "id": "fin-ap-early-term-buyout-calc",
+  "name": "fin-ap-early-term-buyout-calc",
+  "title": "Accounting Bookkeeping Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "fin-ap-early-term-buyout-calc",
+    "fin-ap-lease-cam-trueup-audit",
+    "fin-ap-ledes-legal-bill-audit",
+    "fin-ap-ltl-reweigh-nmfc-dispute",
+    "fin-ap-subledger-gl-tieout",
+    "fin-ap-tne-vat-reclaim-split",
+    "fin-ap-vendor-sla-penalty-memo",
+    "fin-ap-vmi-bin-replenish-bill",
+    "fin-ar-ach-r01-r09-retry-fee",
+    "fin-ar-annual-prepay-discount-je",
+    "fin-ar-bad-debt-sales-tax-rec",
+    "fin-gl-aro-asc410-accretion",
+    "fin-gl-asc740-tax-prov-etr",
+    "fin-gl-audit-tb-leadsheet-map",
+    "fin-gl-bill-ramp-ap-clearing",
+    "onet-5296-review-filed-tax-returns-whether",
+    "onet-5297-review-selected-tax-returns-nature",
+    "onet-5298-enter-tax-return-computers-processing",
+    "onet-5299-examine-accounting-records-whether-accounting",
+    "onet-5302-check-tax-forms-verify-names"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "accounting-bookkeeping",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1792,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1792,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nfin-ap-early-term-buyout-calc (Cancelled vendor contract + remaining term months + buyout % to exit accrual): needs monthly_cents rem_months buyout_bps. err=bad_input|bad_shape. out={rem_commit_cents,buyout_cents,savings_cents,has_savings=boolean} dom:monthly_cents in [1..100000000],rem_months in [1..240],buyout_bps in [0..10000] calc:{rem_commit_cents=(monthly_cents*rem_months),buyout_cents=div_he(((monthly_cents*rem_months)*buyout_bps) by 10000),savings_cents=((monthly_cents*rem_months)-div_he(((monthly_cents*rem_months)*buyout_bps) by 10000)),has_savings=(0<((monthly_cents*rem_months)-div_he(((monthly_cents*rem_months)*buyout_bps) by 10000)))}\nfin-ap-lease-cam-trueup-audit (Landlord annual NNN CAM reconciliation vs lease pro-rata % & cap to audit JSON): needs pool_cents prorata_bps billed_cents cap_cents. err=bad_input|bad_shape. out={share_cents,allowed_cents,overbill_cents,dispute_due=boolean} dom:pool_cents in [1..1000000000],prorata_bps in [1..10000],billed_cents in [0..1000000000],cap_cents in [1..1000000000] calc:{share_cents=div_he((pool_cents*prorata_bps) by 10000),allowed_cents=min(div_he((pool_cents*prorata_bps) by 10000),cap_cents),overbill_cents=(billed_cents-min(div_he((pool_cents*prorata_bps) by 10000),cap_cents)),dispute_due=(0<(billed_cents-min(div_he((pool_cents*prorata_bps) by 10000),cap_cents)))}\nfin-ap-ledes-legal-bill-audit (Law firm LEDES 1998B billing file + engagement rates to UTBMS & cap audit): needs billed_cents cap_cents bad_codes. err=bad_input|bad_shape. out={over_cap_cents,net_pay_cents,cap_util_bps,bill_clean=boolean} dom:billed_cents in [1..1000000000],cap_cents in [1..1000000000],bad_codes in [0..5000] calc:{over_cap_cents=max(0,(billed_cents-cap_cents)),net_pay_cents=(billed_cents-max(0,(billed_cents-cap_cents))),cap_util_bps=div_he((10000*billed_cents),cap_cents),bill_clean=((0==max(0,(billed_cents-cap_cents))) and (0==bad_codes))}\nfin-ap-ltl-reweigh-nmfc-dispute (Carrier LTL reweigh/reclass invoice vs master SKU weights to dispute JSON): needs billed_lbs master_lbs rate_cents. err=bad_input|bad_shape. out={excess_lbs,dispute_cents,variance_bps,file_dispute=boolean} dom:billed_lbs in [1..100000],master_lbs in [1..100000],rate_cents in [1..100000] calc:{excess_lbs=(billed_lbs-master_lbs),dispute_cents=(max(0,(billed_lbs-master_lbs))*rate_cents),variance_bps=div_he((10000*(billed_lbs-master_lbs)),master_lbs),file_dispute=(0<(billed_lbs-master_lbs))}\nfin-ap-subledger-gl-tieout (Unpaid vendor vouchers & GRNI vs GL 2000 payables control reconciliation): needs vouchers_cents grni_cents gl_cents. err=bad_input|bad_shape. out={subledger_cents,diff_cents,tied_out=boolean} dom:vouchers_cents in [0..1000000000],grni_cents in [0..1000000000],gl_cents in [0..2000000000] calc:{subledger_cents=(vouchers_cents+grni_cents),diff_cents=((vouchers_cents+grni_cents)-gl_cents),tied_out=(0==((vouchers_cents+grni_cents)-gl_cents))}\nfin-ap-tne-vat-reclaim-split (EU/UK employee T&E receipt ledger to reclaimable VAT vs non-recoverable split): needs gross_cents vat_bps reclaim_bps. err=bad_input|bad_shape. out={vat_cents,reclaim_cents,nonrec_cents,net_exp_cents} dom:gross_cents in [1..100000000],vat_bps in [0..3000],reclaim_bps in [0..10000] calc:{vat_cents=div_he((gross_cents*vat_bps),(10000+vat_bps)),reclaim_cents=div_he((div_he((gross_cents*vat_bps),(10000+vat_bps))*reclaim_bps) by 10000),nonrec_cents=(div_he((gross_cents*vat_bps),(10000+vat_bps))-div_he((div_he((gross_cents*vat_bps),(10000+vat_bps))*reclaim_bps) by 10000)),net_exp_cents=(gross_cents-div_he((div_he((gross_cents*vat_bps),(10000+vat_bps))*reclaim_bps) by 10000))}\nfin-ap-vendor-sla-penalty-memo (Supplier OTIF/defect scorecard + SLA penalty tiers to AP deduction memo JSON): needs inv_cents otif_bps sla_bps. err=bad_input|bad_shape. out={shortfall_bps,deduct_cents,net_pay_cents,penalty_hit=boolean} dom:inv_cents in [1..1000000000],otif_bps in [0..10000],sla_bps in [5000..10000] calc:{shortfall_bps=max(0,(sla_bps-otif_bps)),deduct_cents=div_he((inv_cents*(0 if (0==max(0,(sla_bps-otif_bps))) else (200 if (500>=max(0,(sla_bps-otif_bps))) else 500))) by 10000),net_pay_cents=(inv_cents-div_he((inv_cents*(0 if (0==max(0,(sla_bps-otif_bps))) else (200 if (500>=max(0,(sla_bps-otif_bps))) else 500))) by 10000)),penalty_hit=(0<div_he((inv_cents*(0 if (0==max(0,(sla_bps-otif_bps))) else (200 if (500>=max(0,(sla_bps-otif_bps))) else 500))) by 10000))}\nfin-ap-vmi-bin-replenish-bill (Vendor-Managed Inventory (VMI) bin scans + contract min/max to AP bill): needs on_hand max_qty unit_cents. err=bad_input|bad_shape. out={order_qty,bill_cents,fill_bps,needs_refill=boolean} dom:on_hand in [0..100000],max_qty in [1..100000],unit_cents in [1..1000000] inv_if:(on_hand>max_qty) calc:{order_qty=(max_qty-on_hand),bill_cents=((max_qty-on_hand)*unit_cents),fill_bps=div_he((10000*on_hand),max_qty),needs_refill=(0<(max_qty-on_hand))}\nfin-ar-ach-r01-r09-retry-fee (NACHA ACH return codes (R01/R09) + state fee caps to retry & NSF fee ledger): needs ret_cnt req_fee cap_fee. err=bad_input|bad_shape. out={allowed_fee_cents,total_fee_cents,fee_capped=boolean} dom:ret_cnt in [1..5000],req_fee in [0..50000],cap_fee in [0..50000] calc:{allowed_fee_cents=min(req_fee,cap_fee),total_fee_cents=(ret_cnt*min(req_fee,cap_fee)),fee_capped=(req_fee>cap_fee)}\nfin-ar-annual-prepay-discount-je (Annual vs monthly quote + upfront pay discount % to cash & deferred rev JE): needs monthly_cents disc_bps. err=bad_input|bad_shape. out={list_annual_cents,disc_cents,cash_cents,monthly_recog_cents} dom:monthly_cents in [1..100000000],disc_bps in [0..5000] calc:{list_annual_cents=(12*monthly_cents),disc_cents=div_he(((12*monthly_cents)*disc_bps) by 10000),cash_cents=((12*monthly_cents)-div_he(((12*monthly_cents)*disc_bps) by 10000)),monthly_recog_cents=div_he(((12*monthly_cents)-div_he(((12*monthly_cents)*disc_bps) by 10000)) by 12)}\nfin-ar-bad-debt-sales-tax-rec (Written-off taxed customer invoices + state bad-debt tax rules to tax recovery): needs writeoff_cents tax_bps allow_bps. err=bad_input|bad_shape. out={tax_paid_cents,recovery_cents,has_recovery=boolean} dom:writeoff_cents in [1..1000000000],tax_bps in [0..2000],allow_bps in [0..10000] calc:{tax_paid_cents=div_he((writeoff_cents*tax_bps),(10000+tax_bps)),recovery_cents=div_he((div_he((writeoff_cents*tax_bps),(10000+tax_bps))*allow_bps) by 10000),has_recovery=(0<div_he((div_he((writeoff_cents*tax_bps),(10000+tax_bps))*allow_bps) by 10000))}\nfin-gl-aro-asc410-accretion (Site decommissioning cost + credit-adjusted rate to ARO PV & accretion JE): needs open_cents rate_bps months_cnt. err=bad_input|bad_shape. out={annual_accrete_cents,period_accrete_cents,aro_close_cents} dom:open_cents in [1..10000000000],rate_bps in [1..3000],months_cnt in [1..12] calc:{annual_accrete_cents=div_he((open_cents*rate_bps) by 10000),period_accrete_cents=div_he((div_he((open_cents*rate_bps) by 10000)*months_cnt) by 12),aro_close_cents=(open_cents+div_he((div_he((open_cents*rate_bps) by 10000)*months_cnt) by 12))}\nfin-gl-asc740-tax-prov-etr (Pretax GAAP income + perm/temp M-1 diffs + rates to ASC 740 provision & ETR): needs pretax_cents perm_cents stat_bps. err=bad_input|bad_shape. out={tax_base_cents,prov_cents,etr_bps,etr_above_stat=boolean} dom:pretax_cents in [1..10000000000],perm_cents in [-1000000000..1000000000],stat_bps in [1..5000] calc:{tax_base_cents=(pretax_cents+perm_cents),prov_cents=div_he(((pretax_cents+perm_cents)*stat_bps) by 10000),etr_bps=div_he((10000*div_he(((pretax_cents+perm_cents)*stat_bps) by 10000)),pretax_cents),etr_above_stat=(div_he((10000*div_he(((pretax_cents+perm_cents)*stat_bps) by 10000)),pretax_cents)>stat_bps)}\nfin-gl-audit-tb-leadsheet-map (Unadjusted TB + audit grouping map + PBC/AJE entries to audit lead sheets): needs unadj_cents dr_cents cr_cents. err=bad_input|bad_shape. out={net_aje_cents,adj_bal_cents,has_aje=boolean} dom:unadj_cents in [-10000000000..10000000000],dr_cents in [0..10000000000],cr_cents in [0..10000000000] calc:{net_aje_cents=(dr_cents-cr_cents),adj_bal_cents=(unadj_cents+(dr_cents-cr_cents)),has_aje=(0!=(dr_cents-cr_cents))}\nfin-gl-bill-ramp-ap-clearing (Bill.com/Ramp AP clearing account vs ACH pulls & voided-check credits tie): needs ach_cents void_cents cleared_cents. err=bad_input|bad_shape. out={net_funding_cents,clearing_bal_cents,clearing_zero=boolean} dom:ach_cents in [0..10000000000],void_cents in [0..10000000000],cleared_cents in [0..10000000000] inv_if:(void_cents>ach_cents) calc:{net_funding_cents=(ach_cents-void_cents),clearing_bal_cents=((ach_cents-void_cents)-cleared_cents),clearing_zero=(0==((ach_cents-void_cents)-cleared_cents))}\nonet-5296-review-filed-tax-returns-whether (Review filed tax returns to determine whether claimed tax credits and deductions are allowed by law): needs claimed_cents allowed_cents doc_gaps. err=bad_input|bad_shape. out={disallowed_cents,allowed_bps,return_clean=boolean} dom:claimed_cents in [1..1000000000],allowed_cents in [0..1000000000],doc_gaps in [0..5000] inv_if:(allowed_cents>claimed_cents) calc:{disallowed_cents=(claimed_cents-allowed_cents),allowed_bps=div_he((10000*allowed_cents),claimed_cents),return_clean=((0==(claimed_cents-allowed_cents)) and (0==doc_gaps))}\nonet-5297-review-selected-tax-returns-nature (Review selected tax returns to determine the nature and extent of audits to be performed on them): needs returns_cnt high_risk onsite_audits. err=bad_input|bad_shape. out={desk_audits,risk_bps,needs_field=boolean} dom:returns_cnt in [1..100000],high_risk in [0..100000],onsite_audits in [0..100000] inv_if:(high_risk>returns_cnt)|(onsite_audits>high_risk) calc:{desk_audits=(high_risk-onsite_audits),risk_bps=div_he((10000*high_risk),returns_cnt),needs_field=(0<onsite_audits)}\nonet-5298-enter-tax-return-computers-processing (Enter tax return information into computers for processing): needs forms_cnt entered_cnt err_items. err=bad_input|bad_shape. out={pending_forms,done_bps,batch_clean=boolean} dom:forms_cnt in [1..100000],entered_cnt in [0..100000],err_items in [0..100000] inv_if:(entered_cnt>forms_cnt) calc:{pending_forms=(forms_cnt-entered_cnt),done_bps=div_he((10000*entered_cnt),forms_cnt),batch_clean=((0==(forms_cnt-entered_cnt)) and (0==err_items))}\nonet-5299-examine-accounting-records-whether-accounting (Examine accounting systems and records to determine whether accounting methods used were appropriate and): needs ledgers gaap_ok exceptions. err=bad_input|bad_shape. out={non_gaap,gaap_bps,opinion_clean=boolean} dom:ledgers in [1..5000],gaap_ok in [0..5000],exceptions in [0..5000] inv_if:(gaap_ok>ledgers)|(exceptions>ledgers) calc:{non_gaap=(ledgers-gaap_ok),gaap_bps=div_he((10000*gaap_ok),ledgers),opinion_clean=((0==(ledgers-gaap_ok)) and (0==exceptions))}\nonet-5302-check-tax-forms-verify-names (Check tax forms to verify that names and taxpayer identification numbers are correct): needs forms_cnt tin_ok name_mism. err=bad_input|bad_shape. out={bad_tin,tin_bps,forms_clear=boolean} dom:forms_cnt in [1..100000],tin_ok in [0..100000],name_mism in [0..100000] inv_if:(tin_ok>forms_cnt)|(name_mism>forms_cnt) calc:{bad_tin=(forms_cnt-tin_ok),tin_bps=div_he((10000*tin_ok),forms_cnt),forms_clear=((0==(forms_cnt-tin_ok)) and (0==name_mism))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "fin-ap-early-term-buyout-calc",
+          "fin-ap-lease-cam-trueup-audit",
+          "fin-ap-ledes-legal-bill-audit",
+          "fin-ap-ltl-reweigh-nmfc-dispute",
+          "fin-ap-subledger-gl-tieout",
+          "fin-ap-tne-vat-reclaim-split",
+          "fin-ap-vendor-sla-penalty-memo",
+          "fin-ap-vmi-bin-replenish-bill",
+          "fin-ar-ach-r01-r09-retry-fee",
+          "fin-ar-annual-prepay-discount-je",
+          "fin-ar-bad-debt-sales-tax-rec",
+          "fin-gl-aro-asc410-accretion",
+          "fin-gl-asc740-tax-prov-etr",
+          "fin-gl-audit-tb-leadsheet-map",
+          "fin-gl-bill-ramp-ap-clearing",
+          "onet-5296-review-filed-tax-returns-whether",
+          "onet-5297-review-selected-tax-returns-nature",
+          "onet-5298-enter-tax-return-computers-processing",
+          "onet-5299-examine-accounting-records-whether-accounting",
+          "onet-5302-check-tax-forms-verify-names"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"fin-ap-early-term-buyout-calc\",\"fields\":{}}",
+    "{\"workflow\":\"onet-5302-check-tax-forms-verify-names\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Cancelled vendor contract + remaining term months + buyout % to exit accrual\nReference parameters:\n- monthly_cents: 150000\n- rem_months: 8\n- buyout_bps: 5000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: EU/UK employee T&E receipt ledger to reclaimable VAT vs non-recoverable split\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-early-term-buyout-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_commit_cents": {
+            "type": "integer"
+          },
+          "buyout_cents": {
+            "type": "integer"
+          },
+          "savings_cents": {
+            "type": "integer"
+          },
+          "has_savings": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_commit_cents",
+          "buyout_cents",
+          "savings_cents",
+          "has_savings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-early-term-buyout-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-early-term-buyout-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-lease-cam-trueup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "share_cents": {
+            "type": "integer"
+          },
+          "allowed_cents": {
+            "type": "integer"
+          },
+          "overbill_cents": {
+            "type": "integer"
+          },
+          "dispute_due": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "share_cents",
+          "allowed_cents",
+          "overbill_cents",
+          "dispute_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-lease-cam-trueup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-lease-cam-trueup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-ledes-legal-bill-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_cap_cents": {
+            "type": "integer"
+          },
+          "net_pay_cents": {
+            "type": "integer"
+          },
+          "cap_util_bps": {
+            "type": "integer"
+          },
+          "bill_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_cap_cents",
+          "net_pay_cents",
+          "cap_util_bps",
+          "bill_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-ledes-legal-bill-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-ledes-legal-bill-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-ltl-reweigh-nmfc-dispute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excess_lbs": {
+            "type": "integer"
+          },
+          "dispute_cents": {
+            "type": "integer"
+          },
+          "variance_bps": {
+            "type": "integer"
+          },
+          "file_dispute": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excess_lbs",
+          "dispute_cents",
+          "variance_bps",
+          "file_dispute"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-ltl-reweigh-nmfc-dispute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-ltl-reweigh-nmfc-dispute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-subledger-gl-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "subledger_cents": {
+            "type": "integer"
+          },
+          "diff_cents": {
+            "type": "integer"
+          },
+          "tied_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "subledger_cents",
+          "diff_cents",
+          "tied_out"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-subledger-gl-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-subledger-gl-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-tne-vat-reclaim-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vat_cents": {
+            "type": "integer"
+          },
+          "reclaim_cents": {
+            "type": "integer"
+          },
+          "nonrec_cents": {
+            "type": "integer"
+          },
+          "net_exp_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vat_cents",
+          "reclaim_cents",
+          "nonrec_cents",
+          "net_exp_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-tne-vat-reclaim-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-tne-vat-reclaim-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-vendor-sla-penalty-memo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shortfall_bps": {
+            "type": "integer"
+          },
+          "deduct_cents": {
+            "type": "integer"
+          },
+          "net_pay_cents": {
+            "type": "integer"
+          },
+          "penalty_hit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shortfall_bps",
+          "deduct_cents",
+          "net_pay_cents",
+          "penalty_hit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-vendor-sla-penalty-memo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-vendor-sla-penalty-memo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-vmi-bin-replenish-bill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "order_qty": {
+            "type": "integer"
+          },
+          "bill_cents": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "needs_refill": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "order_qty",
+          "bill_cents",
+          "fill_bps",
+          "needs_refill"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-vmi-bin-replenish-bill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ap-vmi-bin-replenish-bill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-ach-r01-r09-retry-fee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "allowed_fee_cents": {
+            "type": "integer"
+          },
+          "total_fee_cents": {
+            "type": "integer"
+          },
+          "fee_capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "allowed_fee_cents",
+          "total_fee_cents",
+          "fee_capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-ach-r01-r09-retry-fee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-ach-r01-r09-retry-fee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-annual-prepay-discount-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "list_annual_cents": {
+            "type": "integer"
+          },
+          "disc_cents": {
+            "type": "integer"
+          },
+          "cash_cents": {
+            "type": "integer"
+          },
+          "monthly_recog_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "list_annual_cents",
+          "disc_cents",
+          "cash_cents",
+          "monthly_recog_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-annual-prepay-discount-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-annual-prepay-discount-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-bad-debt-sales-tax-rec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_paid_cents": {
+            "type": "integer"
+          },
+          "recovery_cents": {
+            "type": "integer"
+          },
+          "has_recovery": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_paid_cents",
+          "recovery_cents",
+          "has_recovery"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-bad-debt-sales-tax-rec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-bad-debt-sales-tax-rec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-aro-asc410-accretion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "annual_accrete_cents": {
+            "type": "integer"
+          },
+          "period_accrete_cents": {
+            "type": "integer"
+          },
+          "aro_close_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "annual_accrete_cents",
+          "period_accrete_cents",
+          "aro_close_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-aro-asc410-accretion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-aro-asc410-accretion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-asc740-tax-prov-etr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_base_cents": {
+            "type": "integer"
+          },
+          "prov_cents": {
+            "type": "integer"
+          },
+          "etr_bps": {
+            "type": "integer"
+          },
+          "etr_above_stat": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_base_cents",
+          "prov_cents",
+          "etr_bps",
+          "etr_above_stat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-asc740-tax-prov-etr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-asc740-tax-prov-etr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-audit-tb-leadsheet-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_aje_cents": {
+            "type": "integer"
+          },
+          "adj_bal_cents": {
+            "type": "integer"
+          },
+          "has_aje": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_aje_cents",
+          "adj_bal_cents",
+          "has_aje"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-audit-tb-leadsheet-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-audit-tb-leadsheet-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-bill-ramp-ap-clearing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_funding_cents": {
+            "type": "integer"
+          },
+          "clearing_bal_cents": {
+            "type": "integer"
+          },
+          "clearing_zero": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_funding_cents",
+          "clearing_bal_cents",
+          "clearing_zero"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-bill-ramp-ap-clearing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-bill-ramp-ap-clearing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5296-review-filed-tax-returns-whether"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "disallowed_cents": {
+            "type": "integer"
+          },
+          "allowed_bps": {
+            "type": "integer"
+          },
+          "return_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "disallowed_cents",
+          "allowed_bps",
+          "return_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5296-review-filed-tax-returns-whether"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5296-review-filed-tax-returns-whether"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5297-review-selected-tax-returns-nature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "desk_audits": {
+            "type": "integer"
+          },
+          "risk_bps": {
+            "type": "integer"
+          },
+          "needs_field": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "desk_audits",
+          "risk_bps",
+          "needs_field"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5297-review-selected-tax-returns-nature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5297-review-selected-tax-returns-nature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5298-enter-tax-return-computers-processing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_forms": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "batch_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_forms",
+          "done_bps",
+          "batch_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5298-enter-tax-return-computers-processing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5298-enter-tax-return-computers-processing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5299-examine-accounting-records-whether-accounting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "non_gaap": {
+            "type": "integer"
+          },
+          "gaap_bps": {
+            "type": "integer"
+          },
+          "opinion_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "non_gaap",
+          "gaap_bps",
+          "opinion_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5299-examine-accounting-records-whether-accounting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5299-examine-accounting-records-whether-accounting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5302-check-tax-forms-verify-names"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_tin": {
+            "type": "integer"
+          },
+          "tin_bps": {
+            "type": "integer"
+          },
+          "forms_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_tin",
+          "tin_bps",
+          "forms_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5302-check-tax-forms-verify-names"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5302-check-tax-forms-verify-names"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

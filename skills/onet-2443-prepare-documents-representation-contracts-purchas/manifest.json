@@ -1,0 +1,1959 @@
+{
+  "id": "onet-2443-prepare-documents-representation-contracts-purchas",
+  "name": "onet-2443-prepare-documents-representation-contracts-purchas",
+  "title": "Real Estate Property Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "real-estate-property",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-2443-prepare-documents-representation-contracts-purchas",
+    "onet-2447-compare-property-similar-properties-recently",
+    "onet-2449-generate-lists-properties-compatible-buyers",
+    "onet-2459-evaluate-mortgage-options-help-clients",
+    "onet-4601-monitor-fulfillment-purchase-contract-terms",
+    "onet-4605-maintain-knowledge-real-estate-law",
+    "onet-4606-check-completed-loan-attorneys-professionals",
+    "onet-4609-maintain-awareness-current-income-tax",
+    "onet-7227-certify-eligibility-prospective-tenants-following",
+    "onet-7234-prepare-administer-contracts-provision-property",
+    "onet-7245-analyze-property-values-taxes-zoning",
+    "onet-8116-estimate-quote-prices-credit-contract",
+    "onet-8118-prepare-drawings-estimates-bids-meet",
+    "onet-8122-monitor-market-conditions-product-innovations",
+    "onet-9661-monitor-sales-staff-performance-goals",
+    "onet-9671-analyze-details-sales-territories-assess",
+    "onet-9675-prepare-rental-lease-agreements-specifying",
+    "onet-9690-create-sales-service-contracts-products",
+    "onet-9695-write-technical-documentation-products",
+    "property-depreciation-27yr"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "real-estate-property",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-2443-prepare-documents-representation-contracts-purchas (Prepare documents such as representation contracts, purchase agreements, closing statements, deeds, and leases): needs docs_n signed_n pages_n. err=bad_input|bad_shape. out={open_docs,signed_bps,closing_ok=boolean} dom:docs_n in [1..500],signed_n in [0..500],pages_n in [1..5000] inv_if:(signed_n>docs_n) calc:{open_docs=(docs_n-signed_n),signed_bps=div_he((10000*signed_n),docs_n),closing_ok=(0==(docs_n-signed_n))}\nonet-2447-compare-property-similar-properties-recently (Compare a property with similar properties that have recently sold to determine its competitive market price): needs subj_sf comp_psf adj_usd. err=bad_input|bad_shape. out={est_usd,premium=boolean} dom:subj_sf in [200..50000],comp_psf in [20..5000],adj_usd in [-500000..500000] inv_if:(0>=((subj_sf*comp_psf)+adj_usd)) calc:{est_usd=((subj_sf*comp_psf)+adj_usd),premium=(0<adj_usd)}\nonet-2449-generate-lists-properties-compatible-buyers (Generate lists of properties that are compatible with buyers' needs and financial resources): needs list_n in_budg beds_ok. err=bad_input|bad_shape. out={fit_bps,strong_match=boolean} dom:list_n in [1..5000],in_budg in [0..5000],beds_ok in [0..5000] inv_if:(in_budg>list_n)|(beds_ok>list_n) calc:{fit_bps=div_he((10000*in_budg),list_n),strong_match=((3<=in_budg) and (3<=beds_ok))}\nonet-2459-evaluate-mortgage-options-help-clients (Evaluate mortgage options to help clients obtain financing at the best prevailing rates and terms): needs loan_usd apr_bps pts_bps. err=bad_input|bad_shape. out={yr1_int,pts_usd,low_rate=boolean} dom:loan_usd in [10000..10000000],apr_bps in [100..2000],pts_bps in [0..600] calc:{yr1_int=div_he((loan_usd*apr_bps) by 10000),pts_usd=div_he((loan_usd*pts_bps) by 10000),low_rate=(650>=apr_bps)}\nonet-4601-monitor-fulfillment-purchase-contract-terms (Monitor fulfillment of purchase contract terms to ensure that they are handled in a timely manner): needs terms_n met_n late_n. err=bad_input|bad_shape. out={open_n,met_bps,on_track=boolean} dom:terms_n in [1..500],met_n in [0..500],late_n in [0..500] inv_if:(met_n>terms_n)|(late_n>terms_n) calc:{open_n=(terms_n-met_n),met_bps=div_he((10000*met_n),terms_n),on_track=((0==(terms_n-met_n)) and (0==late_n))}\nonet-4605-maintain-knowledge-real-estate-law (Maintain knowledge of real estate law, local economies, fair housing laws, types of available mortgages): needs req_hrs done_hrs fair_hrs. err=bad_input|bad_shape. out={rem_hrs,ce_met=boolean} dom:req_hrs in [1..200],done_hrs in [0..400],fair_hrs in [0..100] inv_if:(fair_hrs>done_hrs) calc:{rem_hrs=((req_hrs-done_hrs) if (done_hrs<req_hrs) else 0),ce_met=((0==((req_hrs-done_hrs) if (done_hrs<req_hrs) else 0)) and (3<=fair_hrs))}\nonet-4606-check-completed-loan-attorneys-professionals (Check work completed by loan officers, attorneys, or other professionals to ensure that it is performed properly): needs files_n passed_n defects_n. err=bad_input|bad_shape. out={failed_n,pass_bps,review_ok=boolean} dom:files_n in [1..5000],passed_n in [0..5000],defects_n in [0..5000] inv_if:(passed_n>files_n) calc:{failed_n=(files_n-passed_n),pass_bps=div_he((10000*passed_n),files_n),review_ok=((0==(files_n-passed_n)) and (0==defects_n))}\nonet-4609-maintain-awareness-current-income-tax (Maintain awareness of current income tax regulations, local zoning, building and tax laws): needs codes_n cur_n stale_n. err=bad_input|bad_shape. out={cur_bps,up_to_date=boolean} dom:codes_n in [1..5000],cur_n in [0..5000],stale_n in [0..5000] inv_if:((cur_n+stale_n)>codes_n) calc:{cur_bps=div_he((10000*cur_n),codes_n),up_to_date=((0==stale_n) and (cur_n==codes_n))}\nonet-7227-certify-eligibility-prospective-tenants-following (Determine and certify the eligibility of prospective tenants, following government regulations): needs inc_usd cap_usd hh_size. err=bad_input|bad_shape. out={margin_usd,eligible=boolean} dom:inc_usd in [0..1000000],cap_usd in [1000..1000000],hh_size in [1..20] calc:{margin_usd=(cap_usd-inc_usd),eligible=(inc_usd<=cap_usd)}\nonet-7234-prepare-administer-contracts-provision-property (Prepare and administer contracts for provision of property services): needs vendors active_n mo_usd. err=bad_input|bad_shape. out={ann_usd,inactive_n,all_active=boolean} dom:vendors in [1..500],active_n in [0..500],mo_usd in [100..1000000] inv_if:(active_n>vendors) calc:{ann_usd=(12*mo_usd),inactive_n=(vendors-active_n),all_active=(0==(vendors-active_n))}\nonet-7245-analyze-property-values-taxes-zoning (Analyze information on property values, taxes, zoning, population growth): needs assessed mill_bps growth_bps. err=bad_input|bad_shape. out={tax_usd,high_growth=boolean} dom:assessed in [1000..100000000],mill_bps in [10..1000],growth_bps in [-2000..5000] calc:{tax_usd=div_he((assessed*mill_bps) by 10000),high_growth=(300<=growth_bps)}\nonet-8116-estimate-quote-prices-credit-contract (Estimate or quote prices, credit or contract terms, warranties, and delivery dates): needs cost_usd marg_bps lead_days. err=bad_input|bad_shape. out={quote_usd,fast_ship=boolean} dom:cost_usd in [10..10000000],marg_bps in [0..10000],lead_days in [1..365] calc:{quote_usd=(cost_usd+div_he((cost_usd*marg_bps) by 10000)),fast_ship=(14>=lead_days)}\nonet-8118-prepare-drawings-estimates-bids-meet (Prepare drawings, estimates, and bids that meet specific customer needs): needs mat_usd lab_usd cont_bps. err=bad_input|bad_shape. out={base_usd,bid_usd,lab_heavy=boolean} dom:mat_usd in [0..10000000],lab_usd in [0..10000000],cont_bps in [0..5000] inv_if:(0==(mat_usd+lab_usd)) calc:{base_usd=(mat_usd+lab_usd),bid_usd=((mat_usd+lab_usd)+div_he(((mat_usd+lab_usd)*cont_bps) by 10000)),lab_heavy=(lab_usd>mat_usd)}\nonet-8122-monitor-market-conditions-product-innovations (Monitor market conditions, product innovations, and competitors' products, prices, and sales): needs our_usd comp_usd sku_cnt. err=bad_input|bad_shape. out={diff_usd,diff_bps,priced_under=boolean} dom:our_usd in [1..1000000],comp_usd in [1..1000000],sku_cnt in [1..50000] calc:{diff_usd=(our_usd-comp_usd),diff_bps=div_he((10000*(our_usd-comp_usd)),comp_usd),priced_under=(our_usd<comp_usd)}\nonet-9661-monitor-sales-staff-performance-goals (Monitor sales staff performance to ensure that goals are met): needs quota_usd actual_usd reps_n. err=bad_input|bad_shape. out={attain_bps,per_rep,goal_met=boolean} dom:quota_usd in [100..50000000],actual_usd in [0..50000000],reps_n in [1..1000] calc:{attain_bps=div_he((10000*actual_usd),quota_usd),per_rep=div_he(actual_usd,reps_n),goal_met=(actual_usd>=quota_usd)}\nonet-9671-analyze-details-sales-territories-assess (Analyze details of sales territories to assess their growth potential and to set quotas): needs accts_n base_kusd grow_bps. err=bad_input|bad_shape. out={tgt_kusd,per_acct,high_pot=boolean} dom:accts_n in [1..10000],base_kusd in [10..500000],grow_bps in [0..10000] calc:{tgt_kusd=(base_kusd+div_he((base_kusd*grow_bps) by 10000)),per_acct=div_he((1000*(base_kusd+div_he((base_kusd*grow_bps) by 10000))),accts_n),high_pot=(1500<=grow_bps)}\nonet-9675-prepare-rental-lease-agreements-specifying (Prepare rental or lease agreements, specifying charges and payment procedures for use of machinery, tools): needs day_usd days_n dep_usd. err=bad_input|bad_shape. out={rent_usd,due_usd,long_term=boolean} dom:day_usd in [10..50000],days_n in [1..365],dep_usd in [0..200000] calc:{rent_usd=(day_usd*days_n),due_usd=((day_usd*days_n)+dep_usd),long_term=(30<=days_n)}\nonet-9690-create-sales-service-contracts-products (Create sales or service contracts for products or services): needs seats_n seat_usd sla_bps. err=bad_input|bad_shape. out={acv_usd,high_sla=boolean,ent_deal=boolean} dom:seats_n in [1..10000],seat_usd in [10..5000],sla_bps in [9000..10000] calc:{acv_usd=(seats_n*seat_usd),high_sla=(9950<=sla_bps),ent_deal=(25000<=(seats_n*seat_usd))}\nonet-9695-write-technical-documentation-products (Write technical documentation for products): needs specs_n docd_n rev_ok. err=bad_input|bad_shape. out={undocd_n,cov_bps,docs_done=boolean} dom:specs_n in [1..5000],docd_n in [0..5000],rev_ok in [0..5000] inv_if:(docd_n>specs_n)|(rev_ok>docd_n) calc:{undocd_n=(specs_n-docd_n),cov_bps=div_he((10000*docd_n),specs_n),docs_done=((0==(specs_n-docd_n)) and (rev_ok==specs_n))}\nproperty-depreciation-27yr (Rental purchase price, land/building split & placed-in-service date to 27.5-yr table): needs price_usd land_pct months_in. err=bad_input|bad_shape. out={bldg_usd,ann_dep,yr1_dep,high_bldg=boolean} dom:price_usd in [10000..50000000],land_pct in [0..90],months_in in [1..12] calc:{bldg_usd=div_he((price_usd*(100-land_pct)) by 100),ann_dep=div_he((2*div_he((price_usd*(100-land_pct)) by 100)) by 55),yr1_dep=div_he((div_he((2*div_he((price_usd*(100-land_pct)) by 100)) by 55)*months_in) by 12),high_bldg=(25>=land_pct)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-2443-prepare-documents-representation-contracts-purchas",
+          "onet-2447-compare-property-similar-properties-recently",
+          "onet-2449-generate-lists-properties-compatible-buyers",
+          "onet-2459-evaluate-mortgage-options-help-clients",
+          "onet-4601-monitor-fulfillment-purchase-contract-terms",
+          "onet-4605-maintain-knowledge-real-estate-law",
+          "onet-4606-check-completed-loan-attorneys-professionals",
+          "onet-4609-maintain-awareness-current-income-tax",
+          "onet-7227-certify-eligibility-prospective-tenants-following",
+          "onet-7234-prepare-administer-contracts-provision-property",
+          "onet-7245-analyze-property-values-taxes-zoning",
+          "onet-8116-estimate-quote-prices-credit-contract",
+          "onet-8118-prepare-drawings-estimates-bids-meet",
+          "onet-8122-monitor-market-conditions-product-innovations",
+          "onet-9661-monitor-sales-staff-performance-goals",
+          "onet-9671-analyze-details-sales-territories-assess",
+          "onet-9675-prepare-rental-lease-agreements-specifying",
+          "onet-9690-create-sales-service-contracts-products",
+          "onet-9695-write-technical-documentation-products",
+          "property-depreciation-27yr"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-2443-prepare-documents-representation-contracts-purchas\",\"fields\":{}}",
+    "{\"workflow\":\"property-depreciation-27yr\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Evaluate mortgage options to help clients obtain financing at the best prevailing rates and terms\nReference parameters:\n- loan_usd: 500000\n- apr_bps: 600\n- pts_bps: 75"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Determine and certify the eligibility of prospective tenants, following government regulations\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2443-prepare-documents-representation-contracts-purchas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_docs": {
+            "type": "integer"
+          },
+          "signed_bps": {
+            "type": "integer"
+          },
+          "closing_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_docs",
+          "signed_bps",
+          "closing_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2443-prepare-documents-representation-contracts-purchas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2443-prepare-documents-representation-contracts-purchas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2447-compare-property-similar-properties-recently"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "est_usd": {
+            "type": "integer"
+          },
+          "premium": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "est_usd",
+          "premium"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2447-compare-property-similar-properties-recently"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2447-compare-property-similar-properties-recently"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2449-generate-lists-properties-compatible-buyers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fit_bps": {
+            "type": "integer"
+          },
+          "strong_match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fit_bps",
+          "strong_match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2449-generate-lists-properties-compatible-buyers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2449-generate-lists-properties-compatible-buyers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2459-evaluate-mortgage-options-help-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yr1_int": {
+            "type": "integer"
+          },
+          "pts_usd": {
+            "type": "integer"
+          },
+          "low_rate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yr1_int",
+          "pts_usd",
+          "low_rate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2459-evaluate-mortgage-options-help-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2459-evaluate-mortgage-options-help-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4601-monitor-fulfillment-purchase-contract-terms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_n": {
+            "type": "integer"
+          },
+          "met_bps": {
+            "type": "integer"
+          },
+          "on_track": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_n",
+          "met_bps",
+          "on_track"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4601-monitor-fulfillment-purchase-contract-terms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4601-monitor-fulfillment-purchase-contract-terms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4605-maintain-knowledge-real-estate-law"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_hrs": {
+            "type": "integer"
+          },
+          "ce_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_hrs",
+          "ce_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4605-maintain-knowledge-real-estate-law"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4605-maintain-knowledge-real-estate-law"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4606-check-completed-loan-attorneys-professionals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed_n": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "review_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed_n",
+          "pass_bps",
+          "review_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4606-check-completed-loan-attorneys-professionals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4606-check-completed-loan-attorneys-professionals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4609-maintain-awareness-current-income-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cur_bps": {
+            "type": "integer"
+          },
+          "up_to_date": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cur_bps",
+          "up_to_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4609-maintain-awareness-current-income-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-4609-maintain-awareness-current-income-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7227-certify-eligibility-prospective-tenants-following"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "margin_usd": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "margin_usd",
+          "eligible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7227-certify-eligibility-prospective-tenants-following"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7227-certify-eligibility-prospective-tenants-following"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7234-prepare-administer-contracts-provision-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ann_usd": {
+            "type": "integer"
+          },
+          "inactive_n": {
+            "type": "integer"
+          },
+          "all_active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ann_usd",
+          "inactive_n",
+          "all_active"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7234-prepare-administer-contracts-provision-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7234-prepare-administer-contracts-provision-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7245-analyze-property-values-taxes-zoning"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_usd": {
+            "type": "integer"
+          },
+          "high_growth": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_usd",
+          "high_growth"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7245-analyze-property-values-taxes-zoning"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7245-analyze-property-values-taxes-zoning"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8116-estimate-quote-prices-credit-contract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quote_usd": {
+            "type": "integer"
+          },
+          "fast_ship": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quote_usd",
+          "fast_ship"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8116-estimate-quote-prices-credit-contract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8116-estimate-quote-prices-credit-contract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8118-prepare-drawings-estimates-bids-meet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_usd": {
+            "type": "integer"
+          },
+          "bid_usd": {
+            "type": "integer"
+          },
+          "lab_heavy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_usd",
+          "bid_usd",
+          "lab_heavy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8118-prepare-drawings-estimates-bids-meet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8118-prepare-drawings-estimates-bids-meet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8122-monitor-market-conditions-product-innovations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diff_usd": {
+            "type": "integer"
+          },
+          "diff_bps": {
+            "type": "integer"
+          },
+          "priced_under": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diff_usd",
+          "diff_bps",
+          "priced_under"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8122-monitor-market-conditions-product-innovations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8122-monitor-market-conditions-product-innovations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9661-monitor-sales-staff-performance-goals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "attain_bps": {
+            "type": "integer"
+          },
+          "per_rep": {
+            "type": "integer"
+          },
+          "goal_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "attain_bps",
+          "per_rep",
+          "goal_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9661-monitor-sales-staff-performance-goals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9661-monitor-sales-staff-performance-goals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9671-analyze-details-sales-territories-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tgt_kusd": {
+            "type": "integer"
+          },
+          "per_acct": {
+            "type": "integer"
+          },
+          "high_pot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tgt_kusd",
+          "per_acct",
+          "high_pot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9671-analyze-details-sales-territories-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9671-analyze-details-sales-territories-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9675-prepare-rental-lease-agreements-specifying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rent_usd": {
+            "type": "integer"
+          },
+          "due_usd": {
+            "type": "integer"
+          },
+          "long_term": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rent_usd",
+          "due_usd",
+          "long_term"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9675-prepare-rental-lease-agreements-specifying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9675-prepare-rental-lease-agreements-specifying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9690-create-sales-service-contracts-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acv_usd": {
+            "type": "integer"
+          },
+          "high_sla": {
+            "type": "boolean"
+          },
+          "ent_deal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "acv_usd",
+          "high_sla",
+          "ent_deal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9690-create-sales-service-contracts-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9690-create-sales-service-contracts-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9695-write-technical-documentation-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "undocd_n": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "docs_done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "undocd_n",
+          "cov_bps",
+          "docs_done"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9695-write-technical-documentation-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9695-write-technical-documentation-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "property-depreciation-27yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bldg_usd": {
+            "type": "integer"
+          },
+          "ann_dep": {
+            "type": "integer"
+          },
+          "yr1_dep": {
+            "type": "integer"
+          },
+          "high_bldg": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bldg_usd",
+          "ann_dep",
+          "yr1_dep",
+          "high_bldg"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "property-depreciation-27yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "property-depreciation-27yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

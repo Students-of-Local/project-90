@@ -1,0 +1,1915 @@
+{
+  "id": "cx-plan-downgrade-credit-calc",
+  "name": "cx-plan-downgrade-credit-calc",
+  "title": "Customer Support Cx Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "customer-support-cx",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-plan-downgrade-credit-calc",
+    "cx-predispute-outreach-fill",
+    "cx-price-match-policy-eval",
+    "cx-promo-voucher-reinstate",
+    "cx-ref-customer-cooldown-gate",
+    "cx-referral-abuse-ring-cluster",
+    "cx-refund-receipt-reply-tie",
+    "cx-release-support-spike-map",
+    "cx-repeat-caller-cost-rollup",
+    "cx-reseller-vs-enduser-split",
+    "cx-retro-tax-exempt-refund",
+    "cx-rma-damage-deduct-calc",
+    "cx-sandbox-prod-cutover-gate",
+    "cx-sla-downtime-credit-calc",
+    "cx-sla-policy-precedence-lint",
+    "cx-sla-prebreach-warn-queue",
+    "cx-slack-connect-sla-audit",
+    "cx-social-review-ticket-norm",
+    "cx-subpoena-intake-scope-qa",
+    "cx-success-plan-kpi-tieout"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "customer-support-cx",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1792,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1792,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncx-plan-downgrade-credit-calc (Annual-to-monthly or Pro-to-Starter plan switch to exact prorated credit ledger): needs old_cents new_cents days_rem cycle_days. err=bad_input|bad_shape. out={diff_cents,credit_cents} dom:old_cents in [100..10**9],new_cents in [0..10**9],days_rem in [0..366],cycle_days in [28..366] inv_if:(new_cents>=old_cents)|(days_rem>cycle_days) calc:{diff_cents=(old_cents-new_cents),credit_cents=div_he(((old_cents-new_cents)*days_rem),cycle_days)}\ncx-predispute-outreach-fill (Payment inquiry alert JSON to pre-chargeback customer resolution message check): needs amt_cents hrs_open max_hrs auto_ref_cap. err=bad_input|bad_shape. out={within_win=boolean,auto_refund=boolean} dom:amt_cents in [1..10**8],hrs_open in [0..720],max_hrs in [1..168],auto_ref_cap in [100..10**7] calc:{within_win=(hrs_open<=max_hrs),auto_refund=((amt_cents<=auto_ref_cap) and (hrs_open<=max_hrs))}\ncx-price-match-policy-eval (Price-match support claim + competitor offer JSON to exact eligibility & refund): needs paid_cents comp_cents days_ago in_stock. err=bad_input|bad_shape. out={eligible=boolean,refund_cents} dom:paid_cents in [100..10**8],comp_cents in [100..10**8],days_ago in [0..365] calc:{eligible=(in_stock and (14>=days_ago) and (comp_cents<paid_cents)),refund_cents=((paid_cents-comp_cents) if (in_stock and (14>=days_ago) and (comp_cents<paid_cents)) else 0)}\ncx-promo-voucher-reinstate (Canceled order line items + redeemed voucher JSON to prorated credit reinstate): needs ord_cents canc_cents vouch_cents. err=bad_input|bad_shape. out={reinstate_cents,full_cancel=boolean} dom:ord_cents in [100..10**8],canc_cents in [1..10**8],vouch_cents in [1..10**8] inv_if:(canc_cents>ord_cents)|(vouch_cents>ord_cents) calc:{reinstate_cents=div_he((vouch_cents*canc_cents),ord_cents),full_cancel=(canc_cents==ord_cents)}\ncx-ref-customer-cooldown-gate (Reference-eligible customer directory + call log to 2-calls/qtr cooldown filter): needs calls_qtr max_qtr nps_score. err=bad_input|bad_shape. out={rem_slots,eligible=boolean} dom:calls_qtr in [0..20],max_qtr in [1..10],nps_score in [0..10] calc:{rem_slots=max(0,(max_qtr-calls_qtr)),eligible=((calls_qtr<max_qtr) and (9<=nps_score))}\ncx-referral-abuse-ring-cluster (Referral reward support claims to shared device-ID/IP/card-BIN abuse ring graph): needs shared_dev shared_ip shared_bin. err=bad_input|bad_shape. out={ring_score,clawback_flag=boolean} dom:shared_dev in [0..500],shared_ip in [0..500],shared_bin in [0..500] calc:{ring_score=(((3*shared_dev)+(2*shared_ip))+shared_bin),clawback_flag=((6<=(((3*shared_dev)+(2*shared_ip))+shared_bin)) or (2<=shared_dev))}\ncx-refund-receipt-reply-tie (Gateway refund object JSON to customer confirmation message with cent & last4 tie): needs gw_cents msg_cents gw_last4 msg_last4. err=bad_input|bad_shape. out={amt_match=boolean,last4_match=boolean,reply_safe=boolean} dom:gw_cents in [1..10**9],msg_cents in [1..10**9] inv_if:(4!=len(gw_last4))|(4!=len(msg_last4))|any(((not ('0'<=ch<='9')) for ch in (gw_last4+msg_last4))) calc:{amt_match=(gw_cents==msg_cents),last4_match=(gw_last4==msg_last4),reply_safe=((gw_cents==msg_cents) and (gw_last4==msg_last4))}\ncx-release-support-spike-map (Daily feature-tagged tickets + release deploy dates to post-launch spike ratio): needs pre_daily post_daily thresh_x10. err=bad_input|bad_shape. out={spike_x10,rollback_alert=boolean} dom:pre_daily in [1..100000],post_daily in [0..100000],thresh_x10 in [11..200] calc:{spike_x10=div_he((10*post_daily),pre_daily),rollback_alert=((10*post_daily)>=(pre_daily*thresh_x10))}\ncx-repeat-caller-cost-rollup (Support channel cost-per-minute + ticket handle logs to repeat-contact cost ROI): needs calls_cnt avg_min cents_min. err=bad_input|bad_shape. out={total_min,cost_cents} dom:calls_cnt in [1..100000],avg_min in [1..240],cents_min in [1..10000] calc:{total_min=(calls_cnt*avg_min),cost_cents=((calls_cnt*avg_min)*cents_min)}\ncx-reseller-vs-enduser-split (B2B2C ticket thread + partner registry to reseller-owned vs direct-support split): needs has_partner direct_ent sev1. err=bad_input|bad_shape. out={owner=string,handoff_partner=boolean} dom:valid non-empty strings/dates/records calc:{owner=('direct' if (direct_ent or sev1 or (not has_partner)) else 'reseller'),handoff_partner=('reseller'==('direct' if (direct_ent or sev1 or (not has_partner)) else 'reseller'))}\ncx-retro-tax-exempt-refund (Paid customer invoices + validated tax-exemption effective date to tax refund): needs tax_cents inv_day cert_day. err=bad_input|bad_shape. out={eligible=boolean,refund_cents} dom:tax_cents in [1..10**8],inv_day in [1..3660],cert_day in [1..3660] calc:{eligible=(inv_day>=cert_day),refund_cents=(tax_cents if (inv_day>=cert_day) else 0)}\ncx-rma-damage-deduct-calc (Warehouse return inspection (missing parts/scuffs) to net partial-refund cents): needs paid_cents miss_cnt part_cents scuff_bps. err=bad_input|bad_shape. out={deduct_cents,net_refund} dom:paid_cents in [100..10**8],miss_cnt in [0..20],part_cents in [0..10**7],scuff_bps in [0..5000] calc:{deduct_cents=((miss_cnt*part_cents)+div_he((paid_cents*scuff_bps) by 10000)),net_refund=max(0,(paid_cents-((miss_cnt*part_cents)+div_he((paid_cents*scuff_bps) by 10000))))}\ncx-sandbox-prod-cutover-gate (Enterprise implementation cutover checklist JSON to SSO, webhook & billing gate): needs sso_ok hook_ok bill_ok sec_ok. err=bad_input|bad_shape. out={gates_passed,cutover_go=boolean} dom:valid non-empty strings/dates/records calc:{gates_passed=sum((1 for v in (sso_ok,hook_ok,bill_ok,sec_ok) if v)),cutover_go=(4==sum((1 for v in (sso_ok,hook_ok,bill_ok,sec_ok) if v)))}\ncx-sla-downtime-credit-calc (Monthly uptime % telemetry + enterprise SLA tiers to exact invoice credit cents): needs mrc_cents up_bps. err=bad_input|bad_shape. out={credit_bps,credit_cents} dom:mrc_cents in [100..10**10],up_bps in [0..10000] calc:{credit_bps=(0 if (9990<=up_bps) else (1000 if (9900<=up_bps) else (2500 if (9500<=up_bps) else 5000))),credit_cents=div_he((mrc_cents*(0 if (9990<=up_bps) else (1000 if (9900<=up_bps) else (2500 if (9500<=up_bps) else 5000)))) by 10000)}\ncx-sla-policy-precedence-lint (Ordered helpdesk SLA policy rules JSON to shadowed rule & missing fallback audit): needs rules_cnt shadowed_cnt has_fallback. err=bad_input|bad_shape. out={active_rules,policy_valid=boolean} dom:rules_cnt in [1..500],shadowed_cnt in [0..500] inv_if:(shadowed_cnt>=rules_cnt) calc:{active_rules=(rules_cnt-shadowed_cnt),policy_valid=((0==shadowed_cnt) and has_fallback)}\ncx-sla-prebreach-warn-queue (Open tickets + remaining SLA minute budgets to 75%/90% pre-breach alert queue): needs used_min budget_min. err=bad_input|bad_shape. out={used_bps,alert_lvl=string} dom:used_min in [0..100000],budget_min in [10..100000] calc:{used_bps=div_he((10000*used_min),budget_min),alert_lvl=('breached' if (used_min>budget_min) else ('crit_90' if (9000<=div_he((10000*used_min),budget_min)) else ('warn_75' if (7500<=div_he((10000*used_min),budget_min)) else 'ok')))}\ncx-slack-connect-sla-audit (Enterprise shared Slack-Connect thread export to vendor response-time SLA audit): needs reply_min sla_min thread_msgs. err=bad_input|bad_shape. out={sla_met=boolean,long_thread=boolean} dom:reply_min in [0..10000],sla_min in [5..2880],thread_msgs in [1..500] calc:{sla_met=(reply_min<=sla_min),long_thread=(10<=thread_msgs)}\ncx-social-review-ticket-norm (X/Instagram DM, Trustpilot & App-Store reviews to unified helpdesk ticket schema): needs channel stars has_handle. err=bad_input|bad_shape. out={source_kind=string,priority=string,replyable=boolean} dom:stars in [0..5] inv_if:(channel not in {x_dm|ig_dm|trustpilot|appstore}) calc:{source_kind=('dm' if (channel in ('x_dm','ig_dm')) else 'review'),priority=('high' if (stars in (1,2)) else 'normal'),replyable=has_handle}\ncx-subpoena-intake-scope-qa (Law-enforcement / subpoena request metadata to jurisdiction & date-range check): needs has_court span_days max_days signed. err=bad_input|bad_shape. out={scope_ok=boolean,intake_valid=boolean} dom:span_days in [1..3650],max_days in [1..3650] calc:{scope_ok=(span_days<=max_days),intake_valid=(has_court and signed and (span_days<=max_days))}\ncx-success-plan-kpi-tieout (Mutual customer success plan baseline metrics vs current telemetry to ROI delta): needs base_val cur_val target_val. err=bad_input|bad_shape. out={delta,delta_bps,target_met=boolean} dom:base_val in [1..10**8],cur_val in [0..10**8],target_val in [1..10**8] calc:{delta=(cur_val-base_val),delta_bps=div_he((10000*(cur_val-base_val)),base_val),target_met=(cur_val>=target_val)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-plan-downgrade-credit-calc",
+          "cx-predispute-outreach-fill",
+          "cx-price-match-policy-eval",
+          "cx-promo-voucher-reinstate",
+          "cx-ref-customer-cooldown-gate",
+          "cx-referral-abuse-ring-cluster",
+          "cx-refund-receipt-reply-tie",
+          "cx-release-support-spike-map",
+          "cx-repeat-caller-cost-rollup",
+          "cx-reseller-vs-enduser-split",
+          "cx-retro-tax-exempt-refund",
+          "cx-rma-damage-deduct-calc",
+          "cx-sandbox-prod-cutover-gate",
+          "cx-sla-downtime-credit-calc",
+          "cx-sla-policy-precedence-lint",
+          "cx-sla-prebreach-warn-queue",
+          "cx-slack-connect-sla-audit",
+          "cx-social-review-ticket-norm",
+          "cx-subpoena-intake-scope-qa",
+          "cx-success-plan-kpi-tieout"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-plan-downgrade-credit-calc\",\"fields\":{}}",
+    "{\"workflow\":\"cx-success-plan-kpi-tieout\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Annual-to-monthly or Pro-to-Starter plan switch to exact prorated credit ledger\nReference parameters:\n- old_cents: 30000\n- new_cents: 10000\n- days_rem: 15\n- cycle_days: 30"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Gateway refund object JSON to customer confirmation message with cent & last4 tie\nReference parameters:\n- gw_cents: 1200\n- msg_cents: 1200\n- gw_last4: \"9876\"\n- msg_last4: \"9876\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-plan-downgrade-credit-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diff_cents": {
+            "type": "integer"
+          },
+          "credit_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diff_cents",
+          "credit_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-plan-downgrade-credit-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-plan-downgrade-credit-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-predispute-outreach-fill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "within_win": {
+            "type": "boolean"
+          },
+          "auto_refund": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "within_win",
+          "auto_refund"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-predispute-outreach-fill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-predispute-outreach-fill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-price-match-policy-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "refund_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eligible",
+          "refund_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-price-match-policy-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-price-match-policy-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-promo-voucher-reinstate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reinstate_cents": {
+            "type": "integer"
+          },
+          "full_cancel": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reinstate_cents",
+          "full_cancel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-promo-voucher-reinstate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-promo-voucher-reinstate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ref-customer-cooldown-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_slots": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_slots",
+          "eligible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ref-customer-cooldown-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ref-customer-cooldown-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-referral-abuse-ring-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ring_score": {
+            "type": "integer"
+          },
+          "clawback_flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ring_score",
+          "clawback_flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-referral-abuse-ring-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-referral-abuse-ring-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-refund-receipt-reply-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "amt_match": {
+            "type": "boolean"
+          },
+          "last4_match": {
+            "type": "boolean"
+          },
+          "reply_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "amt_match",
+          "last4_match",
+          "reply_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-refund-receipt-reply-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-refund-receipt-reply-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-release-support-spike-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spike_x10": {
+            "type": "integer"
+          },
+          "rollback_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spike_x10",
+          "rollback_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-release-support-spike-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-release-support-spike-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-repeat-caller-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "cost_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_min",
+          "cost_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-repeat-caller-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-repeat-caller-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-reseller-vs-enduser-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "handoff_partner": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "owner",
+          "handoff_partner"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-reseller-vs-enduser-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-reseller-vs-enduser-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-retro-tax-exempt-refund"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "refund_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eligible",
+          "refund_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-retro-tax-exempt-refund"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-retro-tax-exempt-refund"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rma-damage-deduct-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deduct_cents": {
+            "type": "integer"
+          },
+          "net_refund": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deduct_cents",
+          "net_refund"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rma-damage-deduct-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rma-damage-deduct-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sandbox-prod-cutover-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gates_passed": {
+            "type": "integer"
+          },
+          "cutover_go": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gates_passed",
+          "cutover_go"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sandbox-prod-cutover-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sandbox-prod-cutover-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-downtime-credit-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "credit_bps": {
+            "type": "integer"
+          },
+          "credit_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "credit_bps",
+          "credit_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-downtime-credit-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-downtime-credit-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-policy-precedence-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_rules": {
+            "type": "integer"
+          },
+          "policy_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_rules",
+          "policy_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-policy-precedence-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-policy-precedence-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-prebreach-warn-queue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "used_bps": {
+            "type": "integer"
+          },
+          "alert_lvl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "used_bps",
+          "alert_lvl"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-prebreach-warn-queue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sla-prebreach-warn-queue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-slack-connect-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sla_met": {
+            "type": "boolean"
+          },
+          "long_thread": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sla_met",
+          "long_thread"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-slack-connect-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-slack-connect-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-social-review-ticket-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "replyable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "source_kind",
+          "priority",
+          "replyable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-social-review-ticket-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-social-review-ticket-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-subpoena-intake-scope-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scope_ok": {
+            "type": "boolean"
+          },
+          "intake_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "scope_ok",
+          "intake_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-subpoena-intake-scope-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-subpoena-intake-scope-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-success-plan-kpi-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "delta_bps": {
+            "type": "integer"
+          },
+          "target_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta",
+          "delta_bps",
+          "target_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-success-plan-kpi-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-success-plan-kpi-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
