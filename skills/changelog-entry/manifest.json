@@ -1,0 +1,1959 @@
+{
+  "id": "changelog-entry",
+  "name": "changelog-entry",
+  "title": "Dev Git Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "dev-git",
+  "version": "1.0.0",
+  "fulfills": [
+    "changelog-entry",
+    "cherry-pick-checklist",
+    "codeowners-map",
+    "commit-trailers-sync",
+    "dependabot-group-config",
+    "git-bisect-script-gen",
+    "git-blame-owners",
+    "git-dco-signoff-audit",
+    "git-large-blob-audit",
+    "gitattributes-gen",
+    "gitignore-scaffold",
+    "issue-template-yaml",
+    "issue-triage",
+    "merge-conflict-summary",
+    "monorepo-affected-map",
+    "pr-description",
+    "pr-review-checklist-gen",
+    "pr-title-lint",
+    "precommit-config-gen",
+    "release-tag-notes"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "dev-git",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nchangelog-entry (Keep-a-Changelog release notes from commits): needs added fixed breaking. err=bad_input|bad_shape. out={entries,semver_bump=string} dom:added in [0..500],fixed in [0..500],breaking in [0..100] calc:{entries=((added+fixed)+breaking),semver_bump=('major' if (0<breaking) else ('minor' if (0<added) else ('patch' if (0<fixed) else 'none')))}\ncherry-pick-checklist (Backport commit set to ordered cherry-pick plan): needs commits_cnt conflict_cnt ordered. err=bad_input|bad_shape. out={clean_cnt,auto_pick=boolean} dom:commits_cnt in [1..200],conflict_cnt in [0..200] inv_if:(conflict_cnt>commits_cnt) calc:{clean_cnt=(commits_cnt-conflict_cnt),auto_pick=((0==conflict_cnt) and ordered)}\ncodeowners-map (CODEOWNERS rules from directory ownership spec): needs dirs_cnt owned_cnt fallback_ok. err=bad_input|bad_shape. out={unowned,owners_ok=boolean} dom:dirs_cnt in [1..2000],owned_cnt in [0..2000] inv_if:(owned_cnt>dirs_cnt) calc:{unowned=(dirs_cnt-owned_cnt),owners_ok=((0==(dirs_cnt-owned_cnt)) and fallback_ok)}\ncommit-trailers-sync (PR metadata to RFC-style git commit trailers): needs has_coauth has_issue dco_signed. err=bad_input|bad_shape. out={trailer_cnt,dco_pass=boolean} dom:valid non-empty strings/dates/records calc:{trailer_cnt=((int(has_coauth)+int(has_issue))+int(dco_signed)),dco_pass=dco_signed}\ndependabot-group-config (Ecosystem list to valid .github/dependabot.yml config): needs ecosystems grouped weekly. err=bad_input|bad_shape. out={ungrouped,low_noise=boolean} dom:ecosystems in [1..30],grouped in [0..30] inv_if:(grouped>ecosystems) calc:{ungrouped=(ecosystems-grouped),low_noise=((grouped==ecosystems) and weekly)}\ngit-bisect-script-gen (Good/bad test command & exit-code spec to safe git-bisect run script): needs exit_code. err=bad_input|bad_shape. out={bisect_act=string,continue_run=boolean} dom:exit_code in [0..255] calc:{bisect_act=('good' if (0==exit_code) else ('skip' if (125==exit_code) else ('abort' if (127<exit_code) else 'bad'))),continue_run=('abort'!=('good' if (0==exit_code) else ('skip' if (125==exit_code) else ('abort' if (127<exit_code) else 'bad'))))}\ngit-blame-owners (Git shortlog & path stats to subsystem ownership JSON): needs tot_lines top_lines authors_cnt. err=bad_input|bad_shape. out={top_bps,sole_owner=boolean} dom:tot_lines in [1..10**7],top_lines in [1..10**7],authors_cnt in [1..1000] inv_if:(top_lines>tot_lines) calc:{top_bps=div_he((10000*top_lines),tot_lines),sole_owner=(7500<=div_he((10000*top_lines),tot_lines))}\ngit-dco-signoff-audit (PR commit range metadata to missing Signed-off-by DCO audit JSON): needs commits_cnt signed_cnt merge_cnt. err=bad_input|bad_shape. out={unsigned,dco_ok=boolean} dom:commits_cnt in [1..1000],signed_cnt in [0..1000],merge_cnt in [0..1000] inv_if:(signed_cnt>commits_cnt)|(merge_cnt>commits_cnt) calc:{unsigned=max(0,((commits_cnt-merge_cnt)-signed_cnt)),dco_ok=(0==max(0,((commits_cnt-merge_cnt)-signed_cnt)))}\ngit-large-blob-audit (git rev-list --objects size dump to large-binary & LFS candidate report): needs blob_kb cap_kb in_lfs. err=bad_input|bad_shape. out={over_cap=boolean,lfs_cand=boolean} dom:blob_kb in [1..10**7],cap_kb in [100..10**6] calc:{over_cap=(blob_kb>cap_kb),lfs_cand=((blob_kb>cap_kb) and (not in_lfs))}\ngitattributes-gen (Repo file extensions to clean .gitattributes rules): needs ext_cnt bin_cnt text_cnt. err=bad_input|bad_shape. out={unclassified,rules_complete=boolean} dom:ext_cnt in [1..500],bin_cnt in [0..500],text_cnt in [0..500] inv_if:((bin_cnt+text_cnt)>ext_cnt) calc:{unclassified=((ext_cnt-bin_cnt)-text_cnt),rules_complete=(0==((ext_cnt-bin_cnt)-text_cnt))}\ngitignore-scaffold (Minimal .gitignore from project tree): needs langs_cnt build_dirs has_env_rule. err=bad_input|bad_shape. out={min_rules,secret_safe=boolean} dom:langs_cnt in [1..20],build_dirs in [0..50] calc:{min_rules=(((3*langs_cnt)+build_dirs) plus 1),secret_safe=has_env_rule}\nissue-template-yaml (Intake requirements to valid GitHub Issue Form YAML): needs intake_spec. err=bad_input|bad_shape. out={field_count,req_count,opt_count,form_valid=boolean,yaml_lines=[string]} dom:intake_spec single-line printable ASCII [1..2000] ';'-separated keys name (1..32 slug), desc (1..80), labels (1..10 unique slugs), fields (1..20 unique id@type/req|opt with type in input/textarea/dropdown/checkboxes). rules: count field_count, req_count, opt_count; form_valid=(req_count>=1); emit yaml_lines=['name: <name>','description: <desc>','labels: [<labels>]'] plus '- type=<t> id=<id> req=<true|false>' per field.\nissue-triage (GitHub issue triage, labels & severity): needs is_sec is_crash has_repro. err=bad_input|bad_shape. out={sev=string,needs_info=boolean} dom:valid non-empty strings/dates/records calc:{sev=('s0' if is_sec else ('s1' if is_crash else 's2')),needs_info=(not has_repro)}\nmerge-conflict-summary (Structured summary of git merge conflict markers): needs files_cnt hunks_cnt lock_hit. err=bad_input|bad_shape. out={clean_merge=boolean,regen_lock=boolean} dom:files_cnt in [0..500],hunks_cnt in [0..5000] inv_if:((0<files_cnt) and (hunks_cnt<files_cnt))|((0==files_cnt) and (0<hunks_cnt)) calc:{clean_merge=(0==files_cnt),regen_lock=lock_hit}\nmonorepo-affected-map (Changed file list + workspace graph to affected packages): needs pkgs_tot changed_pkgs dep_pkgs. err=bad_input|bad_shape. out={affected,aff_bps,run_all=boolean} dom:pkgs_tot in [1..1000],changed_pkgs in [0..1000],dep_pkgs in [0..1000] inv_if:((changed_pkgs+dep_pkgs)>pkgs_tot) calc:{affected=(changed_pkgs+dep_pkgs),aff_bps=div_he((10000*(changed_pkgs+dep_pkgs)),pkgs_tot),run_all=((changed_pkgs+dep_pkgs)==pkgs_tot)}\npr-description (Structured PR description from diff & commits): needs files_chg adds dels has_tests. err=bad_input|bad_shape. out={churn,under_400=boolean,ready=boolean} dom:files_chg in [1..5000],adds in [0..100000],dels in [0..100000] calc:{churn=(adds+dels),under_400=(400>=(adds+dels)),ready=(has_tests and (400>=(adds+dels)))}\npr-review-checklist-gen (Changed file paths (SQL/auth/UI/infra) to targeted PR review checklist): needs changed_files. err=bad_input|bad_shape. out={file_count,domains=[string],checklist=[string],check_items,high_blast=boolean} dom:changed_files single-line printable ASCII [1..2000] '|'-separated 1..50 unique relative POSIX paths (no leading '/', '..', spaces, or backslashes). rules: classify paths into sql (.sql, db/, migrations/, /schema/), auth (auth/oauth/jwt/rbac/login/session/crypto), infra (Dockerfile, .tf/.hcl, yaml/yml under infra/.github/k8s/helm), ui (ui/, web/, .tsx/.jsx/.vue/.svelte/.css/.html); expand matched domains into sorted checklist tags (sql:rollback/index/lock, auth:authn/authz/token/audit, infra:blast/secrets/rollback, ui:a11y/responsive); high_blast=(sql, auth, or infra triggered).\npr-title-lint (PR title & branch slug to policy-compliant PR title): needs len_ch has_type ends_dot. err=bad_input|bad_shape. out={len_ok=boolean,title_valid=boolean} dom:len_ch in [1..200] calc:{len_ok=(72>=len_ch),title_valid=((72>=len_ch) and has_type and (not ends_dot))}\nprecommit-config-gen (Repo language inventory to pinned .pre-commit-config.yaml): needs repo_inv. err=bad_input|bad_shape. out={lang_count,hook_count,pinned_hooks=[string],fast_only=boolean,cfg_ok=boolean} dom:repo_inv single-line printable ASCII [1..2000] 'langs=<csv>; fast_only=<true|false>' with 1..6 unique langs in python/rust/go/ts/shell/yaml. rules: select pinned hooks per lang (python: ruff@v0.6.9 fast, mypy@v1.11.2; rust: rustfmt@v1.0.0 fast, clippy@v1.0.0; go: gofmt@v1.22.0 fast, golangci@v1.60.0; ts: eslint@v9.9.0 fast, tsc@v5.5.4; shell: shfmt@v3.9.0 fast; yaml: yamllint@v1.35.1 fast), keeping only fast hooks if fast_only=true; sort pinned_hooks; cfg_ok=(hook_count>0).\nrelease-tag-notes (GitHub Release body from tag diff): needs prs_cnt feats_cnt fixes_cnt. err=bad_input|bad_shape. out={other_prs,has_feats=boolean} dom:prs_cnt in [1..1000],feats_cnt in [0..1000],fixes_cnt in [0..1000] inv_if:((feats_cnt+fixes_cnt)>prs_cnt) calc:{other_prs=((prs_cnt-feats_cnt)-fixes_cnt),has_feats=(0<feats_cnt)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "changelog-entry",
+          "cherry-pick-checklist",
+          "codeowners-map",
+          "commit-trailers-sync",
+          "dependabot-group-config",
+          "git-bisect-script-gen",
+          "git-blame-owners",
+          "git-dco-signoff-audit",
+          "git-large-blob-audit",
+          "gitattributes-gen",
+          "gitignore-scaffold",
+          "issue-template-yaml",
+          "issue-triage",
+          "merge-conflict-summary",
+          "monorepo-affected-map",
+          "pr-description",
+          "pr-review-checklist-gen",
+          "pr-title-lint",
+          "precommit-config-gen",
+          "release-tag-notes"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"changelog-entry\",\"fields\":{}}",
+    "{\"workflow\":\"release-tag-notes\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Keep-a-Changelog release notes from commits\nReference parameters:\n- added: 3\n- fixed: 1\n- breaking: 0"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Git shortlog & path stats to subsystem ownership JSON\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "changelog-entry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entries": {
+            "type": "integer"
+          },
+          "semver_bump": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entries",
+          "semver_bump"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "changelog-entry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "changelog-entry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cherry-pick-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_cnt": {
+            "type": "integer"
+          },
+          "auto_pick": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_cnt",
+          "auto_pick"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cherry-pick-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cherry-pick-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "codeowners-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unowned": {
+            "type": "integer"
+          },
+          "owners_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unowned",
+          "owners_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "codeowners-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "codeowners-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "commit-trailers-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trailer_cnt": {
+            "type": "integer"
+          },
+          "dco_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trailer_cnt",
+          "dco_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "commit-trailers-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "commit-trailers-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dependabot-group-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ungrouped": {
+            "type": "integer"
+          },
+          "low_noise": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ungrouped",
+          "low_noise"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dependabot-group-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dependabot-group-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-bisect-script-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bisect_act": {
+            "type": "string"
+          },
+          "continue_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bisect_act",
+          "continue_run"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-bisect-script-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-bisect-script-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-blame-owners"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "top_bps": {
+            "type": "integer"
+          },
+          "sole_owner": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "top_bps",
+          "sole_owner"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-blame-owners"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-blame-owners"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-dco-signoff-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsigned": {
+            "type": "integer"
+          },
+          "dco_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsigned",
+          "dco_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-dco-signoff-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-dco-signoff-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-large-blob-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_cap": {
+            "type": "boolean"
+          },
+          "lfs_cand": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_cap",
+          "lfs_cand"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-large-blob-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "git-large-blob-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gitattributes-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unclassified": {
+            "type": "integer"
+          },
+          "rules_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unclassified",
+          "rules_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gitattributes-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gitattributes-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gitignore-scaffold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_rules": {
+            "type": "integer"
+          },
+          "secret_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_rules",
+          "secret_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gitignore-scaffold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gitignore-scaffold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "issue-template-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "req_count": {
+            "type": "integer"
+          },
+          "opt_count": {
+            "type": "integer"
+          },
+          "form_valid": {
+            "type": "boolean"
+          },
+          "yaml_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "field_count",
+          "req_count",
+          "opt_count",
+          "form_valid",
+          "yaml_lines"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "issue-template-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "issue-template-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "issue-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sev": {
+            "type": "string"
+          },
+          "needs_info": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sev",
+          "needs_info"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "issue-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "issue-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "merge-conflict-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_merge": {
+            "type": "boolean"
+          },
+          "regen_lock": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_merge",
+          "regen_lock"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "merge-conflict-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "merge-conflict-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "monorepo-affected-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "affected": {
+            "type": "integer"
+          },
+          "aff_bps": {
+            "type": "integer"
+          },
+          "run_all": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "affected",
+          "aff_bps",
+          "run_all"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "monorepo-affected-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "monorepo-affected-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-description"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "churn": {
+            "type": "integer"
+          },
+          "under_400": {
+            "type": "boolean"
+          },
+          "ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "churn",
+          "under_400",
+          "ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-description"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-description"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-review-checklist-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "check_items": {
+            "type": "integer"
+          },
+          "high_blast": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "file_count",
+          "domains",
+          "checklist",
+          "check_items",
+          "high_blast"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-review-checklist-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-review-checklist-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-title-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "len_ok": {
+            "type": "boolean"
+          },
+          "title_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "len_ok",
+          "title_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-title-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pr-title-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "precommit-config-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lang_count": {
+            "type": "integer"
+          },
+          "hook_count": {
+            "type": "integer"
+          },
+          "pinned_hooks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fast_only": {
+            "type": "boolean"
+          },
+          "cfg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lang_count",
+          "hook_count",
+          "pinned_hooks",
+          "fast_only",
+          "cfg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "precommit-config-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "precommit-config-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "release-tag-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "other_prs": {
+            "type": "integer"
+          },
+          "has_feats": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "other_prs",
+          "has_feats"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "release-tag-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "release-tag-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
