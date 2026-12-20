@@ -1,0 +1,1983 @@
+{
+  "id": "onet-10600-write-specified-flight-records-flight",
+  "name": "onet-10600-write-specified-flight-records-flight",
+  "title": "Supply Chain Logistics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-10600-write-specified-flight-records-flight",
+    "onet-10624-receive-post-weather-flight-plan",
+    "onet-10625-maintain-flight-event-logs-air",
+    "onet-10636-check-vehicles-mechanical-safety-emergency",
+    "onet-10637-maintain-logs-working-hours-vehicle",
+    "onet-10643-read-bills-lading-assignment-details",
+    "onet-10644-report-vehicle-defects-accidents-traffic",
+    "onet-10732-prepare-maintain-detailed-repair-inspection",
+    "onet-10734-examine-maintenance-records-flight-logs",
+    "onet-10741-approve-deny-issuance-certificates-airworthiness",
+    "onet-10742-analyze-training-programs-conduct-oral",
+    "onet-11285-prepare-records-shipment-certified-mail",
+    "onet-1148-monitor-shipments-goods-come-time",
+    "onet-1150-evaluate-monitor-contract-performance-compliance",
+    "onet-1153-study-sales-records-inventory-levels",
+    "onet-1157-write-review-product-specifications-maintaining",
+    "onet-1158-monitor-changes-affecting-supply-demand",
+    "onet-12746-analyze-factors-weather-reports-fuel",
+    "onet-12748-review-records-reports-clarity-completeness",
+    "onet-12749-complete-daily-activity-reports-keep"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "supply-chain-logistics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-10600-write-specified-flight-records-flight (Write specified information in flight records, such as flight times, altitudes flown, and fuel consumption): needs flt_min fuel_kg max_kg alt_fl. err=bad_input|bad_shape. out={burn_kg_hr,fuel_excess,within_plan=boolean} dom:flt_min in [1..1440],fuel_kg in [1..500000],max_kg in [1..500000],alt_fl in [10..600] calc:{burn_kg_hr=div_he((60*fuel_kg),flt_min),fuel_excess=max(0,(fuel_kg-max_kg)),within_plan=((0==max(0,(fuel_kg-max_kg))) and (450>=alt_fl))}\nonet-10624-receive-post-weather-flight-plan (Receive and post weather information and flight plan data, such as air routes or arrival and departure times): needs legs posted_l wx_ok delay_m. err=bad_input|bad_shape. out={post_bps,wx_bps,dispatch_ok=boolean} dom:legs in [1..500],posted_l in [0..500],wx_ok in [0..500],delay_m in [0..1440] inv_if:(posted_l>legs)|(wx_ok>legs) calc:{post_bps=div_he((10000*posted_l),legs),wx_bps=div_he((10000*wx_ok),legs),dispatch_ok=((posted_l==legs) and (wx_ok==legs) and (15>=delay_m))}\nonet-10625-maintain-flight-event-logs-air (Maintain flight and event logs, air crew flying records): needs flights logged_f crew_hrs max_hrs. err=bad_input|bad_shape. out={log_bps,hrs_excess,crew_legal=boolean} dom:flights in [1..5000],logged_f in [0..5000],crew_hrs in [0..1000],max_hrs in [1..1000] inv_if:(logged_f>flights) calc:{log_bps=div_he((10000*logged_f),flights),hrs_excess=max(0,(crew_hrs-max_hrs)),crew_legal=((logged_f==flights) and (0==max(0,(crew_hrs-max_hrs))))}\nonet-10636-check-vehicles-mechanical-safety-emergency (Check vehicles to ensure that mechanical, safety, and emergency equipment is in good working order): needs items pass_it emerg_ok crit_def. err=bad_input|bad_shape. out={pass_bps,fail_items,road_safe=boolean} dom:items in [1..5000],pass_it in [0..5000],emerg_ok in [0..500],crit_def in [0..5000] inv_if:(pass_it>items)|(crit_def>(items-pass_it)) calc:{pass_bps=div_he((10000*pass_it),items),fail_items=(items-pass_it),road_safe=((pass_it==items) and (0==crit_def) and (3<=emerg_ok))}\nonet-10637-maintain-logs-working-hours-vehicle (Maintain logs of working hours or of vehicle service or repair status): needs drv_hrs cap_hrs svc_done svc_due. err=bad_input|bad_shape. out={svc_bps,hrs_over,hos_ok=boolean} dom:drv_hrs in [0..200],cap_hrs in [1..200],svc_done in [0..500],svc_due in [1..500] inv_if:(svc_done>svc_due) calc:{svc_bps=div_he((10000*svc_done),svc_due),hrs_over=max(0,(drv_hrs-cap_hrs)),hos_ok=((0==max(0,(drv_hrs-cap_hrs))) and (svc_done==svc_due))}\nonet-10643-read-bills-lading-assignment-details (Read bills of lading to determine assignment details): needs pkgs wt_kg cap_kg stops_n. err=bad_input|bad_shape. out={util_bps,over_kg,load_legal=boolean} dom:pkgs in [1..50000],wt_kg in [1..100000],cap_kg in [1..100000],stops_n in [1..200] calc:{util_bps=div_he((10000*wt_kg),cap_kg),over_kg=max(0,(wt_kg-cap_kg)),load_legal=(0==max(0,(wt_kg-cap_kg)))}\nonet-10644-report-vehicle-defects-accidents-traffic (Report vehicle defects, accidents, traffic violations, or damage to the vehicles): needs units def_cnt crit_cnt rpt_ok. err=bad_input|bad_shape. out={unreported,rpt_bps,fleet_clear=boolean} dom:units in [1..50000],def_cnt in [0..50000],crit_cnt in [0..50000],rpt_ok in [0..50000] inv_if:(crit_cnt>def_cnt)|(rpt_ok>def_cnt) calc:{unreported=(def_cnt-rpt_ok),rpt_bps=(div_he((10000*rpt_ok),def_cnt) if (0<def_cnt) else 10000),fleet_clear=((0==crit_cnt) and (0==(def_cnt-rpt_ok)))}\nonet-10732-prepare-maintain-detailed-repair-inspection (Prepare and maintain detailed repair, inspection, investigation, and certification records and reports): needs orders closed_o sign_ok open_def. err=bad_input|bad_shape. out={close_bps,sign_bps,audit_pass=boolean} dom:orders in [1..50000],closed_o in [0..50000],sign_ok in [0..50000],open_def in [0..50000] inv_if:(closed_o>orders)|(sign_ok>closed_o) calc:{close_bps=div_he((10000*closed_o),orders),sign_bps=div_he((10000*sign_ok),orders),audit_pass=((sign_ok==orders) and (0==open_def))}\nonet-10734-examine-maintenance-records-flight-logs (Examine maintenance records and flight logs): needs entries verified gap_cnt ad_ok. err=bad_input|bad_shape. out={ver_bps,unverified,log_valid=boolean} dom:entries in [1..100000],verified in [0..100000],gap_cnt in [0..50000],ad_ok in [0..100000] inv_if:(verified>entries)|(ad_ok>entries) calc:{ver_bps=div_he((10000*verified),entries),unverified=(entries-verified),log_valid=((verified==entries) and (0==gap_cnt) and (ad_ok==entries))}\nonet-10741-approve-deny-issuance-certificates-airworthiness (Approve or deny issuance of certificates of airworthiness): needs checks pass_chk open_mel age_days. err=bad_input|bad_shape. out={pass_bps,fail_chk,approve_cert=boolean} dom:checks in [1..5000],pass_chk in [0..5000],open_mel in [0..500],age_days in [0..3650] inv_if:(pass_chk>checks) calc:{pass_bps=div_he((10000*pass_chk),checks),fail_chk=(checks-pass_chk),approve_cert=((pass_chk==checks) and (0==open_mel) and (365>=age_days))}\nonet-10742-analyze-training-programs-conduct-oral (Analyze training programs and conduct oral and written examinations to ensure the competency of persons operating): needs trainees oral_ok writ_ok min_bps. err=bad_input|bad_shape. out={oral_bps,writ_bps,prog_pass=boolean} dom:trainees in [1..5000],oral_ok in [0..5000],writ_ok in [0..5000],min_bps in [1..10000] inv_if:(oral_ok>trainees)|(writ_ok>trainees) calc:{oral_bps=div_he((10000*oral_ok),trainees),writ_bps=div_he((10000*writ_ok),trainees),prog_pass=((div_he((10000*oral_ok),trainees)>=min_bps) and (div_he((10000*writ_ok),trainees)>=min_bps))}\nonet-11285-prepare-records-shipment-certified-mail (Prepare records for shipment by certified mail): needs pieces track_ok ret_rcpt fee_cts. err=bad_input|bad_shape. out={total_cts,track_bps,batch_ok=boolean} dom:pieces in [1..50000],track_ok in [0..50000],ret_rcpt in [0..50000],fee_cts in [1..100000] inv_if:(track_ok>pieces)|(ret_rcpt>pieces) calc:{total_cts=(pieces*fee_cts),track_bps=div_he((10000*track_ok),pieces),batch_ok=((track_ok==pieces) and (ret_rcpt==pieces))}\nonet-1148-monitor-shipments-goods-come-time (Monitor shipments to ensure that goods come in on time, and resolve problems related to undelivered goods): needs ships on_time late_c undeliv. err=bad_input|bad_shape. out={otd_bps,exceptions,sla_met=boolean} dom:ships in [1..100000],on_time in [0..100000],late_c in [0..100000],undeliv in [0..100000] inv_if:(((on_time+late_c)+undeliv)!=ships) calc:{otd_bps=div_he((10000*on_time),ships),exceptions=(late_c+undeliv),sla_met=((9500<=div_he((10000*on_time),ships)) and (0==undeliv))}\nonet-1150-evaluate-monitor-contract-performance-compliance (Evaluate and monitor contract performance to ensure compliance with contractual obligations and): needs slas met_sla pen_cts cap_cts. err=bad_input|bad_shape. out={sla_bps,capped_pen,compliant=boolean} dom:slas in [1..5000],met_sla in [0..5000],pen_cts in [0..10**9],cap_cts in [1..10**9] inv_if:(met_sla>slas) calc:{sla_bps=div_he((10000*met_sla),slas),capped_pen=min(pen_cts,cap_cts),compliant=((met_sla==slas) and (0==pen_cts))}\nonet-1153-study-sales-records-inventory-levels (Study sales records and inventory levels of current stock): needs stock_u daily_u reorder lead_d. err=bad_input|bad_shape. out={dos_x10,lead_need,trigger_po=boolean} dom:stock_u in [0..10**7],daily_u in [1..10**6],reorder in [0..10**7],lead_d in [1..365] calc:{dos_x10=div_he((10*stock_u),daily_u),lead_need=(daily_u*lead_d),trigger_po=((stock_u<=reorder) or (stock_u<(daily_u*lead_d)))}\nonet-1157-write-review-product-specifications-maintaining (Write and review product specifications): needs specs rev_ok appr_ok open_chg. err=bad_input|bad_shape. out={rev_bps,appr_bps,spec_ready=boolean} dom:specs in [1..10000],rev_ok in [0..10000],appr_ok in [0..10000],open_chg in [0..10000] inv_if:(rev_ok>specs)|(appr_ok>rev_ok) calc:{rev_bps=div_he((10000*rev_ok),specs),appr_bps=div_he((10000*appr_ok),specs),spec_ready=((appr_ok==specs) and (0==open_chg))}\nonet-1158-monitor-changes-affecting-supply-demand (Monitor changes affecting supply and demand, tracking market conditions, price trends, or futures markets): needs supply_u demand_u cur_cts base_cts. err=bad_input|bad_shape. out={net_units,px_chg_bps,shortage=boolean} dom:supply_u in [0..10**8],demand_u in [1..10**8],cur_cts in [1..10**8],base_cts in [1..10**8] calc:{net_units=(supply_u-demand_u),px_chg_bps=div_he((10000*(cur_cts-base_cts)),base_cts),shortage=(supply_u<demand_u)}\nonet-12746-analyze-factors-weather-reports-fuel (Analyze factors such as weather reports, fuel requirements, or maps to determine air routes): needs dist_nm burn_nm fuel_kg res_kg. err=bad_input|bad_shape. out={req_fuel_kg,margin_kg,route_clear=boolean} dom:dist_nm in [1..20000],burn_nm in [1..500],fuel_kg in [1..500000],res_kg in [0..200000] calc:{req_fuel_kg=((dist_nm*burn_nm)+res_kg),margin_kg=(fuel_kg-((dist_nm*burn_nm)+res_kg)),route_clear=(0<=(fuel_kg-((dist_nm*burn_nm)+res_kg)))}\nonet-12748-review-records-reports-clarity-completeness (Review records or reports for clarity and completeness and maintain records or reports): needs recs clear_r comp_r err_cnt. err=bad_input|bad_shape. out={clear_bps,comp_bps,review_pass=boolean} dom:recs in [1..50000],clear_r in [0..50000],comp_r in [0..50000],err_cnt in [0..50000] inv_if:(clear_r>recs)|(comp_r>recs) calc:{clear_bps=div_he((10000*clear_r),recs),comp_bps=div_he((10000*comp_r),recs),review_pass=((clear_r==recs) and (comp_r==recs) and (0==err_cnt))}\nonet-12749-complete-daily-activity-reports-keep (Complete daily activity reports and keep records of messages from aircraft): needs msgs logged_m ack_m shift_h. err=bad_input|bad_shape. out={log_bps,msgs_hr_x10,shift_clean=boolean} dom:msgs in [1..100000],logged_m in [0..100000],ack_m in [0..100000],shift_h in [1..24] inv_if:(logged_m>msgs)|(ack_m>msgs) calc:{log_bps=div_he((10000*logged_m),msgs),msgs_hr_x10=div_he((10*msgs),shift_h),shift_clean=((logged_m==msgs) and (ack_m==msgs))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-10600-write-specified-flight-records-flight",
+          "onet-10624-receive-post-weather-flight-plan",
+          "onet-10625-maintain-flight-event-logs-air",
+          "onet-10636-check-vehicles-mechanical-safety-emergency",
+          "onet-10637-maintain-logs-working-hours-vehicle",
+          "onet-10643-read-bills-lading-assignment-details",
+          "onet-10644-report-vehicle-defects-accidents-traffic",
+          "onet-10732-prepare-maintain-detailed-repair-inspection",
+          "onet-10734-examine-maintenance-records-flight-logs",
+          "onet-10741-approve-deny-issuance-certificates-airworthiness",
+          "onet-10742-analyze-training-programs-conduct-oral",
+          "onet-11285-prepare-records-shipment-certified-mail",
+          "onet-1148-monitor-shipments-goods-come-time",
+          "onet-1150-evaluate-monitor-contract-performance-compliance",
+          "onet-1153-study-sales-records-inventory-levels",
+          "onet-1157-write-review-product-specifications-maintaining",
+          "onet-1158-monitor-changes-affecting-supply-demand",
+          "onet-12746-analyze-factors-weather-reports-fuel",
+          "onet-12748-review-records-reports-clarity-completeness",
+          "onet-12749-complete-daily-activity-reports-keep"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-10600-write-specified-flight-records-flight\",\"fields\":{}}",
+    "{\"workflow\":\"onet-12749-complete-daily-activity-reports-keep\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Write specified information in flight records, such as flight times, altitudes flown, and fuel consumption\nReference parameters:\n- flt_min: 150\n- fuel_kg: 5500\n- max_kg: 6000\n- alt_fl: 340"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Read bills of lading to determine assignment details\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10600-write-specified-flight-records-flight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "burn_kg_hr": {
+            "type": "integer"
+          },
+          "fuel_excess": {
+            "type": "integer"
+          },
+          "within_plan": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "burn_kg_hr",
+          "fuel_excess",
+          "within_plan"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10600-write-specified-flight-records-flight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10600-write-specified-flight-records-flight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10624-receive-post-weather-flight-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "post_bps": {
+            "type": "integer"
+          },
+          "wx_bps": {
+            "type": "integer"
+          },
+          "dispatch_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "post_bps",
+          "wx_bps",
+          "dispatch_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10624-receive-post-weather-flight-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10624-receive-post-weather-flight-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10625-maintain-flight-event-logs-air"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log_bps": {
+            "type": "integer"
+          },
+          "hrs_excess": {
+            "type": "integer"
+          },
+          "crew_legal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log_bps",
+          "hrs_excess",
+          "crew_legal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10625-maintain-flight-event-logs-air"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10625-maintain-flight-event-logs-air"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10636-check-vehicles-mechanical-safety-emergency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "fail_items": {
+            "type": "integer"
+          },
+          "road_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "fail_items",
+          "road_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10636-check-vehicles-mechanical-safety-emergency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10636-check-vehicles-mechanical-safety-emergency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10637-maintain-logs-working-hours-vehicle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "svc_bps": {
+            "type": "integer"
+          },
+          "hrs_over": {
+            "type": "integer"
+          },
+          "hos_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "svc_bps",
+          "hrs_over",
+          "hos_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10637-maintain-logs-working-hours-vehicle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10637-maintain-logs-working-hours-vehicle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10643-read-bills-lading-assignment-details"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "over_kg": {
+            "type": "integer"
+          },
+          "load_legal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "util_bps",
+          "over_kg",
+          "load_legal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10643-read-bills-lading-assignment-details"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10643-read-bills-lading-assignment-details"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10644-report-vehicle-defects-accidents-traffic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unreported": {
+            "type": "integer"
+          },
+          "rpt_bps": {
+            "type": "integer"
+          },
+          "fleet_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unreported",
+          "rpt_bps",
+          "fleet_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10644-report-vehicle-defects-accidents-traffic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10644-report-vehicle-defects-accidents-traffic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10732-prepare-maintain-detailed-repair-inspection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "close_bps": {
+            "type": "integer"
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "audit_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "close_bps",
+          "sign_bps",
+          "audit_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10732-prepare-maintain-detailed-repair-inspection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10732-prepare-maintain-detailed-repair-inspection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10734-examine-maintenance-records-flight-logs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "unverified": {
+            "type": "integer"
+          },
+          "log_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "unverified",
+          "log_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10734-examine-maintenance-records-flight-logs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10734-examine-maintenance-records-flight-logs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10741-approve-deny-issuance-certificates-airworthiness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "fail_chk": {
+            "type": "integer"
+          },
+          "approve_cert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "fail_chk",
+          "approve_cert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10741-approve-deny-issuance-certificates-airworthiness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10741-approve-deny-issuance-certificates-airworthiness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10742-analyze-training-programs-conduct-oral"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "oral_bps": {
+            "type": "integer"
+          },
+          "writ_bps": {
+            "type": "integer"
+          },
+          "prog_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "oral_bps",
+          "writ_bps",
+          "prog_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10742-analyze-training-programs-conduct-oral"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10742-analyze-training-programs-conduct-oral"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11285-prepare-records-shipment-certified-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cts": {
+            "type": "integer"
+          },
+          "track_bps": {
+            "type": "integer"
+          },
+          "batch_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cts",
+          "track_bps",
+          "batch_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11285-prepare-records-shipment-certified-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11285-prepare-records-shipment-certified-mail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1148-monitor-shipments-goods-come-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "otd_bps": {
+            "type": "integer"
+          },
+          "exceptions": {
+            "type": "integer"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "otd_bps",
+          "exceptions",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1148-monitor-shipments-goods-come-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1148-monitor-shipments-goods-come-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1150-evaluate-monitor-contract-performance-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sla_bps": {
+            "type": "integer"
+          },
+          "capped_pen": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sla_bps",
+          "capped_pen",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1150-evaluate-monitor-contract-performance-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1150-evaluate-monitor-contract-performance-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1153-study-sales-records-inventory-levels"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dos_x10": {
+            "type": "integer"
+          },
+          "lead_need": {
+            "type": "integer"
+          },
+          "trigger_po": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dos_x10",
+          "lead_need",
+          "trigger_po"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1153-study-sales-records-inventory-levels"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1153-study-sales-records-inventory-levels"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1157-write-review-product-specifications-maintaining"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rev_bps": {
+            "type": "integer"
+          },
+          "appr_bps": {
+            "type": "integer"
+          },
+          "spec_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rev_bps",
+          "appr_bps",
+          "spec_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1157-write-review-product-specifications-maintaining"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1157-write-review-product-specifications-maintaining"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1158-monitor-changes-affecting-supply-demand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_units": {
+            "type": "integer"
+          },
+          "px_chg_bps": {
+            "type": "integer"
+          },
+          "shortage": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_units",
+          "px_chg_bps",
+          "shortage"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1158-monitor-changes-affecting-supply-demand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1158-monitor-changes-affecting-supply-demand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12746-analyze-factors-weather-reports-fuel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_fuel_kg": {
+            "type": "integer"
+          },
+          "margin_kg": {
+            "type": "integer"
+          },
+          "route_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_fuel_kg",
+          "margin_kg",
+          "route_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12746-analyze-factors-weather-reports-fuel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12746-analyze-factors-weather-reports-fuel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12748-review-records-reports-clarity-completeness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clear_bps": {
+            "type": "integer"
+          },
+          "comp_bps": {
+            "type": "integer"
+          },
+          "review_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clear_bps",
+          "comp_bps",
+          "review_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12748-review-records-reports-clarity-completeness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12748-review-records-reports-clarity-completeness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12749-complete-daily-activity-reports-keep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log_bps": {
+            "type": "integer"
+          },
+          "msgs_hr_x10": {
+            "type": "integer"
+          },
+          "shift_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log_bps",
+          "msgs_hr_x10",
+          "shift_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12749-complete-daily-activity-reports-keep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12749-complete-daily-activity-reports-keep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

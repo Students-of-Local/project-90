@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 4,117 canonical workflows packaged & verified (266 skills) · 6,903 awaiting tests
+- **Status:** P90 Certified: 4,317 canonical workflows packaged & verified (276 skills) · 6,703 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 266
-- **Unique blind held-out cases (certified skills):** 10,809
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 32,427 (0 failures on held-out gates)
+- **Verified skills (Zero-Failure Release Bar):** 276
+- **Unique blind held-out cases (certified skills):** 11,217
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 33,651 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 130 | 1,789 | 4,773 | 14,319 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 140 | 1,989 | 5,181 | 15,543 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **266** | **4,117** | **10,809** | **32,427** | **0** |
+| **Total Monorepo Certified** | **276** | **4,317** | **11,217** | **33,651** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -96,14 +96,23 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `med-cpt-addon-plus-orphan-check` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 26.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-wire-harness-cut-crimp-bom` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.04 | 99.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-1009-evaluate-instructor-performance-effectiveness-trai` | `business-ops` | `lfm-3-1.7b` | - | 40 | 3 | 13/120 (10.8%) | 120/120 (100.0%) | +86.7 pp (vs bare+schema) | 0 | 1.00 | 239.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-10600-write-specified-flight-records-flight` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.9 pp (vs bare+schema) | 0 | 1.05 | 171.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-10848-review-evaluate-applications-registration-product` | `security-compliance` | `lfm-3-1.7b` | - | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +98.4 pp (vs bare+schema) | 0 | 1.02 | 239.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-10907-design-computer-simulations-model-physical` | `science-gis-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +98.3 pp (vs bare+schema) | 0 | 1.00 | 212.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-11270-prepare-documents-correspondence-damage-claims` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 17.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-11271-compile-data-records-prepare-periodic` | `email-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 133.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-1151-maintain-review-computerized-manual-records` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 53.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-12305-monitor-record-switchboard-control-board` | `manufacturing-qa-cad` | `lfm-3-1.7b` | - | 41 | 3 | 2/123 (1.6%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 234.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-1270-write-update-maintain-computer-programs` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 44.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-12882-review-orders-product-types-quantities` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 112.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-13029-read-scripts-consult-production-staff` | `media-video-audio-pub` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 161.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-14671-evaluate-current-emerging-technologies-consider` | `code-maint` | `lfm-3-1.7b` | - | 41 | 3 | 2/123 (1.6%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.03 | 235.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-1482-analyze-test-results-relation-design` | `science-gis-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.00 | 49.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-15669-monitor-financial-operational-performance-individ` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 135.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-15781-review-loss-prevention-exception-reports` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.02 | 142.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-15886-develop-maintain-freight-rate-databases` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 124.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-15990-develop-core-analytical-capabilities-model` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 133.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-16129-create-supporting-documentation-metadata-diagrams` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 213.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-16209-develop-maintain-design-level-documentation` | `code-maint` | `lfm-3-1.7b` | - | 41 | 3 | 3/123 (2.4%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.02 | 234.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-16235-analyze-interpret-disseminate-performance-data` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 376.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-16286-design-forms-receiving-processing-tracking` | `data-sql-analytics` | `lfm-3-1.7b` | - | 40 | 3 | 18/120 (15.0%) | 120/120 (100.0%) | +95.8 pp (vs bare+schema) | 0 | 1.00 | 234.1 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -113,6 +122,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `onet-16834-evaluate-genetic-data-performing-mathematical` | `science-gis-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +92.5 pp (vs bare+schema) | 0 | 1.00 | 374.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-16993-develop-maintain-geospatial-databases` | `engineering-geospatial` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 17.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-17265-record-athletes-medical-histories-perform` | `healthcare-bio-lab` | `lfm-3-1.7b` | - | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +96.8 pp (vs bare+schema) | 0 | 1.00 | 235.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-17578-identify-report-safety-concerns-maintain` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 218.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-1795-read-material-index-arrange-them` | `content-docs` | `lfm-3-1.7b` | - | 41 | 3 | 11/123 (8.9%) | 123/123 (100.0%) | +88.6 pp (vs bare+schema) | 0 | 1.00 | 254.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-18054-coordinate-efforts-associated-preparation-regulat` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.02 | 159.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-21467-identify-project-needs-resources-staff` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 3/120 (2.5%) | 120/120 (100.0%) | +92.5 pp (vs bare+schema) | 0 | 1.00 | 275.2 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -334,14 +344,23 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `med-cpt-addon-plus-orphan-check` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `mfg-wire-harness-cut-crimp-bom` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
 | `onet-1009-evaluate-instructor-performance-effectiveness-trai` | 13/120 (10.8%) | 16/120 (13.3%) | 120/120 (100.0%) | +2.5 pp | +86.7 pp |
+| `onet-10600-write-specified-flight-records-flight` | 0/123 (0.0%) | 5/123 (4.1%) | 123/123 (100.0%) | +4.1 pp | +95.9 pp |
 | `onet-10848-review-evaluate-applications-registration-product` | 1/123 (0.8%) | 2/123 (1.6%) | 123/123 (100.0%) | +0.8 pp | +98.4 pp |
+| `onet-10907-design-computer-simulations-model-physical` | 0/120 (0.0%) | 2/120 (1.7%) | 120/120 (100.0%) | +1.7 pp | +98.3 pp |
 | `onet-11270-prepare-documents-correspondence-damage-claims` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
+| `onet-11271-compile-data-records-prepare-periodic` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `onet-1151-maintain-review-computerized-manual-records` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `onet-12305-monitor-record-switchboard-control-board` | 2/123 (1.6%) | 0/123 (0.0%) | 123/123 (100.0%) | -1.6 pp | +100.0 pp |
 | `onet-1270-write-update-maintain-computer-programs` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
+| `onet-12882-review-orders-product-types-quantities` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
+| `onet-13029-read-scripts-consult-production-staff` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `onet-14671-evaluate-current-emerging-technologies-consider` | 2/123 (1.6%) | 0/123 (0.0%) | 123/123 (100.0%) | -1.6 pp | +100.0 pp |
 | `onet-1482-analyze-test-results-relation-design` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `onet-15669-monitor-financial-operational-performance-individ` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
+| `onet-15781-review-loss-prevention-exception-reports` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
+| `onet-15886-develop-maintain-freight-rate-databases` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
+| `onet-15990-develop-core-analytical-capabilities-model` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
+| `onet-16129-create-supporting-documentation-metadata-diagrams` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `onet-16209-develop-maintain-design-level-documentation` | 3/123 (2.4%) | 0/123 (0.0%) | 123/123 (100.0%) | -2.4 pp | +100.0 pp |
 | `onet-16235-analyze-interpret-disseminate-performance-data` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `onet-16286-design-forms-receiving-processing-tracking` | 18/120 (15.0%) | 5/120 (4.2%) | 120/120 (100.0%) | -10.8 pp | +95.8 pp |
@@ -351,6 +370,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `onet-16834-evaluate-genetic-data-performing-mathematical` | 0/120 (0.0%) | 9/120 (7.5%) | 120/120 (100.0%) | +7.5 pp | +92.5 pp |
 | `onet-16993-develop-maintain-geospatial-databases` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
 | `onet-17265-record-athletes-medical-histories-perform` | 1/123 (0.8%) | 4/123 (3.2%) | 123/123 (100.0%) | +2.4 pp | +96.8 pp |
+| `onet-17578-identify-report-safety-concerns-maintain` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `onet-1795-read-material-index-arrange-them` | 11/123 (8.9%) | 14/123 (11.4%) | 123/123 (100.0%) | +2.4 pp | +88.6 pp |
 | `onet-18054-coordinate-efforts-associated-preparation-regulat` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `onet-21467-identify-project-needs-resources-staff` | 3/120 (2.5%) | 9/120 (7.5%) | 120/120 (100.0%) | +5.0 pp | +92.5 pp |

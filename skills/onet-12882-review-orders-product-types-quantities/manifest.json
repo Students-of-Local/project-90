@@ -1,0 +1,1983 @@
+{
+  "id": "onet-12882-review-orders-product-types-quantities",
+  "name": "onet-12882-review-orders-product-types-quantities",
+  "title": "Supply Chain Logistics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-12882-review-orders-product-types-quantities",
+    "onet-12883-maintain-records-business-transactions-product",
+    "onet-12884-examine-test-crops-products-estimate",
+    "onet-12888-estimate-land-production-possibilities-surveying",
+    "onet-15621-write-proposals-project-reports-informational",
+    "onet-15691-document-physical-supply-chain-workflows",
+    "onet-15696-analyze-inventories-how-increase-inventory",
+    "onet-15697-analyze-about-supplier-performance-procurement",
+    "onet-15700-develop-coordination-supply-chain-management",
+    "onet-15705-maintain-inventory-shipping-supplies-boxes",
+    "onet-15725-develop-revise-business-plans-online",
+    "onet-15794-perform-direct-inventory-investigations-response",
+    "onet-15805-monitor-compliance-operational-safety-inventory",
+    "onet-15866-develop-specifications-equipment-tools-facility",
+    "onet-15867-review-contractual-commitments-customer-specifica",
+    "onet-15868-prepare-validate-documentation-automated-logistic",
+    "onet-15876-analyze-interpret-logistics-data-involving",
+    "onet-15881-identify-opportunities-inventory-reductions",
+    "onet-15883-enter-logistics-data-databases",
+    "onet-15884-develop-maintain-payment-accuracy-vendor"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "supply-chain-logistics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-12882-review-orders-product-types-quantities (Review orders to determine product types and quantities required to meet demand): needs orders req_qty avail_q skus_n. err=bad_input|bad_shape. out={short_qty,fill_bps,demand_met=boolean} dom:orders in [1..50000],req_qty in [1..10**7],avail_q in [0..10**7],skus_n in [1..50000] calc:{short_qty=max(0,(req_qty-avail_q)),fill_bps=div_he((10000*min(avail_q,req_qty)),req_qty),demand_met=(0==max(0,(req_qty-avail_q)))}\nonet-12883-maintain-records-business-transactions-product (Maintain records of business transactions and product inventories): needs txns matched_t sys_qty phy_qty. err=bad_input|bad_shape. out={match_bps,qty_delta,books_tied=boolean} dom:txns in [1..100000],matched_t in [0..100000],sys_qty in [0..10**7],phy_qty in [0..10**7] inv_if:(matched_t>txns) calc:{match_bps=div_he((10000*matched_t),txns),qty_delta=(phy_qty-sys_qty),books_tied=((matched_t==txns) and (0==(phy_qty-sys_qty)))}\nonet-12884-examine-test-crops-products-estimate (Examine or test crops or products to estimate their value, determine their grade): needs lots grade_a moist_bps max_bps. err=bad_input|bad_shape. out={grade_a_bps,moist_over,lot_pass=boolean} dom:lots in [1..50000],grade_a in [0..50000],moist_bps in [0..10000],max_bps in [1..10000] inv_if:(grade_a>lots) calc:{grade_a_bps=div_he((10000*grade_a),lots),moist_over=max(0,(moist_bps-max_bps)),lot_pass=((0==max(0,(moist_bps-max_bps))) and (8000<=div_he((10000*grade_a),lots)))}\nonet-12888-estimate-land-production-possibilities-surveying (Estimate land production possibilities, surveying property and studying factors such as crop rotation history): needs acres yld_bu px_cts cost_cts. err=bad_input|bad_shape. out={total_bu,net_cts,profitable=boolean} dom:acres in [1..500000],yld_bu in [1..1000],px_cts in [1..100000],cost_cts in [1..10**7] calc:{total_bu=(acres*yld_bu),net_cts=(((acres*yld_bu)*px_cts)-(acres*cost_cts)),profitable=(0<(((acres*yld_bu)*px_cts)-(acres*cost_cts)))}\nonet-15621-write-proposals-project-reports-informational (Write proposals, project reports, informational brochures, or other documents on wastewater purification): needs docs rev_ok tech_ok sub_ok. err=bad_input|bad_shape. out={ready_bps,doc_gaps,pub_ok=boolean} dom:docs in [1..5000],rev_ok in [0..5000],tech_ok in [0..5000],sub_ok in [0..5000] inv_if:(rev_ok>docs)|(tech_ok>docs)|(sub_ok>docs) calc:{ready_bps=div_he((10000*((rev_ok+tech_ok)+sub_ok)),(3*docs)),doc_gaps=((((3*docs)-rev_ok)-tech_ok)-sub_ok),pub_ok=(0==((((3*docs)-rev_ok)-tech_ok)-sub_ok))}\nonet-15691-document-physical-supply-chain-workflows (Document physical supply chain processes): needs steps doc_st mapped_s gap_cnt. err=bad_input|bad_shape. out={doc_bps,map_bps,wf_clean=boolean} dom:steps in [1..5000],doc_st in [0..5000],mapped_s in [0..5000],gap_cnt in [0..5000] inv_if:(doc_st>steps)|(mapped_s>steps) calc:{doc_bps=div_he((10000*doc_st),steps),map_bps=div_he((10000*mapped_s),steps),wf_clean=((doc_st==steps) and (mapped_s==steps) and (0==gap_cnt))}\nonet-15696-analyze-inventories-how-increase-inventory (Analyze inventories to determine how to increase inventory turns, reduce waste, or optimize customer service): needs cogs_k avg_inv_k waste_k min_trn. err=bad_input|bad_shape. out={turns_x10,waste_bps,inv_healthy=boolean} dom:cogs_k in [1..10**8],avg_inv_k in [1..10**8],waste_k in [0..10**7],min_trn in [1..1000] calc:{turns_x10=div_he((10*cogs_k),avg_inv_k),waste_bps=div_he((10000*waste_k),cogs_k),inv_healthy=((div_he((10*cogs_k),avg_inv_k)>=(10*min_trn)) and (200>=div_he((10000*waste_k),cogs_k)))}\nonet-15697-analyze-about-supplier-performance-procurement (Analyze information about supplier performance or procurement program success): needs pos_tot otd_pos def_ppm max_ppm. err=bad_input|bad_shape. out={otd_bps,ppm_excess,tier1_sup=boolean} dom:pos_tot in [1..100000],otd_pos in [0..100000],def_ppm in [0..1000000],max_ppm in [1..1000000] inv_if:(otd_pos>pos_tot) calc:{otd_bps=div_he((10000*otd_pos),pos_tot),ppm_excess=max(0,(def_ppm-max_ppm)),tier1_sup=((9500<=div_he((10000*otd_pos),pos_tot)) and (0==max(0,(def_ppm-max_ppm))))}\nonet-15700-develop-coordination-supply-chain-management (Develop procedures for coordination of supply chain management with other functional areas): needs teams aligned_t handoffs fail_ho. err=bad_input|bad_shape. out={align_bps,handoff_bps,coord_ok=boolean} dom:teams in [1..500],aligned_t in [0..500],handoffs in [1..50000],fail_ho in [0..50000] inv_if:(aligned_t>teams)|(fail_ho>handoffs) calc:{align_bps=div_he((10000*aligned_t),teams),handoff_bps=div_he((10000*(handoffs-fail_ho)),handoffs),coord_ok=((aligned_t==teams) and (0==fail_ho))}\nonet-15705-maintain-inventory-shipping-supplies-boxes (Maintain inventory of shipping supplies): needs boxes_u daily_b min_box order_b. err=bad_input|bad_shape. out={dos_x10,short_boxes,need_restock=boolean} dom:boxes_u in [0..10**7],daily_b in [1..10**6],min_box in [0..10**7],order_b in [0..10**7] calc:{dos_x10=div_he((10*(boxes_u+order_b)),daily_b),short_boxes=max(0,(min_box-(boxes_u+order_b))),need_restock=(boxes_u<min_box)}\nonet-15725-develop-revise-business-plans-online (Develop or revise business plans for online business, emphasizing factors such as product line, pricing): needs skus rev_k cost_k min_gm. err=bad_input|bad_shape. out={gross_k,gm_bps,plan_viable=boolean} dom:skus in [1..100000],rev_k in [1..10**8],cost_k in [0..10**8],min_gm in [0..10000] calc:{gross_k=(rev_k-cost_k),gm_bps=div_he((10000*(rev_k-cost_k)),rev_k),plan_viable=((div_he((10000*(rev_k-cost_k)),rev_k)>=min_gm) and (0<(rev_k-cost_k)))}\nonet-15794-perform-direct-inventory-investigations-response (Perform or direct inventory investigations in response to shrink results outside of acceptable ranges): needs book_u count_u tol_bps open_inv. err=bad_input|bad_shape. out={shrink_u,shrink_bps,investigate=boolean} dom:book_u in [1..10**7],count_u in [0..10**7],tol_bps in [0..10000],open_inv in [0..5000] calc:{shrink_u=max(0,(book_u-count_u)),shrink_bps=div_he((10000*max(0,(book_u-count_u))),book_u),investigate=((div_he((10000*max(0,(book_u-count_u))),book_u)>tol_bps) or (0<open_inv))}\nonet-15805-monitor-compliance-operational-safety-inventory (Monitor compliance to operational, safety, or inventory control procedures, including physical security standards): needs audits pass_a sec_ok open_cap. err=bad_input|bad_shape. out={pass_bps,sec_bps,site_ok=boolean} dom:audits in [1..5000],pass_a in [0..5000],sec_ok in [0..5000],open_cap in [0..5000] inv_if:(pass_a>audits)|(sec_ok>audits) calc:{pass_bps=div_he((10000*pass_a),audits),sec_bps=div_he((10000*sec_ok),audits),site_ok=((pass_a==audits) and (sec_ok==audits) and (0==open_cap))}\nonet-15866-develop-specifications-equipment-tools-facility (Develop specifications for equipment, tools, facility layouts, or material-handling systems): needs assets spec_ok cap_u load_u. err=bad_input|bad_shape. out={spec_bps,util_bps,fac_ready=boolean} dom:assets in [1..50000],spec_ok in [0..50000],cap_u in [1..10**7],load_u in [0..10**7] inv_if:(spec_ok>assets) calc:{spec_bps=div_he((10000*spec_ok),assets),util_bps=div_he((10000*load_u),cap_u),fac_ready=((spec_ok==assets) and (load_u<=cap_u))}\nonet-15867-review-contractual-commitments-customer-specifica (Review contractual commitments, customer specifications): needs clauses met_cl cust_ok pen_k. err=bad_input|bad_shape. out={met_bps,cust_bps,cmt_clear=boolean} dom:clauses in [1..5000],met_cl in [0..5000],cust_ok in [0..5000],pen_k in [0..10**7] inv_if:(met_cl>clauses)|(cust_ok>clauses) calc:{met_bps=div_he((10000*met_cl),clauses),cust_bps=div_he((10000*cust_ok),clauses),cmt_clear=((met_cl==clauses) and (cust_ok==clauses) and (0==pen_k))}\nonet-15868-prepare-validate-documentation-automated-logistic (Prepare or validate documentation): needs edi_msgs valid_m err_m ack_m. err=bad_input|bad_shape. out={valid_bps,ack_bps,edi_clean=boolean} dom:edi_msgs in [1..500000],valid_m in [0..500000],err_m in [0..500000],ack_m in [0..500000] inv_if:((valid_m+err_m)!=edi_msgs)|(ack_m>valid_m) calc:{valid_bps=div_he((10000*valid_m),edi_msgs),ack_bps=div_he((10000*ack_m),edi_msgs),edi_clean=((0==err_m) and (ack_m==edi_msgs))}\nonet-15876-analyze-interpret-logistics-data-involving (Analyze or interpret logistics data involving customer service, forecasting, procurement, manufacturing): needs fcst_u act_u fill_bps min_fill. err=bad_input|bad_shape. out={err_bps,fill_gap,plan_accurate=boolean} dom:fcst_u in [1..10**7],act_u in [1..10**7],fill_bps in [0..10000],min_fill in [1..10000] calc:{err_bps=div_he((10000*abs((act_u-fcst_u))),act_u),fill_gap=max(0,(min_fill-fill_bps)),plan_accurate=((1000>=div_he((10000*abs((act_u-fcst_u))),act_u)) and (0==max(0,(min_fill-fill_bps))))}\nonet-15881-identify-opportunities-inventory-reductions (Identify opportunities for inventory reductions): needs cur_k tgt_k hold_bps slow_k. err=bad_input|bad_shape. out={excess_k,save_yr_k,can_reduce=boolean} dom:cur_k in [1..10**8],tgt_k in [1..10**8],hold_bps in [0..5000],slow_k in [0..10**8] inv_if:(slow_k>cur_k) calc:{excess_k=max(0,(cur_k-tgt_k)),save_yr_k=div_he((max(0,(cur_k-tgt_k))*hold_bps) by 10000),can_reduce=((0<max(0,(cur_k-tgt_k))) or (0<slow_k))}\nonet-15883-enter-logistics-data-databases (Enter logistics-related data into databases): needs rows_in valid_r dup_r err_r. err=bad_input|bad_shape. out={valid_bps,rejected_r,load_clean=boolean} dom:rows_in in [1..10**7],valid_r in [0..10**7],dup_r in [0..10**7],err_r in [0..10**7] inv_if:(((valid_r+dup_r)+err_r)!=rows_in) calc:{valid_bps=div_he((10000*valid_r),rows_in),rejected_r=(dup_r+err_r),load_clean=((0==dup_r) and (0==err_r))}\nonet-15884-develop-maintain-payment-accuracy-vendor (Develop or maintain payment systems to ensure accuracy of vendor payments): needs invs exact_p over_cts disp_cnt. err=bad_input|bad_shape. out={exact_bps,err_invs,ap_clean=boolean} dom:invs in [1..100000],exact_p in [0..100000],over_cts in [0..10**10],disp_cnt in [0..100000] inv_if:(exact_p>invs)|(disp_cnt>invs) calc:{exact_bps=div_he((10000*exact_p),invs),err_invs=(invs-exact_p),ap_clean=((exact_p==invs) and (0==over_cts) and (0==disp_cnt))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-12882-review-orders-product-types-quantities",
+          "onet-12883-maintain-records-business-transactions-product",
+          "onet-12884-examine-test-crops-products-estimate",
+          "onet-12888-estimate-land-production-possibilities-surveying",
+          "onet-15621-write-proposals-project-reports-informational",
+          "onet-15691-document-physical-supply-chain-workflows",
+          "onet-15696-analyze-inventories-how-increase-inventory",
+          "onet-15697-analyze-about-supplier-performance-procurement",
+          "onet-15700-develop-coordination-supply-chain-management",
+          "onet-15705-maintain-inventory-shipping-supplies-boxes",
+          "onet-15725-develop-revise-business-plans-online",
+          "onet-15794-perform-direct-inventory-investigations-response",
+          "onet-15805-monitor-compliance-operational-safety-inventory",
+          "onet-15866-develop-specifications-equipment-tools-facility",
+          "onet-15867-review-contractual-commitments-customer-specifica",
+          "onet-15868-prepare-validate-documentation-automated-logistic",
+          "onet-15876-analyze-interpret-logistics-data-involving",
+          "onet-15881-identify-opportunities-inventory-reductions",
+          "onet-15883-enter-logistics-data-databases",
+          "onet-15884-develop-maintain-payment-accuracy-vendor"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-12882-review-orders-product-types-quantities\",\"fields\":{}}",
+    "{\"workflow\":\"onet-15884-develop-maintain-payment-accuracy-vendor\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Estimate land production possibilities, surveying property and studying factors such as crop rotation history\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Analyze inventories to determine how to increase inventory turns, reduce waste, or optimize customer service\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12882-review-orders-product-types-quantities"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "short_qty": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "demand_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "short_qty",
+          "fill_bps",
+          "demand_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12882-review-orders-product-types-quantities"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12882-review-orders-product-types-quantities"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12883-maintain-records-business-transactions-product"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "qty_delta": {
+            "type": "integer"
+          },
+          "books_tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "match_bps",
+          "qty_delta",
+          "books_tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12883-maintain-records-business-transactions-product"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12883-maintain-records-business-transactions-product"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12884-examine-test-crops-products-estimate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grade_a_bps": {
+            "type": "integer"
+          },
+          "moist_over": {
+            "type": "integer"
+          },
+          "lot_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grade_a_bps",
+          "moist_over",
+          "lot_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12884-examine-test-crops-products-estimate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12884-examine-test-crops-products-estimate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12888-estimate-land-production-possibilities-surveying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_bu": {
+            "type": "integer"
+          },
+          "net_cts": {
+            "type": "integer"
+          },
+          "profitable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_bu",
+          "net_cts",
+          "profitable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12888-estimate-land-production-possibilities-surveying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12888-estimate-land-production-possibilities-surveying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15621-write-proposals-project-reports-informational"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "doc_gaps": {
+            "type": "integer"
+          },
+          "pub_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ready_bps",
+          "doc_gaps",
+          "pub_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15621-write-proposals-project-reports-informational"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15621-write-proposals-project-reports-informational"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15691-document-physical-supply-chain-workflows"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_bps": {
+            "type": "integer"
+          },
+          "map_bps": {
+            "type": "integer"
+          },
+          "wf_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_bps",
+          "map_bps",
+          "wf_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15691-document-physical-supply-chain-workflows"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15691-document-physical-supply-chain-workflows"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15696-analyze-inventories-how-increase-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "turns_x10": {
+            "type": "integer"
+          },
+          "waste_bps": {
+            "type": "integer"
+          },
+          "inv_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "turns_x10",
+          "waste_bps",
+          "inv_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15696-analyze-inventories-how-increase-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15696-analyze-inventories-how-increase-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15697-analyze-about-supplier-performance-procurement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "otd_bps": {
+            "type": "integer"
+          },
+          "ppm_excess": {
+            "type": "integer"
+          },
+          "tier1_sup": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "otd_bps",
+          "ppm_excess",
+          "tier1_sup"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15697-analyze-about-supplier-performance-procurement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15697-analyze-about-supplier-performance-procurement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15700-develop-coordination-supply-chain-management"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "align_bps": {
+            "type": "integer"
+          },
+          "handoff_bps": {
+            "type": "integer"
+          },
+          "coord_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "align_bps",
+          "handoff_bps",
+          "coord_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15700-develop-coordination-supply-chain-management"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15700-develop-coordination-supply-chain-management"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15705-maintain-inventory-shipping-supplies-boxes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dos_x10": {
+            "type": "integer"
+          },
+          "short_boxes": {
+            "type": "integer"
+          },
+          "need_restock": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dos_x10",
+          "short_boxes",
+          "need_restock"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15705-maintain-inventory-shipping-supplies-boxes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15705-maintain-inventory-shipping-supplies-boxes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15725-develop-revise-business-plans-online"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_k": {
+            "type": "integer"
+          },
+          "gm_bps": {
+            "type": "integer"
+          },
+          "plan_viable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_k",
+          "gm_bps",
+          "plan_viable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15725-develop-revise-business-plans-online"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15725-develop-revise-business-plans-online"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15794-perform-direct-inventory-investigations-response"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shrink_u": {
+            "type": "integer"
+          },
+          "shrink_bps": {
+            "type": "integer"
+          },
+          "investigate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shrink_u",
+          "shrink_bps",
+          "investigate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15794-perform-direct-inventory-investigations-response"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15794-perform-direct-inventory-investigations-response"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15805-monitor-compliance-operational-safety-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "sec_bps": {
+            "type": "integer"
+          },
+          "site_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "sec_bps",
+          "site_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15805-monitor-compliance-operational-safety-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15805-monitor-compliance-operational-safety-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15866-develop-specifications-equipment-tools-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spec_bps": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "fac_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spec_bps",
+          "util_bps",
+          "fac_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15866-develop-specifications-equipment-tools-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15866-develop-specifications-equipment-tools-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15867-review-contractual-commitments-customer-specifica"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "met_bps": {
+            "type": "integer"
+          },
+          "cust_bps": {
+            "type": "integer"
+          },
+          "cmt_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "met_bps",
+          "cust_bps",
+          "cmt_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15867-review-contractual-commitments-customer-specifica"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15867-review-contractual-commitments-customer-specifica"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15868-prepare-validate-documentation-automated-logistic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "ack_bps": {
+            "type": "integer"
+          },
+          "edi_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valid_bps",
+          "ack_bps",
+          "edi_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15868-prepare-validate-documentation-automated-logistic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15868-prepare-validate-documentation-automated-logistic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15876-analyze-interpret-logistics-data-involving"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "fill_gap": {
+            "type": "integer"
+          },
+          "plan_accurate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "err_bps",
+          "fill_gap",
+          "plan_accurate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15876-analyze-interpret-logistics-data-involving"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15876-analyze-interpret-logistics-data-involving"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15881-identify-opportunities-inventory-reductions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excess_k": {
+            "type": "integer"
+          },
+          "save_yr_k": {
+            "type": "integer"
+          },
+          "can_reduce": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excess_k",
+          "save_yr_k",
+          "can_reduce"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15881-identify-opportunities-inventory-reductions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15881-identify-opportunities-inventory-reductions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15883-enter-logistics-data-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "rejected_r": {
+            "type": "integer"
+          },
+          "load_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valid_bps",
+          "rejected_r",
+          "load_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15883-enter-logistics-data-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15883-enter-logistics-data-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15884-develop-maintain-payment-accuracy-vendor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exact_bps": {
+            "type": "integer"
+          },
+          "err_invs": {
+            "type": "integer"
+          },
+          "ap_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exact_bps",
+          "err_invs",
+          "ap_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15884-develop-maintain-payment-accuracy-vendor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15884-develop-maintain-payment-accuracy-vendor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
