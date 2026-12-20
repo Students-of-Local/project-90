@@ -1,0 +1,1983 @@
+{
+  "id": "onet-2570-compute-financial-fees-interest-service",
+  "name": "onet-2570-compute-financial-fees-interest-service",
+  "title": "Finance Accounting Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "finance-accounting",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-2570-compute-financial-fees-interest-service",
+    "onet-2636-perform-patient-services-answering-telephone",
+    "onet-2637-prepare-reports-provide-answers-response",
+    "onet-2641-collect-analyze-data-studying-old",
+    "onet-3233-monitor-analyze-sales-promotion-results",
+    "onet-33-develop-budgets-approve-expenditures-supplies",
+    "onet-3326-prepare-submit-budget-estimates-progress",
+    "onet-3362-perform-multifactor-data-cost-analyses",
+    "onet-3397-match-appropriations-programs-appropriations-broad",
+    "onet-3399-summarize-budgets-submit-recommendations-approval",
+    "onet-34-review-processing-schedules-production-orders",
+    "onet-3401-review-operating-budgets-analyze-trends",
+    "onet-3402-examine-budget-estimates-completeness-accuracy",
+    "onet-3403-perform-cost-benefit-analyses-compare",
+    "onet-3404-interpret-budget-directives-establish-policies",
+    "onet-3407-approve-loans-specified-limits-refer",
+    "onet-3409-analyze-applicants-financial-status-credit",
+    "onet-3412-review-update-credit-loan-files",
+    "onet-3413-review-loan-agreements-they-complete",
+    "onet-3414-compute-payment-schedules"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "finance-accounting",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-2570-compute-financial-fees-interest-service (Compute financial fees, interest, and service charges): needs bal_c rate_bps svc_fee late_fee. err=bad_input|bad_shape. out={int_cents,tot_chg,new_bal} dom:bal_c in [1..10**12],rate_bps in [0..5000],svc_fee in [0..10**8],late_fee in [0..10**8] calc:{int_cents=div_he((bal_c*rate_bps) by 120000),tot_chg=((div_he((bal_c*rate_bps) by 120000)+svc_fee)+late_fee),new_bal=(bal_c+((div_he((bal_c*rate_bps) by 120000)+svc_fee)+late_fee))}\nonet-2636-perform-patient-services-answering-telephone (Perform patient services, such as answering the telephone or assisting patients with financial or medical questions): needs chg_c ins_bps copay_c. err=bad_input|bad_shape. out={ins_pay,pat_due,ins_covers_most=boolean} dom:chg_c in [1..10**10],ins_bps in [0..10000],copay_c in [0..10**8] calc:{ins_pay=div_he((chg_c*ins_bps) by 10000),pat_due=((chg_c-div_he((chg_c*ins_bps) by 10000))+copay_c),ins_covers_most=(5000<=ins_bps)}\nonet-2637-prepare-reports-provide-answers-response (Prepare reports to provide answers in response to specific problems): needs tickets resolved avg_hrs sla_hrs. err=bad_input|bad_shape. out={open_cnt,res_bps,sla_ok=boolean} dom:tickets in [1..10**6],resolved in [0..10**6],avg_hrs in [1..10000],sla_hrs in [1..10000] inv_if:(resolved>tickets) calc:{open_cnt=(tickets-resolved),res_bps=div_he((10000*resolved),tickets),sla_ok=(avg_hrs<=sla_hrs)}\nonet-2641-collect-analyze-data-studying-old (Collect and analyze data, such as studying old records): needs old_cnt new_cnt err_cnt. err=bad_input|bad_shape. out={tot_rec,err_bps,quality_ok=boolean} dom:old_cnt in [1..10**7],new_cnt in [0..10**7],err_cnt in [0..10**7] inv_if:(err_cnt>(old_cnt+new_cnt)) calc:{tot_rec=(old_cnt+new_cnt),err_bps=div_he((10000*err_cnt),(old_cnt+new_cnt)),quality_ok=(100>=div_he((10000*err_cnt),(old_cnt+new_cnt)))}\nonet-3233-monitor-analyze-sales-promotion-results (Monitor and analyze sales promotion results to determine cost effectiveness of promotion campaigns): needs promo_c base_rev promo_rev mgn_bps. err=bad_input|bad_shape. out={rev_lift,net_promo,effective=boolean} dom:promo_c in [1..10**11],base_rev in [1..10**12],promo_rev in [1..10**12],mgn_bps in [1..10000] calc:{rev_lift=(promo_rev-base_rev),net_promo=(div_he(((promo_rev-base_rev)*mgn_bps) by 10000)-promo_c),effective=(0<(div_he(((promo_rev-base_rev)*mgn_bps) by 10000)-promo_c))}\nonet-33-develop-budgets-approve-expenditures-supplies (Develop budgets or approve expenditures for supplies, materials, or human resources, ensuring that materials): needs bud_c sup_c mat_c hr_c. err=bad_input|bad_shape. out={tot_req,rem_bud,approve=boolean} dom:bud_c in [1..10**12],sup_c in [0..10**11],mat_c in [0..10**11],hr_c in [0..10**11] calc:{tot_req=((sup_c+mat_c)+hr_c),rem_bud=(bud_c-((sup_c+mat_c)+hr_c)),approve=(((sup_c+mat_c)+hr_c)<=bud_c)}\nonet-3326-prepare-submit-budget-estimates-progress (Prepare and submit budget estimates, progress reports, or cost tracking reports): needs tot_bud spent pct_work. err=bad_input|bad_shape. out={burn_bps,est_eac,on_budget=boolean} dom:tot_bud in [1..10**12],spent in [0..10**12],pct_work in [1..100] calc:{burn_bps=div_he((10000*spent),tot_bud),est_eac=div_he((100*spent),pct_work),on_budget=(div_he((100*spent),pct_work)<=tot_bud)}\nonet-3362-perform-multifactor-data-cost-analyses (Perform multifactor data and cost analyses that may be used): needs lab_c mat_c eng_c units. err=bad_input|bad_shape. out={tot_cost,unit_cost,lab_bps} dom:lab_c in [1..10**11],mat_c in [0..10**11],eng_c in [0..10**11],units in [1..10**7] calc:{tot_cost=((lab_c+mat_c)+eng_c),unit_cost=div_he(((lab_c+mat_c)+eng_c),units),lab_bps=div_he((10000*lab_c),((lab_c+mat_c)+eng_c))}\nonet-3397-match-appropriations-programs-appropriations-broad (Match appropriations for specific programs with appropriations for broader programs): needs broad_c prog_a prog_b prog_c. err=bad_input|bad_shape. out={alloc_c,unalloc_c,valid_match=boolean} dom:broad_c in [1..10**12],prog_a in [0..10**12],prog_b in [0..10**12],prog_c in [0..10**12] calc:{alloc_c=((prog_a+prog_b)+prog_c),unalloc_c=(broad_c-((prog_a+prog_b)+prog_c)),valid_match=(((prog_a+prog_b)+prog_c)<=broad_c)}\nonet-3399-summarize-budgets-submit-recommendations-approval (Summarize budgets and submit recommendations for the approval or disapproval of funds requests): needs req_c cap_c prio_sc. err=bad_input|bad_shape. out={cut_c,rec_amt,approve_full=boolean} dom:req_c in [1..10**12],cap_c in [1..10**12],prio_sc in [0..100] calc:{cut_c=max(0,(req_c-cap_c)),rec_amt=min(req_c,cap_c),approve_full=((req_c<=cap_c) and (70<=prio_sc))}\nonet-34-review-processing-schedules-production-orders (Review processing schedules or production orders to make decisions concerning inventory requirements): needs orders unit_ord on_hand safety. err=bad_input|bad_shape. out={req_units,to_buy,sufficient=boolean} dom:orders in [1..10**5],unit_ord in [1..10**5],on_hand in [0..10**9],safety in [0..10**8] calc:{req_units=((orders*unit_ord)+safety),to_buy=max(0,(((orders*unit_ord)+safety)-on_hand)),sufficient=(on_hand>=((orders*unit_ord)+safety))}\nonet-3401-review-operating-budgets-analyze-trends (Review operating budgets to analyze trends affecting budget needs): needs yr1_b yr2_b yr3_b. err=bad_input|bad_shape. out={avg_chg,tot_chg,accel=boolean} dom:yr1_b in [1..10**12],yr2_b in [1..10**12],yr3_b in [1..10**12] calc:{avg_chg=div_he((yr3_b-yr1_b) by 2),tot_chg=(yr3_b-yr1_b),accel=((yr3_b-yr2_b)>(yr2_b-yr1_b))}\nonet-3402-examine-budget-estimates-completeness-accuracy (Examine budget estimates for completeness, accuracy, and conformance with procedures and regulations): needs lines complete math_err. err=bad_input|bad_shape. out={missing_ln,comp_bps,pass_exm=boolean} dom:lines in [1..10**5],complete in [0..10**5],math_err in [0..10**5] inv_if:(complete>lines) calc:{missing_ln=(lines-complete),comp_bps=div_he((10000*complete),lines),pass_exm=((0==(lines-complete)) and (0==math_err))}\nonet-3403-perform-cost-benefit-analyses-compare (Perform cost-benefit analyses to compare operating programs, review financial requests): needs ben_a cst_a ben_b cst_b. err=bad_input|bad_shape. out={bcr_a_x100,bcr_b_x100,pick_a=boolean} dom:ben_a in [1..10**12],cst_a in [1..10**12],ben_b in [1..10**12],cst_b in [1..10**12] calc:{bcr_a_x100=div_he((100*ben_a),cst_a),bcr_b_x100=div_he((100*ben_b),cst_b),pick_a=(div_he((100*ben_a),cst_a)>=div_he((100*ben_b),cst_b))}\nonet-3404-interpret-budget-directives-establish-policies (Interpret budget directives and establish policies for carrying out directives): needs base_bud cut_bps exempt_c. err=bad_input|bad_shape. out={cuttable,req_cut,new_cap} dom:base_bud in [1..10**12],cut_bps in [0..5000],exempt_c in [0..10**12] inv_if:(exempt_c>base_bud) calc:{cuttable=(base_bud-exempt_c),req_cut=div_he(((base_bud-exempt_c)*cut_bps) by 10000),new_cap=(base_bud-div_he(((base_bud-exempt_c)*cut_bps) by 10000))}\nonet-3407-approve-loans-specified-limits-refer (Approve loans within specified limits, and refer loan applications outside those limits to management for approval): needs req_amt off_lim fico. err=bad_input|bad_shape. out={over_lim,direct_app=boolean,refer_mgmt=boolean} dom:req_amt in [1..10**12],off_lim in [1..10**12],fico in [300..850] calc:{over_lim=max(0,(req_amt-off_lim)),direct_app=((req_amt<=off_lim) and (680<=fico)),refer_mgmt=(req_amt>off_lim)}\nonet-3409-analyze-applicants-financial-status-credit (Analyze applicants' financial status, credit, and property evaluations to determine feasibility of granting loans): needs net_inc prop_val loan_amt fico. err=bad_input|bad_shape. out={ltv_bps,lti_x100,feasible=boolean} dom:net_inc in [1..10**11],prop_val in [1..10**12],loan_amt in [1..10**12],fico in [300..850] calc:{ltv_bps=div_he((10000*loan_amt),prop_val),lti_x100=div_he((100*loan_amt),net_inc),feasible=((8000>=div_he((10000*loan_amt),prop_val)) and (400>=div_he((100*loan_amt),net_inc)) and (660<=fico))}\nonet-3412-review-update-credit-loan-files (Review and update credit and loan files): needs files updated stale_f. err=bad_input|bad_shape. out={pending,upd_bps,current=boolean} dom:files in [1..10**6],updated in [0..10**6],stale_f in [0..10**6] inv_if:(updated>files)|(stale_f>files) calc:{pending=(files-updated),upd_bps=div_he((10000*updated),files),current=((0==(files-updated)) and (0==stale_f))}\nonet-3413-review-loan-agreements-they-complete (Review loan agreements to ensure that they are complete and accurate according to policy): needs clauses checked errors. err=bad_input|bad_shape. out={unchecked,err_bps,ready_sig=boolean} dom:clauses in [1..10**5],checked in [0..10**5],errors in [0..10**5] inv_if:(checked>clauses)|(errors>checked) calc:{unchecked=(clauses-checked),err_bps=div_he((10000*errors),clauses),ready_sig=((0==(clauses-checked)) and (0==errors))}\nonet-3414-compute-payment-schedules (Compute payment schedules): needs prin apr_bps term_mo. err=bad_input|bad_shape. out={mo_int,mo_prin,first_pay} dom:prin in [1..10**12],apr_bps in [0..5000],term_mo in [1..480] calc:{mo_int=div_he((prin*apr_bps) by 120000),mo_prin=div_he(prin,term_mo),first_pay=(div_he(prin,term_mo)+div_he((prin*apr_bps) by 120000))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-2570-compute-financial-fees-interest-service",
+          "onet-2636-perform-patient-services-answering-telephone",
+          "onet-2637-prepare-reports-provide-answers-response",
+          "onet-2641-collect-analyze-data-studying-old",
+          "onet-3233-monitor-analyze-sales-promotion-results",
+          "onet-33-develop-budgets-approve-expenditures-supplies",
+          "onet-3326-prepare-submit-budget-estimates-progress",
+          "onet-3362-perform-multifactor-data-cost-analyses",
+          "onet-3397-match-appropriations-programs-appropriations-broad",
+          "onet-3399-summarize-budgets-submit-recommendations-approval",
+          "onet-34-review-processing-schedules-production-orders",
+          "onet-3401-review-operating-budgets-analyze-trends",
+          "onet-3402-examine-budget-estimates-completeness-accuracy",
+          "onet-3403-perform-cost-benefit-analyses-compare",
+          "onet-3404-interpret-budget-directives-establish-policies",
+          "onet-3407-approve-loans-specified-limits-refer",
+          "onet-3409-analyze-applicants-financial-status-credit",
+          "onet-3412-review-update-credit-loan-files",
+          "onet-3413-review-loan-agreements-they-complete",
+          "onet-3414-compute-payment-schedules"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-2570-compute-financial-fees-interest-service\",\"fields\":{}}",
+    "{\"workflow\":\"onet-3414-compute-payment-schedules\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Perform patient services, such as answering the telephone or assisting patients with financial or medical questions\nReference parameters:\n- chg_c: 300000\n- ins_bps: 7500\n- copay_c: 4000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Prepare and submit budget estimates, progress reports, or cost tracking reports\nReference parameters:\n- tot_bud: 1200000\n- spent: 540000\n- pct_work: 45"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2570-compute-financial-fees-interest-service"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "int_cents": {
+            "type": "integer"
+          },
+          "tot_chg": {
+            "type": "integer"
+          },
+          "new_bal": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "int_cents",
+          "tot_chg",
+          "new_bal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2570-compute-financial-fees-interest-service"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2570-compute-financial-fees-interest-service"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2636-perform-patient-services-answering-telephone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ins_pay": {
+            "type": "integer"
+          },
+          "pat_due": {
+            "type": "integer"
+          },
+          "ins_covers_most": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ins_pay",
+          "pat_due",
+          "ins_covers_most"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2636-perform-patient-services-answering-telephone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2636-perform-patient-services-answering-telephone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2637-prepare-reports-provide-answers-response"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_cnt": {
+            "type": "integer"
+          },
+          "res_bps": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_cnt",
+          "res_bps",
+          "sla_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2637-prepare-reports-provide-answers-response"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2637-prepare-reports-provide-answers-response"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2641-collect-analyze-data-studying-old"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_rec": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "quality_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_rec",
+          "err_bps",
+          "quality_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2641-collect-analyze-data-studying-old"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2641-collect-analyze-data-studying-old"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3233-monitor-analyze-sales-promotion-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rev_lift": {
+            "type": "integer"
+          },
+          "net_promo": {
+            "type": "integer"
+          },
+          "effective": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rev_lift",
+          "net_promo",
+          "effective"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3233-monitor-analyze-sales-promotion-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3233-monitor-analyze-sales-promotion-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-33-develop-budgets-approve-expenditures-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_req": {
+            "type": "integer"
+          },
+          "rem_bud": {
+            "type": "integer"
+          },
+          "approve": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_req",
+          "rem_bud",
+          "approve"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-33-develop-budgets-approve-expenditures-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-33-develop-budgets-approve-expenditures-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3326-prepare-submit-budget-estimates-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "burn_bps": {
+            "type": "integer"
+          },
+          "est_eac": {
+            "type": "integer"
+          },
+          "on_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "burn_bps",
+          "est_eac",
+          "on_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3326-prepare-submit-budget-estimates-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3326-prepare-submit-budget-estimates-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3362-perform-multifactor-data-cost-analyses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_cost": {
+            "type": "integer"
+          },
+          "unit_cost": {
+            "type": "integer"
+          },
+          "lab_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_cost",
+          "unit_cost",
+          "lab_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3362-perform-multifactor-data-cost-analyses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3362-perform-multifactor-data-cost-analyses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3397-match-appropriations-programs-appropriations-broad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "alloc_c": {
+            "type": "integer"
+          },
+          "unalloc_c": {
+            "type": "integer"
+          },
+          "valid_match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "alloc_c",
+          "unalloc_c",
+          "valid_match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3397-match-appropriations-programs-appropriations-broad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3397-match-appropriations-programs-appropriations-broad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3399-summarize-budgets-submit-recommendations-approval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cut_c": {
+            "type": "integer"
+          },
+          "rec_amt": {
+            "type": "integer"
+          },
+          "approve_full": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cut_c",
+          "rec_amt",
+          "approve_full"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3399-summarize-budgets-submit-recommendations-approval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3399-summarize-budgets-submit-recommendations-approval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-34-review-processing-schedules-production-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_units": {
+            "type": "integer"
+          },
+          "to_buy": {
+            "type": "integer"
+          },
+          "sufficient": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_units",
+          "to_buy",
+          "sufficient"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-34-review-processing-schedules-production-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-34-review-processing-schedules-production-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3401-review-operating-budgets-analyze-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_chg": {
+            "type": "integer"
+          },
+          "tot_chg": {
+            "type": "integer"
+          },
+          "accel": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_chg",
+          "tot_chg",
+          "accel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3401-review-operating-budgets-analyze-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3401-review-operating-budgets-analyze-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3402-examine-budget-estimates-completeness-accuracy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_ln": {
+            "type": "integer"
+          },
+          "comp_bps": {
+            "type": "integer"
+          },
+          "pass_exm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_ln",
+          "comp_bps",
+          "pass_exm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3402-examine-budget-estimates-completeness-accuracy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3402-examine-budget-estimates-completeness-accuracy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3403-perform-cost-benefit-analyses-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bcr_a_x100": {
+            "type": "integer"
+          },
+          "bcr_b_x100": {
+            "type": "integer"
+          },
+          "pick_a": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bcr_a_x100",
+          "bcr_b_x100",
+          "pick_a"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3403-perform-cost-benefit-analyses-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3403-perform-cost-benefit-analyses-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3404-interpret-budget-directives-establish-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cuttable": {
+            "type": "integer"
+          },
+          "req_cut": {
+            "type": "integer"
+          },
+          "new_cap": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cuttable",
+          "req_cut",
+          "new_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3404-interpret-budget-directives-establish-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3404-interpret-budget-directives-establish-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3407-approve-loans-specified-limits-refer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_lim": {
+            "type": "integer"
+          },
+          "direct_app": {
+            "type": "boolean"
+          },
+          "refer_mgmt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_lim",
+          "direct_app",
+          "refer_mgmt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3407-approve-loans-specified-limits-refer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3407-approve-loans-specified-limits-refer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3409-analyze-applicants-financial-status-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ltv_bps": {
+            "type": "integer"
+          },
+          "lti_x100": {
+            "type": "integer"
+          },
+          "feasible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ltv_bps",
+          "lti_x100",
+          "feasible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3409-analyze-applicants-financial-status-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3409-analyze-applicants-financial-status-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3412-review-update-credit-loan-files"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "upd_bps": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending",
+          "upd_bps",
+          "current"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3412-review-update-credit-loan-files"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3412-review-update-credit-loan-files"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3413-review-loan-agreements-they-complete"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unchecked": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "ready_sig": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unchecked",
+          "err_bps",
+          "ready_sig"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3413-review-loan-agreements-they-complete"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3413-review-loan-agreements-they-complete"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3414-compute-payment-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mo_int": {
+            "type": "integer"
+          },
+          "mo_prin": {
+            "type": "integer"
+          },
+          "first_pay": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mo_int",
+          "mo_prin",
+          "first_pay"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3414-compute-payment-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3414-compute-payment-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

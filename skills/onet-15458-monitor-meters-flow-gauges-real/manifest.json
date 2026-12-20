@@ -1,0 +1,1979 @@
+{
+  "id": "onet-15458-monitor-meters-flow-gauges-real",
+  "name": "onet-15458-monitor-meters-flow-gauges-real",
+  "title": "Business Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "business-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-15458-monitor-meters-flow-gauges-real",
+    "onet-15466-compile-record-operational-data-forms",
+    "onet-15470-review-logs-datasheets-reports-adequate",
+    "onet-15472-prepare-reports-biomass-plant-operations",
+    "onet-15512-maintain-records-hydroelectric-facility-operation",
+    "onet-15517-create-enforce-hydrostation-voltage-schedules",
+    "onet-15568-prepare-biofuels-research-development-reports",
+    "onet-15572-develop-methods-estimate-efficiency-biomass",
+    "onet-15578-analyze-data-biofuels-studies-fluid",
+    "onet-15588-interpret-protocols-advise-treating-physicians",
+    "onet-15592-track-enrollment-status-subjects-document",
+    "onet-15593-review-proposed-study-protocols-evaluate",
+    "onet-15595-prepare-study-documentation-protocol-worksheets",
+    "onet-15600-maintain-contact-sponsors-schedule-coordinate",
+    "onet-15609-code-evaluate-interpret-collected-study",
+    "onet-15610-assess-eligibility-potential-subjects-methods",
+    "onet-15707-set-product-prices",
+    "onet-15709-deliver-mail-confirmation-completed-transactions",
+    "onet-15719-measure-analyze-web-site-usage",
+    "onet-15727-design-customer-interface-online-storefront"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "business-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-15458-monitor-meters-flow-gauges-real (Monitor meters, flow gauges, or other real-time data to ensure proper operation of biofuels production equipment): needs flow_gpm min_gpm max_gpm alm_cnt. err=bad_input|bad_shape. out={under_gpm,over_gpm,flow_ok=boolean} dom:flow_gpm in [0..100000],min_gpm in [1..50000],max_gpm in [10..100000],alm_cnt in [0..5000] inv_if:(min_gpm>max_gpm) calc:{under_gpm=max(0,(min_gpm-flow_gpm)),over_gpm=max(0,(flow_gpm-max_gpm)),flow_ok=((0==max(0,(min_gpm-flow_gpm))) and (0==max(0,(flow_gpm-max_gpm))) and (0==alm_cnt))}\nonet-15466-compile-record-operational-data-forms (Compile and record operational data on forms or in log books): needs frm_req frm_done err_cnt late_cnt. err=bad_input|bad_shape. out={miss_frm,done_bps,frm_pass=boolean} dom:frm_req in [1..5000],frm_done in [0..5000],err_cnt in [0..5000],late_cnt in [0..5000] inv_if:(frm_done>frm_req) calc:{miss_frm=(frm_req-frm_done),done_bps=div_he((10000*frm_done),frm_req),frm_pass=((0==(frm_req-frm_done)) and (0==err_cnt) and (0==late_cnt))}\nonet-15470-review-logs-datasheets-reports-adequate (Review logs, datasheets, or reports to ensure adequate production levels and safe production environments or): needs shf_cnt safe_ok prod_ok inc_cnt. err=bad_input|bad_shape. out={safe_gap,prod_gap,log_pass=boolean} dom:shf_cnt in [1..5000],safe_ok in [0..5000],prod_ok in [0..5000],inc_cnt in [0..5000] inv_if:(safe_ok>shf_cnt)|(prod_ok>shf_cnt) calc:{safe_gap=(shf_cnt-safe_ok),prod_gap=(shf_cnt-prod_ok),log_pass=((0==(shf_cnt-safe_ok)) and (0==(shf_cnt-prod_ok)) and (0==inc_cnt))}\nonet-15472-prepare-reports-biomass-plant-operations (Prepare reports on biomass plant operations, status, maintenance, and other information): needs mwh_out mwh_tgt dow_hrs mnt_done. err=bad_input|bad_shape. out={mwh_gap,out_bps,plt_pass=boolean} dom:mwh_out in [0..10**7],mwh_tgt in [1..10**7],dow_hrs in [0..8760],mnt_done in [0..500] calc:{mwh_gap=max(0,(mwh_tgt-mwh_out)),out_bps=div_he((10000*mwh_out),mwh_tgt),plt_pass=((0==max(0,(mwh_tgt-mwh_out))) and (12>=dow_hrs))}\nonet-15512-maintain-records-hydroelectric-facility-operation (Maintain records of hydroelectric facility operations, maintenance, or repairs): needs wo_tot wo_cls insp_ok log_gap. err=bad_input|bad_shape. out={wo_open,cls_bps,rec_pass=boolean} dom:wo_tot in [1..5000],wo_cls in [0..5000],insp_ok in [0..5000],log_gap in [0..5000] inv_if:(wo_cls>wo_tot) calc:{wo_open=(wo_tot-wo_cls),cls_bps=div_he((10000*wo_cls),wo_tot),rec_pass=((0==(wo_tot-wo_cls)) and (0==log_gap) and (1<=insp_ok))}\nonet-15517-create-enforce-hydrostation-voltage-schedules (Create or enforce hydrostation voltage schedules): needs act_kv min_kv max_kv exc_cnt. err=bad_input|bad_shape. out={low_kv,high_kv,volt_ok=boolean} dom:act_kv in [1..1000],min_kv in [1..1000],max_kv in [1..1000],exc_cnt in [0..500] inv_if:(min_kv>max_kv) calc:{low_kv=max(0,(min_kv-act_kv)),high_kv=max(0,(act_kv-max_kv)),volt_ok=((0==max(0,(min_kv-act_kv))) and (0==max(0,(act_kv-max_kv))) and (0==exc_cnt))}\nonet-15568-prepare-biofuels-research-development-reports (Prepare biofuels research and development reports for senior management or technical professionals): needs exp_tot exp_ok sec_req sec_ok. err=bad_input|bad_shape. out={exp_gap,sec_gap,exp_bps,rnd_ok=boolean} dom:exp_tot in [1..1000],exp_ok in [0..1000],sec_req in [1..100],sec_ok in [0..100] inv_if:(exp_ok>exp_tot)|(sec_ok>sec_req) calc:{exp_gap=(exp_tot-exp_ok),sec_gap=(sec_req-sec_ok),exp_bps=div_he((10000*exp_ok),exp_tot),rnd_ok=((0==(exp_tot-exp_ok)) and (0==(sec_req-sec_ok)))}\nonet-15572-develop-methods-estimate-efficiency-biomass (Develop methods to estimate the efficiency of biomass pretreatments): needs in_kg out_kg min_bps loss_kg. err=bad_input|bad_shape. out={eff_bps,unacc_kg,eff_ok=boolean} dom:in_kg in [1..10**7],out_kg in [0..10**7],min_bps in [1000..10000],loss_kg in [0..10**7] inv_if:((out_kg+loss_kg)>in_kg) calc:{eff_bps=div_he((10000*out_kg),in_kg),unacc_kg=((in_kg-out_kg)-loss_kg),eff_ok=((div_he((10000*out_kg),in_kg)>=min_bps) and (0==((in_kg-out_kg)-loss_kg)))}\nonet-15578-analyze-data-biofuels-studies-fluid (Analyze data from biofuels studies): needs visc_cp max_cp samp_cnt out_cnt. err=bad_input|bad_shape. out={over_cp,in_bps,fld_pass=boolean} dom:visc_cp in [1..10000],max_cp in [1..10000],samp_cnt in [1..5000],out_cnt in [0..5000] inv_if:(out_cnt>samp_cnt) calc:{over_cp=max(0,(visc_cp-max_cp)),in_bps=div_he((10000*(samp_cnt-out_cnt)),samp_cnt),fld_pass=((0==max(0,(visc_cp-max_cp))) and (0==out_cnt))}\nonet-15588-interpret-protocols-advise-treating-physicians (Interpret protocols and advise treating physicians): needs qry_tot ans_cnt sla_hrs max_hrs. err=bad_input|bad_shape. out={open_qry,over_hrs,adv_pass=boolean} dom:qry_tot in [1..5000],ans_cnt in [0..5000],sla_hrs in [1..720],max_hrs in [0..720] inv_if:(ans_cnt>qry_tot) calc:{open_qry=(qry_tot-ans_cnt),over_hrs=max(0,(max_hrs-sla_hrs)),adv_pass=((0==(qry_tot-ans_cnt)) and (0==max(0,(max_hrs-sla_hrs))))}\nonet-15592-track-enrollment-status-subjects-document (Track enrollment status of subjects and document dropout information such as dropout causes and subject contact): needs tgt_sub enr_sub drop_sub doc_drop. err=bad_input|bad_shape. out={act_sub,undoc_drp,enr_bps,enr_ok=boolean} dom:tgt_sub in [1..50000],enr_sub in [0..50000],drop_sub in [0..50000],doc_drop in [0..50000] inv_if:(drop_sub>enr_sub)|(doc_drop>drop_sub) calc:{act_sub=(enr_sub-drop_sub),undoc_drp=(drop_sub-doc_drop),enr_bps=div_he((10000*(enr_sub-drop_sub)),tgt_sub),enr_ok=(((enr_sub-drop_sub)>=tgt_sub) and (0==(drop_sub-doc_drop)))}\nonet-15593-review-proposed-study-protocols-evaluate (Review proposed study protocols to evaluate factors such as sample collection processes, data management plans): needs chk_tot chk_ok samp_ok dmp_ok. err=bad_input|bad_shape. out={chk_gap,chk_bps,prt_pass=boolean} dom:chk_tot in [1..500],chk_ok in [0..500],samp_ok in [0..100],dmp_ok in [0..100] inv_if:(chk_ok>chk_tot) calc:{chk_gap=(chk_tot-chk_ok),chk_bps=div_he((10000*chk_ok),chk_tot),prt_pass=((0==(chk_tot-chk_ok)) and (1<=samp_ok) and (1<=dmp_ok))}\nonet-15595-prepare-study-documentation-protocol-worksheets (Prepare study-related documentation): needs wks_req wks_done irb_ok ver_bad. err=bad_input|bad_shape. out={wks_gap,doc_pass=boolean} dom:wks_req in [1..500],wks_done in [0..500],irb_ok in [0..100],ver_bad in [0..500] inv_if:(wks_done>wks_req) calc:{wks_gap=(wks_req-wks_done),doc_pass=((0==(wks_req-wks_done)) and (1<=irb_ok) and (0==ver_bad))}\nonet-15600-maintain-contact-sponsors-schedule-coordinate (Maintain contact with sponsors to schedule and coordinate site visits or): needs vis_req vis_done late_vis log_ok. err=bad_input|bad_shape. out={vis_gap,vis_pass=boolean} dom:vis_req in [1..500],vis_done in [0..500],late_vis in [0..500],log_ok in [0..100] inv_if:(vis_done>vis_req)|(late_vis>vis_done) calc:{vis_gap=(vis_req-vis_done),vis_pass=((0==(vis_req-vis_done)) and (0==late_vis) and (1<=log_ok))}\nonet-15609-code-evaluate-interpret-collected-study (Code, evaluate, or interpret collected study data): needs rec_tot cod_ok qry_open err_cnt. err=bad_input|bad_shape. out={uncod,cod_bps,cod_pass=boolean} dom:rec_tot in [1..50000],cod_ok in [0..50000],qry_open in [0..50000],err_cnt in [0..50000] inv_if:(cod_ok>rec_tot) calc:{uncod=(rec_tot-cod_ok),cod_bps=div_he((10000*cod_ok),rec_tot),cod_pass=((0==(rec_tot-cod_ok)) and (0==qry_open) and (0==err_cnt))}\nonet-15610-assess-eligibility-potential-subjects-methods (Assess eligibility of potential subjects through methods such as screening interviews, reviews of medical records): needs inc_req inc_met exc_hit cons_ok. err=bad_input|bad_shape. out={inc_gap,elig_ok=boolean} dom:inc_req in [1..100],inc_met in [0..100],exc_hit in [0..100],cons_ok in [0..100] inv_if:(inc_met>inc_req) calc:{inc_gap=(inc_req-inc_met),elig_ok=((0==(inc_req-inc_met)) and (0==exc_hit) and (1<=cons_ok))}\nonet-15707-set-product-prices (Determine and set product prices): needs cost_cts mgn_bps comp_cts disc_bps. err=bad_input|bad_shape. out={list_cts,net_cts,beat_comp=boolean} dom:cost_cts in [1..10**8],mgn_bps in [0..9000],comp_cts in [1..10**8],disc_bps in [0..5000] calc:{list_cts=div_he((10000*cost_cts),(10000-mgn_bps)),net_cts=div_he((div_he((10000*cost_cts),(10000-mgn_bps))*(10000-disc_bps)) by 10000),beat_comp=(div_he((div_he((10000*cost_cts),(10000-mgn_bps))*(10000-disc_bps)) by 10000)<=comp_cts)}\nonet-15709-deliver-mail-confirmation-completed-transactions (Deliver e-mail confirmation of completed transactions and shipment): needs ord_tot eml_sent bnc_cnt sla_min. err=bad_input|bad_shape. out={unsent,dlv_bps,cnf_pass=boolean} dom:ord_tot in [1..100000],eml_sent in [0..100000],bnc_cnt in [0..100000],sla_min in [1..1440] inv_if:(eml_sent>ord_tot)|(bnc_cnt>eml_sent) calc:{unsent=(ord_tot-eml_sent),dlv_bps=div_he((10000*(eml_sent-bnc_cnt)),ord_tot),cnf_pass=((0==(ord_tot-eml_sent)) and (0==bnc_cnt) and (15>=sla_min))}\nonet-15719-measure-analyze-web-site-usage (Measure and analyze Web site usage data to maximize search engine returns or refine customer interfaces): needs vis_cnt conv_cnt bnc_cnt tgt_bps. err=bad_input|bad_shape. out={conv_bps,bnc_bps,tgt_met=boolean} dom:vis_cnt in [1..10**7],conv_cnt in [0..10**7],bnc_cnt in [0..10**7],tgt_bps in [1..10000] inv_if:((conv_cnt+bnc_cnt)>vis_cnt) calc:{conv_bps=div_he((10000*conv_cnt),vis_cnt),bnc_bps=div_he((10000*bnc_cnt),vis_cnt),tgt_met=(div_he((10000*conv_cnt),vis_cnt)>=tgt_bps)}\nonet-15727-design-customer-interface-online-storefront (Design customer interface of online storefront, using web programming or e-commerce software): needs pgs_tot a11y_ok lcp_ms err_cnt. err=bad_input|bad_shape. out={a11y_gap,lcp_ok=boolean,ui_pass=boolean} dom:pgs_tot in [1..5000],a11y_ok in [0..5000],lcp_ms in [100..30000],err_cnt in [0..5000] inv_if:(a11y_ok>pgs_tot) calc:{a11y_gap=(pgs_tot-a11y_ok),lcp_ok=(2500>=lcp_ms),ui_pass=((0==(pgs_tot-a11y_ok)) and (2500>=lcp_ms) and (0==err_cnt))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-15458-monitor-meters-flow-gauges-real",
+          "onet-15466-compile-record-operational-data-forms",
+          "onet-15470-review-logs-datasheets-reports-adequate",
+          "onet-15472-prepare-reports-biomass-plant-operations",
+          "onet-15512-maintain-records-hydroelectric-facility-operation",
+          "onet-15517-create-enforce-hydrostation-voltage-schedules",
+          "onet-15568-prepare-biofuels-research-development-reports",
+          "onet-15572-develop-methods-estimate-efficiency-biomass",
+          "onet-15578-analyze-data-biofuels-studies-fluid",
+          "onet-15588-interpret-protocols-advise-treating-physicians",
+          "onet-15592-track-enrollment-status-subjects-document",
+          "onet-15593-review-proposed-study-protocols-evaluate",
+          "onet-15595-prepare-study-documentation-protocol-worksheets",
+          "onet-15600-maintain-contact-sponsors-schedule-coordinate",
+          "onet-15609-code-evaluate-interpret-collected-study",
+          "onet-15610-assess-eligibility-potential-subjects-methods",
+          "onet-15707-set-product-prices",
+          "onet-15709-deliver-mail-confirmation-completed-transactions",
+          "onet-15719-measure-analyze-web-site-usage",
+          "onet-15727-design-customer-interface-online-storefront"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-15458-monitor-meters-flow-gauges-real\",\"fields\":{}}",
+    "{\"workflow\":\"onet-15727-design-customer-interface-online-storefront\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Prepare reports on biomass plant operations, status, maintenance, and other information\nReference parameters:\n- mwh_out: 5000\n- mwh_tgt: 5000\n- dow_hrs: 8\n- mnt_done: 3"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Develop methods to estimate the efficiency of biomass pretreatments\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15458-monitor-meters-flow-gauges-real"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "under_gpm": {
+            "type": "integer"
+          },
+          "over_gpm": {
+            "type": "integer"
+          },
+          "flow_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "under_gpm",
+          "over_gpm",
+          "flow_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15458-monitor-meters-flow-gauges-real"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15458-monitor-meters-flow-gauges-real"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15466-compile-record-operational-data-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_frm": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "frm_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_frm",
+          "done_bps",
+          "frm_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15466-compile-record-operational-data-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15466-compile-record-operational-data-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15470-review-logs-datasheets-reports-adequate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "safe_gap": {
+            "type": "integer"
+          },
+          "prod_gap": {
+            "type": "integer"
+          },
+          "log_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "safe_gap",
+          "prod_gap",
+          "log_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15470-review-logs-datasheets-reports-adequate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15470-review-logs-datasheets-reports-adequate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15472-prepare-reports-biomass-plant-operations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mwh_gap": {
+            "type": "integer"
+          },
+          "out_bps": {
+            "type": "integer"
+          },
+          "plt_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mwh_gap",
+          "out_bps",
+          "plt_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15472-prepare-reports-biomass-plant-operations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15472-prepare-reports-biomass-plant-operations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15512-maintain-records-hydroelectric-facility-operation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wo_open": {
+            "type": "integer"
+          },
+          "cls_bps": {
+            "type": "integer"
+          },
+          "rec_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wo_open",
+          "cls_bps",
+          "rec_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15512-maintain-records-hydroelectric-facility-operation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15512-maintain-records-hydroelectric-facility-operation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15517-create-enforce-hydrostation-voltage-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "low_kv": {
+            "type": "integer"
+          },
+          "high_kv": {
+            "type": "integer"
+          },
+          "volt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "low_kv",
+          "high_kv",
+          "volt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15517-create-enforce-hydrostation-voltage-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15517-create-enforce-hydrostation-voltage-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15568-prepare-biofuels-research-development-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_gap": {
+            "type": "integer"
+          },
+          "sec_gap": {
+            "type": "integer"
+          },
+          "exp_bps": {
+            "type": "integer"
+          },
+          "rnd_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_gap",
+          "sec_gap",
+          "exp_bps",
+          "rnd_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15568-prepare-biofuels-research-development-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15568-prepare-biofuels-research-development-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15572-develop-methods-estimate-efficiency-biomass"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "unacc_kg": {
+            "type": "integer"
+          },
+          "eff_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_bps",
+          "unacc_kg",
+          "eff_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15572-develop-methods-estimate-efficiency-biomass"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15572-develop-methods-estimate-efficiency-biomass"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15578-analyze-data-biofuels-studies-fluid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_cp": {
+            "type": "integer"
+          },
+          "in_bps": {
+            "type": "integer"
+          },
+          "fld_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_cp",
+          "in_bps",
+          "fld_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15578-analyze-data-biofuels-studies-fluid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15578-analyze-data-biofuels-studies-fluid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15588-interpret-protocols-advise-treating-physicians"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_qry": {
+            "type": "integer"
+          },
+          "over_hrs": {
+            "type": "integer"
+          },
+          "adv_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_qry",
+          "over_hrs",
+          "adv_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15588-interpret-protocols-advise-treating-physicians"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15588-interpret-protocols-advise-treating-physicians"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15592-track-enrollment-status-subjects-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "act_sub": {
+            "type": "integer"
+          },
+          "undoc_drp": {
+            "type": "integer"
+          },
+          "enr_bps": {
+            "type": "integer"
+          },
+          "enr_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "act_sub",
+          "undoc_drp",
+          "enr_bps",
+          "enr_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15592-track-enrollment-status-subjects-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15592-track-enrollment-status-subjects-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15593-review-proposed-study-protocols-evaluate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chk_gap": {
+            "type": "integer"
+          },
+          "chk_bps": {
+            "type": "integer"
+          },
+          "prt_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chk_gap",
+          "chk_bps",
+          "prt_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15593-review-proposed-study-protocols-evaluate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15593-review-proposed-study-protocols-evaluate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15595-prepare-study-documentation-protocol-worksheets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wks_gap": {
+            "type": "integer"
+          },
+          "doc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wks_gap",
+          "doc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15595-prepare-study-documentation-protocol-worksheets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15595-prepare-study-documentation-protocol-worksheets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15600-maintain-contact-sponsors-schedule-coordinate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vis_gap": {
+            "type": "integer"
+          },
+          "vis_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vis_gap",
+          "vis_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15600-maintain-contact-sponsors-schedule-coordinate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15600-maintain-contact-sponsors-schedule-coordinate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15609-code-evaluate-interpret-collected-study"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncod": {
+            "type": "integer"
+          },
+          "cod_bps": {
+            "type": "integer"
+          },
+          "cod_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncod",
+          "cod_bps",
+          "cod_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15609-code-evaluate-interpret-collected-study"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15609-code-evaluate-interpret-collected-study"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15610-assess-eligibility-potential-subjects-methods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inc_gap": {
+            "type": "integer"
+          },
+          "elig_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inc_gap",
+          "elig_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15610-assess-eligibility-potential-subjects-methods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15610-assess-eligibility-potential-subjects-methods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15707-set-product-prices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "list_cts": {
+            "type": "integer"
+          },
+          "net_cts": {
+            "type": "integer"
+          },
+          "beat_comp": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "list_cts",
+          "net_cts",
+          "beat_comp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15707-set-product-prices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15707-set-product-prices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15709-deliver-mail-confirmation-completed-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsent": {
+            "type": "integer"
+          },
+          "dlv_bps": {
+            "type": "integer"
+          },
+          "cnf_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsent",
+          "dlv_bps",
+          "cnf_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15709-deliver-mail-confirmation-completed-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15709-deliver-mail-confirmation-completed-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15719-measure-analyze-web-site-usage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conv_bps": {
+            "type": "integer"
+          },
+          "bnc_bps": {
+            "type": "integer"
+          },
+          "tgt_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conv_bps",
+          "bnc_bps",
+          "tgt_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15719-measure-analyze-web-site-usage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15719-measure-analyze-web-site-usage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15727-design-customer-interface-online-storefront"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "a11y_gap": {
+            "type": "integer"
+          },
+          "lcp_ok": {
+            "type": "boolean"
+          },
+          "ui_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "a11y_gap",
+          "lcp_ok",
+          "ui_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15727-design-customer-interface-online-storefront"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15727-design-customer-interface-online-storefront"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,2003 @@
+{
+  "id": "onet-18574-perform-office-duties-ordering-supplies",
+  "name": "onet-18574-perform-office-duties-ordering-supplies",
+  "title": "Accounting Bookkeeping Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-18574-perform-office-duties-ordering-supplies",
+    "onet-18578-process-payroll",
+    "onet-18780-prepare-distribute-invoices-bill-clients",
+    "onet-18940-maintain-update-records-client-account",
+    "onet-20002-conduct-environmental-audits-logistics-storage",
+    "onet-20003-create-models-scenarios-predict-impact",
+    "onet-20014-enter-carbon-output-environmental-impact",
+    "onet-20183-review-clients-accounts-plans-regularly",
+    "onet-20285-perform-payroll-functions-maintaining-timekeeping",
+    "onet-20286-collect-deposit-money-accounts-disburse",
+    "onet-20435-perform-office-duties-telemarketing-customer",
+    "onet-20622-document-security-transactions-purchases-sales",
+    "onet-20631-complete-financial-processing-accounts-payable",
+    "onet-20901-balance-cash-payroll-accounts",
+    "onet-21165-schedule-appointments-clients",
+    "onet-21484-conduct-security-audits-identify-potential",
+    "onet-21505-prepare-detailed-reports-audit-findings",
+    "onet-21506-report-management-about-asset-utilization",
+    "onet-21507-collect-analyze-data-detect-deficient",
+    "onet-21511-examine-evaluate-financial-recommending-controls"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "accounting-bookkeeping",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-18574-perform-office-duties-ordering-supplies (Perform general office duties): needs on_hand par_qty pack_sz unit_cents. err=bad_input|bad_shape. out={shortfall,packs,order_qty,order_cents} dom:on_hand in [0..10**6],par_qty in [1..10**6],pack_sz in [1..10000],unit_cents in [1..10**7] calc:{shortfall=max(0,(par_qty-on_hand)),packs=((((max(0,(par_qty-on_hand))+pack_sz) minus 1)//pack_sz) if (0<max(0,(par_qty-on_hand))) else 0),order_qty=(((((max(0,(par_qty-on_hand))+pack_sz) minus 1)//pack_sz) if (0<max(0,(par_qty-on_hand))) else 0)*pack_sz),order_cents=((((((max(0,(par_qty-on_hand))+pack_sz) minus 1)//pack_sz) if (0<max(0,(par_qty-on_hand))) else 0)*pack_sz)*unit_cents)}\nonet-18578-process-payroll (Process payroll information): needs reg_hrs ot_hrs rate_cents tax_bps. err=bad_input|bad_shape. out={gross_cents,tax_cents,net_cents} dom:reg_hrs in [0..168],ot_hrs in [0..100],rate_cents in [1..10**7],tax_bps in [0..6000] calc:{gross_cents=((reg_hrs*rate_cents)+div_he((3*(ot_hrs*rate_cents)) by 2)),tax_cents=div_he((((reg_hrs*rate_cents)+div_he((3*(ot_hrs*rate_cents)) by 2))*tax_bps) by 10000),net_cents=(((reg_hrs*rate_cents)+div_he((3*(ot_hrs*rate_cents)) by 2))-div_he((((reg_hrs*rate_cents)+div_he((3*(ot_hrs*rate_cents)) by 2))*tax_bps) by 10000))}\nonet-18780-prepare-distribute-invoices-bill-clients (Prepare and distribute invoices to bill clients or pay account expenses): needs items_cents disc_bps tax_bps. err=bad_input|bad_shape. out={subtotal,discount,tax,total} dom:disc_bps in [0..5000],tax_bps in [0..3000],each items_cents in [0..10**10] inv_if:(not (1<=len(items_cents)<=200)) calc:{subtotal=sum(items_cents),discount=div_he((sum(items_cents)*disc_bps) by 10000),tax=div_he(((sum(items_cents)-div_he((sum(items_cents)*disc_bps) by 10000))*tax_bps) by 10000),total=((sum(items_cents)-div_he((sum(items_cents)*disc_bps) by 10000))+div_he(((sum(items_cents)-div_he((sum(items_cents)*disc_bps) by 10000))*tax_bps) by 10000))}\nonet-18940-maintain-update-records-client-account (Maintain or update records of client account activity): needs open_cents debits credits limit_cents. err=bad_input|bad_shape. out={close_cents,headroom,over_limit=boolean} dom:open_cents in [-10**11..10**11],limit_cents in [0..10**11],each debits in [0..10**10],each credits in [0..10**10] inv_if:(200<len(debits))|(200<len(credits)) calc:{close_cents=((open_cents+sum(debits))-sum(credits)),headroom=(limit_cents-((open_cents+sum(debits))-sum(credits))),over_limit=(((open_cents+sum(debits))-sum(credits))>limit_cents)}\nonet-20002-conduct-environmental-audits-logistics-storage (Conduct environmental audits for logistics activities, such as storage, distribution, or transportation): needs trips liters_trip ef_g_l cap_kg. err=bad_input|bad_shape. out={fuel_liters,co2_kg,compliant=boolean} dom:trips in [1..10**6],liters_trip in [1..10**5],ef_g_l in [1..10000],cap_kg in [1..10**9] calc:{fuel_liters=(trips*liters_trip),co2_kg=div_he(((trips*liters_trip)*ef_g_l) by 1000),compliant=(div_he(((trips*liters_trip)*ef_g_l) by 1000)<=cap_kg)}\nonet-20003-create-models-scenarios-predict-impact (Create models or scenarios to predict the impact of changing circumstances): needs base_rev vol_bps price_bps fixed_cost. err=bad_input|bad_shape. out={proj_rev,net_margin,profitable=boolean} dom:base_rev in [1..10**11],vol_bps in [-5000..10000],price_bps in [-5000..10000],fixed_cost in [0..10**11] calc:{proj_rev=div_he((div_he((base_rev*(10000+vol_bps)) by 10000)*(10000+price_bps)) by 10000),net_margin=(div_he((div_he((base_rev*(10000+vol_bps)) by 10000)*(10000+price_bps)) by 10000)-fixed_cost),profitable=(0<(div_he((div_he((base_rev*(10000+vol_bps)) by 10000)*(10000+price_bps)) by 10000)-fixed_cost))}\nonet-20014-enter-carbon-output-environmental-impact (Enter carbon-output or environmental-impact data into spreadsheets or environmental management or auditing): needs scope1_kg scope2_kg offset_kg target_kg. err=bad_input|bad_shape. out={gross_kg,net_kg,meets_target=boolean} dom:scope1_kg in [0..10**9],scope2_kg in [0..10**9],offset_kg in [0..10**9],target_kg in [0..10**9] calc:{gross_kg=(scope1_kg+scope2_kg),net_kg=max(0,((scope1_kg+scope2_kg)-offset_kg)),meets_target=(max(0,((scope1_kg+scope2_kg)-offset_kg))<=target_kg)}\nonet-20183-review-clients-accounts-plans-regularly (Review clients' accounts and plans regularly to determine whether life changes, economic changes): needs eq_cents bond_cents tgt_eq_bps band_bps. err=bad_input|bad_shape. out={total_cents,eq_bps,drift_bps,rebalance=boolean} dom:eq_cents in [0..10**12],bond_cents in [0..10**12],tgt_eq_bps in [0..10000],band_bps in [0..5000] inv_if:(0==(eq_cents+bond_cents)) calc:{total_cents=(eq_cents+bond_cents),eq_bps=div_he((10000*eq_cents),(eq_cents+bond_cents)),drift_bps=(div_he((10000*eq_cents),(eq_cents+bond_cents))-tgt_eq_bps),rebalance=(abs((div_he((10000*eq_cents),(eq_cents+bond_cents))-tgt_eq_bps))>band_bps)}\nonet-20285-perform-payroll-functions-maintaining-timekeeping (Perform payroll functions, such as maintaining timekeeping information and processing and submitting payroll): needs daily_min std_min rate_cents. err=bad_input|bad_shape. out={reg_min,ot_min,pay_cents} dom:std_min in [60..1440],rate_cents in [1..10**7],each daily_min in [0..1440] inv_if:(not (1<=len(daily_min)<=31)) calc:{reg_min=sum(min(x,std_min) for x in daily_min),ot_min=sum(max(0,x-std_min) for x in daily_min),pay_cents=div_he((((2*sum(min(x,std_min) for x in daily_min))+(3*sum(max(0,x-std_min) for x in daily_min)))*rate_cents) by 120)}\nonet-20286-collect-deposit-money-accounts-disburse (Collect and deposit money into accounts, disburse funds from cash accounts to pay bills or invoices): needs open_cash deposits bills min_cash. err=bad_input|bad_shape. out={inflow,outflow,end_cash,below_min=boolean} dom:open_cash in [0..10**12],min_cash in [0..10**12],each deposits in [0..10**10],each bills in [0..10**10] inv_if:(200<len(deposits))|(200<len(bills)) calc:{inflow=sum(deposits),outflow=sum(bills),end_cash=((open_cash+sum(deposits))-sum(bills)),below_min=(((open_cash+sum(deposits))-sum(bills))<min_cash)}\nonet-20435-perform-office-duties-telemarketing-customer (Perform office duties, such as telemarketing or customer service inquiries, maintaining staff records): needs calls resolved avg_sec sla_bps. err=bad_input|bad_shape. out={res_bps,talk_min,sla_met=boolean} dom:calls in [1..10**6],resolved in [0..10**6],avg_sec in [1..7200],sla_bps in [0..10000] inv_if:(resolved>calls) calc:{res_bps=div_he((10000*resolved),calls),talk_min=floor(((calls*avg_sec) plus 59) by 60),sla_met=(div_he((10000*resolved),calls)>=sla_bps)}\nonet-20622-document-security-transactions-purchases-sales (Document security transactions): needs shares buy_cents sell_cents fee_cents. err=bad_input|bad_shape. out={cost_basis,proceeds,net_gain,is_gain=boolean} dom:shares in [1..10**7],buy_cents in [1..10**8],sell_cents in [1..10**8],fee_cents in [0..10**7] calc:{cost_basis=((shares*buy_cents)+fee_cents),proceeds=((shares*sell_cents)-fee_cents),net_gain=(((shares*sell_cents)-fee_cents)-((shares*buy_cents)+fee_cents)),is_gain=(0<(((shares*sell_cents)-fee_cents)-((shares*buy_cents)+fee_cents)))}\nonet-20631-complete-financial-processing-accounts-payable (Complete general financial activities): needs inv_cents early_bps paid_early. err=bad_input|bad_shape. out={disc_cents,pay_cents} dom:inv_cents in [1..10**11],early_bps in [0..2000] calc:{disc_cents=(div_he((inv_cents*early_bps) by 10000) if paid_early else 0),pay_cents=(inv_cents-(div_he((inv_cents*early_bps) by 10000) if paid_early else 0))}\nonet-20901-balance-cash-payroll-accounts (Balance cash and payroll accounts): needs book_cents bank_cents out_chk in_transit. err=bad_input|bad_shape. out={adj_bank,diff_cents,balanced=boolean} dom:book_cents in [-10**12..10**12],bank_cents in [-10**12..10**12],out_chk in [0..10**11],in_transit in [0..10**11] calc:{adj_bank=((bank_cents+in_transit)-out_chk),diff_cents=(((bank_cents+in_transit)-out_chk)-book_cents),balanced=(0==(((bank_cents+in_transit)-out_chk)-book_cents))}\nonet-21165-schedule-appointments-clients (Schedule appointments with clients): needs slot_min buf_min work_min clients. err=bad_input|bad_shape. out={capacity,booked,overflow} dom:slot_min in [5..240],buf_min in [0..60],work_min in [30..1440],clients in [0..500] calc:{capacity=((work_min+buf_min)//(slot_min+buf_min)),booked=min(clients,((work_min+buf_min)//(slot_min+buf_min))),overflow=max(0,(clients-((work_min+buf_min)//(slot_min+buf_min))))}\nonet-21484-conduct-security-audits-identify-potential (Conduct security audits to identify potential vulnerabilities related to physical security or staff safety): needs checks passed crit_fail. err=bad_input|bad_shape. out={failed,score_bps,audit_pass=boolean} dom:checks in [1..10000],passed in [0..10000],crit_fail in [0..10000] inv_if:(passed>checks)|(crit_fail>(checks-passed)) calc:{failed=(checks-passed),score_bps=div_he((10000*passed),checks),audit_pass=((0==crit_fail) and (9000<=div_he((10000*passed),checks)))}\nonet-21505-prepare-detailed-reports-audit-findings (Prepare detailed reports on audit findings): needs high_cnt med_cnt low_cnt max_score. err=bad_input|bad_shape. out={findings,risk_score,escalate=boolean} dom:high_cnt in [0..1000],med_cnt in [0..1000],low_cnt in [0..1000],max_score in [0..100000] calc:{findings=((high_cnt+med_cnt)+low_cnt),risk_score=(((5*high_cnt)+(3*med_cnt))+low_cnt),escalate=((0<high_cnt) or ((((5*high_cnt)+(3*med_cnt))+low_cnt)>max_score))}\nonet-21506-report-management-about-asset-utilization (Report to management about asset utilization and audit results): needs used_hrs avail_hrs min_bps. err=bad_input|bad_shape. out={idle_hrs,util_bps,underused=boolean} dom:used_hrs in [0..10**6],avail_hrs in [1..10**6],min_bps in [0..10000] inv_if:(used_hrs>avail_hrs) calc:{idle_hrs=(avail_hrs-used_hrs),util_bps=div_he((10000*used_hrs),avail_hrs),underused=(div_he((10000*used_hrs),avail_hrs)<min_bps)}\nonet-21507-collect-analyze-data-detect-deficient (Collect and analyze data to detect deficient controls, duplicated effort, extravagance, fraud): needs tx_cents cap_cents. err=bad_input|bad_shape. out={tx_count,flagged,flagged_sum,clean=boolean} dom:cap_cents in [1..10**11],each tx_cents in [0..10**11] inv_if:(not (1<=len(tx_cents)<=200)) calc:{tx_count=len(tx_cents),flagged=len([v for v in tx_cents if (v>cap_cents)]),flagged_sum=sum([v for v in tx_cents if (v>cap_cents)]),clean=(0==len([v for v in tx_cents if (v>cap_cents)]))}\nonet-21511-examine-evaluate-financial-recommending-controls (Examine and evaluate financial and information systems): needs controls auto_cnt tested pass_cnt. err=bad_input|bad_shape. out={auto_bps,eff_bps,effective=boolean} dom:controls in [1..10000],auto_cnt in [0..10000],tested in [1..10000],pass_cnt in [0..10000] inv_if:(auto_cnt>controls)|(tested>controls)|(pass_cnt>tested) calc:{auto_bps=div_he((10000*auto_cnt),controls),eff_bps=div_he((10000*pass_cnt),tested),effective=(9500<=div_he((10000*pass_cnt),tested))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-18574-perform-office-duties-ordering-supplies",
+          "onet-18578-process-payroll",
+          "onet-18780-prepare-distribute-invoices-bill-clients",
+          "onet-18940-maintain-update-records-client-account",
+          "onet-20002-conduct-environmental-audits-logistics-storage",
+          "onet-20003-create-models-scenarios-predict-impact",
+          "onet-20014-enter-carbon-output-environmental-impact",
+          "onet-20183-review-clients-accounts-plans-regularly",
+          "onet-20285-perform-payroll-functions-maintaining-timekeeping",
+          "onet-20286-collect-deposit-money-accounts-disburse",
+          "onet-20435-perform-office-duties-telemarketing-customer",
+          "onet-20622-document-security-transactions-purchases-sales",
+          "onet-20631-complete-financial-processing-accounts-payable",
+          "onet-20901-balance-cash-payroll-accounts",
+          "onet-21165-schedule-appointments-clients",
+          "onet-21484-conduct-security-audits-identify-potential",
+          "onet-21505-prepare-detailed-reports-audit-findings",
+          "onet-21506-report-management-about-asset-utilization",
+          "onet-21507-collect-analyze-data-detect-deficient",
+          "onet-21511-examine-evaluate-financial-recommending-controls"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-18574-perform-office-duties-ordering-supplies\",\"fields\":{}}",
+    "{\"workflow\":\"onet-21511-examine-evaluate-financial-recommending-controls\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Perform general office duties\nReference parameters:\n- on_hand: 5\n- par_qty: 30\n- pack_sz: 6\n- unit_cents: 250"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Enter carbon-output or environmental-impact data into spreadsheets or environmental management or auditing\nReference parameters:\n- scope1_kg: 3000\n- scope2_kg: 1000\n- offset_kg: 500\n- target_kg: 4000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18574-perform-office-duties-ordering-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shortfall": {
+            "type": "integer"
+          },
+          "packs": {
+            "type": "integer"
+          },
+          "order_qty": {
+            "type": "integer"
+          },
+          "order_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shortfall",
+          "packs",
+          "order_qty",
+          "order_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18574-perform-office-duties-ordering-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18574-perform-office-duties-ordering-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18578-process-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_cents": {
+            "type": "integer"
+          },
+          "tax_cents": {
+            "type": "integer"
+          },
+          "net_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_cents",
+          "tax_cents",
+          "net_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18578-process-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18578-process-payroll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18780-prepare-distribute-invoices-bill-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "subtotal": {
+            "type": "integer"
+          },
+          "discount": {
+            "type": "integer"
+          },
+          "tax": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "subtotal",
+          "discount",
+          "tax",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18780-prepare-distribute-invoices-bill-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18780-prepare-distribute-invoices-bill-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18940-maintain-update-records-client-account"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "close_cents": {
+            "type": "integer"
+          },
+          "headroom": {
+            "type": "integer"
+          },
+          "over_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "close_cents",
+          "headroom",
+          "over_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18940-maintain-update-records-client-account"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18940-maintain-update-records-client-account"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20002-conduct-environmental-audits-logistics-storage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fuel_liters": {
+            "type": "integer"
+          },
+          "co2_kg": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fuel_liters",
+          "co2_kg",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20002-conduct-environmental-audits-logistics-storage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20002-conduct-environmental-audits-logistics-storage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20003-create-models-scenarios-predict-impact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proj_rev": {
+            "type": "integer"
+          },
+          "net_margin": {
+            "type": "integer"
+          },
+          "profitable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proj_rev",
+          "net_margin",
+          "profitable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20003-create-models-scenarios-predict-impact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20003-create-models-scenarios-predict-impact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20014-enter-carbon-output-environmental-impact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_kg": {
+            "type": "integer"
+          },
+          "net_kg": {
+            "type": "integer"
+          },
+          "meets_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_kg",
+          "net_kg",
+          "meets_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20014-enter-carbon-output-environmental-impact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20014-enter-carbon-output-environmental-impact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20183-review-clients-accounts-plans-regularly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "eq_bps": {
+            "type": "integer"
+          },
+          "drift_bps": {
+            "type": "integer"
+          },
+          "rebalance": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cents",
+          "eq_bps",
+          "drift_bps",
+          "rebalance"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20183-review-clients-accounts-plans-regularly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20183-review-clients-accounts-plans-regularly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20285-perform-payroll-functions-maintaining-timekeeping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reg_min": {
+            "type": "integer"
+          },
+          "ot_min": {
+            "type": "integer"
+          },
+          "pay_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reg_min",
+          "ot_min",
+          "pay_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20285-perform-payroll-functions-maintaining-timekeeping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20285-perform-payroll-functions-maintaining-timekeeping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20286-collect-deposit-money-accounts-disburse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inflow": {
+            "type": "integer"
+          },
+          "outflow": {
+            "type": "integer"
+          },
+          "end_cash": {
+            "type": "integer"
+          },
+          "below_min": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inflow",
+          "outflow",
+          "end_cash",
+          "below_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20286-collect-deposit-money-accounts-disburse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20286-collect-deposit-money-accounts-disburse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20435-perform-office-duties-telemarketing-customer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "res_bps": {
+            "type": "integer"
+          },
+          "talk_min": {
+            "type": "integer"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "res_bps",
+          "talk_min",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20435-perform-office-duties-telemarketing-customer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20435-perform-office-duties-telemarketing-customer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20622-document-security-transactions-purchases-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cost_basis": {
+            "type": "integer"
+          },
+          "proceeds": {
+            "type": "integer"
+          },
+          "net_gain": {
+            "type": "integer"
+          },
+          "is_gain": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cost_basis",
+          "proceeds",
+          "net_gain",
+          "is_gain"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20622-document-security-transactions-purchases-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20622-document-security-transactions-purchases-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20631-complete-financial-processing-accounts-payable"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "disc_cents": {
+            "type": "integer"
+          },
+          "pay_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "disc_cents",
+          "pay_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20631-complete-financial-processing-accounts-payable"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20631-complete-financial-processing-accounts-payable"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20901-balance-cash-payroll-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adj_bank": {
+            "type": "integer"
+          },
+          "diff_cents": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adj_bank",
+          "diff_cents",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20901-balance-cash-payroll-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20901-balance-cash-payroll-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21165-schedule-appointments-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "capacity": {
+            "type": "integer"
+          },
+          "booked": {
+            "type": "integer"
+          },
+          "overflow": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "capacity",
+          "booked",
+          "overflow"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21165-schedule-appointments-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21165-schedule-appointments-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21484-conduct-security-audits-identify-potential"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "score_bps": {
+            "type": "integer"
+          },
+          "audit_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed",
+          "score_bps",
+          "audit_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21484-conduct-security-audits-identify-potential"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21484-conduct-security-audits-identify-potential"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21505-prepare-detailed-reports-audit-findings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "findings": {
+            "type": "integer"
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "escalate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "findings",
+          "risk_score",
+          "escalate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21505-prepare-detailed-reports-audit-findings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21505-prepare-detailed-reports-audit-findings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21506-report-management-about-asset-utilization"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "idle_hrs": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "underused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "idle_hrs",
+          "util_bps",
+          "underused"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21506-report-management-about-asset-utilization"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21506-report-management-about-asset-utilization"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21507-collect-analyze-data-detect-deficient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tx_count": {
+            "type": "integer"
+          },
+          "flagged": {
+            "type": "integer"
+          },
+          "flagged_sum": {
+            "type": "integer"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tx_count",
+          "flagged",
+          "flagged_sum",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21507-collect-analyze-data-detect-deficient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21507-collect-analyze-data-detect-deficient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21511-examine-evaluate-financial-recommending-controls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "auto_bps": {
+            "type": "integer"
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "effective": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "auto_bps",
+          "eff_bps",
+          "effective"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21511-examine-evaluate-financial-recommending-controls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21511-examine-evaluate-financial-recommending-controls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
