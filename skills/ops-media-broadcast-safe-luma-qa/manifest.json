@@ -1,0 +1,1732 @@
+{
+  "id": "ops-media-broadcast-safe-luma-qa",
+  "name": "ops-media-broadcast-safe-luma-qa",
+  "title": "Media Video Audio Pub Deterministic Suite (17 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "media-video-audio-pub",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-media-broadcast-safe-luma-qa",
+    "ops-media-color-lut-cube-lint",
+    "ops-media-dash-mpd-segment-qa",
+    "ops-media-dvd-blu-chapter-xml",
+    "ops-media-ebook-cover-aspect-qa",
+    "ops-media-exif-iptc-credit-sync",
+    "ops-media-fcpxml-resolve-edl",
+    "ops-media-ffmpeg-chapter-ffmeta",
+    "ops-media-ffmpeg-concat-probe-qa",
+    "ops-media-font-embed-pdf-preflight",
+    "ops-media-video-aspect-crop-plan",
+    "ops-media-video-audio-av-sync",
+    "ops-media-video-watermark-coords",
+    "ops-media-vtt-line-wrap-cps",
+    "ops-media-youtube-srt-multi-lang",
+    "video-storage-bitrate-calc",
+    "youtube-chapters-tags-lint"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 17 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "media-video-audio-pub",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads, unknown keys, or providing both JSON and CSV alternatives).\nops-media-broadcast-safe-luma-qa (Video signalstats YMIN/YMAX/SATMAX dump to broadcast Rec.709 legal QA): needs ymin ymax satmax. err=bad_luma|bad_payload|bad_shape. out={safe=boolean,ymin,ymax,satmax} dom:ymin in [0..255],ymax in [0..255],satmax in [0..255] inv_if:(16>ymin)|(235<ymax)|(ymin>ymax)|(150<satmax) calc:{safe=True,ymin=ymin,ymax=ymax,satmax=satmax}\nops-media-color-lut-cube-lint (Color-grading .cube 3D LUT file to LUT_3D_SIZE count & float bounds QA): needs size rows vmin vmax dmin dmax. err=bad_cube|bad_payload|bad_shape. out={entries,size} dom:size in [1..64],rows in [1..262144],vmin/vmax in [0..1],dmin/dmax strings len<=20 rules: dmin and dmax each have 3 comma-separated ints in [0..1] with dmin[i]<=dmax[i]; require rows==size*size*size and vmin<=vmax (else bad_cube); return entries=rows, size=size.\nops-media-dash-mpd-segment-qa (MPEG-DASH .mpd XML manifest to timeline continuity & bandwidth audit): needs timescale segs bitrates. err=bad_dash|bad_payload|bad_shape. out={segments,representations,end} dom:timescale in [1..1000000],len(segs) in [1..50],len(bitrates) in [1..50],each bitrate in [1..100000000],each seg {t in [0..900000000],d in [1..900000000],r in [0..10000]} rules: bitrates must be strictly increasing; segs must be contiguous (each seg after first has t==prev_end where seg end=t+d*(r+1)); else bad_dash; return segments=len(segs), representations=len(bitrates), end=last seg end.\nops-media-dvd-blu-chapter-xml (Chapter timestamps + disc FPS to frame-accurate Blu-ray/MKV chapter XML): needs fps gop chapters. err=bad_chapter|bad_payload|bad_shape. out={chapters,frames} dom:fps in [1..240],gop in [1..1200],len(chapters) in [1..100],each chapter {frame in [0..100000000],uid in [1..1000000]} rules: every frame must satisfy frame%gop==0; first chapter frame must be 0; subsequent chapters must have strictly increasing frame and strictly increasing uid (else bad_chapter); return chapters=len(chapters), frames=last chapter frame.\nops-media-ebook-cover-aspect-qa (Ebook cover image specs CSV vs KDP/Apple/Draft2Digital rules to QA JSON): needs covers covers_csv alt=covers/covers_csv. err=bad_cover|bad_payload|bad_shape. out={count} dom:len(covers) in [1..50],csv rows [1..50],id str_id<=80,width/height in [1..100000],mode=='RGB',bytes in [0..52428800] rules: accept covers dicts or covers_csv (header id,width,height,mode,bytes; missing both -> need ['covers','covers_csv']; both -> bad_shape); every cover requires str_id id, height>=1600, 14*width<=10*height<=16*width, mode=='RGB', bytes<=52428800 (else bad_cover); return count=len(covers).\nops-media-exif-iptc-credit-sync (Photo EXIF/IPTC dump + photographer roster to missing-credit audit): needs roster images. err=bad_copyright|bad_creator|bad_credit|bad_date|bad_image|bad_image_field|bad_images|bad_payload|bad_roster|bad_shape. out={images} dom:non-empty roster of str_id<=80,non-empty images list of dicts {name,creator,copyright,date_created,credit},ISO date_created rules: empty roster or empty images -> needs_more_data; missing/blank image subfield -> needs_more_data 'images[i].<field>'; non-list roster or bad entry -> bad_roster, non-list images -> bad_images, non-dict image -> bad_image, invalid ISO date_created -> bad_date, invalid str_id name/creator/credit/copyright -> bad_image_field; require creator in roster (bad_creator), credit in roster (bad_credit), and str(date_created.year) substring of copyright (bad_copyright); return images=len(images).\nops-media-fcpxml-resolve-edl (Edit timecode notes + clip FPS to valid CMX 3600 EDL cut sheet): needs fps events. err=bad_event|bad_events|bad_fps|bad_payload|bad_range|bad_shape|bad_time|dur_mismatch|not_monotonic. out={events,frames,fps} dom:fps in [1..240],each event src_in/src_out/rec_in/rec_out in [0..1000000000] rules: non-empty events list of dicts with src_in,src_out,rec_in,rec_out (missing subfield -> needs_more_data 'events[i].k'); require src_out>src_in and rec_out>rec_in (bad_range), src_out-src_in==rec_out-rec_in (dur_mismatch), rec_in>=prev rec_out and rec_in>prev rec_in (not_monotonic); events=len, frames=sum(src_out-src_in), echo fps.\nops-media-ffmpeg-chapter-ffmeta (Timestamped chapter list + media ms duration to valid FFMETADATA1 file): needs duration_ms chapters. err=bad_chapter|bad_chapters|bad_duration|bad_ms|bad_payload|bad_shape|bad_title. out={chapters,duration_ms} dom:duration_ms in [1..10**12],non-empty chapters list of dicts {title,start_ms,end_ms},title str_id<=80,start_ms/end_ms in [0..10**12] rules: empty chapters or missing/blank chapter subfield -> needs_more_data ('chapters' or 'chapters[i].<field>'); bad duration_ms -> bad_duration; non-list chapters -> bad_chapters; non-dict chapter -> bad_chapter; bad title str_id -> bad_title; bad start_ms/end_ms -> bad_ms; chapters must start at 0, be contiguous (start_ms==prev end_ms), have end_ms>start_ms, and final end_ms==duration_ms (else bad_chapters); return chapters=len(chapters), duration_ms=duration_ms.\nops-media-ffmpeg-concat-probe-qa (Clip list ffprobe JSON to codec, pix_fmt & sample-rate concat blockers): needs clips. err=bad_clip|bad_clips|bad_payload|bad_shape|bad_tb|param_mismatch. out={clips} dom:non-empty clips list of dicts {codec,w,h,tb,pix,ar},codec/pix str_id<=40,w/h in [1..100000],ar in [1..768000],tb 'num/den' ASCII digits len<=9 with num/den in [1..100000] rules: empty clips or missing/blank clip subfield -> needs_more_data ('clips' or 'clips[i].<field>'); non-list clips -> bad_clips; non-dict clip -> bad_clip; bad tb format/range -> bad_tb; bad codec/pix/w/h/ar -> bad_clip; all clips must share identical (codec,w,h,num,den,pix,ar) (else param_mismatch); return clips=len(clips).\nops-media-font-embed-pdf-preflight (Print PDF pdffonts table dump to unembedded & Type3 font preflight QA): needs fonts. err=bad_font|bad_fonts|bad_payload|bad_shape|font_fail. out={fonts} dom:non-empty fonts list of dicts {name,emb,type,unicode},name str_id<=80,type str_id<=40,emb/unicode bool rules: empty fonts or missing/blank font subfield -> needs_more_data ('fonts' or 'fonts[i].<field>'); non-list fonts -> bad_fonts; non-dict font or bad name/type/non-bool emb/unicode -> bad_font; require emb is true, unicode is true, and type with spaces removed lowercased does not start with 'type3' (else font_fail); return fonts=len(fonts).\nops-media-video-aspect-crop-plan (Source video WxH + target ratios (16:9/9:16/1:1) to even ffmpeg crop): needs source_w source_h ratio. err=bad_input|bad_ratio|bad_shape|bad_source_h|bad_source_w|crop_too_small. out={crop_w,crop_h,x,y} dom:source_w in [2..16384],source_h in [2..16384] rules: ratio in {16:9,9:16,1:1} (bad_ratio) -> (rw,rh); sw2=source_w-(source_w%2), sh2=source_h-(source_h%2); if sw2*rh>=sh2*rw then crop_h=sh2, crop_w=(sh2*rw//rh)&~1 else crop_w=sw2, crop_h=(sw2*rh//rw)&~1; require crop_w>=2 and crop_h>=2 (crop_too_small); x=(source_w-crop_w)//2, y=(source_h-crop_h)//2.\nops-media-video-audio-av-sync (ffprobe video/audio stream timestamps to >40ms A/V skew & drift audit): needs video_start_ms video_duration_ms audio_start_ms audio_duration_ms. err=bad_audio_duration|bad_audio_start|bad_input|bad_shape|bad_video_duration|bad_video_start. out={start_delta_ms,duration_delta_ms,ok=boolean} dom:video_start_ms in [0..86400000],video_duration_ms in [1..86400000],audio_start_ms in [0..86400000],audio_duration_ms in [1..86400000] calc:{start_delta_ms=abs((video_start_ms-audio_start_ms)),duration_delta_ms=abs((video_duration_ms-audio_duration_ms)),ok=((40>=abs((video_start_ms-audio_start_ms))) and (40>=abs((video_duration_ms-audio_duration_ms))))}\nops-media-video-watermark-coords (Target video WxH + logo PNG WxH + corner % to safe ffmpeg overlay expr): needs video_w video_h logo_w logo_h corner. err=bad_corner|bad_input|bad_logo_h|bad_logo_w|bad_shape|bad_video_h|bad_video_w|logo_too_large. out={x,y} dom:video_w,video_h,logo_w,logo_h in [1..16384] rules: corner in {tl,tr,bl,br} (bad_corner); mx=(video_w*5)//100, my=(video_h*5)//100; require logo_w+2*mx<=video_w and logo_h+2*my<=video_h (logo_too_large); x=mx if corner in {tl,bl} else video_w-logo_w-mx; y=my if corner in {tl,tr} else video_h-logo_h-my.\nops-media-vtt-line-wrap-cps (WebVTT captions to <=42 char/line, <=2 lines & <=20 CPS re-wrap plan): needs cue_text duration_ms. err=bad_duration|bad_input|bad_shape|bad_text|cps_exceeded|empty_text|line_overflow|too_long|word_too_long. out={line1=string,line2=string,chars,cps_milli} dom:duration_ms in [1..3600000] rules: t=cue_text.strip() non-empty (empty_text), len(t)<=84 (too_long), each word<=42 (word_too_long); if len(t)<=42 then line1=t,line2='' else split words into 2 lines each<=42 minimizing |len(line1)-len(line2)| (first tie; else line_overflow); require chars*1000<=20*duration_ms (cps_exceeded); chars=len(t), cps_milli=div_he(chars*1000000,duration_ms).\nops-media-youtube-srt-multi-lang (Master English SRT vs localized SRT tracks to cue-count & time drift): needs master_cues localized_cues. err=bad_cues|bad_input|bad_shape. out={cue_count,max_delta_ms,ok=boolean} dom:master_cues,localized_cues strings len [1..400] rules: parse ';'-separated 'id:start:end' (ASCII digits len<=10, unique id>=1 len<=6, start>=0, end>start else bad_cues); cue_count=len(master); max_delta_ms=max over shared ids of max(|ms-ls|,|me-le|); ok=(master ids==localized ids and max_delta_ms<=100).\nvideo-storage-bitrate-calc (Camera codec Mbps + shoot hours + backup copies to exact TB storage plan): needs bitrate_mbps shoot_hours card_gb drive_tb. err=bad_input|bad_int|bad_shape|rule_violation. out={gb_per_hr,total_gb,cards,three_copy_gb,required_tb,drives} dom:bitrate_mbps in [1..100000],shoot_hours in [1..100000],card_gb in [1..1000000],drive_tb in [1..100000] calc:{gb_per_hr=div_he((9*bitrate_mbps) by 20),total_gb=div_he((9*(bitrate_mbps*shoot_hours)) by 20),cards=(((div_he((9*(bitrate_mbps*shoot_hours)) by 20)+card_gb) minus 1)//card_gb),three_copy_gb=floor(((18*div_he((9*(bitrate_mbps*shoot_hours)) by 20)) plus 4) by 5),required_tb=floor((floor(((18*div_he((9*(bitrate_mbps*shoot_hours)) by 20)) plus 4) by 5) plus 999) by 1000),drives=(((floor((floor(((18*div_he((9*(bitrate_mbps*shoot_hours)) by 20)) plus 4) by 5) plus 999) by 1000)+drive_tb) minus 1)//drive_tb)}\nyoutube-chapters-tags-lint (Draft YouTube title, description, chapters & tags to upload-policy JSON): needs title video_seconds chapters tags. err=bad_input|bad_int|bad_shape|rule_violation. out={title_len,chapter_count,total_tag_chars} dom:video_seconds in [1..1000000],each chapter t in [0..1000000] rules: chapters list of {t,n}, tags list of strings; rule_violation unless 1<=len(title)<=100, len(chapters)>=3, sum(len(tag))<=500, chapters[0].t==0, all t<video_seconds, consecutive t diff>=10; output title_len, chapter_count, total_tag_chars.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-media-broadcast-safe-luma-qa",
+          "ops-media-color-lut-cube-lint",
+          "ops-media-dash-mpd-segment-qa",
+          "ops-media-dvd-blu-chapter-xml",
+          "ops-media-ebook-cover-aspect-qa",
+          "ops-media-exif-iptc-credit-sync",
+          "ops-media-fcpxml-resolve-edl",
+          "ops-media-ffmpeg-chapter-ffmeta",
+          "ops-media-ffmpeg-concat-probe-qa",
+          "ops-media-font-embed-pdf-preflight",
+          "ops-media-video-aspect-crop-plan",
+          "ops-media-video-audio-av-sync",
+          "ops-media-video-watermark-coords",
+          "ops-media-vtt-line-wrap-cps",
+          "ops-media-youtube-srt-multi-lang",
+          "video-storage-bitrate-calc",
+          "youtube-chapters-tags-lint"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ops-media-broadcast-safe-luma-qa\",\"fields\":{}}",
+    "{\"workflow\":\"youtube-chapters-tags-lint\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Ebook cover image specs CSV vs KDP/Apple/Draft2Digital rules to QA JSON\nReference parameters:\n- covers: [{\"id\":\"p1\",\"width\":1050,\"height\":1600,\"mode\":\"RGB\",\"bytes\":4096}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Photo EXIF/IPTC dump + photographer roster to missing-credit audit\nReference parameters:\n- roster: [\"Lin\",\"Kai\"]\n- images: [{\"name\":\"p.jpg\",\"creator\":\"Lin\",\"copyright\":\"Lin 2024\",\"date_created\":\"2024-03-02\",\"credit\":\"Kai\"}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-broadcast-safe-luma-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "safe": {
+            "type": "boolean"
+          },
+          "ymin": {
+            "type": "integer"
+          },
+          "ymax": {
+            "type": "integer"
+          },
+          "satmax": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "safe",
+          "ymin",
+          "ymax",
+          "satmax"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-broadcast-safe-luma-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_luma",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-broadcast-safe-luma-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-color-lut-cube-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entries": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entries",
+          "size"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-color-lut-cube-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cube",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-color-lut-cube-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-dash-mpd-segment-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "segments": {
+            "type": "integer"
+          },
+          "representations": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "segments",
+          "representations",
+          "end"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-dash-mpd-segment-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dash",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-dash-mpd-segment-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-dvd-blu-chapter-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chapters": {
+            "type": "integer"
+          },
+          "frames": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chapters",
+          "frames"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-dvd-blu-chapter-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_chapter",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-dvd-blu-chapter-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ebook-cover-aspect-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ebook-cover-aspect-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cover",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ebook-cover-aspect-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-exif-iptc-credit-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "images": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "images"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-exif-iptc-credit-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_copyright",
+              "bad_creator",
+              "bad_credit",
+              "bad_date",
+              "bad_image",
+              "bad_image_field",
+              "bad_images",
+              "bad_payload",
+              "bad_roster",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-exif-iptc-credit-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-fcpxml-resolve-edl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "events": {
+            "type": "integer"
+          },
+          "frames": {
+            "type": "integer"
+          },
+          "fps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "events",
+          "frames",
+          "fps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-fcpxml-resolve-edl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_event",
+              "bad_events",
+              "bad_fps",
+              "bad_payload",
+              "bad_range",
+              "bad_shape",
+              "bad_time",
+              "dur_mismatch",
+              "not_monotonic"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-fcpxml-resolve-edl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ffmpeg-chapter-ffmeta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chapters": {
+            "type": "integer"
+          },
+          "duration_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chapters",
+          "duration_ms"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ffmpeg-chapter-ffmeta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_chapter",
+              "bad_chapters",
+              "bad_duration",
+              "bad_ms",
+              "bad_payload",
+              "bad_shape",
+              "bad_title"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ffmpeg-chapter-ffmeta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ffmpeg-concat-probe-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clips": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clips"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ffmpeg-concat-probe-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_clip",
+              "bad_clips",
+              "bad_payload",
+              "bad_shape",
+              "bad_tb",
+              "param_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ffmpeg-concat-probe-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-font-embed-pdf-preflight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fonts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fonts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-font-embed-pdf-preflight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_font",
+              "bad_fonts",
+              "bad_payload",
+              "bad_shape",
+              "font_fail"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-font-embed-pdf-preflight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-aspect-crop-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "crop_w": {
+            "type": "integer"
+          },
+          "crop_h": {
+            "type": "integer"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "crop_w",
+          "crop_h",
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-aspect-crop-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_ratio",
+              "bad_shape",
+              "bad_source_h",
+              "bad_source_w",
+              "crop_too_small"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-aspect-crop-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-audio-av-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "start_delta_ms": {
+            "type": "integer"
+          },
+          "duration_delta_ms": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "start_delta_ms",
+          "duration_delta_ms",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-audio-av-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_audio_duration",
+              "bad_audio_start",
+              "bad_input",
+              "bad_shape",
+              "bad_video_duration",
+              "bad_video_start"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-audio-av-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-watermark-coords"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-watermark-coords"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_corner",
+              "bad_input",
+              "bad_logo_h",
+              "bad_logo_w",
+              "bad_shape",
+              "bad_video_h",
+              "bad_video_w",
+              "logo_too_large"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-video-watermark-coords"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-vtt-line-wrap-cps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line1": {
+            "type": "string"
+          },
+          "line2": {
+            "type": "string"
+          },
+          "chars": {
+            "type": "integer"
+          },
+          "cps_milli": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line1",
+          "line2",
+          "chars",
+          "cps_milli"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-vtt-line-wrap-cps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_duration",
+              "bad_input",
+              "bad_shape",
+              "bad_text",
+              "cps_exceeded",
+              "empty_text",
+              "line_overflow",
+              "too_long",
+              "word_too_long"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-vtt-line-wrap-cps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-youtube-srt-multi-lang"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cue_count": {
+            "type": "integer"
+          },
+          "max_delta_ms": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cue_count",
+          "max_delta_ms",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-youtube-srt-multi-lang"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cues",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-youtube-srt-multi-lang"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "video-storage-bitrate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gb_per_hr": {
+            "type": "integer"
+          },
+          "total_gb": {
+            "type": "integer"
+          },
+          "cards": {
+            "type": "integer"
+          },
+          "three_copy_gb": {
+            "type": "integer"
+          },
+          "required_tb": {
+            "type": "integer"
+          },
+          "drives": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gb_per_hr",
+          "total_gb",
+          "cards",
+          "three_copy_gb",
+          "required_tb",
+          "drives"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "video-storage-bitrate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_int",
+              "bad_shape",
+              "rule_violation"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "video-storage-bitrate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "youtube-chapters-tags-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "title_len": {
+            "type": "integer"
+          },
+          "chapter_count": {
+            "type": "integer"
+          },
+          "total_tag_chars": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "title_len",
+          "chapter_count",
+          "total_tag_chars"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "youtube-chapters-tags-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_int",
+              "bad_shape",
+              "rule_violation"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "youtube-chapters-tags-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

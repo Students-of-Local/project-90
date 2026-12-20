@@ -1,0 +1,2213 @@
+{
+  "id": "sw-api-openapi-server-env-lint",
+  "name": "sw-api-openapi-server-env-lint",
+  "title": "Backend Api Db Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "backend-api-db",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-api-openapi-server-env-lint",
+    "sw-api-persisted-graphql-hashes",
+    "sw-api-problem-json-catalog",
+    "sw-api-protobuf-wellknown-lint",
+    "sw-api-redis-cluster-hashslot",
+    "sw-api-redis-lua-atomicity-lint",
+    "sw-api-rest-method-idempotency",
+    "sw-api-retry-thundering-herd-sim",
+    "sw-api-sdk-pagination-test-gen",
+    "sw-api-sdk-retry-error-matrix",
+    "sw-api-sqlite-fts5-query-sanitize",
+    "sw-api-sse-stream-contract",
+    "sw-api-usage-metering-dedupe",
+    "sw-api-webauthn-rp-policy",
+    "sw-api-webhook-delivery-ip-cidr",
+    "sw-api-webhook-secret-rotation",
+    "sw-auth-api-key-checksum-spec",
+    "sw-auth-mtls-san-acl-map",
+    "sw-auth-oauth21-pkce-audit",
+    "sw-auth-oidc-jwks-lint"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "backend-api-db",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-api-openapi-server-env-lint (OpenAPI servers[] URLs & securitySchemes to mixed-scheme & dev-host lint): needs servers_spec schemes_spec. err=bad_input|bad_shape. out={server_count,scheme_count,http_envs=[string],dev_host_envs=[string],env_clean=boolean} dom:servers_spec single-line ASCII [1..2000] '|'-separated env=<id>;url=<http(s)://...> (unique envs), schemes_spec single-line ASCII [1..2000] 'none' or '|'-separated name=<id>;type=<http|apiKey|oauth2|openIdConnect>. rules: collect sorted http_envs (http:// URLs) and dev_host_envs (host is localhost/127.0.0.1/0.0.0.0 or ends with .local); env_clean=(http_envs empty, dev_host_envs empty, and scheme_count>=1).\nsw-api-persisted-graphql-hashes (Client GraphQL .graphql operation files to SHA-256 APQ allowlist JSON): needs ops_spec. err=bad_input|bad_shape. out={op_count,mutation_count,allowlist=[string],all_queries=boolean} dom:ops_spec single-line ASCII [1..2000] '|'-separated op=<name>;body=<graphql> (unique ops; body starts with query/mutation/subscription and has balanced '{'/'}'). rules: collapse whitespace in body with single spaces, hash ASCII body via SHA-256 hex, emit sorted 'op=<sha256>' allowlist, op_count, mutation_count, and all_queries=(mutation_count==0).\nsw-api-problem-json-catalog (Backend exception classes to RFC 9457 problem+json type registry): needs catalog_raw. err=bad_input|bad_shape. out={entry_count,dup_slugs,bad_status,client_err_count,server_err_count,type_uris=[string],catalog_ok=boolean} dom:catalog_raw is printable ASCII len<=210 of 2..9 ';'-sep segments: 'base=<https://... len 12..60 no trailing / or spaces>' followed by 1..8 '<ExcClass>|<slug>|<http_status>|<title>' (unique ExcClass [A-Za-z0-9_] len 2..28, slug [a-z0-9-] len 2..24 not starting/ending '-', 3-digit http_status in [100..599], title len 1..40). rules:entry_count=len(entries), dup_slugs=count of repeated slugs, bad_status=count(status<400), client_err_count=count(400..499), server_err_count=count(500..599), type_uris=[base+'/'+slug], catalog_ok=(dup_slugs==0 and bad_status==0).\nsw-api-protobuf-wellknown-lint (Proto3 messages with string dates/durations to Well-Known Types patch): needs proto_spec. err=bad_input|bad_shape. out={field_count,wkt_count,patches=[string],wkt_clean=boolean} dom:proto_spec single-line ASCII [1..2000] '|'-separated msg=<Msg>;type=<string|int32|int64|bool|bytes|Timestamp|Duration>;name=<f>;num=<1..536870911> (unique msg+name and msg+num). rules: count Timestamp/Duration fields as wkt_count; for string fields named timestamp or ending _at/_date/_time/_ts emit 'Msg.name->google.protobuf.Timestamp', and for duration or _dur/_duration/_ttl/_timeout emit 'Msg.name->google.protobuf.Duration' in sorted patches; wkt_clean=(patches empty).\nsw-api-redis-cluster-hashslot (Multi-key Redis MGET/MSET/Lua key templates to 16384 hash-slot audit): needs keys_raw. err=bad_input|bad_shape. out={key_count,slots=[integer],unique_slots,tagged_count,cross_slot=boolean,same_slot=boolean} dom:keys_raw is non-whitespace printable ASCII len<=210 of 1..12 '|'-sep keys (each len 1..48). rules:for each key, if '{' precedes '}' with non-empty substring between them hash that substring and increment tagged_count, else hash full key; slot=CRC16-CCITT(poly 0x1021, init 0) mod 16384; key_count=len(keys), unique_slots=len(set(slots)), cross_slot=(unique_slots>1), same_slot=(unique_slots==1).\nsw-api-redis-lua-atomicity-lint (Redis EVAL/EVALSHA Lua scripts to dynamic-key & non-determinism audit): needs lua_raw max_ms. err=bad_input|bad_shape. out={stmt_count,est_ms,uses_keys=boolean,nondet_hits,dynamic_key_hits,write_cmds,budget_ok=boolean,atomic_ok=boolean} dom:max_ms in [1..5000]; lua_raw is printable ASCII len<=210 of 2..11 ';'-sep segments starting 'est_ms=<1..10000>' (no leading zeros) followed by 1..10 non-empty Lua statements. rules:stmt_count=len(stmts), uses_keys=any('KEYS[' in s), nondet_hits=stmts containing any of {math.random,os.time,TIME,RANDOMKEY,SRANDMEMBER}, dynamic_key_hits=stmts with redis.call(/redis.pcall( lacking 'KEYS[', write_cmds=stmts containing any of {'SET','DEL','INCR','HSET','LPUSH','RPUSH','ZADD','EXPIRE'}, budget_ok=(est_ms<=max_ms), atomic_ok=(uses_keys and nondet_hits==0 and dynamic_key_hits==0 and budget_ok).\nsw-api-rest-method-idempotency (API route table + handlers to HTTP verb safety & semantics lint): needs routes_raw. err=bad_input|bad_shape. out={route_count,safe_routes,unsafe_safe_verbs,non_idemp_violations,body_on_safe,verbs_ok=boolean} dom:routes_raw is printable ASCII len<=210 of 1..10 '|'-sep '<METHOD>~<path>~<mutates>~<idemp>~<body>' (METHOD in {GET,HEAD,OPTIONS,PUT,DELETE,POST,PATCH}, path starts '/' len 1..40 [A-Za-z0-9/_:{}-], flags in {0,1}). rules:route_count=len(routes), safe_routes=count(METHOD in {GET,HEAD,OPTIONS}), unsafe_safe_verbs=count(safe method with mutates==1), body_on_safe=count(safe method with body==1), non_idemp_violations=count(METHOD in {GET,HEAD,OPTIONS,PUT,DELETE} with idemp==0), verbs_ok=(unsafe_safe_verbs==0 and non_idemp_violations==0 and body_on_safe==0).\nsw-api-retry-thundering-herd-sim (Client retry count, concurrency & jitter spec to peak surge factor): needs sim_spec. err=bad_input|bad_shape. out={total_requests,peak_requests,surge_x100,max_backoff_ms,jitter=string,herd_safe=boolean} dom:sim_spec is printable ASCII len<=210 of unique ';'-sep k=v pairs with exact keys {clients,retries,base_ms,jitter,cap_x100}; clients in [1..100000], retries in [0..10], base_ms in [10..60000], cap_x100 in [100..2000] (no leading zeros except 0), jitter in {none,equal,full,decorr}. rules:spread_bps is none=10000, equal=5000, full=2500, decorr=2000; total_requests=clients*(1+retries), peak_requests=clients+div_he(clients*retries*spread_bps,10000), surge_x100=div_he(peak_requests*100,clients), max_backoff_ms=base_ms*(2**retries), herd_safe=(jitter!='none' and surge_x100<=cap_x100).\nsw-api-sdk-pagination-test-gen (Cursor/Link-header API spec to SDK paginator termination unit tests): needs pages_raw. err=bad_input|bad_shape. out={mode=string,pages_walked,total_items,empty_pages,has_cycle=boolean,dangling_next=boolean,hit_cap=boolean,terminates_cleanly=boolean} dom:pages_raw is printable ASCII len<=210 of 3..14 ';'-sep segments: 'mode=<cursor|link>'; 'max_pages=<1..100>'; 1..12 unique '<page_id>|<item_cnt>|<next_or_->' (IDs [A-Za-z0-9_-] len 1..16, item_cnt in [0..1000] no leading zeros except 0). rules:walk from first page following next until '-' (clean), visited page (has_cycle), undefined page (dangling_next), or pages_walked==max_pages (hit_cap); total_items=sum(item_cnt walked), empty_pages=count(item_cnt==0 walked), terminates_cleanly=(not has_cycle and not dangling_next and not hit_cap).\nsw-api-sdk-retry-error-matrix (HTTP/gRPC status & transport errors to SDK retryability policy table): needs errors_raw. err=bad_input|bad_shape. out={entry_count,retryable_count,non_retryable_count,backoff_required,retry_codes=[string]} dom:errors_raw is printable ASCII len<=210 of 1..12 unique '|'-sep '<proto>~<code>~<idemp>' (proto in {http,grpc,net}, idemp in {0,1}; http code 3-digit [100..599]; grpc code in {OK,CANCELLED,UNKNOWN,INVALID_ARGUMENT,DEADLINE_EXCEEDED,NOT_FOUND,PERMISSION_DENIED,RESOURCE_EXHAUSTED,UNAVAILABLE,INTERNAL}; net code in {TIMEOUT,CONN_RESET,DNS_FAIL,TLS_FAIL}). rules:retryable iff http 429, grpc RESOURCE_EXHAUSTED, net DNS_FAIL, or (idemp==1 and (http in {408,500,502,503,504} or grpc in {UNAVAILABLE,DEADLINE_EXCEEDED} or net in {TIMEOUT,CONN_RESET})); backoff_required=count(http 429 or grpc RESOURCE_EXHAUSTED); retry_codes=sorted 'proto:code' of retryable entries; entry_count=len(entries), non_retryable_count=entry_count-retryable_count.\nsw-api-sqlite-fts5-query-sanitize (Raw user search strings to safe SQLite FTS5 MATCH expression builder): needs query_raw max_terms. err=bad_input|bad_shape. out={term_count,stripped_chars,operators_stripped,truncated=boolean,safe_match=string,has_terms=boolean} dom:max_terms in [1..20]; query_raw is printable ASCII len 1..140. rules:replace every char outside [A-Za-z0-9_ ] with space counting stripped_chars; lowercase tokens; drop FTS5 operator words {and,or,not,near} counting operators_stripped; deduplicate preserving order; truncated=(len(unique)>max_terms); keep first max_terms; term_count=len(kept), safe_match=' AND '.join(kept), has_terms=(term_count>0).\nsw-api-sse-stream-contract (Streaming event spec to SSE text/event-stream framing & resume check): needs evt_tot id_ok ka_sec rty_ms. err=bad_input|bad_shape. out={id_gaps,sse_ok=boolean} dom:evt_tot in [1..100000],id_ok in [0..100000],ka_sec in [1..300],rty_ms in [100..60000] inv_if:(id_ok>evt_tot) calc:{id_gaps=(evt_tot-id_ok),sse_ok=((0==(evt_tot-id_ok)) and (30>=ka_sec) and (10000>=rty_ms))}\nsw-api-usage-metering-dedupe (Raw API usage events JSONL to deduplicated tenant billing rollup): needs raw_evt dup_evt late_evt unit_c. err=bad_input|bad_shape. out={billable_evt,bill_cents} dom:raw_evt in [1..10**7],dup_evt in [0..10**7],late_evt in [0..10**7],unit_c in [1..10000] inv_if:((dup_evt+late_evt)>raw_evt) calc:{billable_evt=((raw_evt-dup_evt)-late_evt),bill_cents=(((raw_evt-dup_evt)-late_evt)*unit_c)}\nsw-api-webauthn-rp-policy (WebAuthn/Passkey server config JSON to RP-ID, origin & challenge QA): needs policy_spec. err=bad_input|bad_shape. out={rp_id=string,origin_count,bad_origins,chal_bits,passkey_ready=boolean,entropy_ok=boolean,timeout_ok=boolean,policy_ok=boolean} dom:policy_spec is printable ASCII len<=210 of unique ';'-sep k=v pairs with exact keys {rp_id,origins,attestation,resident_key,chal_bits,timeout_ms}; rp_id is 'localhost' or lowercase FQDN len<=64; origins is 1..6 ','-sep 'http(s)://host[:port]'; attestation in {none,indirect,direct,enterprise}; resident_key in {required,preferred,discouraged}; chal_bits in [32..512] divisible by 8; timeout_ms in [5000..600000]. rules:origin valid iff (https or http://localhost) and (host==rp_id or host endswith '.'+rp_id); bad_origins=invalid origins, passkey_ready=(resident_key=='required'), entropy_ok=(chal_bits>=128), timeout_ok=(30000<=timeout_ms<=300000), policy_ok=(bad_origins==0 and entropy_ok and timeout_ok and passkey_ready).\nsw-api-webhook-delivery-ip-cidr (Published webhook egress IP list JSON to minimal aggregated CIDR blocks): needs cidrs_raw. err=bad_input|bad_shape. out={input_count,unaligned_inputs,output_count,total_ips,reduced_by,cidrs=[string]} dom:cidrs_raw is printable ASCII len<=210 of 1..12 ','-sep IPv4 addresses or CIDRs ('a.b.c.d[/p]', octets in [0..255] no leading zeros, optional p in [0..32] defaulting to 32). rules:count unaligned_inputs where host bits are nonzero; mask each CIDR to its network interval, sort and merge overlapping/adjacent intervals, and decompose into minimal aligned IPv4 CIDRs; input_count=len(inputs), output_count=len(cidrs), total_ips=sum of covered addresses, reduced_by=input_count-output_count.\nsw-api-webhook-secret-rotation (Dual-secret webhook verifier code + rotation policy to overlap audit): needs act_keys ovlp_hr old_age max_age. err=bad_input|bad_shape. out={over_age_days,rot_safe=boolean} dom:act_keys in [1..10],ovlp_hr in [0..720],old_age in [0..3650],max_age in [1..3650] calc:{over_age_days=max(0,(old_age-max_age)),rot_safe=((2>=act_keys) and (24<=ovlp_hr) and (old_age<=max_age))}\nsw-auth-api-key-checksum-spec (API key prefix, payload length & CRC32 rule to parser & test vectors): needs keys_raw. err=bad_input|bad_shape. out={prefix=string,key_count,valid_keys,bad_prefix,bad_length,bad_checksum,all_valid=boolean} dom:keys_raw is printable ASCII len<=210 of 3 ';'-sep segments: 'prefix=<2..12 [a-z0-9_] ending _>'; 'pay_len=<4..32>'; 1..8 '|'-sep non-whitespace candidate keys. rules:valid key has form '<prefix><payload>_<crc8>' where payload is [A-Za-z0-9] of exact length pay_len and crc8 is lowercase 8-hex IEEE 802.3 CRC32 of (prefix+payload); classify first failure in order bad_prefix -> bad_length -> bad_checksum; key_count=len(keys), valid_keys=passing keys, all_valid=(valid_keys==key_count).\nsw-auth-mtls-san-acl-map (SPIFFE/mTLS client SAN URIs + service routes to zero-trust ACL JSON): needs acl_raw trust_domain. err=bad_input|bad_shape. out={rule_count,foreign_trust_count,wildcard_rules,workloads=[string],zero_trust_ok=boolean} dom:trust_domain is lowercase FQDN len 3..48; acl_raw is printable ASCII len<=210 of 1..8 '|'-sep '<spiffe://dom/workload>~<method>~<path>' (uri len<=80 no spaces/'..'/'//', method in {GET,POST,PUT,DELETE,PATCH,ALL}, path starts '/' len 1..40 [A-Za-z0-9/_-.*]). rules:rule_count=len(rules), foreign_trust_count=count(dom!=trust_domain), wildcard_rules=count(method=='ALL' or '*' in path), workloads=sorted unique workload paths with dom==trust_domain, zero_trust_ok=(foreign_trust_count==0 and wildcard_rules==0).\nsw-auth-oauth21-pkce-audit (OAuth 2.1 client config JSON to PKCE S256 & redirect_uri security audit): needs client_spec. err=bad_input|bad_shape. out={client_type=string,grant_count,forbidden_grants=[string],pkce_ok=boolean,bad_redirects,public_cc_violation=boolean,oauth21_ok=boolean} dom:client_spec is printable ASCII len<=210 of unique ';'-sep k=v pairs with exact keys {client_type,grants,pkce,redirects}; client_type in {public,confidential}; grants is 1..5 unique ','-sep in {authorization_code,refresh_token,client_credentials,implicit,password}; pkce in {S256,plain,none}; redirects is 1..5 ','-sep 'http(s)://host[:port][...]' without spaces. rules:grant_count=len(grants), forbidden_grants=sorted grants in {implicit,password}, pkce_ok=(pkce=='S256' if authorization_code in grants else True), bad_redirects=count with '#' or '*' or (http and host not in {localhost,127.0.0.1}), public_cc_violation=(client_type=='public' and client_credentials in grants), oauth21_ok=(not forbidden_grants and pkce_ok and bad_redirects==0 and not public_cc_violation).\nsw-auth-oidc-jwks-lint (OIDC discovery + JWKS public JSON to kid, alg & key-use lint JSON): needs jwks_raw. err=bad_input|bad_shape. out={key_count,sig_keys,dup_kids,weak_keys,https_issuer=boolean,jwks_ok=boolean} dom:jwks_raw is printable ASCII len<=210 of 2..9 ';'-sep segments: 'issuer=<http(s)://... len 10..60 no trailing / or spaces>' followed by 1..8 '<kid>|<kty>|<use>|<alg>|<bits>' (kid [A-Za-z0-9_-] len 1..24, kty in {RSA,EC,OKP,oct}, use in {sig,enc,none}, alg in {RS256,RS384,RS512,ES256,ES384,EdDSA,HS256,none}, bits in [128..8192]). rules:key_count=len(keys), sig_keys=count(use=='sig'), dup_kids=len(kids)-len(set(kids)), weak_keys=count(kty=='oct' or alg in {HS256,none} or (kty=='RSA' and bits<2048) or (kty=='EC' and bits<256) or use=='none'), https_issuer=issuer.startswith('https://'), jwks_ok=(https_issuer and dup_kids==0 and weak_keys==0 and sig_keys>=1).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-api-openapi-server-env-lint",
+          "sw-api-persisted-graphql-hashes",
+          "sw-api-problem-json-catalog",
+          "sw-api-protobuf-wellknown-lint",
+          "sw-api-redis-cluster-hashslot",
+          "sw-api-redis-lua-atomicity-lint",
+          "sw-api-rest-method-idempotency",
+          "sw-api-retry-thundering-herd-sim",
+          "sw-api-sdk-pagination-test-gen",
+          "sw-api-sdk-retry-error-matrix",
+          "sw-api-sqlite-fts5-query-sanitize",
+          "sw-api-sse-stream-contract",
+          "sw-api-usage-metering-dedupe",
+          "sw-api-webauthn-rp-policy",
+          "sw-api-webhook-delivery-ip-cidr",
+          "sw-api-webhook-secret-rotation",
+          "sw-auth-api-key-checksum-spec",
+          "sw-auth-mtls-san-acl-map",
+          "sw-auth-oauth21-pkce-audit",
+          "sw-auth-oidc-jwks-lint"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-api-openapi-server-env-lint\",\"fields\":{}}",
+    "{\"workflow\":\"sw-auth-oidc-jwks-lint\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: OpenAPI servers[] URLs & securitySchemes to mixed-scheme & dev-host lint\nReference parameters:\n- servers_spec: \"env=prod;url=https://prb.io/v1\"\n- schemes_spec: \"name=b;type=http\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Redis EVAL/EVALSHA Lua scripts to dynamic-key & non-determinism audit\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-openapi-server-env-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "server_count": {
+            "type": "integer"
+          },
+          "scheme_count": {
+            "type": "integer"
+          },
+          "http_envs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dev_host_envs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "server_count",
+          "scheme_count",
+          "http_envs",
+          "dev_host_envs",
+          "env_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-openapi-server-env-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-openapi-server-env-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-persisted-graphql-hashes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "op_count": {
+            "type": "integer"
+          },
+          "mutation_count": {
+            "type": "integer"
+          },
+          "allowlist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_queries": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "op_count",
+          "mutation_count",
+          "allowlist",
+          "all_queries"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-persisted-graphql-hashes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-persisted-graphql-hashes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-problem-json-catalog"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "dup_slugs": {
+            "type": "integer"
+          },
+          "bad_status": {
+            "type": "integer"
+          },
+          "client_err_count": {
+            "type": "integer"
+          },
+          "server_err_count": {
+            "type": "integer"
+          },
+          "type_uris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "catalog_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "dup_slugs",
+          "bad_status",
+          "client_err_count",
+          "server_err_count",
+          "type_uris",
+          "catalog_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-problem-json-catalog"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-problem-json-catalog"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-protobuf-wellknown-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "wkt_count": {
+            "type": "integer"
+          },
+          "patches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wkt_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "field_count",
+          "wkt_count",
+          "patches",
+          "wkt_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-protobuf-wellknown-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-protobuf-wellknown-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-redis-cluster-hashslot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "key_count": {
+            "type": "integer"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "unique_slots": {
+            "type": "integer"
+          },
+          "tagged_count": {
+            "type": "integer"
+          },
+          "cross_slot": {
+            "type": "boolean"
+          },
+          "same_slot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "key_count",
+          "slots",
+          "unique_slots",
+          "tagged_count",
+          "cross_slot",
+          "same_slot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-redis-cluster-hashslot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-redis-cluster-hashslot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-redis-lua-atomicity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stmt_count": {
+            "type": "integer"
+          },
+          "est_ms": {
+            "type": "integer"
+          },
+          "uses_keys": {
+            "type": "boolean"
+          },
+          "nondet_hits": {
+            "type": "integer"
+          },
+          "dynamic_key_hits": {
+            "type": "integer"
+          },
+          "write_cmds": {
+            "type": "integer"
+          },
+          "budget_ok": {
+            "type": "boolean"
+          },
+          "atomic_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stmt_count",
+          "est_ms",
+          "uses_keys",
+          "nondet_hits",
+          "dynamic_key_hits",
+          "write_cmds",
+          "budget_ok",
+          "atomic_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-redis-lua-atomicity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-redis-lua-atomicity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-rest-method-idempotency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "route_count": {
+            "type": "integer"
+          },
+          "safe_routes": {
+            "type": "integer"
+          },
+          "unsafe_safe_verbs": {
+            "type": "integer"
+          },
+          "non_idemp_violations": {
+            "type": "integer"
+          },
+          "body_on_safe": {
+            "type": "integer"
+          },
+          "verbs_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "route_count",
+          "safe_routes",
+          "unsafe_safe_verbs",
+          "non_idemp_violations",
+          "body_on_safe",
+          "verbs_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-rest-method-idempotency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-rest-method-idempotency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-retry-thundering-herd-sim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_requests": {
+            "type": "integer"
+          },
+          "peak_requests": {
+            "type": "integer"
+          },
+          "surge_x100": {
+            "type": "integer"
+          },
+          "max_backoff_ms": {
+            "type": "integer"
+          },
+          "jitter": {
+            "type": "string"
+          },
+          "herd_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_requests",
+          "peak_requests",
+          "surge_x100",
+          "max_backoff_ms",
+          "jitter",
+          "herd_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-retry-thundering-herd-sim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-retry-thundering-herd-sim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sdk-pagination-test-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mode": {
+            "type": "string"
+          },
+          "pages_walked": {
+            "type": "integer"
+          },
+          "total_items": {
+            "type": "integer"
+          },
+          "empty_pages": {
+            "type": "integer"
+          },
+          "has_cycle": {
+            "type": "boolean"
+          },
+          "dangling_next": {
+            "type": "boolean"
+          },
+          "hit_cap": {
+            "type": "boolean"
+          },
+          "terminates_cleanly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mode",
+          "pages_walked",
+          "total_items",
+          "empty_pages",
+          "has_cycle",
+          "dangling_next",
+          "hit_cap",
+          "terminates_cleanly"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sdk-pagination-test-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sdk-pagination-test-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sdk-retry-error-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "retryable_count": {
+            "type": "integer"
+          },
+          "non_retryable_count": {
+            "type": "integer"
+          },
+          "backoff_required": {
+            "type": "integer"
+          },
+          "retry_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "retryable_count",
+          "non_retryable_count",
+          "backoff_required",
+          "retry_codes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sdk-retry-error-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sdk-retry-error-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sqlite-fts5-query-sanitize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "term_count": {
+            "type": "integer"
+          },
+          "stripped_chars": {
+            "type": "integer"
+          },
+          "operators_stripped": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "safe_match": {
+            "type": "string"
+          },
+          "has_terms": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "term_count",
+          "stripped_chars",
+          "operators_stripped",
+          "truncated",
+          "safe_match",
+          "has_terms"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sqlite-fts5-query-sanitize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sqlite-fts5-query-sanitize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sse-stream-contract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "id_gaps": {
+            "type": "integer"
+          },
+          "sse_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "id_gaps",
+          "sse_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sse-stream-contract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-sse-stream-contract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-usage-metering-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "billable_evt": {
+            "type": "integer"
+          },
+          "bill_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "billable_evt",
+          "bill_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-usage-metering-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-usage-metering-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webauthn-rp-policy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rp_id": {
+            "type": "string"
+          },
+          "origin_count": {
+            "type": "integer"
+          },
+          "bad_origins": {
+            "type": "integer"
+          },
+          "chal_bits": {
+            "type": "integer"
+          },
+          "passkey_ready": {
+            "type": "boolean"
+          },
+          "entropy_ok": {
+            "type": "boolean"
+          },
+          "timeout_ok": {
+            "type": "boolean"
+          },
+          "policy_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rp_id",
+          "origin_count",
+          "bad_origins",
+          "chal_bits",
+          "passkey_ready",
+          "entropy_ok",
+          "timeout_ok",
+          "policy_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webauthn-rp-policy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webauthn-rp-policy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webhook-delivery-ip-cidr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "input_count": {
+            "type": "integer"
+          },
+          "unaligned_inputs": {
+            "type": "integer"
+          },
+          "output_count": {
+            "type": "integer"
+          },
+          "total_ips": {
+            "type": "integer"
+          },
+          "reduced_by": {
+            "type": "integer"
+          },
+          "cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "input_count",
+          "unaligned_inputs",
+          "output_count",
+          "total_ips",
+          "reduced_by",
+          "cidrs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webhook-delivery-ip-cidr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webhook-delivery-ip-cidr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webhook-secret-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_age_days": {
+            "type": "integer"
+          },
+          "rot_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_age_days",
+          "rot_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webhook-secret-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-api-webhook-secret-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-api-key-checksum-spec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "key_count": {
+            "type": "integer"
+          },
+          "valid_keys": {
+            "type": "integer"
+          },
+          "bad_prefix": {
+            "type": "integer"
+          },
+          "bad_length": {
+            "type": "integer"
+          },
+          "bad_checksum": {
+            "type": "integer"
+          },
+          "all_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prefix",
+          "key_count",
+          "valid_keys",
+          "bad_prefix",
+          "bad_length",
+          "bad_checksum",
+          "all_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-api-key-checksum-spec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-api-key-checksum-spec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-mtls-san-acl-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "foreign_trust_count": {
+            "type": "integer"
+          },
+          "wildcard_rules": {
+            "type": "integer"
+          },
+          "workloads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "zero_trust_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "foreign_trust_count",
+          "wildcard_rules",
+          "workloads",
+          "zero_trust_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-mtls-san-acl-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-mtls-san-acl-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-oauth21-pkce-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "client_type": {
+            "type": "string"
+          },
+          "grant_count": {
+            "type": "integer"
+          },
+          "forbidden_grants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pkce_ok": {
+            "type": "boolean"
+          },
+          "bad_redirects": {
+            "type": "integer"
+          },
+          "public_cc_violation": {
+            "type": "boolean"
+          },
+          "oauth21_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "client_type",
+          "grant_count",
+          "forbidden_grants",
+          "pkce_ok",
+          "bad_redirects",
+          "public_cc_violation",
+          "oauth21_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-oauth21-pkce-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-oauth21-pkce-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-oidc-jwks-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "key_count": {
+            "type": "integer"
+          },
+          "sig_keys": {
+            "type": "integer"
+          },
+          "dup_kids": {
+            "type": "integer"
+          },
+          "weak_keys": {
+            "type": "integer"
+          },
+          "https_issuer": {
+            "type": "boolean"
+          },
+          "jwks_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "key_count",
+          "sig_keys",
+          "dup_kids",
+          "weak_keys",
+          "https_issuer",
+          "jwks_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-oidc-jwks-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-oidc-jwks-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
