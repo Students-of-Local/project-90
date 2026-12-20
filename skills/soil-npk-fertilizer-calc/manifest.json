@@ -1,0 +1,2075 @@
+{
+  "id": "soil-npk-fertilizer-calc",
+  "name": "soil-npk-fertilizer-calc",
+  "title": "Agriculture Food Service Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "agriculture-food-service",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-21937-prepare-colored-drawings-landscape-interior",
+    "onet-21941-calculate-heat-loss-gain-buildings",
+    "onet-21942-prepare-cost-estimates-contracts-bidding",
+    "onet-21944-review-rough-sketches-drawings-specifications",
+    "onet-21948-review-completed-construction-drawings-cost",
+    "onet-21949-examine-electronic-schematics-supporting-document",
+    "onet-21951-draft-detail-assembly-drawings-design",
+    "onet-21963-compare-logic-element-configuration-display",
+    "onet-21965-review-blueprints-customer-requirements-consult",
+    "onet-21969-write-technical-reports-draw-charts",
+    "onet-21972-prepare-interpret-specifications-calculating-weig",
+    "onet-24018-create-bills",
+    "onet-3517-compile-data-required-map-preparation",
+    "onet-3519-map-content-layout-well-production",
+    "onet-3524-prepare-alter-trace-maps-charts",
+    "onet-3526-study-legal-records-establish-boundaries",
+    "ops-omni-interview-qna-pair-map",
+    "ops-omni-lecture-keyterm-glossary",
+    "ops-omni-meeting-diarize-repair",
+    "soil-npk-fertilizer-calc"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "agriculture-food-service",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-21937-prepare-colored-drawings-landscape-interior (Prepare colored drawings of landscape and interior designs for presentation to client): needs sheets colored palette_n. err=bad_input|bad_shape. out={remaining_sheets,done_bps,client_ready=boolean} dom:sheets in [1..500],colored in [0..500],palette_n in [1..64] inv_if:(colored>sheets) calc:{remaining_sheets=(sheets-colored),done_bps=div_he((10000*colored),sheets),client_ready=((0==(sheets-colored)) and (12>=palette_n))}\nonet-21941-calculate-heat-loss-gain-buildings (Calculate heat loss and gain of buildings and structures to determine required equipment specifications): needs area_sf delta_f u_x1000. err=bad_input|bad_shape. out={load_btuh,tons_x10,kw_x10} dom:area_sf in [100..500000],delta_f in [5..120],u_x1000 in [20..1200] calc:{load_btuh=div_he(((area_sf*delta_f)*u_x1000) by 1000),tons_x10=div_he((10*div_he(((area_sf*delta_f)*u_x1000) by 1000)) by 12000),kw_x10=div_he((10*div_he(((area_sf*delta_f)*u_x1000) by 1000)) by 3412)}\nonet-21942-prepare-cost-estimates-contracts-bidding (Prepare cost estimates, contracts, bidding documents): needs mat_usd lab_usd cont_bps ohp_bps. err=bad_input|bad_shape. out={direct_usd,contingency_usd,ohp_usd,total_bid_usd} dom:mat_usd in [100..100000000],lab_usd in [100..100000000],cont_bps in [0..3000],ohp_bps in [0..3500] calc:{direct_usd=(mat_usd+lab_usd),contingency_usd=div_he(((mat_usd+lab_usd)*cont_bps) by 10000),ohp_usd=div_he((((mat_usd+lab_usd)+div_he(((mat_usd+lab_usd)*cont_bps) by 10000))*ohp_bps) by 10000),total_bid_usd=(((mat_usd+lab_usd)+div_he(((mat_usd+lab_usd)*cont_bps) by 10000))+div_he((((mat_usd+lab_usd)+div_he(((mat_usd+lab_usd)*cont_bps) by 10000))*ohp_bps) by 10000))}\nonet-21944-review-rough-sketches-drawings-specifications (Review rough sketches, drawings, specifications): needs sketches dims_ok spec_ok. err=bad_input|bad_shape. out={dim_gaps,spec_gaps,ready_bps,sketch_approved=boolean} dom:sketches in [1..5000],dims_ok in [0..5000],spec_ok in [0..5000] inv_if:(dims_ok>sketches)|(spec_ok>sketches) calc:{dim_gaps=(sketches-dims_ok),spec_gaps=(sketches-spec_ok),ready_bps=div_he((10000*min(dims_ok,spec_ok)),sketches),sketch_approved=((0==(sketches-dims_ok)) and (0==(sketches-spec_ok)))}\nonet-21948-review-completed-construction-drawings-cost (Review completed construction drawings and cost estimates for accuracy and conformity to standards and regulations): needs est_usd cap_usd code_errs. err=bad_input|bad_shape. out={over_cap_usd,est_to_cap_bps,permit_ready=boolean} dom:est_usd in [1000..500000000],cap_usd in [1000..500000000],code_errs in [0..5000] calc:{over_cap_usd=max(0,(est_usd-cap_usd)),est_to_cap_bps=div_he((10000*est_usd),cap_usd),permit_ready=((0==max(0,(est_usd-cap_usd))) and (0==code_errs))}\nonet-21949-examine-electronic-schematics-supporting-document (Examine electronic schematics and supporting documents to develop, compute): needs v_mv r_ohm max_mw. err=bad_input|bad_shape. out={current_ua,power_mw,derated_ok=boolean} dom:v_mv in [1000..48000],r_ohm in [10..1000000],max_mw in [10..50000] calc:{current_ua=div_he((1000*v_mv),r_ohm),power_mw=div_he((v_mv*v_mv),(1000*r_ohm)),derated_ok=((2*div_he((v_mv*v_mv),(1000*r_ohm)))<=max_mw)}\nonet-21951-draft-detail-assembly-drawings-design (Draft detail and assembly drawings of design components, circuitry or printed circuit boards): needs parts placed drc_errs. err=bad_input|bad_shape. out={unplaced_parts,placed_bps,gerber_ready=boolean} dom:parts in [1..50000],placed in [0..50000],drc_errs in [0..50000] inv_if:(placed>parts) calc:{unplaced_parts=(parts-placed),placed_bps=div_he((10000*placed),parts),gerber_ready=((0==(parts-placed)) and (0==drc_errs))}\nonet-21963-compare-logic-element-configuration-display (Compare logic element configuration on display screen with engineering schematics and calculate figures): needs gates matched fanout_max. err=bad_input|bad_shape. out={mismatch_gates,match_bps,logic_pass=boolean} dom:gates in [1..500000],matched in [0..500000],fanout_max in [1..64] inv_if:(matched>gates) calc:{mismatch_gates=(gates-matched),match_bps=div_he((10000*matched),gates),logic_pass=((0==(gates-matched)) and (16>=fanout_max))}\nonet-21965-review-blueprints-customer-requirements-consult (Review blueprints to determine customer requirements and consult with assembler regarding schematics): needs reqs met_cnt rfi_open. err=bad_input|bad_shape. out={unmet_reqs,met_bps,build_cleared=boolean} dom:reqs in [1..5000],met_cnt in [0..5000],rfi_open in [0..5000] inv_if:(met_cnt>reqs) calc:{unmet_reqs=(reqs-met_cnt),met_bps=div_he((10000*met_cnt),reqs),build_cleared=((0==(reqs-met_cnt)) and (0==rfi_open))}\nonet-21969-write-technical-reports-draw-charts (Write technical reports and draw charts that display statistics and data): needs series_n pts_each tables_n. err=bad_input|bad_shape. out={total_points,est_pages,high_density=boolean} dom:series_n in [1..200],pts_each in [2..10000],tables_n in [0..200] calc:{total_points=(series_n*pts_each),est_pages=floor(((series_n+tables_n) plus 1) by 2),high_density=(5000<(series_n*pts_each))}\nonet-21972-prepare-interpret-specifications-calculating-weig (Prepare and interpret specifications, calculating weights, volumes, or stress factors): needs load_kn area_mm2 yield_mpa. err=bad_input|bad_shape. out={stress_mpa,safety_x100,factor_ok=boolean} dom:load_kn in [1..1000000],area_mm2 in [1..1000000],yield_mpa in [50..2000] calc:{stress_mpa=div_he((1000*load_kn),area_mm2),safety_x100=(div_he((100*yield_mpa),div_he((1000*load_kn),area_mm2)) if (0<div_he((1000*load_kn),area_mm2)) else 99999),factor_ok=(150<=(div_he((100*yield_mpa),div_he((1000*load_kn),area_mm2)) if (0<div_he((1000*load_kn),area_mm2)) else 99999))}\nonet-24018-create-bills (Create bills of materials): needs assy_qty unit_c scrap_bps. err=bad_input|bad_shape. out={gross_qty,scrap_qty,bom_cents} dom:assy_qty in [1..50000],unit_c in [1..10000000],scrap_bps in [0..2500] calc:{gross_qty=div_he((assy_qty*(10000+scrap_bps)) by 10000),scrap_qty=(div_he((assy_qty*(10000+scrap_bps)) by 10000)-assy_qty),bom_cents=(div_he((assy_qty*(10000+scrap_bps)) by 10000)*unit_c)}\nonet-3517-compile-data-required-map-preparation (Compile data required for map preparation): needs layers georef_ok attr_ok. err=bad_input|bad_shape. out={missing_georef,missing_attr,ready_bps,map_ready=boolean} dom:layers in [1..500],georef_ok in [0..500],attr_ok in [0..500] inv_if:(georef_ok>layers)|(attr_ok>layers) calc:{missing_georef=(layers-georef_ok),missing_attr=(layers-attr_ok),ready_bps=div_he((10000*min(georef_ok,attr_ok)),layers),map_ready=((0==(layers-georef_ok)) and (0==(layers-attr_ok)))}\nonet-3519-map-content-layout-well-production (Determine map content and layout, as well as production specifications such as scale, size, projection): needs ground_m scale_den sheet_mm. err=bad_input|bad_shape. out={map_span_mm,margin_mm,fits_sheet=boolean} dom:ground_m in [10..10000000],scale_den in [100..1000000],sheet_mm in [100..2000] calc:{map_span_mm=div_he((1000*ground_m),scale_den),margin_mm=(sheet_mm-div_he((1000*ground_m),scale_den)),fits_sheet=(div_he((1000*ground_m),scale_den)<=sheet_mm)}\nonet-3524-prepare-alter-trace-maps-charts (Prepare and alter trace maps, charts, tables, detailed drawings): needs contours traced edits. err=bad_input|bad_shape. out={untraced,progress_bps,trace_complete=boolean,edit_count} dom:contours in [1..100000],traced in [0..100000],edits in [0..100000] inv_if:(traced>contours) calc:{untraced=(contours-traced),progress_bps=div_he((10000*traced),contours),trace_complete=(0==(contours-traced)),edit_count=edits}\nonet-3526-study-legal-records-establish-boundaries (Study legal records to establish boundaries of local, national, and international properties): needs deed_m2 survey_m2 tol_bps. err=bad_input|bad_shape. out={area_diff_m2,drift_bps,boundary_ok=boolean} dom:deed_m2 in [10..100000000],survey_m2 in [10..100000000],tol_bps in [10..500] calc:{area_diff_m2=(survey_m2-deed_m2),drift_bps=div_he((10000*abs((survey_m2-deed_m2))),deed_m2),boundary_ok=(div_he((10000*abs((survey_m2-deed_m2))),deed_m2)<=tol_bps)}\nops-omni-interview-qna-pair-map (User-research interview ASR transcript to quote-grounded Q&A JSON): needs transcript. err=bad_input|bad_shape. out={questions_n,answered_n,unanswered_n,quoted_n,quoted_bps,unanswered_ids=[string],all_grounded=boolean} dom:transcript=single-line printable ASCII with 1..30 ';'-separated rows 'qid|ask_s|ans_s|quote' (unique non-empty qid, ask_s in 0..86400, ans_s='-' requiring quote='-' OR ans_s in ask_s..86400 with quote='-' or verbatim text). rules:count questions_n, answered_n (ans_s!='-'), unanswered_n, quoted_n (answered and quote!='-'), quoted_bps=div_he(quoted_n*10000,questions_n), unanswered_ids=sorted unanswered qids, all_grounded=(answered_n==questions_n and quoted_n==questions_n).\nops-omni-lecture-keyterm-glossary (Recorded lecture ASR transcript + syllabus terms to timestamped glossary): needs syllabus transcript. err=bad_input|bad_shape. out={syllabus_n,found_n,missing_terms=[string],cov_bps,glossary=[string],glossary_ready=boolean} dom:syllabus=1..20 unique (case-insensitive) '|'-separated printable ASCII terms; transcript=1..30 ';'-separated printable ASCII rows 'MM:SS|text' (MM in 00..99 or 100..180 without leading zero, SS in 00..59, non-empty text). rules:for each sorted syllabus term find first transcript row containing term (case-insensitive) and emit '{term}@{MM:SS}' in glossary, else add term to missing_terms; cov_bps=div_he(found_n*10000,syllabus_n), glossary_ready=(len(missing_terms)==0).\nops-omni-meeting-diarize-repair (Raw diarized meeting ASR transcript to roster-mapped turn JSON): needs roster turns. err=bad_input|bad_shape. out={turns_n,mapped_n,unmapped_n,overlaps_n,mapped_bps,unmapped_speakers=[string],diarization_clean=boolean} dom:roster=1..15 unique ';'-separated 'SPK=Name' pairs; turns=1..30 ';'-separated rows 'SPK|start_s|end_s' (0<=start_s<end_s<=86400, non-decreasing start_s). rules:mapped_n counts turns whose SPK is in roster; unmapped_n=turns_n-mapped_n; unmapped_speakers=sorted unique unknown SPKs; overlaps_n counts turns with start_s<max(prior end_s); mapped_bps=div_he(mapped_n*10000,turns_n); diarization_clean=(unmapped_n==0 and overlaps_n==0).\nsoil-npk-fertilizer-calc (Soil-test N-P-K lbs/acre target + fertilizer grade to exact bag order): needs acres n_rate p_rate k_rate npk_grade bag_lb. err=bad_input|bad_shape. out={total_n_lb,fert_lb,p2o5_applied_lb,k2o_applied_lb,p2o5_deficit_lb,k2o_deficit_lb,bags_needed,npk_balanced=boolean} dom:acres in [1..10000], n_rate in [5..400], p_rate in [0..400], k_rate in [0..400], bag_lb in [20..2000], npk_grade='N-P-K' with N in [1..82], P in [0..60], K in [0..62], N+P+K<=100. rules:total_n_lb=acres*n_rate, fert_lb=div_he(total_n_lb*100,N), p2o5_applied_lb=div_he(fert_lb*P,100), k2o_applied_lb=div_he(fert_lb*K,100), p2o5_deficit_lb=max(0,acres*p_rate-p2o5_applied_lb), k2o_deficit_lb=max(0,acres*k_rate-k2o_applied_lb), bags_needed=ceil(fert_lb/bag_lb), npk_balanced=(p2o5_deficit_lb==0 and k2o_deficit_lb==0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-21937-prepare-colored-drawings-landscape-interior",
+          "onet-21941-calculate-heat-loss-gain-buildings",
+          "onet-21942-prepare-cost-estimates-contracts-bidding",
+          "onet-21944-review-rough-sketches-drawings-specifications",
+          "onet-21948-review-completed-construction-drawings-cost",
+          "onet-21949-examine-electronic-schematics-supporting-document",
+          "onet-21951-draft-detail-assembly-drawings-design",
+          "onet-21963-compare-logic-element-configuration-display",
+          "onet-21965-review-blueprints-customer-requirements-consult",
+          "onet-21969-write-technical-reports-draw-charts",
+          "onet-21972-prepare-interpret-specifications-calculating-weig",
+          "onet-24018-create-bills",
+          "onet-3517-compile-data-required-map-preparation",
+          "onet-3519-map-content-layout-well-production",
+          "onet-3524-prepare-alter-trace-maps-charts",
+          "onet-3526-study-legal-records-establish-boundaries",
+          "ops-omni-interview-qna-pair-map",
+          "ops-omni-lecture-keyterm-glossary",
+          "ops-omni-meeting-diarize-repair",
+          "soil-npk-fertilizer-calc"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-21937-prepare-colored-drawings-landscape-interior\",\"fields\":{}}",
+    "{\"workflow\":\"soil-npk-fertilizer-calc\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Soil-test N-P-K lbs/acre target + fertilizer grade to exact bag order\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Review completed construction drawings and cost estimates for accuracy and conformity to standards and regulations\nReference parameters:\n- est_usd: 320000\n- cap_usd: 350000\n- code_errs: 0"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21937-prepare-colored-drawings-landscape-interior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining_sheets": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "client_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining_sheets",
+          "done_bps",
+          "client_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21937-prepare-colored-drawings-landscape-interior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21937-prepare-colored-drawings-landscape-interior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21941-calculate-heat-loss-gain-buildings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "load_btuh": {
+            "type": "integer"
+          },
+          "tons_x10": {
+            "type": "integer"
+          },
+          "kw_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "load_btuh",
+          "tons_x10",
+          "kw_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21941-calculate-heat-loss-gain-buildings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21941-calculate-heat-loss-gain-buildings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21942-prepare-cost-estimates-contracts-bidding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "direct_usd": {
+            "type": "integer"
+          },
+          "contingency_usd": {
+            "type": "integer"
+          },
+          "ohp_usd": {
+            "type": "integer"
+          },
+          "total_bid_usd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "direct_usd",
+          "contingency_usd",
+          "ohp_usd",
+          "total_bid_usd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21942-prepare-cost-estimates-contracts-bidding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21942-prepare-cost-estimates-contracts-bidding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21944-review-rough-sketches-drawings-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dim_gaps": {
+            "type": "integer"
+          },
+          "spec_gaps": {
+            "type": "integer"
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "sketch_approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dim_gaps",
+          "spec_gaps",
+          "ready_bps",
+          "sketch_approved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21944-review-rough-sketches-drawings-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21944-review-rough-sketches-drawings-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21948-review-completed-construction-drawings-cost"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_cap_usd": {
+            "type": "integer"
+          },
+          "est_to_cap_bps": {
+            "type": "integer"
+          },
+          "permit_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_cap_usd",
+          "est_to_cap_bps",
+          "permit_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21948-review-completed-construction-drawings-cost"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21948-review-completed-construction-drawings-cost"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21949-examine-electronic-schematics-supporting-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "current_ua": {
+            "type": "integer"
+          },
+          "power_mw": {
+            "type": "integer"
+          },
+          "derated_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "current_ua",
+          "power_mw",
+          "derated_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21949-examine-electronic-schematics-supporting-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21949-examine-electronic-schematics-supporting-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21951-draft-detail-assembly-drawings-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unplaced_parts": {
+            "type": "integer"
+          },
+          "placed_bps": {
+            "type": "integer"
+          },
+          "gerber_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unplaced_parts",
+          "placed_bps",
+          "gerber_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21951-draft-detail-assembly-drawings-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21951-draft-detail-assembly-drawings-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21963-compare-logic-element-configuration-display"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mismatch_gates": {
+            "type": "integer"
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "logic_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mismatch_gates",
+          "match_bps",
+          "logic_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21963-compare-logic-element-configuration-display"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21963-compare-logic-element-configuration-display"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21965-review-blueprints-customer-requirements-consult"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmet_reqs": {
+            "type": "integer"
+          },
+          "met_bps": {
+            "type": "integer"
+          },
+          "build_cleared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmet_reqs",
+          "met_bps",
+          "build_cleared"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21965-review-blueprints-customer-requirements-consult"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21965-review-blueprints-customer-requirements-consult"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21969-write-technical-reports-draw-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_points": {
+            "type": "integer"
+          },
+          "est_pages": {
+            "type": "integer"
+          },
+          "high_density": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_points",
+          "est_pages",
+          "high_density"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21969-write-technical-reports-draw-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21969-write-technical-reports-draw-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21972-prepare-interpret-specifications-calculating-weig"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stress_mpa": {
+            "type": "integer"
+          },
+          "safety_x100": {
+            "type": "integer"
+          },
+          "factor_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stress_mpa",
+          "safety_x100",
+          "factor_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21972-prepare-interpret-specifications-calculating-weig"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21972-prepare-interpret-specifications-calculating-weig"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-24018-create-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_qty": {
+            "type": "integer"
+          },
+          "scrap_qty": {
+            "type": "integer"
+          },
+          "bom_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_qty",
+          "scrap_qty",
+          "bom_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-24018-create-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-24018-create-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3517-compile-data-required-map-preparation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_georef": {
+            "type": "integer"
+          },
+          "missing_attr": {
+            "type": "integer"
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "map_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_georef",
+          "missing_attr",
+          "ready_bps",
+          "map_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3517-compile-data-required-map-preparation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3517-compile-data-required-map-preparation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3519-map-content-layout-well-production"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "map_span_mm": {
+            "type": "integer"
+          },
+          "margin_mm": {
+            "type": "integer"
+          },
+          "fits_sheet": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "map_span_mm",
+          "margin_mm",
+          "fits_sheet"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3519-map-content-layout-well-production"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3519-map-content-layout-well-production"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3524-prepare-alter-trace-maps-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untraced": {
+            "type": "integer"
+          },
+          "progress_bps": {
+            "type": "integer"
+          },
+          "trace_complete": {
+            "type": "boolean"
+          },
+          "edit_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untraced",
+          "progress_bps",
+          "trace_complete",
+          "edit_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3524-prepare-alter-trace-maps-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3524-prepare-alter-trace-maps-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3526-study-legal-records-establish-boundaries"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "area_diff_m2": {
+            "type": "integer"
+          },
+          "drift_bps": {
+            "type": "integer"
+          },
+          "boundary_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "area_diff_m2",
+          "drift_bps",
+          "boundary_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3526-study-legal-records-establish-boundaries"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3526-study-legal-records-establish-boundaries"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-interview-qna-pair-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "all_grounded": {
+            "type": "boolean"
+          },
+          "answered_n": {
+            "type": "integer"
+          },
+          "questions_n": {
+            "type": "integer"
+          },
+          "quoted_bps": {
+            "type": "integer"
+          },
+          "quoted_n": {
+            "type": "integer"
+          },
+          "unanswered_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unanswered_n": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "all_grounded",
+          "answered_n",
+          "questions_n",
+          "quoted_bps",
+          "quoted_n",
+          "unanswered_ids",
+          "unanswered_n"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-interview-qna-pair-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-interview-qna-pair-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-lecture-keyterm-glossary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "found_n": {
+            "type": "integer"
+          },
+          "glossary": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "glossary_ready": {
+            "type": "boolean"
+          },
+          "missing_terms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "syllabus_n": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "found_n",
+          "glossary",
+          "glossary_ready",
+          "missing_terms",
+          "syllabus_n"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-lecture-keyterm-glossary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-lecture-keyterm-glossary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-meeting-diarize-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diarization_clean": {
+            "type": "boolean"
+          },
+          "mapped_bps": {
+            "type": "integer"
+          },
+          "mapped_n": {
+            "type": "integer"
+          },
+          "overlaps_n": {
+            "type": "integer"
+          },
+          "turns_n": {
+            "type": "integer"
+          },
+          "unmapped_n": {
+            "type": "integer"
+          },
+          "unmapped_speakers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diarization_clean",
+          "mapped_bps",
+          "mapped_n",
+          "overlaps_n",
+          "turns_n",
+          "unmapped_n",
+          "unmapped_speakers"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-meeting-diarize-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-meeting-diarize-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "soil-npk-fertilizer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bags_needed": {
+            "type": "integer"
+          },
+          "fert_lb": {
+            "type": "integer"
+          },
+          "k2o_applied_lb": {
+            "type": "integer"
+          },
+          "k2o_deficit_lb": {
+            "type": "integer"
+          },
+          "npk_balanced": {
+            "type": "boolean"
+          },
+          "p2o5_applied_lb": {
+            "type": "integer"
+          },
+          "p2o5_deficit_lb": {
+            "type": "integer"
+          },
+          "total_n_lb": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bags_needed",
+          "fert_lb",
+          "k2o_applied_lb",
+          "k2o_deficit_lb",
+          "npk_balanced",
+          "p2o5_applied_lb",
+          "p2o5_deficit_lb",
+          "total_n_lb"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "soil-npk-fertilizer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "soil-npk-fertilizer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

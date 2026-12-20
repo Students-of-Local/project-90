@@ -1,0 +1,2005 @@
+{
+  "id": "med-uscdi-v4-data-class-compliance",
+  "name": "med-uscdi-v4-data-class-compliance",
+  "title": "Laboratory Clinical Data Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "laboratory-clinical-data",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-uscdi-v4-data-class-compliance",
+    "med-vcf-multiallelic-left-norm",
+    "med-vcf-trio-mendelian-violation",
+    "med-vcf-v43-header-column-lint",
+    "med-vitals-flowsheet-unit-scrubber",
+    "med-who-atc-7char-hierarchy-ddd",
+    "med-whodrug-c3-b3-medication-join",
+    "med-x12-276-277-claim-status-pair",
+    "med-x12-820-premium-remit-tieout",
+    "onet-12929-prepare-reports-recommendations-upon-research",
+    "onet-1511-write-technical-papers-reports-prepare",
+    "onet-15232-establish-monitor-quality-assurance-programs",
+    "onet-1561-maintain-files-hazardous-waste-databases",
+    "onet-16795-analyze-large-molecular-datasets-raw",
+    "onet-16832-maintain-laboratory-notebooks-record-research",
+    "onet-16968-review-data-contract-laboratories-accuracy",
+    "onet-16979-compile-laboratory-test-data-perform",
+    "onet-17178-review-cases-analyzing-autopsies-laboratory",
+    "onet-17190-write-pathology-reports-summarizing-analyses",
+    "onet-17218-design-use-surveillance-tools-screening"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "laboratory-clinical-data",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmed-uscdi-v4-data-class-compliance (EHR clinical export dataset vs USCDI v4 required vocabularies & classes): needs classes present_c bad_vocab. err=bad_input|bad_shape. out={miss_cls,ok_bps,uscdi_ok=boolean} dom:classes in [1..100],present_c in [0..100],bad_vocab in [0..100] inv_if:(present_c>classes)|(bad_vocab>present_c) calc:{miss_cls=(classes-present_c),ok_bps=div_he((10000*(present_c-bad_vocab)),classes),uscdi_ok=((present_c-bad_vocab)==classes)}\nmed-vcf-multiallelic-left-norm (Multiallelic & un-normalized VCF records + FASTA ref to canonical split): needs sites multi_cnt split_rec. err=bad_input|bad_shape. out={out_records,added_rec,multi_bps} dom:sites in [1..10**7],multi_cnt in [0..10**7],split_rec in [0..10**8] inv_if:(multi_cnt>sites)|(split_rec<multi_cnt) calc:{out_records=((sites-multi_cnt)+split_rec),added_rec=(split_rec-multi_cnt),multi_bps=div_he((10000*multi_cnt),sites)}\nmed-vcf-trio-mendelian-violation (Family trio VCF (Proband/Mother/Father) + PED file to Mendelian error %): needs variants mend_err max_bps. err=bad_input|bad_shape. out={err_bps,clean_var,trio_pass=boolean} dom:variants in [1..10**8],mend_err in [0..10**8],max_bps in [1..2000] inv_if:(mend_err>variants) calc:{err_bps=div_he((10000*mend_err),variants),clean_var=(variants-mend_err),trio_pass=(div_he((10000*mend_err),variants)<=max_bps)}\nmed-vcf-v43-header-column-lint (VCF v4.2/v4.3 variant file metadata headers, REF/ALT & GT call-rate lint): needs sites called_gt bad_ref. err=bad_input|bad_shape. out={call_bps,bad_ref,vcf_pass=boolean} dom:sites in [1..10**8],called_gt in [0..10**8],bad_ref in [0..10**8] inv_if:(called_gt>sites)|(bad_ref>sites) calc:{call_bps=div_he((10000*called_gt),sites),bad_ref=bad_ref,vcf_pass=((9500<=div_he((10000*called_gt),sites)) and (0==bad_ref))}\nmed-vitals-flowsheet-unit-scrubber (EHR vital-signs flowsheet export to F/C, lb/kg, in/cm & timestamp lint): needs temp_f_x10 wt_lb_x10 ht_in_x10. err=bad_input|bad_shape. out={temp_c_x10,wt_kg_x10,ht_cm_x10,fever=boolean} dom:temp_f_x10 in [850..1150],wt_lb_x10 in [10..10000],ht_in_x10 in [100..1000] calc:{temp_c_x10=div_he((5*(temp_f_x10 minus 320)) by 9),wt_kg_x10=div_he((4536*wt_lb_x10) by 10000),ht_cm_x10=div_he((254*ht_in_x10) by 100),fever=(380<=div_he((5*(temp_f_x10 minus 320)) by 9))}\nmed-who-atc-7char-hierarchy-ddd (WHO ATC 7-char classification parser & Defined Daily Dose (DDD) unit calc): needs qty_mg ddd_mg pat_days. err=bad_input|bad_shape. out={ddd_x10,ddd_100bd_x10} dom:qty_mg in [1..10**9],ddd_mg in [1..10**6],pat_days in [1..10**6] calc:{ddd_x10=div_he((10*qty_mg),ddd_mg),ddd_100bd_x10=div_he((1000*qty_mg),(ddd_mg*pat_days))}\nmed-whodrug-c3-b3-medication-join (Clinical trial CM medication log to WHODrug C3/B3 ATC & drug-code tieout): needs cm_rows coded_c3 unmapped. err=bad_input|bad_shape. out={coded_bps,unmapped,tied=boolean} dom:cm_rows in [1..10**6],coded_c3 in [0..10**6],unmapped in [0..10**6] inv_if:((coded_c3+unmapped)!=cm_rows) calc:{coded_bps=div_he((10000*coded_c3),cm_rows),unmapped=unmapped,tied=(0==unmapped)}\nmed-x12-276-277-claim-status-pair (X12 276 Claim Status Inquiry & 277 Response TRN/STC correlation table): needs x12_pair. err=bad_input|bad_shape. out={matched_count,orphan_rsp_count,missing_ids=[string],corr_rows=[string],all_paired=boolean} dom:x12_pair single-line printable ASCII [1..2000] 'inq=<segs>; rsp=<segs|none>' where inq has 1..30 unique 'TRN*1*<id>' segments and rsp has 'none' or 1..30 unique 'TRN*2*<id>~STC*<2char>:<1..4digits>' pairs. rules: correlate inq and rsp by id; emit corr_rows sorted by id as '<id>=<cat:code>', sorted missing_ids for unmatched inq ids, orphan_rsp_count for rsp ids absent from inq, matched_count=len(corr_rows), all_paired=(no missing_ids and orphan_rsp_count==0).\nmed-x12-820-premium-remit-tieout (X12 820 Payroll/Group Premium Remittance RMR/ENT/ADX member tieout): needs x12_820. err=bad_input|bad_shape. out={member_count,sum_paid_cents,bpr_var_cents,out_of_balance=[string],tied=boolean} dom:x12_820 single-line printable ASCII [1..2000] '~'-separated 'BPR*<tot>' (0..10**11) followed by 1..20 unique 'ENT*<id>~RMR*<billed>*<paid>' (billed 1..10**10, paid 0..10**10) with optional '~ADX*<adj>' (-10**9..10**9). rules: sum paid into sum_paid_cents; bpr_var_cents=tot-sum_paid_cents; flag sorted member ids where paid!=billed+adj in out_of_balance; tied=(bpr_var_cents==0 and out_of_balance empty).\nonet-12929-prepare-reports-recommendations-upon-research (Prepare reports or recommendations, based upon research outcomes): needs studies sig_cnt rec_cnt. err=bad_input|bad_shape. out={sig_bps,rec_cnt,strong_ev=boolean} dom:studies in [1..10000],sig_cnt in [0..10000],rec_cnt in [0..10000] inv_if:(sig_cnt>studies) calc:{sig_bps=div_he((10000*sig_cnt),studies),rec_cnt=rec_cnt,strong_ev=((5000<=div_he((10000*sig_cnt),studies)) and (1<=rec_cnt))}\nonet-1511-write-technical-papers-reports-prepare (Write technical papers or reports or prepare standards and specifications for processes, facilities, products): needs specs approved rev_cnt. err=bad_input|bad_shape. out={draft_cnt,app_bps,avg_rev_x10} dom:specs in [1..10000],approved in [0..10000],rev_cnt in [0..10**5] inv_if:(approved>specs) calc:{draft_cnt=(specs-approved),app_bps=div_he((10000*approved),specs),avg_rev_x10=div_he((10*rev_cnt),specs)}\nonet-15232-establish-monitor-quality-assurance-programs (Establish or monitor quality assurance programs or activities to ensure the accuracy of laboratory results): needs runs pass_runs drift_cnt. err=bad_input|bad_shape. out={fail_runs,pass_bps,qa_green=boolean} dom:runs in [1..10**6],pass_runs in [0..10**6],drift_cnt in [0..10**6] inv_if:(pass_runs>runs)|(drift_cnt>runs) calc:{fail_runs=(runs-pass_runs),pass_bps=div_he((10000*pass_runs),runs),qa_green=((9500<=div_he((10000*pass_runs),runs)) and (0==drift_cnt))}\nonet-1561-maintain-files-hazardous-waste-databases (Maintain files, such as hazardous waste databases, chemical usage data, personnel exposure information): needs drums manifested exp_limit max_exp. err=bad_input|bad_shape. out={unmanifest,exp_bps,safe_ehs=boolean} dom:drums in [1..10**5],manifested in [0..10**5],exp_limit in [1..10**5],max_exp in [0..10**5] inv_if:(manifested>drums) calc:{unmanifest=(drums-manifested),exp_bps=div_he((10000*max_exp),exp_limit),safe_ehs=((manifested==drums) and (max_exp<=exp_limit))}\nonet-16795-analyze-large-molecular-datasets-raw (Analyze large molecular datasets): needs samples qc_pass feat_k. err=bad_input|bad_shape. out={qc_bps,cells_k,cohort_ok=boolean} dom:samples in [1..10**6],qc_pass in [0..10**6],feat_k in [1..10**5] inv_if:(qc_pass>samples) calc:{qc_bps=div_he((10000*qc_pass),samples),cells_k=(qc_pass*feat_k),cohort_ok=(8500<=div_he((10000*qc_pass),samples))}\nonet-16832-maintain-laboratory-notebooks-record-research (Maintain laboratory notebooks that record research methods, procedures, and results): needs entries witnessed dated. err=bad_input|bad_shape. out={unwitnessed,wit_bps,glp_ready=boolean} dom:entries in [1..10**5],witnessed in [0..10**5],dated in [0..10**5] inv_if:(witnessed>entries)|(dated>entries) calc:{unwitnessed=(entries-witnessed),wit_bps=div_he((10000*witnessed),entries),glp_ready=((witnessed==entries) and (dated==entries))}\nonet-16968-review-data-contract-laboratories-accuracy (Review data from contract laboratories to ensure accuracy and regulatory compliance): needs batches acc_ok reg_ok. err=bad_input|bad_shape. out={pass_batches,pass_bps,cro_clear=boolean} dom:batches in [1..10**5],acc_ok in [0..10**5],reg_ok in [0..10**5] inv_if:(acc_ok>batches)|(reg_ok>batches) calc:{pass_batches=min(acc_ok,reg_ok),pass_bps=div_he((10000*min(acc_ok,reg_ok)),batches),cro_clear=((acc_ok==batches) and (reg_ok==batches))}\nonet-16979-compile-laboratory-test-data-perform (Compile laboratory test data and perform appropriate analyses): needs samples low_cnt high_cnt. err=bad_input|bad_shape. out={normal_cnt,abn_bps,all_normal=boolean} dom:samples in [1..10**6],low_cnt in [0..10**6],high_cnt in [0..10**6] inv_if:((low_cnt+high_cnt)>samples) calc:{normal_cnt=((samples-low_cnt)-high_cnt),abn_bps=div_he((10000*(low_cnt+high_cnt)),samples),all_normal=(0==(low_cnt+high_cnt))}\nonet-17178-review-cases-analyzing-autopsies-laboratory (Review cases by analyzing autopsies, laboratory findings, or case investigation reports): needs cases closed tox_pend. err=bad_input|bad_shape. out={open_cases,close_bps,tox_blocked=boolean} dom:cases in [1..10**5],closed in [0..10**5],tox_pend in [0..10**5] inv_if:(closed>cases)|(tox_pend>(cases-closed)) calc:{open_cases=(cases-closed),close_bps=div_he((10000*closed),cases),tox_blocked=(0<tox_pend)}\nonet-17190-write-pathology-reports-summarizing-analyses (Write pathology reports summarizing analyses, results, and conclusions): needs specs signed turn_days max_days. err=bad_input|bad_shape. out={unsigned,sign_bps,sla_met=boolean} dom:specs in [1..10**5],signed in [0..10**5],turn_days in [1..100],max_days in [1..100] inv_if:(signed>specs) calc:{unsigned=(specs-signed),sign_bps=div_he((10000*signed),specs),sla_met=((turn_days<=max_days) and (signed==specs))}\nonet-17218-design-use-surveillance-tools-screening (Design or use surveillance tools, such as screening, lab reports, and vital records, to identify health risks): needs screened pos_cnt alert_bps. err=bad_input|bad_shape. out={pos_bps,neg_cnt,outbreak_alert=boolean} dom:screened in [1..10**7],pos_cnt in [0..10**7],alert_bps in [1..5000] inv_if:(pos_cnt>screened) calc:{pos_bps=div_he((10000*pos_cnt),screened),neg_cnt=(screened-pos_cnt),outbreak_alert=(div_he((10000*pos_cnt),screened)>=alert_bps)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-uscdi-v4-data-class-compliance",
+          "med-vcf-multiallelic-left-norm",
+          "med-vcf-trio-mendelian-violation",
+          "med-vcf-v43-header-column-lint",
+          "med-vitals-flowsheet-unit-scrubber",
+          "med-who-atc-7char-hierarchy-ddd",
+          "med-whodrug-c3-b3-medication-join",
+          "med-x12-276-277-claim-status-pair",
+          "med-x12-820-premium-remit-tieout",
+          "onet-12929-prepare-reports-recommendations-upon-research",
+          "onet-1511-write-technical-papers-reports-prepare",
+          "onet-15232-establish-monitor-quality-assurance-programs",
+          "onet-1561-maintain-files-hazardous-waste-databases",
+          "onet-16795-analyze-large-molecular-datasets-raw",
+          "onet-16832-maintain-laboratory-notebooks-record-research",
+          "onet-16968-review-data-contract-laboratories-accuracy",
+          "onet-16979-compile-laboratory-test-data-perform",
+          "onet-17178-review-cases-analyzing-autopsies-laboratory",
+          "onet-17190-write-pathology-reports-summarizing-analyses",
+          "onet-17218-design-use-surveillance-tools-screening"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"med-uscdi-v4-data-class-compliance\",\"fields\":{}}",
+    "{\"workflow\":\"onet-17218-design-use-surveillance-tools-screening\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: EHR vital-signs flowsheet export to F/C, lb/kg, in/cm & timestamp lint\nReference parameters:\n- temp_f_x10: 1004\n- wt_lb_x10: 1650\n- ht_in_x10: 660"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: X12 820 Payroll/Group Premium Remittance RMR/ENT/ADX member tieout\nReference parameters:\n- x12_820: BPR*39000~ENT*P1~RMR*40000*39000~ADX*-1000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-uscdi-v4-data-class-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_cls": {
+            "type": "integer"
+          },
+          "ok_bps": {
+            "type": "integer"
+          },
+          "uscdi_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_cls",
+          "ok_bps",
+          "uscdi_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-uscdi-v4-data-class-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-uscdi-v4-data-class-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-multiallelic-left-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "out_records": {
+            "type": "integer"
+          },
+          "added_rec": {
+            "type": "integer"
+          },
+          "multi_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "out_records",
+          "added_rec",
+          "multi_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-multiallelic-left-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-multiallelic-left-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-trio-mendelian-violation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "clean_var": {
+            "type": "integer"
+          },
+          "trio_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "err_bps",
+          "clean_var",
+          "trio_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-trio-mendelian-violation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-trio-mendelian-violation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-v43-header-column-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "call_bps": {
+            "type": "integer"
+          },
+          "bad_ref": {
+            "type": "integer"
+          },
+          "vcf_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "call_bps",
+          "bad_ref",
+          "vcf_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-v43-header-column-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vcf-v43-header-column-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vitals-flowsheet-unit-scrubber"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "temp_c_x10": {
+            "type": "integer"
+          },
+          "wt_kg_x10": {
+            "type": "integer"
+          },
+          "ht_cm_x10": {
+            "type": "integer"
+          },
+          "fever": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "temp_c_x10",
+          "wt_kg_x10",
+          "ht_cm_x10",
+          "fever"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vitals-flowsheet-unit-scrubber"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vitals-flowsheet-unit-scrubber"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-who-atc-7char-hierarchy-ddd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ddd_x10": {
+            "type": "integer"
+          },
+          "ddd_100bd_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ddd_x10",
+          "ddd_100bd_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-who-atc-7char-hierarchy-ddd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-who-atc-7char-hierarchy-ddd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-whodrug-c3-b3-medication-join"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "coded_bps": {
+            "type": "integer"
+          },
+          "unmapped": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "coded_bps",
+          "unmapped",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-whodrug-c3-b3-medication-join"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-whodrug-c3-b3-medication-join"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-276-277-claim-status-pair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "matched_count": {
+            "type": "integer"
+          },
+          "orphan_rsp_count": {
+            "type": "integer"
+          },
+          "missing_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "corr_rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_paired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "matched_count",
+          "orphan_rsp_count",
+          "missing_ids",
+          "corr_rows",
+          "all_paired"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-276-277-claim-status-pair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-276-277-claim-status-pair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-820-premium-remit-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "member_count": {
+            "type": "integer"
+          },
+          "sum_paid_cents": {
+            "type": "integer"
+          },
+          "bpr_var_cents": {
+            "type": "integer"
+          },
+          "out_of_balance": {
+            "type": "array"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "member_count",
+          "sum_paid_cents",
+          "bpr_var_cents",
+          "out_of_balance",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-820-premium-remit-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-820-premium-remit-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12929-prepare-reports-recommendations-upon-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sig_bps": {
+            "type": "integer"
+          },
+          "rec_cnt": {
+            "type": "integer"
+          },
+          "strong_ev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sig_bps",
+          "rec_cnt",
+          "strong_ev"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12929-prepare-reports-recommendations-upon-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12929-prepare-reports-recommendations-upon-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1511-write-technical-papers-reports-prepare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "draft_cnt": {
+            "type": "integer"
+          },
+          "app_bps": {
+            "type": "integer"
+          },
+          "avg_rev_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "draft_cnt",
+          "app_bps",
+          "avg_rev_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1511-write-technical-papers-reports-prepare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1511-write-technical-papers-reports-prepare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15232-establish-monitor-quality-assurance-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fail_runs": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "qa_green": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fail_runs",
+          "pass_bps",
+          "qa_green"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15232-establish-monitor-quality-assurance-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15232-establish-monitor-quality-assurance-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1561-maintain-files-hazardous-waste-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmanifest": {
+            "type": "integer"
+          },
+          "exp_bps": {
+            "type": "integer"
+          },
+          "safe_ehs": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmanifest",
+          "exp_bps",
+          "safe_ehs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1561-maintain-files-hazardous-waste-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1561-maintain-files-hazardous-waste-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16795-analyze-large-molecular-datasets-raw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qc_bps": {
+            "type": "integer"
+          },
+          "cells_k": {
+            "type": "integer"
+          },
+          "cohort_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qc_bps",
+          "cells_k",
+          "cohort_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16795-analyze-large-molecular-datasets-raw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16795-analyze-large-molecular-datasets-raw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16832-maintain-laboratory-notebooks-record-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unwitnessed": {
+            "type": "integer"
+          },
+          "wit_bps": {
+            "type": "integer"
+          },
+          "glp_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unwitnessed",
+          "wit_bps",
+          "glp_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16832-maintain-laboratory-notebooks-record-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16832-maintain-laboratory-notebooks-record-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16968-review-data-contract-laboratories-accuracy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_batches": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "cro_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_batches",
+          "pass_bps",
+          "cro_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16968-review-data-contract-laboratories-accuracy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16968-review-data-contract-laboratories-accuracy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16979-compile-laboratory-test-data-perform"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "normal_cnt": {
+            "type": "integer"
+          },
+          "abn_bps": {
+            "type": "integer"
+          },
+          "all_normal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "normal_cnt",
+          "abn_bps",
+          "all_normal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16979-compile-laboratory-test-data-perform"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16979-compile-laboratory-test-data-perform"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17178-review-cases-analyzing-autopsies-laboratory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_cases": {
+            "type": "integer"
+          },
+          "close_bps": {
+            "type": "integer"
+          },
+          "tox_blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_cases",
+          "close_bps",
+          "tox_blocked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17178-review-cases-analyzing-autopsies-laboratory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17178-review-cases-analyzing-autopsies-laboratory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17190-write-pathology-reports-summarizing-analyses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsigned": {
+            "type": "integer"
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsigned",
+          "sign_bps",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17190-write-pathology-reports-summarizing-analyses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17190-write-pathology-reports-summarizing-analyses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17218-design-use-surveillance-tools-screening"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pos_bps": {
+            "type": "integer"
+          },
+          "neg_cnt": {
+            "type": "integer"
+          },
+          "outbreak_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pos_bps",
+          "neg_cnt",
+          "outbreak_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17218-design-use-surveillance-tools-screening"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17218-design-use-surveillance-tools-screening"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
