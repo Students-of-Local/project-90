@@ -1,0 +1,1502 @@
+{
+  "id": "mfg-edi-846-inventory-advice",
+  "name": "mfg-edi-846-inventory-advice",
+  "title": "Supply Chain Logistics Deterministic Suite (10 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-edi-846-inventory-advice",
+    "mfg-edi-852-pos-activity-tie",
+    "mfg-edi-855-po-ack-variance",
+    "mfg-edi-856-asn-hl-tree-qa",
+    "mfg-edi-860-po-change-delta",
+    "mfg-pallet-rack-beam-load-qa",
+    "mfg-pallet-tihi-overhang-opt",
+    "mfg-parcel-dim-oversize-audit",
+    "mfg-parcel-multi-carrier-shop",
+    "mfg-port-dual-turn-gate-opt"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 10 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "supply-chain-logistics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-edi-846-inventory-advice (EDI X12 846 Inventory Inquiry/Advice to warehouse available-to-promise CSV): needs items opt=items_csv alt=items/items_csv. err=bad_change|bad_csv|bad_date|bad_node|bad_pack|bad_parent|bad_payload|bad_record|bad_root|bad_row|bad_se|bad_shape|bad_sscc|bad_type|cycle|dup_line|dup_node|empty_base|empty_nodes|empty_po|empty_recs|empty_rows|line_exists|missing_line|not_decrease|se_mismatch|too_many|too_many_recs|too_many_rows. out={count,rows=[{facility=string,sku=string,qty_type=string,qty}],duplicates=[string],negative_atp=[string]} dom:valid non-empty strings/dates/records rules: accept items (list 1..50 of {f,s,q,n}) or items_csv (f,s,q,n, 1..50 rows, optional header); f,s str_ids<=80, q in {'33':'atp','99':'on_hand','38':'committed'}, n in [-10^6..10^6]; output rows sorted by (facility,sku,qty_type,qty); duplicates=sorted 'f/s' keys appearing >1 time; negative_atp=sorted unique 'f/s' keys with q=='33' and n<0; count=len(rows).\nmfg-edi-852-pos-activity-tie (Retail EDI X12 852 Product Activity Data to store sell-through conservation): needs recs. err=bad_change|bad_csv|bad_date|bad_node|bad_pack|bad_parent|bad_payload|bad_record|bad_root|bad_row|bad_se|bad_shape|bad_sscc|bad_type|cycle|dup_line|dup_node|empty_base|empty_nodes|empty_po|empty_recs|empty_rows|line_exists|missing_line|not_decrease|se_mismatch|too_many|too_many_recs|too_many_rows. out={checked,balanced=boolean,mismatches=[any]} dom:it.get('b') in [-100000000..100000000],it.get('r') in [-100000000..100000000],it.get('x') in [-100000000..100000000],it.get('t') in [-100000000..100000000],it.get('e') in [-100000000..100000000] rules: recs is 1..100 dicts {loc,sku,b,r,x,t,e} (loc/sku str_ids<=80, ints in [-10^8..10^8]); expected=b+r-x-t; collect mismatches {location,sku,expected,ending} where expected!=e sorted by (location,sku,expected,ending); checked=len(recs); balanced=(len(mismatches)==0).\nmfg-edi-855-po-ack-variance (EDI X12 855 Ack vs original 850 PO to price, qty and ship-date delta JSON): needs po ack se. err=bad_change|bad_csv|bad_date|bad_node|bad_pack|bad_parent|bad_payload|bad_record|bad_root|bad_row|bad_se|bad_shape|bad_sscc|bad_type|cycle|dup_line|dup_node|empty_base|empty_nodes|empty_po|empty_recs|empty_rows|line_exists|missing_line|not_decrease|se_mismatch|too_many|too_many_recs|too_many_rows. out={se,line_count,qty_cuts=[{line,po_qty,ack_qty,cut}],backorders=[{line,date=string}],price_variances=[{line,po_price_cents,ack_price_cents,delta_cents}],missing_lines=[any],extra_lines=[any],total_po_qty,total_ack_qty,total_po_cents,total_ack_cents} dom:se in [0..100000],it.get('ln') in [1..1000000],it.get('q') in [0..100000000],it.get('p') in [0..100000000] rules: po (1..200) and ack (0..200) are lists of {ln,q,p[,bd]} with unique ln per list; se==len(ack) (else se_mismatch); optional bd is ISO date; for common lines sorted by ln: qty_cuts if ack_q<po_q (cut=po_q-ack_q), price_variances if ack_p!=po_p (delta_cents=ack_p-po_p); backorders={line,date} sorted by ln where bd present; missing_lines=po-ack sorted; extra_lines=ack-po sorted; sum total_po_qty, total_ack_qty, total_po_cents=sum(q*p), total_ack_cents=sum(q*p).\nmfg-edi-856-asn-hl-tree-qa (Raw EDI X12 856 ASN to HL hierarchy tree and SSCC-18 check-digit audit): needs nodes packs po. err=bad_change|bad_csv|bad_date|bad_node|bad_pack|bad_parent|bad_payload|bad_record|bad_root|bad_row|bad_se|bad_shape|bad_sscc|bad_type|cycle|dup_line|dup_node|empty_base|empty_nodes|empty_po|empty_recs|empty_rows|line_exists|missing_line|not_decrease|se_mismatch|too_many|too_many_recs|too_many_rows. out={node_count,root_id,pack_count,po_qty,packed_qty,qty_ok=boolean,bad_sscc=[any],sscc_ok=boolean} dom:po in [0..1000000000],it.get('id') in [1..1000000],it.get('par') in [0..1000000],pk.get('par') in [1..1000000],pk.get('q') in [0..1000000000] rules: nodes (1..1000) have unique id (1..10^6), par (0..10^6), lv in {S,O,T,I,P}; require exactly 1 root (par==0) with lv=='S' (bad_root), every non-zero par in nodes (bad_parent), acyclic (cycle); packs (0..1000) have par in nodes, q in [0..10^9], 18-digit sscc; check GS1 SSCC-18 mod-10 check digit (weights 3,1 from index 16 down to 0) and collect sorted bad_sscc; packed_qty=sum(q); qty_ok=(packed_qty==po); sscc_ok=(len(bad_sscc)==0).\nmfg-edi-860-po-change-delta (EDI X12 860 PO Change Request to line-level POC add/cancel/modify diff): needs base chg tot. err=bad_change|bad_csv|bad_date|bad_node|bad_pack|bad_parent|bad_payload|bad_record|bad_root|bad_row|bad_se|bad_shape|bad_sscc|bad_type|cycle|dup_line|dup_node|empty_base|empty_nodes|empty_po|empty_recs|empty_rows|line_exists|missing_line|not_decrease|se_mismatch|too_many|too_many_recs|too_many_rows. out={lines=[{line,qty,price_cents,ext_cents}],added=[any],cancelled=[any],total_cents,expected_total_cents,total_ok=boolean} dom:tot in [0..1000000000000000000],it.get('ln') in [1..1000000],it.get('q') in [0..1000000000],it.get('p') in [0..1000000000] rules: base (1..100) has unique {ln,q,p}; apply chg (0..100) sequentially: AI adds new ln (line_exists), CA deletes existing ln (missing_line), QD decreases q<=oldq (not_decrease), PC updates p; output lines sorted by ln with ext_cents=q*p, sorted added/cancelled, total_cents=sum(ext_cents), expected_total_cents=tot, total_ok=(total_cents==tot).\nmfg-pallet-rack-beam-load-qa (Warehouse rack beam/upright ratings + pallet weights to bay overload audit): needs beams upright_cap. err=bad_rack|bad_shape. out={bay_count,pair_ok=boolean,column_ok=boolean,overloaded_bays=[any],overloaded_columns=[any],max_column_load,compliant=boolean} dom:upright_cap in [1..500000],x['col'] in [1..50],x['left'] in [0..50000],x['right'] in [0..50000],x['cap'] in [1..200000] rules: beams is 1..16 dicts {col,left,right,cap} (col 1..50, left/right 0..50000, cap 1..200000); overloaded_bays=1-based indices where left+right>cap; pair_ok=(no overloaded_bays); sum left+right per col; overloaded_columns=sorted cols exceeding upright_cap; column_ok=(no overloaded_columns); max_column_load=max col load (0 if none); compliant=(pair_ok and column_ok).\nmfg-pallet-tihi-overhang-opt (Carton footprints + 48x40 GMA pallet to optimal rotated Ti-Hi pattern JSON): needs carton_l carton_w carton_h qty overhang. err=bad_carton|bad_shape. out={pallet_l,pallet_w,usable_l,usable_w,lengthwise,crosswise,pinwheel,best_layout=string,per_layer,tiers,total_capacity,fits=boolean} dom:valid non-empty strings/dates/records rules: carton_l,carton_w,carton_h in [1..96], qty in [1..100000], overhang in [0..4]; pallet_l=48, pallet_w=40, usable_l=48+2*overhang, usable_w=40+2*overhang; lengthwise=(usable_l//l)*(usable_w//w); crosswise=(usable_l//w)*(usable_w//l); pinwheel=max(2*(usable_l//l)+(usable_l//w)*((usable_w-2*w)//l) if usable_w>=2*w else 0, 2*(usable_w//l)+((usable_l-2*w)//l)*(usable_w//w) if usable_l>=2*w else 0); pick best_layout tie-breaking lengthwise>=crosswise>=pinwheel ('none' if 0); tiers=ceil(qty/per_layer) if per_layer>0 else 0; total_capacity=per_layer*tiers; fits=(per_layer>0 and total_capacity>=qty).\nmfg-parcel-dim-oversize-audit (Parcel manifest dims/weights vs invoice to DIM-divisor & AHS surcharge check): needs l w h weight_oz divisor invoice_dim_oz invoice_ahs invoice_os. err=bad_parcel|bad_shape. out={volume_in3,dim_oz,billable_oz,length_girth_in,ahs_required=boolean,oversize_required=boolean,over_max=boolean,dim_weight_ok=boolean,unauthorized_ahs=boolean,unauthorized_oversize=boolean,compliant=boolean} dom:valid non-empty strings/dates/records rules: l,w,h in [1..300], weight_oz in [1..5000], divisor in [1..500], invoice_dim_oz in [0..5000], invoice_ahs,invoice_os in [0..1]; volume_in3=l*w*h; dim_oz=ceil(volume_in3/divisor); billable_oz=max(weight_oz,dim_oz); mx=max(l,w,h); length_girth_in=mx+2*(l+w+h-mx); ahs_required=(length_girth_in>105 or mx>48); oversize_required=(length_girth_in>130 or mx>96); over_max=(length_girth_in>165 or mx>108); dim_weight_ok=(invoice_dim_oz==dim_oz); unauthorized_ahs=(invoice_ahs==1 and not ahs_required); unauthorized_oversize=(invoice_os==1 and not oversize_required); compliant=(dim_weight_ok and not unauthorized_ahs and not unauthorized_oversize and not over_max).\nmfg-parcel-multi-carrier-shop (Daily outbound shipments to USPS Cubic, Ground Advantage, UPS & FedEx best rate): needs l w h weight_oz zone sla_days. err=bad_shape|no_service. out={volume_in3,cubic_volume_ok=boolean,cubic_eligible=boolean,dim_oz,billable_oz,length_girth_in,eligible_options,best_service=string,best_cents,best_transit_days} dom:valid non-empty strings/dates/records rules: l,w,h in [1..200], weight_oz in [1..5000], zone in [1..9], sla_days in [1..10]; volume_in3=l*w*h, mx=max(l,w,h), length_girth_in=mx+2*(l+w+h-mx), dim_oz=ceil(volume_in3/139), dim166=ceil(volume_in3/166), tier=clamp(ceil(volume_in3/144),1,6); cubic_volume_ok=(volume_in3<=864); cubic_eligible=(cubic_volume_ok and weight_oz<=1120 and zone<=8); billable_oz=max(weight_oz,dim_oz); options with transit<=sla_days: usps_cubic (if cubic_eligible, days=1+(zone-1)//2, cents=600+45*zone+25*tier, prio 0), usps_ground_advantage (if weight_oz<=1120, days=2+(zone-1)//2, cents=750+50*zone+max(weight_oz,dim166)//2, prio 1), ups_ground (if weight_oz<=2400 and lg<=165, days=2+(zone+1)//2, cents=1000+70*zone+billable_oz//2, prio 2), fedex_ground (if weight_oz<=2400 and lg<=165, days=2+zone//2, cents=950+65*zone+billable_oz//2, prio 3); pick min by (cents, prio), else ('none',0,0).\nmfg-port-dual-turn-gate-opt (Port import pickups + empty returns to dual-transaction appointment schedule): needs ssl term hos stops. err=bad_shape|bad_turn. out={matched_stops,paired_turns,pairs=[{empty_slot,full_slot,minutes}],total_minutes,hos_min,hos_ok=boolean,feasible=boolean} dom:hos in [1..1000],x['slot'] in [1..999],x['min'] in [1..600] rules: ssl,term str_ids<=16; hos in [1..1000]; stops is 1..6 dicts {kind in {empty,full},ssl,term,slot in [1..999],min in [1..600]}; filter stops matching ssl and term; candidate pairs (empty_slot,full_slot,e_min+f_min) with empty_slot!=full_slot; pick disjoint-slot subset with total_minutes<=hos maximizing paired_turns, then minimizing total_minutes, then lexicographically smallest sorted pairs; matched_stops=2*paired_turns, hos_ok=(total_minutes<=hos), feasible=(paired_turns>0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-edi-846-inventory-advice",
+          "mfg-edi-852-pos-activity-tie",
+          "mfg-edi-855-po-ack-variance",
+          "mfg-edi-856-asn-hl-tree-qa",
+          "mfg-edi-860-po-change-delta",
+          "mfg-pallet-rack-beam-load-qa",
+          "mfg-pallet-tihi-overhang-opt",
+          "mfg-parcel-dim-oversize-audit",
+          "mfg-parcel-multi-carrier-shop",
+          "mfg-port-dual-turn-gate-opt"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-edi-846-inventory-advice\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-port-dual-turn-gate-opt\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: EDI X12 855 Ack vs original 850 PO to price, qty and ship-date delta JSON\nReference parameters:\n- po: [{\"ln\":1,\"q\":2,\"p\":30}]\n- ack: [{\"ln\":1,\"q\":2,\"p\":30}]\n- se: 1"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Warehouse rack beam/upright ratings + pallet weights to bay overload audit\nReference parameters:\n- beams: [{\"col\":1,\"left\":500,\"right\":600,\"cap\":1500},{\"col\":2,\"left\":900,\"right\":900,\"cap\":1800}]\n- upright_cap: 3000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-846-inventory-advice"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "facility": {
+                  "type": "string"
+                },
+                "sku": {
+                  "type": "string"
+                },
+                "qty_type": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "facility",
+                "sku",
+                "qty_type",
+                "qty"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "duplicates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "negative_atp": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "rows",
+          "duplicates",
+          "negative_atp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-846-inventory-advice"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_change",
+              "bad_csv",
+              "bad_date",
+              "bad_node",
+              "bad_pack",
+              "bad_parent",
+              "bad_payload",
+              "bad_record",
+              "bad_root",
+              "bad_row",
+              "bad_se",
+              "bad_shape",
+              "bad_sscc",
+              "bad_type",
+              "cycle",
+              "dup_line",
+              "dup_node",
+              "empty_base",
+              "empty_nodes",
+              "empty_po",
+              "empty_recs",
+              "empty_rows",
+              "line_exists",
+              "missing_line",
+              "not_decrease",
+              "se_mismatch",
+              "too_many",
+              "too_many_recs",
+              "too_many_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-846-inventory-advice"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-852-pos-activity-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "checked": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "mismatches": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "checked",
+          "balanced",
+          "mismatches"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-852-pos-activity-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_change",
+              "bad_csv",
+              "bad_date",
+              "bad_node",
+              "bad_pack",
+              "bad_parent",
+              "bad_payload",
+              "bad_record",
+              "bad_root",
+              "bad_row",
+              "bad_se",
+              "bad_shape",
+              "bad_sscc",
+              "bad_type",
+              "cycle",
+              "dup_line",
+              "dup_node",
+              "empty_base",
+              "empty_nodes",
+              "empty_po",
+              "empty_recs",
+              "empty_rows",
+              "line_exists",
+              "missing_line",
+              "not_decrease",
+              "se_mismatch",
+              "too_many",
+              "too_many_recs",
+              "too_many_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-852-pos-activity-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-855-po-ack-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "se": {
+            "type": "integer"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "qty_cuts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "po_qty": {
+                  "type": "integer"
+                },
+                "ack_qty": {
+                  "type": "integer"
+                },
+                "cut": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "po_qty",
+                "ack_qty",
+                "cut"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "backorders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "date": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "date"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "price_variances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "po_price_cents": {
+                  "type": "integer"
+                },
+                "ack_price_cents": {
+                  "type": "integer"
+                },
+                "delta_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "po_price_cents",
+                "ack_price_cents",
+                "delta_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "missing_lines": {
+            "type": "array"
+          },
+          "extra_lines": {
+            "type": "array"
+          },
+          "total_po_qty": {
+            "type": "integer"
+          },
+          "total_ack_qty": {
+            "type": "integer"
+          },
+          "total_po_cents": {
+            "type": "integer"
+          },
+          "total_ack_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "se",
+          "line_count",
+          "qty_cuts",
+          "backorders",
+          "price_variances",
+          "missing_lines",
+          "extra_lines",
+          "total_po_qty",
+          "total_ack_qty",
+          "total_po_cents",
+          "total_ack_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-855-po-ack-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_change",
+              "bad_csv",
+              "bad_date",
+              "bad_node",
+              "bad_pack",
+              "bad_parent",
+              "bad_payload",
+              "bad_record",
+              "bad_root",
+              "bad_row",
+              "bad_se",
+              "bad_shape",
+              "bad_sscc",
+              "bad_type",
+              "cycle",
+              "dup_line",
+              "dup_node",
+              "empty_base",
+              "empty_nodes",
+              "empty_po",
+              "empty_recs",
+              "empty_rows",
+              "line_exists",
+              "missing_line",
+              "not_decrease",
+              "se_mismatch",
+              "too_many",
+              "too_many_recs",
+              "too_many_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-855-po-ack-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-856-asn-hl-tree-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "node_count": {
+            "type": "integer"
+          },
+          "root_id": {
+            "type": "integer"
+          },
+          "pack_count": {
+            "type": "integer"
+          },
+          "po_qty": {
+            "type": "integer"
+          },
+          "packed_qty": {
+            "type": "integer"
+          },
+          "qty_ok": {
+            "type": "boolean"
+          },
+          "bad_sscc": {
+            "type": "array"
+          },
+          "sscc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "node_count",
+          "root_id",
+          "pack_count",
+          "po_qty",
+          "packed_qty",
+          "qty_ok",
+          "bad_sscc",
+          "sscc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-856-asn-hl-tree-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_change",
+              "bad_csv",
+              "bad_date",
+              "bad_node",
+              "bad_pack",
+              "bad_parent",
+              "bad_payload",
+              "bad_record",
+              "bad_root",
+              "bad_row",
+              "bad_se",
+              "bad_shape",
+              "bad_sscc",
+              "bad_type",
+              "cycle",
+              "dup_line",
+              "dup_node",
+              "empty_base",
+              "empty_nodes",
+              "empty_po",
+              "empty_recs",
+              "empty_rows",
+              "line_exists",
+              "missing_line",
+              "not_decrease",
+              "se_mismatch",
+              "too_many",
+              "too_many_recs",
+              "too_many_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-856-asn-hl-tree-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-860-po-change-delta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "qty": {
+                  "type": "integer"
+                },
+                "price_cents": {
+                  "type": "integer"
+                },
+                "ext_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "qty",
+                "price_cents",
+                "ext_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "added": {
+            "type": "array"
+          },
+          "cancelled": {
+            "type": "array"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "expected_total_cents": {
+            "type": "integer"
+          },
+          "total_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lines",
+          "added",
+          "cancelled",
+          "total_cents",
+          "expected_total_cents",
+          "total_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-860-po-change-delta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_change",
+              "bad_csv",
+              "bad_date",
+              "bad_node",
+              "bad_pack",
+              "bad_parent",
+              "bad_payload",
+              "bad_record",
+              "bad_root",
+              "bad_row",
+              "bad_se",
+              "bad_shape",
+              "bad_sscc",
+              "bad_type",
+              "cycle",
+              "dup_line",
+              "dup_node",
+              "empty_base",
+              "empty_nodes",
+              "empty_po",
+              "empty_recs",
+              "empty_rows",
+              "line_exists",
+              "missing_line",
+              "not_decrease",
+              "se_mismatch",
+              "too_many",
+              "too_many_recs",
+              "too_many_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-edi-860-po-change-delta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pallet-rack-beam-load-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bay_count": {
+            "type": "integer"
+          },
+          "pair_ok": {
+            "type": "boolean"
+          },
+          "column_ok": {
+            "type": "boolean"
+          },
+          "overloaded_bays": {
+            "type": "array"
+          },
+          "overloaded_columns": {
+            "type": "array"
+          },
+          "max_column_load": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bay_count",
+          "pair_ok",
+          "column_ok",
+          "overloaded_bays",
+          "overloaded_columns",
+          "max_column_load",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pallet-rack-beam-load-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rack",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pallet-rack-beam-load-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pallet-tihi-overhang-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pallet_l": {
+            "type": "integer"
+          },
+          "pallet_w": {
+            "type": "integer"
+          },
+          "usable_l": {
+            "type": "integer"
+          },
+          "usable_w": {
+            "type": "integer"
+          },
+          "lengthwise": {
+            "type": "integer"
+          },
+          "crosswise": {
+            "type": "integer"
+          },
+          "pinwheel": {
+            "type": "integer"
+          },
+          "best_layout": {
+            "type": "string"
+          },
+          "per_layer": {
+            "type": "integer"
+          },
+          "tiers": {
+            "type": "integer"
+          },
+          "total_capacity": {
+            "type": "integer"
+          },
+          "fits": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pallet_l",
+          "pallet_w",
+          "usable_l",
+          "usable_w",
+          "lengthwise",
+          "crosswise",
+          "pinwheel",
+          "best_layout",
+          "per_layer",
+          "tiers",
+          "total_capacity",
+          "fits"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pallet-tihi-overhang-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_carton",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pallet-tihi-overhang-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-parcel-dim-oversize-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "volume_in3": {
+            "type": "integer"
+          },
+          "dim_oz": {
+            "type": "integer"
+          },
+          "billable_oz": {
+            "type": "integer"
+          },
+          "length_girth_in": {
+            "type": "integer"
+          },
+          "ahs_required": {
+            "type": "boolean"
+          },
+          "oversize_required": {
+            "type": "boolean"
+          },
+          "over_max": {
+            "type": "boolean"
+          },
+          "dim_weight_ok": {
+            "type": "boolean"
+          },
+          "unauthorized_ahs": {
+            "type": "boolean"
+          },
+          "unauthorized_oversize": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "volume_in3",
+          "dim_oz",
+          "billable_oz",
+          "length_girth_in",
+          "ahs_required",
+          "oversize_required",
+          "over_max",
+          "dim_weight_ok",
+          "unauthorized_ahs",
+          "unauthorized_oversize",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-parcel-dim-oversize-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_parcel",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-parcel-dim-oversize-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-parcel-multi-carrier-shop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "volume_in3": {
+            "type": "integer"
+          },
+          "cubic_volume_ok": {
+            "type": "boolean"
+          },
+          "cubic_eligible": {
+            "type": "boolean"
+          },
+          "dim_oz": {
+            "type": "integer"
+          },
+          "billable_oz": {
+            "type": "integer"
+          },
+          "length_girth_in": {
+            "type": "integer"
+          },
+          "eligible_options": {
+            "type": "integer"
+          },
+          "best_service": {
+            "type": "string"
+          },
+          "best_cents": {
+            "type": "integer"
+          },
+          "best_transit_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "volume_in3",
+          "cubic_volume_ok",
+          "cubic_eligible",
+          "dim_oz",
+          "billable_oz",
+          "length_girth_in",
+          "eligible_options",
+          "best_service",
+          "best_cents",
+          "best_transit_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-parcel-multi-carrier-shop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "no_service"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-parcel-multi-carrier-shop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-port-dual-turn-gate-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "matched_stops": {
+            "type": "integer"
+          },
+          "paired_turns": {
+            "type": "integer"
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "empty_slot": {
+                  "type": "integer"
+                },
+                "full_slot": {
+                  "type": "integer"
+                },
+                "minutes": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "empty_slot",
+                "full_slot",
+                "minutes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "hos_min": {
+            "type": "integer"
+          },
+          "hos_ok": {
+            "type": "boolean"
+          },
+          "feasible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "matched_stops",
+          "paired_turns",
+          "pairs",
+          "total_minutes",
+          "hos_min",
+          "hos_ok",
+          "feasible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-port-dual-turn-gate-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_turn"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-port-dual-turn-gate-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

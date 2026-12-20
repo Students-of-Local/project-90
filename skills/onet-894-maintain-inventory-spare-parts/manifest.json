@@ -1,0 +1,2008 @@
+{
+  "id": "onet-894-maintain-inventory-spare-parts",
+  "name": "onet-894-maintain-inventory-spare-parts",
+  "title": "Construction Trades Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "construction-trades",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-894-maintain-inventory-spare-parts",
+    "onet-898-feasibility-standardized-equipment-develop-specific",
+    "onet-899-enter-computer-copy-program-draw",
+    "onet-901-develop-modify-industrial-electronic-devices",
+    "onet-9758-examine-passenger-documentation-destinations-assig",
+    "ops-hobby-songwriting-syllable-sc",
+    "ops-hobby-sudoku-puzzle-valid",
+    "ops-hobby-synth-patch-sysex-len",
+    "ops-hobby-terrarium-substrate-vol",
+    "ops-hobby-ttrpg-xp-encounter-cr",
+    "ops-hobby-weaving-warp-reed-calc",
+    "prorated-refund-calc",
+    "rc-lipo-charge-safety",
+    "status-page-composer",
+    "support-pii-scrub",
+    "support-staffing-erlang-c",
+    "telescope-eyepiece-table",
+    "ttrpg-dice-odds-table",
+    "tutorial-prereq-checklist",
+    "woodwork-plywood-cutlist"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "construction-trades",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-894-maintain-inventory-spare-parts (Maintain inventory of spare parts): needs on_hand reorder_pt unit_usd. err=bad_input|bad_shape. out={stock_val_usd,order_qty,reorder_now=boolean} dom:on_hand in [0..100000],reorder_pt in [1..100000],unit_usd in [1..100000] calc:{stock_val_usd=(on_hand*unit_usd),order_qty=max(0,(reorder_pt-on_hand)),reorder_now=(on_hand<=reorder_pt)}\nonet-898-feasibility-standardized-equipment-develop-specific (Determine feasibility of using standardized equipment or develop specifications for equipment required): needs std_usd cust_usd units_n. err=bad_input|bad_shape. out={total_std_usd,savings_usd,prefer_std=boolean} dom:std_usd in [1..10000000],cust_usd in [1..10000000],units_n in [1..10000] calc:{total_std_usd=(std_usd*units_n),savings_usd=((cust_usd-std_usd)*units_n),prefer_std=(std_usd<=cust_usd)}\nonet-899-enter-computer-copy-program-draw (Enter information into computer to copy program or to draw, modify, or store schematics): needs sheets_n rev_num drc_err. err=bad_input|bad_shape. out={next_rev,drc_clean=boolean} dom:sheets_n in [1..500],rev_num in [1..200],drc_err in [0..10000] calc:{next_rev=(rev_num plus 1),drc_clean=(0==drc_err)}\nonet-901-develop-modify-industrial-electronic-devices (Develop or modify industrial electronic devices, circuits, or equipment, according to available specifications): needs v_in_mv v_out_mv i_load_ma. err=bad_input|bad_shape. out={p_out_mw,p_diss_mw,heatsink_req=boolean} dom:v_in_mv in [1000..60000],v_out_mv in [500..48000],i_load_ma in [1..50000] inv_if:(v_out_mv>v_in_mv) calc:{p_out_mw=div_he((v_out_mv*i_load_ma) by 1000),p_diss_mw=div_he(((v_in_mv-v_out_mv)*i_load_ma) by 1000),heatsink_req=(1000<=div_he(((v_in_mv-v_out_mv)*i_load_ma) by 1000))}\nonet-9758-examine-passenger-documentation-destinations-assig (Examine passenger documentation to determine destinations and to assign boarding passes): needs pax_tot docs_ok seats_rem. err=bad_input|bad_shape. out={boarded,denied_docs,standby_needed=boolean} dom:pax_tot in [1..1000],docs_ok in [0..1000],seats_rem in [0..1000] inv_if:(docs_ok>pax_tot) calc:{boarded=min(docs_ok,seats_rem),denied_docs=(pax_tot-docs_ok),standby_needed=(docs_ok>seats_rem)}\nops-hobby-songwriting-syllable-sc (Song lyric stanzas + target meter template to syllable-count & rhyme QA): needs line1_syl line2_syl target_syl. err=bad_input|bad_shape. out={total_syl,meter_err,on_meter=boolean} dom:line1_syl in [1..40],line2_syl in [1..40],target_syl in [1..40] calc:{total_syl=(line1_syl+line2_syl),meter_err=(abs((line1_syl-target_syl))+abs((line2_syl-target_syl))),on_meter=(0==(abs((line1_syl-target_syl))+abs((line2_syl-target_syl))))}\nops-hobby-sudoku-puzzle-valid (9x9 Sudoku clue & candidate solution strings to Latin-box & clue QA): needs clues_n dup_cells empty_cells. err=bad_input|bad_shape. out={filled_cells,min_clues_ok=boolean,solved_valid=boolean} dom:clues_n in [1..81],dup_cells in [0..81],empty_cells in [0..81] calc:{filled_cells=(81-empty_cells),min_clues_ok=(17<=clues_n),solved_valid=((0==dup_cells) and (0==empty_cells) and (17<=clues_n))}\nops-hobby-synth-patch-sysex-len (MIDI SysEx patch hex dump to F0..F7 framing, byte count & checksum QA): needs sysex_hex. err=bad_input|bad_shape. out={byte_count,payload_bytes,mfr_hex=string,framed_ok=boolean,checksum_ok=boolean,sysex_valid=boolean} dom:sysex_hex single-line printable ASCII [1..2000] of 4..256 space-separated 2-digit hex bytes. rules: byte_count=len(bytes), payload_bytes=byte_count-2, mfr_hex=uppercase 2-hex byte[1]; framed_ok=(byte[0]==0xF0, byte[-1]==0xF7, all interior bytes <0x80); checksum_ok=(byte[-2]==(128-(sum(bytes[1:-2])%128))%128); sysex_valid=(framed_ok and checksum_ok).\nops-hobby-terrarium-substrate-vol (Enclosure base cm + drainage/charcoal/ABG layer depths to liter bags): needs len_cm wid_cm depth_cm. err=bad_input|bad_shape. out={vol_cm3,liters_x10,bags_4l} dom:len_cm in [10..500],wid_cm in [10..500],depth_cm in [1..100] calc:{vol_cm3=((len_cm*wid_cm)*depth_cm),liters_x10=div_he(((len_cm*wid_cm)*depth_cm) by 100),bags_4l=floor((((len_cm*wid_cm)*depth_cm) plus 3999) by 4000)}\nops-hobby-ttrpg-xp-encounter-cr (Party levels + monster CR/XP list to encounter multiplier & loot split): needs party_n monsters_n raw_xp. err=bad_input|bad_shape. out={mult_x10,adj_xp,xp_per_pc} dom:party_n in [1..12],monsters_n in [1..30],raw_xp in [10..1000000] calc:{mult_x10=(10 if (1==monsters_n) else (15 if (2==monsters_n) else (20 if (6>=monsters_n) else 25))),adj_xp=div_he((raw_xp*(10 if (1==monsters_n) else (15 if (2==monsters_n) else (20 if (6>=monsters_n) else 25)))) by 10),xp_per_pc=(raw_xp//party_n)}\nops-hobby-weaving-warp-reed-calc (Weaving width/length, EPI/PPI, shrinkage & loom waste to warp & weft yd): needs wid_in epi len_in waste_in. err=bad_input|bad_shape. out={warp_ends,warp_yd} dom:wid_in in [2..120],epi in [4..100],len_in in [10..1000],waste_in in [6..120] calc:{warp_ends=(wid_in*epi),warp_yd=floor((((wid_in*epi)*(len_in+waste_in)) plus 35) by 36)}\nprorated-refund-calc (Billing cycle dates + cancel date to exact prorated refund JSON): needs bill_cents cycle_days used_days. err=bad_input|bad_shape. out={unused_days,refund_cents,retained_cents} dom:bill_cents in [100..100000000],cycle_days in [1..366],used_days in [0..366] inv_if:(used_days>cycle_days) calc:{unused_days=(cycle_days-used_days),refund_cents=div_he((bill_cents*(cycle_days-used_days)),cycle_days),retained_cents=(bill_cents-div_he((bill_cents*(cycle_days-used_days)),cycle_days))}\nrc-lipo-charge-safety (LiPo pack specs (mAh, S-count, C-rating) to 1C charge amps & storage V): needs mah cells_s c_rate. err=bad_input|bad_shape. out={chg_ma_1c,storage_mv,full_mv,safe_rate=boolean} dom:mah in [100..30000],cells_s in [1..12],c_rate in [1..10] calc:{chg_ma_1c=mah,storage_mv=(3850*cells_s),full_mv=(4200*cells_s),safe_rate=(2>=c_rate)}\nstatus-page-composer (Incident telemetry card to structured status-page update): needs down_min aff_users sev_tier. err=bad_input|bad_shape. out={uptime_bps,user_min_impact,major_outage=boolean} dom:down_min in [0..43200],aff_users in [0..10000000],sev_tier in [1..3] calc:{uptime_bps=div_he((10000*(43200-down_min)) by 43200),user_min_impact=(down_min*aff_users),major_outage=((1==sev_tier) or (60<=down_min))}\nsupport-pii-scrub (Support ticket export to zero-PII training/analytics dataset): needs tickets_n pii_hits redacted_n. err=bad_input|bad_shape. out={unredacted_hits,scrub_bps,zero_pii=boolean} dom:tickets_n in [1..1000000],pii_hits in [0..10000000],redacted_n in [0..10000000] inv_if:(redacted_n>pii_hits) calc:{unredacted_hits=(pii_hits-redacted_n),scrub_bps=(10000 if (0==pii_hits) else div_he((10000*redacted_n),pii_hits)),zero_pii=(0==(pii_hits-redacted_n))}\nsupport-staffing-erlang-c (Hourly ticket volume, AHT & target SLA % to Erlang-C agent staffing table): needs calls_hr aht_sec agents_n. err=bad_input|bad_shape. out={milli_erlangs,occ_bps,stable_queue=boolean} dom:calls_hr in [1..100000],aht_sec in [10..7200],agents_n in [1..5000] calc:{milli_erlangs=div_he((1000*(calls_hr*aht_sec)) by 3600),occ_bps=div_he((10*div_he((1000*(calls_hr*aht_sec)) by 3600)),agents_n),stable_queue=(div_he((1000*(calls_hr*aht_sec)) by 3600)<(1000*agents_n))}\ntelescope-eyepiece-table (Telescope aperture/focal-length + eyepiece list to mag, exit-pupil & TFOV): needs ap_mm fl_mm ep_mm. err=bad_input|bad_shape. out={mag_x,exit_pupil_x10,within_limit=boolean} dom:ap_mm in [50..1000],fl_mm in [200..5000],ep_mm in [2..56] calc:{mag_x=div_he(fl_mm,ep_mm),exit_pupil_x10=div_he((10*ap_mm),div_he(fl_mm,ep_mm)),within_limit=(div_he(fl_mm,ep_mm)<=(2*ap_mm))}\nttrpg-dice-odds-table (Dice expression (e.g. 4d6kh3, 2d20adv+5) to exact mean, min, max & PMF): needs n_dice sides mod_val. err=bad_input|bad_shape. out={min_roll,max_roll,mean_x10} dom:n_dice in [1..20],sides in [4..100],mod_val in [-20..50] calc:{min_roll=(n_dice+mod_val),max_roll=((n_dice*sides)+mod_val),mean_x10=((5*(n_dice*(sides plus 1)))+(10*mod_val))}\ntutorial-prereq-checklist (Technical tutorial Markdown to extracted CLI tools, versions & env vars): needs doc_md. err=bad_input|bad_shape. out={tool_count,cli_tools=[string],pinned_versions=[string],env_vars=[string],all_pinned=boolean} dom:doc_md single-line printable ASCII [1..2000] containing '#' or balanced backticks '`...`' (non-empty spans) and balanced '${...}'. rules: extract lowercase CLI tool names and 'tool>=ver'/'tool==ver' specs from first token of each backtick span; extract uppercase env vars from '$NAME' or '${NAME}' (2..32 chars); return sorted unique cli_tools, pinned_versions, env_vars, tool_count, and all_pinned=(tool_count>0 and len(pinned_versions)==tool_count).\nwoodwork-plywood-cutlist (Cabinet part dimensions + blade kerf to 4x8 sheet cut-plan & board-feet): needs part_w_in part_l_in qty. err=bad_input|bad_shape. out={area_sq_in,min_sheets,waste_sq_in} dom:part_w_in in [2..48],part_l_in in [2..96],qty in [1..200] calc:{area_sq_in=((part_w_in*part_l_in)*qty),min_sheets=floor((((part_w_in*part_l_in)*qty) plus 4607) by 4608),waste_sq_in=((4608*floor((((part_w_in*part_l_in)*qty) plus 4607) by 4608))-((part_w_in*part_l_in)*qty))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-894-maintain-inventory-spare-parts",
+          "onet-898-feasibility-standardized-equipment-develop-specific",
+          "onet-899-enter-computer-copy-program-draw",
+          "onet-901-develop-modify-industrial-electronic-devices",
+          "onet-9758-examine-passenger-documentation-destinations-assig",
+          "ops-hobby-songwriting-syllable-sc",
+          "ops-hobby-sudoku-puzzle-valid",
+          "ops-hobby-synth-patch-sysex-len",
+          "ops-hobby-terrarium-substrate-vol",
+          "ops-hobby-ttrpg-xp-encounter-cr",
+          "ops-hobby-weaving-warp-reed-calc",
+          "prorated-refund-calc",
+          "rc-lipo-charge-safety",
+          "status-page-composer",
+          "support-pii-scrub",
+          "support-staffing-erlang-c",
+          "telescope-eyepiece-table",
+          "ttrpg-dice-odds-table",
+          "tutorial-prereq-checklist",
+          "woodwork-plywood-cutlist"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-894-maintain-inventory-spare-parts\",\"fields\":{}}",
+    "{\"workflow\":\"woodwork-plywood-cutlist\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Develop or modify industrial electronic devices, circuits, or equipment, according to available specifications\nReference parameters:\n- v_in_mv: 9000\n- v_out_mv: 3300\n- i_load_ma: 150"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Enclosure base cm + drainage/charcoal/ABG layer depths to liter bags\nReference parameters:\n- len_cm: 50\n- wid_cm: 30\n- depth_cm: 6"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-894-maintain-inventory-spare-parts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stock_val_usd": {
+            "type": "integer"
+          },
+          "order_qty": {
+            "type": "integer"
+          },
+          "reorder_now": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stock_val_usd",
+          "order_qty",
+          "reorder_now"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-894-maintain-inventory-spare-parts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-894-maintain-inventory-spare-parts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-898-feasibility-standardized-equipment-develop-specific"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_std_usd": {
+            "type": "integer"
+          },
+          "savings_usd": {
+            "type": "integer"
+          },
+          "prefer_std": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_std_usd",
+          "savings_usd",
+          "prefer_std"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-898-feasibility-standardized-equipment-develop-specific"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-898-feasibility-standardized-equipment-develop-specific"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-899-enter-computer-copy-program-draw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "next_rev": {
+            "type": "integer"
+          },
+          "drc_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "next_rev",
+          "drc_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-899-enter-computer-copy-program-draw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-899-enter-computer-copy-program-draw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-901-develop-modify-industrial-electronic-devices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "p_out_mw": {
+            "type": "integer"
+          },
+          "p_diss_mw": {
+            "type": "integer"
+          },
+          "heatsink_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "p_out_mw",
+          "p_diss_mw",
+          "heatsink_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-901-develop-modify-industrial-electronic-devices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-901-develop-modify-industrial-electronic-devices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9758-examine-passenger-documentation-destinations-assig"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "boarded": {
+            "type": "integer"
+          },
+          "denied_docs": {
+            "type": "integer"
+          },
+          "standby_needed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "boarded",
+          "denied_docs",
+          "standby_needed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9758-examine-passenger-documentation-destinations-assig"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9758-examine-passenger-documentation-destinations-assig"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-songwriting-syllable-sc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_syl": {
+            "type": "integer"
+          },
+          "meter_err": {
+            "type": "integer"
+          },
+          "on_meter": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_syl",
+          "meter_err",
+          "on_meter"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-songwriting-syllable-sc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-songwriting-syllable-sc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-sudoku-puzzle-valid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "filled_cells": {
+            "type": "integer"
+          },
+          "min_clues_ok": {
+            "type": "boolean"
+          },
+          "solved_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "filled_cells",
+          "min_clues_ok",
+          "solved_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-sudoku-puzzle-valid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-sudoku-puzzle-valid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-synth-patch-sysex-len"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "byte_count": {
+            "type": "integer"
+          },
+          "payload_bytes": {
+            "type": "integer"
+          },
+          "mfr_hex": {
+            "type": "string"
+          },
+          "framed_ok": {
+            "type": "boolean"
+          },
+          "checksum_ok": {
+            "type": "boolean"
+          },
+          "sysex_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "byte_count",
+          "payload_bytes",
+          "mfr_hex",
+          "framed_ok",
+          "checksum_ok",
+          "sysex_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-synth-patch-sysex-len"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-synth-patch-sysex-len"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-terrarium-substrate-vol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vol_cm3": {
+            "type": "integer"
+          },
+          "liters_x10": {
+            "type": "integer"
+          },
+          "bags_4l": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vol_cm3",
+          "liters_x10",
+          "bags_4l"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-terrarium-substrate-vol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-terrarium-substrate-vol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-ttrpg-xp-encounter-cr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mult_x10": {
+            "type": "integer"
+          },
+          "adj_xp": {
+            "type": "integer"
+          },
+          "xp_per_pc": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mult_x10",
+          "adj_xp",
+          "xp_per_pc"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-ttrpg-xp-encounter-cr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-ttrpg-xp-encounter-cr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-weaving-warp-reed-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "warp_ends": {
+            "type": "integer"
+          },
+          "warp_yd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "warp_ends",
+          "warp_yd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-weaving-warp-reed-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-weaving-warp-reed-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "prorated-refund-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unused_days": {
+            "type": "integer"
+          },
+          "refund_cents": {
+            "type": "integer"
+          },
+          "retained_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unused_days",
+          "refund_cents",
+          "retained_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "prorated-refund-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "prorated-refund-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rc-lipo-charge-safety"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chg_ma_1c": {
+            "type": "integer"
+          },
+          "storage_mv": {
+            "type": "integer"
+          },
+          "full_mv": {
+            "type": "integer"
+          },
+          "safe_rate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chg_ma_1c",
+          "storage_mv",
+          "full_mv",
+          "safe_rate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rc-lipo-charge-safety"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rc-lipo-charge-safety"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "status-page-composer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uptime_bps": {
+            "type": "integer"
+          },
+          "user_min_impact": {
+            "type": "integer"
+          },
+          "major_outage": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uptime_bps",
+          "user_min_impact",
+          "major_outage"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "status-page-composer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "status-page-composer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "support-pii-scrub"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unredacted_hits": {
+            "type": "integer"
+          },
+          "scrub_bps": {
+            "type": "integer"
+          },
+          "zero_pii": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unredacted_hits",
+          "scrub_bps",
+          "zero_pii"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "support-pii-scrub"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "support-pii-scrub"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "support-staffing-erlang-c"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "milli_erlangs": {
+            "type": "integer"
+          },
+          "occ_bps": {
+            "type": "integer"
+          },
+          "stable_queue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "milli_erlangs",
+          "occ_bps",
+          "stable_queue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "support-staffing-erlang-c"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "support-staffing-erlang-c"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "telescope-eyepiece-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mag_x": {
+            "type": "integer"
+          },
+          "exit_pupil_x10": {
+            "type": "integer"
+          },
+          "within_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mag_x",
+          "exit_pupil_x10",
+          "within_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "telescope-eyepiece-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "telescope-eyepiece-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ttrpg-dice-odds-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_roll": {
+            "type": "integer"
+          },
+          "max_roll": {
+            "type": "integer"
+          },
+          "mean_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_roll",
+          "max_roll",
+          "mean_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ttrpg-dice-odds-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ttrpg-dice-odds-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tutorial-prereq-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tool_count": {
+            "type": "integer"
+          },
+          "cli_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pinned_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env_vars": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tool_count",
+          "cli_tools",
+          "pinned_versions",
+          "env_vars",
+          "all_pinned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tutorial-prereq-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tutorial-prereq-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "woodwork-plywood-cutlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "area_sq_in": {
+            "type": "integer"
+          },
+          "min_sheets": {
+            "type": "integer"
+          },
+          "waste_sq_in": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "area_sq_in",
+          "min_sheets",
+          "waste_sq_in"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "woodwork-plywood-cutlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "woodwork-plywood-cutlist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
