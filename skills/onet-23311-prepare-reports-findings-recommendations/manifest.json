@@ -1,0 +1,1987 @@
+{
+  "id": "onet-23311-prepare-reports-findings-recommendations",
+  "name": "onet-23311-prepare-reports-findings-recommendations",
+  "title": "Accounting Bookkeeping Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-23311-prepare-reports-findings-recommendations",
+    "onet-23954-prepare-file-payroll-tax-returns",
+    "onet-2483-trace-delinquent-customers-new-addresses",
+    "onet-2486-check-figures-postings-documents-correct",
+    "onet-2490-classify-record-summarize-numerical-financial",
+    "onet-2491-calculate-prepare-issue-bills-invoices",
+    "onet-2492-compile-statistical-financial-accounting-auditing",
+    "onet-2493-code-documents-according-company",
+    "onet-2496-reconcile-note-report-discrepancies-found",
+    "onet-2497-perform-financial-calculations-amounts-due",
+    "onet-2499-prepare-bank-deposits-compiling-data",
+    "onet-2500-receive-record-bank-cash-checks",
+    "onet-2501-calculate-prepare-checks-utilities-taxes",
+    "onet-2503-reconcile-records-bank-transactions",
+    "onet-2504-prepare-trial-balances-books",
+    "onet-2505-monitor-status-loans-accounts-payments",
+    "onet-2507-compile-budget-data-documents-estimated",
+    "onet-2508-calculate-costs-overhead-expenses-estimates",
+    "onet-2509-match-order-forms-invoices-record",
+    "onet-2510-complete-submit-tax-forms-returns"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "accounting-bookkeeping",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1792,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1792,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-23311-prepare-reports-findings-recommendations (Prepare reports of findings and recommendations): needs issues crit_cnt closed_cnt. err=bad_input|bad_shape. out={open_cnt,close_bps,urgent=boolean} dom:issues in [1..10000],crit_cnt in [0..10000],closed_cnt in [0..10000] inv_if:(crit_cnt>issues)|(closed_cnt>issues) calc:{open_cnt=(issues-closed_cnt),close_bps=div_he((10000*closed_cnt),issues),urgent=((0<crit_cnt) and (closed_cnt<issues))}\nonet-23954-prepare-file-payroll-tax-returns (Prepare and file payroll tax returns): needs gross_pay fica_bps fed_wh. err=bad_input|bad_shape. out={emp_fica,er_fica,total_deposit} dom:gross_pay in [0..10**12],fica_bps in [0..2000],fed_wh in [0..10**12] calc:{emp_fica=div_he((gross_pay*fica_bps) by 10000),er_fica=div_he((gross_pay*fica_bps) by 10000),total_deposit=(fed_wh+(2*div_he((gross_pay*fica_bps) by 10000)))}\nonet-2483-trace-delinquent-customers-new-addresses (Trace delinquent customers to new addresses by inquiring at post offices, telephone companies, credit bureaus): needs acct_bal trace_fee hit_bps. err=bad_input|bad_shape. out={exp_net,pursue=boolean} dom:acct_bal in [0..10**12],trace_fee in [0..10**8],hit_bps in [0..10000] calc:{exp_net=(div_he((acct_bal*hit_bps) by 10000)-trace_fee),pursue=(0<(div_he((acct_bal*hit_bps) by 10000)-trace_fee))}\nonet-2486-check-figures-postings-documents-correct (Check figures, postings, and documents for correct entry, mathematical accuracy, and proper codes): needs entries errors max_bps. err=bad_input|bad_shape. out={clean_cnt,err_bps,passed=boolean} dom:entries in [1..10**7],errors in [0..10**7],max_bps in [0..10000] inv_if:(errors>entries) calc:{clean_cnt=(entries-errors),err_bps=div_he((10000*errors),entries),passed=(div_he((10000*errors),entries)<=max_bps)}\nonet-2490-classify-record-summarize-numerical-financial (Classify, record, and summarize numerical and financial data to compile and keep financial records): needs rev_list exp_list. err=bad_input|bad_shape. out={total_rev,total_exp,net_inc,surplus=boolean} dom:each rev_list in [0..10**11],each exp_list in [0..10**11] inv_if:(200<len(rev_list))|(200<len(exp_list)) calc:{total_rev=sum(rev_list),total_exp=sum(exp_list),net_inc=(sum(rev_list)-sum(exp_list)),surplus=(0<=(sum(rev_list)-sum(exp_list)))}\nonet-2491-calculate-prepare-issue-bills-invoices (Calculate, prepare, and issue bills, invoices, account statements): needs base_cents late_cents tax_bps. err=bad_input|bad_shape. out={tax_cents,total_bill} dom:base_cents in [0..10**11],late_cents in [0..10**10],tax_bps in [0..3000] calc:{tax_cents=div_he((base_cents*tax_bps) by 10000),total_bill=((base_cents+div_he((base_cents*tax_bps) by 10000))+late_cents)}\nonet-2492-compile-statistical-financial-accounting-auditing (Compile statistical, financial, accounting): needs vals. err=bad_input|bad_shape. out={cnt,total,mean,span} dom:each vals in [-10**10..10**10] inv_if:(not (1<=len(vals)<=200)) calc:{cnt=len(vals),total=sum(vals),mean=div_he(sum(vals),len(vals)),span=(max(vals)-min(vals))}\nonet-2493-code-documents-according-company (Code documents according to company procedures): needs dept_id amt_cents cap_cents. err=bad_input|bad_shape. out={gl_prefix,approval=string,needs_signoff=boolean} dom:dept_id in [10..99],amt_cents in [1..10**11],cap_cents in [1..10**11] calc:{gl_prefix=((100*dept_id)+(90 if (amt_cents>cap_cents) else 10)),approval=('exec' if (amt_cents>cap_cents) else 'std'),needs_signoff=(amt_cents>cap_cents)}\nonet-2496-reconcile-note-report-discrepancies-found (Reconcile or note and report discrepancies found in records): needs sys_a sys_b tol_cents. err=bad_input|bad_shape. out={gap,abs_gap,flag_report=boolean} dom:sys_a in [-10**12..10**12],sys_b in [-10**12..10**12],tol_cents in [0..10**9] calc:{gap=(sys_a-sys_b),abs_gap=abs((sys_a-sys_b)),flag_report=(abs((sys_a-sys_b))>tol_cents)}\nonet-2497-perform-financial-calculations-amounts-due (Perform financial calculations, such as amounts due, interest charges, balances, discounts, equity, and principal): needs principal apr_bps days. err=bad_input|bad_shape. out={interest,payoff} dom:principal in [1..10**12],apr_bps in [0..5000],days in [0..3650] calc:{interest=div_he(((principal*apr_bps)*days) by 3650000),payoff=(principal+div_he(((principal*apr_bps)*days) by 3650000))}\nonet-2499-prepare-bank-deposits-compiling-data (Prepare bank deposits by compiling data from cashiers, verifying and balancing receipts, and sending cash, checks): needs cash_cents chk_list pos_total. err=bad_input|bad_shape. out={chk_sum,deposit,over_short,exact=boolean} dom:cash_cents in [0..10**11],pos_total in [0..10**11],each chk_list in [0..10**10] inv_if:(200<len(chk_list)) calc:{chk_sum=sum(chk_list),deposit=(cash_cents+sum(chk_list)),over_short=((cash_cents+sum(chk_list))-pos_total),exact=(0==((cash_cents+sum(chk_list))-pos_total))}\nonet-2500-receive-record-bank-cash-checks (Receive, record, and bank cash, checks, and vouchers): needs cash checks vouchers fee_cents. err=bad_input|bad_shape. out={gross_rcpt,bank_dep,net_dep} dom:cash in [0..10**11],checks in [0..10**11],vouchers in [0..10**11],fee_cents in [0..10**8] calc:{gross_rcpt=((cash+checks)+vouchers),bank_dep=(cash+checks),net_dep=((cash+checks)-fee_cents)}\nonet-2501-calculate-prepare-checks-utilities-taxes (Calculate and prepare checks for utilities, taxes, and other payments): needs util_cents tax_cents other_cents avail_cents. err=bad_input|bad_shape. out={total_checks,rem_cash,funded=boolean} dom:util_cents in [0..10**11],tax_cents in [0..10**11],other_cents in [0..10**11],avail_cents in [0..10**12] calc:{total_checks=((util_cents+tax_cents)+other_cents),rem_cash=(avail_cents-((util_cents+tax_cents)+other_cents)),funded=(avail_cents>=((util_cents+tax_cents)+other_cents))}\nonet-2503-reconcile-records-bank-transactions (Reconcile records of bank transactions): needs beg_bal deposits withdrawals stmt_end. err=bad_input|bad_shape. out={calc_end,diff,matched=boolean} dom:beg_bal in [-10**12..10**12],deposits in [0..10**12],withdrawals in [0..10**12],stmt_end in [-10**12..10**12] calc:{calc_end=((beg_bal+deposits)-withdrawals),diff=(stmt_end-((beg_bal+deposits)-withdrawals)),matched=(stmt_end==((beg_bal+deposits)-withdrawals))}\nonet-2504-prepare-trial-balances-books (Prepare trial balances of books): needs dr_list cr_list. err=bad_input|bad_shape. out={tot_dr,tot_cr,out_of_bal,in_balance=boolean} dom:each dr_list in [0..10**11],each cr_list in [0..10**11] inv_if:(not (1<=len(dr_list)<=200))|(not (1<=len(cr_list)<=200)) calc:{tot_dr=sum(dr_list),tot_cr=sum(cr_list),out_of_bal=(sum(dr_list)-sum(cr_list)),in_balance=(sum(dr_list)==sum(cr_list))}\nonet-2505-monitor-status-loans-accounts-payments (Monitor status of loans and accounts to ensure that payments are up to date): needs sched_pmt paid_pmt grace_days days_late. err=bad_input|bad_shape. out={shortfall,delinquent=boolean} dom:sched_pmt in [1..10**11],paid_pmt in [0..10**11],grace_days in [0..60],days_late in [0..3650] calc:{shortfall=max(0,(sched_pmt-paid_pmt)),delinquent=((0<max(0,(sched_pmt-paid_pmt))) or (days_late>grace_days))}\nonet-2507-compile-budget-data-documents-estimated (Compile budget data and documents, based on estimated revenues and expenses and previous budgets): needs est_rev est_exp prior_net. err=bad_input|bad_shape. out={proj_net,yoy_delta,improving=boolean} dom:est_rev in [0..10**12],est_exp in [0..10**12],prior_net in [-10**12..10**12] calc:{proj_net=(est_rev-est_exp),yoy_delta=((est_rev-est_exp)-prior_net),improving=(0<=((est_rev-est_exp)-prior_net))}\nonet-2508-calculate-costs-overhead-expenses-estimates (Calculate costs of materials, overhead, and other expenses, based on estimates, quotations and price lists): needs mat_cents labor_cents ovh_bps. err=bad_input|bad_shape. out={direct_cost,overhead,total_est} dom:mat_cents in [0..10**11],labor_cents in [0..10**11],ovh_bps in [0..20000] calc:{direct_cost=(mat_cents+labor_cents),overhead=div_he(((mat_cents+labor_cents)*ovh_bps) by 10000),total_est=((mat_cents+labor_cents)+div_he(((mat_cents+labor_cents)*ovh_bps) by 10000))}\nonet-2509-match-order-forms-invoices-record (Match order forms with invoices, and record the necessary information): needs ord_qty inv_qty ord_unit inv_unit. err=bad_input|bad_shape. out={ord_total,inv_total,diff_cents,exact_match=boolean} dom:ord_qty in [1..10**6],inv_qty in [0..10**6],ord_unit in [1..10**7],inv_unit in [1..10**7] calc:{ord_total=(ord_qty*ord_unit),inv_total=(inv_qty*inv_unit),diff_cents=((inv_qty*inv_unit)-(ord_qty*ord_unit)),exact_match=((ord_qty==inv_qty) and (ord_unit==inv_unit))}\nonet-2510-complete-submit-tax-forms-returns (Complete and submit tax forms and returns, workers' compensation forms, pension contribution forms): needs wages wc_bps pen_bps. err=bad_input|bad_shape. out={wc_due,pension_due,total_remit} dom:wages in [0..10**12],wc_bps in [0..2000],pen_bps in [0..3000] calc:{wc_due=div_he((wages*wc_bps) by 10000),pension_due=div_he((wages*pen_bps) by 10000),total_remit=(div_he((wages*wc_bps) by 10000)+div_he((wages*pen_bps) by 10000))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-23311-prepare-reports-findings-recommendations",
+          "onet-23954-prepare-file-payroll-tax-returns",
+          "onet-2483-trace-delinquent-customers-new-addresses",
+          "onet-2486-check-figures-postings-documents-correct",
+          "onet-2490-classify-record-summarize-numerical-financial",
+          "onet-2491-calculate-prepare-issue-bills-invoices",
+          "onet-2492-compile-statistical-financial-accounting-auditing",
+          "onet-2493-code-documents-according-company",
+          "onet-2496-reconcile-note-report-discrepancies-found",
+          "onet-2497-perform-financial-calculations-amounts-due",
+          "onet-2499-prepare-bank-deposits-compiling-data",
+          "onet-2500-receive-record-bank-cash-checks",
+          "onet-2501-calculate-prepare-checks-utilities-taxes",
+          "onet-2503-reconcile-records-bank-transactions",
+          "onet-2504-prepare-trial-balances-books",
+          "onet-2505-monitor-status-loans-accounts-payments",
+          "onet-2507-compile-budget-data-documents-estimated",
+          "onet-2508-calculate-costs-overhead-expenses-estimates",
+          "onet-2509-match-order-forms-invoices-record",
+          "onet-2510-complete-submit-tax-forms-returns"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-23311-prepare-reports-findings-recommendations\",\"fields\":{}}",
+    "{\"workflow\":\"onet-2510-complete-submit-tax-forms-returns\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Check figures, postings, and documents for correct entry, mathematical accuracy, and proper codes\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Perform financial calculations, such as amounts due, interest charges, balances, discounts, equity, and principal\nReference parameters:\n- principal: 200000\n- apr_bps: 500\n- days: 30"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23311-prepare-reports-findings-recommendations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_cnt": {
+            "type": "integer"
+          },
+          "close_bps": {
+            "type": "integer"
+          },
+          "urgent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_cnt",
+          "close_bps",
+          "urgent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23311-prepare-reports-findings-recommendations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23311-prepare-reports-findings-recommendations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23954-prepare-file-payroll-tax-returns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "emp_fica": {
+            "type": "integer"
+          },
+          "er_fica": {
+            "type": "integer"
+          },
+          "total_deposit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "emp_fica",
+          "er_fica",
+          "total_deposit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23954-prepare-file-payroll-tax-returns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23954-prepare-file-payroll-tax-returns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2483-trace-delinquent-customers-new-addresses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_net": {
+            "type": "integer"
+          },
+          "pursue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_net",
+          "pursue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2483-trace-delinquent-customers-new-addresses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2483-trace-delinquent-customers-new-addresses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2486-check-figures-postings-documents-correct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_cnt": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_cnt",
+          "err_bps",
+          "passed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2486-check-figures-postings-documents-correct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2486-check-figures-postings-documents-correct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2490-classify-record-summarize-numerical-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_rev": {
+            "type": "integer"
+          },
+          "total_exp": {
+            "type": "integer"
+          },
+          "net_inc": {
+            "type": "integer"
+          },
+          "surplus": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_rev",
+          "total_exp",
+          "net_inc",
+          "surplus"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2490-classify-record-summarize-numerical-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2490-classify-record-summarize-numerical-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2491-calculate-prepare-issue-bills-invoices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_cents": {
+            "type": "integer"
+          },
+          "total_bill": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_cents",
+          "total_bill"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2491-calculate-prepare-issue-bills-invoices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2491-calculate-prepare-issue-bills-invoices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2492-compile-statistical-financial-accounting-auditing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cnt": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "mean": {
+            "type": "integer"
+          },
+          "span": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cnt",
+          "total",
+          "mean",
+          "span"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2492-compile-statistical-financial-accounting-auditing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2492-compile-statistical-financial-accounting-auditing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2493-code-documents-according-company"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gl_prefix": {
+            "type": "integer"
+          },
+          "approval": {
+            "type": "string"
+          },
+          "needs_signoff": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gl_prefix",
+          "approval",
+          "needs_signoff"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2493-code-documents-according-company"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2493-code-documents-according-company"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2496-reconcile-note-report-discrepancies-found"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap": {
+            "type": "integer"
+          },
+          "abs_gap": {
+            "type": "integer"
+          },
+          "flag_report": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap",
+          "abs_gap",
+          "flag_report"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2496-reconcile-note-report-discrepancies-found"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2496-reconcile-note-report-discrepancies-found"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2497-perform-financial-calculations-amounts-due"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "interest": {
+            "type": "integer"
+          },
+          "payoff": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "interest",
+          "payoff"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2497-perform-financial-calculations-amounts-due"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2497-perform-financial-calculations-amounts-due"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2499-prepare-bank-deposits-compiling-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chk_sum": {
+            "type": "integer"
+          },
+          "deposit": {
+            "type": "integer"
+          },
+          "over_short": {
+            "type": "integer"
+          },
+          "exact": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chk_sum",
+          "deposit",
+          "over_short",
+          "exact"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2499-prepare-bank-deposits-compiling-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2499-prepare-bank-deposits-compiling-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2500-receive-record-bank-cash-checks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_rcpt": {
+            "type": "integer"
+          },
+          "bank_dep": {
+            "type": "integer"
+          },
+          "net_dep": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_rcpt",
+          "bank_dep",
+          "net_dep"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2500-receive-record-bank-cash-checks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2500-receive-record-bank-cash-checks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2501-calculate-prepare-checks-utilities-taxes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_checks": {
+            "type": "integer"
+          },
+          "rem_cash": {
+            "type": "integer"
+          },
+          "funded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_checks",
+          "rem_cash",
+          "funded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2501-calculate-prepare-checks-utilities-taxes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2501-calculate-prepare-checks-utilities-taxes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2503-reconcile-records-bank-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "calc_end": {
+            "type": "integer"
+          },
+          "diff": {
+            "type": "integer"
+          },
+          "matched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "calc_end",
+          "diff",
+          "matched"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2503-reconcile-records-bank-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2503-reconcile-records-bank-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2504-prepare-trial-balances-books"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_dr": {
+            "type": "integer"
+          },
+          "tot_cr": {
+            "type": "integer"
+          },
+          "out_of_bal": {
+            "type": "integer"
+          },
+          "in_balance": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_dr",
+          "tot_cr",
+          "out_of_bal",
+          "in_balance"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2504-prepare-trial-balances-books"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2504-prepare-trial-balances-books"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2505-monitor-status-loans-accounts-payments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shortfall": {
+            "type": "integer"
+          },
+          "delinquent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shortfall",
+          "delinquent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2505-monitor-status-loans-accounts-payments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2505-monitor-status-loans-accounts-payments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2507-compile-budget-data-documents-estimated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proj_net": {
+            "type": "integer"
+          },
+          "yoy_delta": {
+            "type": "integer"
+          },
+          "improving": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proj_net",
+          "yoy_delta",
+          "improving"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2507-compile-budget-data-documents-estimated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2507-compile-budget-data-documents-estimated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2508-calculate-costs-overhead-expenses-estimates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "direct_cost": {
+            "type": "integer"
+          },
+          "overhead": {
+            "type": "integer"
+          },
+          "total_est": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "direct_cost",
+          "overhead",
+          "total_est"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2508-calculate-costs-overhead-expenses-estimates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2508-calculate-costs-overhead-expenses-estimates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2509-match-order-forms-invoices-record"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ord_total": {
+            "type": "integer"
+          },
+          "inv_total": {
+            "type": "integer"
+          },
+          "diff_cents": {
+            "type": "integer"
+          },
+          "exact_match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ord_total",
+          "inv_total",
+          "diff_cents",
+          "exact_match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2509-match-order-forms-invoices-record"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2509-match-order-forms-invoices-record"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2510-complete-submit-tax-forms-returns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wc_due": {
+            "type": "integer"
+          },
+          "pension_due": {
+            "type": "integer"
+          },
+          "total_remit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wc_due",
+          "pension_due",
+          "total_remit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2510-complete-submit-tax-forms-returns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2510-complete-submit-tax-forms-returns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
