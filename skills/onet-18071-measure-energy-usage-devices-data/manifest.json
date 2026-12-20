@@ -1,0 +1,1975 @@
+{
+  "id": "onet-18071-measure-energy-usage-devices-data",
+  "name": "onet-18071-measure-energy-usage-devices-data",
+  "title": "Construction Trades Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "construction-trades",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-18071-measure-energy-usage-devices-data",
+    "onet-18074-prepare-audit-reports-containing-energy",
+    "onet-18075-analyze-energy-bills-utility-rates",
+    "onet-18078-collect-analyze-field-data-energy",
+    "onet-18079-compare-existing-energy-consumption-levels",
+    "onet-18086-prepare-job-specification-sheets-home",
+    "onet-19563-verify-income-eligibility-participants-publicly",
+    "onet-20447-approve-building-plans-meet-required",
+    "onet-20449-estimate-cost-completed-renovations-upgrades",
+    "onet-2912-schedules-sequences-assignments-priority-quantity",
+    "onet-2919-compute-estimates-actual-costs-factors",
+    "onet-2920-interpret-specifications-blueprints-job-orders",
+    "onet-2926-compile-operational-personnel-records-time",
+    "onet-2931-develop-implement-electronic-maintenance-programs",
+    "onet-3062-examine-medical-equipment-facility-structural",
+    "onet-3073-evaluate-technical-specifications-identify-equipme",
+    "onet-3075-compute-power-space-requirements-installing",
+    "onet-8447-record-test-data-document-fabrication",
+    "onet-871-review-interpret-plans-blueprints-site",
+    "onet-873-measure-dimensions-verify-level-alignment"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "construction-trades",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-18071-measure-energy-usage-devices-data (Measure energy usage with devices such as data loggers, universal data recorders, light meters): needs watts hours_n area_sf. err=bad_input|bad_shape. out={energy_kwh,lpd_w_sf100,efficient_lpd=boolean} dom:watts in [10..500000],hours_n in [1..8760],area_sf in [50..500000] calc:{energy_kwh=div_he((watts*hours_n) by 1000),lpd_w_sf100=div_he((100*watts),area_sf),efficient_lpd=(100>=div_he((100*watts),area_sf))}\nonet-18074-prepare-audit-reports-containing-energy (Prepare audit reports containing energy analysis results or recommendations for energy cost savings): needs base_kwh save_kwh rate_c10. err=bad_input|bad_shape. out={savings_bps,savings_cents,post_kwh} dom:base_kwh in [100..10000000],save_kwh in [0..10000000],rate_c10 in [50..1000] inv_if:(save_kwh>base_kwh) calc:{savings_bps=div_he((10000*save_kwh),base_kwh),savings_cents=div_he((save_kwh*rate_c10) by 10),post_kwh=(base_kwh-save_kwh)}\nonet-18075-analyze-energy-bills-utility-rates (Analyze energy bills, including utility rates or tariffs, to gather historical energy usage data): needs kwh_used bill_cts peak_kw. err=bad_input|bad_shape. out={blended_c10_kwh,load_factor_bps} dom:kwh_used in [10..10000000],bill_cts in [100..100000000],peak_kw in [1..50000] calc:{blended_c10_kwh=div_he((10*bill_cts),kwh_used),load_factor_bps=min(10000,div_he((10000*kwh_used),(730*peak_kw)))}\nonet-18078-collect-analyze-field-data-energy (Collect and analyze field data related to energy usage): needs loggers valid_pts dropouts. err=bad_input|bad_shape. out={total_points,capture_bps,data_complete=boolean} dom:loggers in [1..1000],valid_pts in [0..1000000],dropouts in [0..1000000] inv_if:(0==(valid_pts+dropouts)) calc:{total_points=(valid_pts+dropouts),capture_bps=div_he((10000*valid_pts),(valid_pts+dropouts)),data_complete=(9500<=div_he((10000*valid_pts),(valid_pts+dropouts)))}\nonet-18079-compare-existing-energy-consumption-levels (Compare existing energy consumption levels to normative data): needs site_eui norm_eui floor_sf. err=bad_input|bad_shape. out={eui_delta,norm_ratio_bps,beats_benchmark=boolean} dom:site_eui in [5..1000],norm_eui in [5..1000],floor_sf in [100..1000000] calc:{eui_delta=(site_eui-norm_eui),norm_ratio_bps=div_he((10000*site_eui),norm_eui),beats_benchmark=(site_eui<=norm_eui)}\nonet-18086-prepare-job-specification-sheets-home (Prepare job specification sheets for home energy improvements): needs measures rval_ok est_hrs. err=bad_input|bad_shape. out={rval_gaps,spec_bps,spec_complete=boolean} dom:measures in [1..200],rval_ok in [0..200],est_hrs in [1..2000] inv_if:(rval_ok>measures) calc:{rval_gaps=(measures-rval_ok),spec_bps=div_he((10000*rval_ok),measures),spec_complete=(0==(measures-rval_ok))}\nonet-19563-verify-income-eligibility-participants-publicly (Verify income eligibility of participants in publicly financed weatherization programs): needs hh_inc fpl_base hh_size. err=bad_input|bad_shape. out={fpl_pct,income_limit,wx_eligible=boolean} dom:hh_inc in [0..500000],fpl_base in [10000..100000],hh_size in [1..15] calc:{fpl_pct=div_he((100*hh_inc),fpl_base),income_limit=(2*fpl_base),wx_eligible=(hh_inc<=(2*fpl_base))}\nonet-20447-approve-building-plans-meet-required (Approve building plans that meet required specifications): needs codes passed_c life_saf. err=bad_input|bad_shape. out={code_deficiencies,pass_bps,plan_approved=boolean} dom:codes in [1..1000],passed_c in [0..1000],life_saf in [0..1] inv_if:(passed_c>codes) calc:{code_deficiencies=(codes-passed_c),pass_bps=div_he((10000*passed_c),codes),plan_approved=((0==(codes-passed_c)) and (1==life_saf))}\nonet-20449-estimate-cost-completed-renovations-upgrades (Estimate cost of completed work or of needed renovations or upgrades): needs mat_cts lab_cts cont_pct. err=bad_input|bad_shape. out={subtotal_cents,contingency_cents,total_est_cents} dom:mat_cts in [0..100000000],lab_cts in [0..100000000],cont_pct in [0..35] inv_if:(0==(mat_cts+lab_cts)) calc:{subtotal_cents=(mat_cts+lab_cts),contingency_cents=div_he(((mat_cts+lab_cts)*cont_pct) by 100),total_est_cents=((mat_cts+lab_cts)+div_he(((mat_cts+lab_cts)*cont_pct) by 100))}\nonet-2912-schedules-sequences-assignments-priority-quantity (Determine schedules, sequences, and assignments for work activities): needs tasks_n crews_n task_hrs. err=bad_input|bad_shape. out={hours_per_crew,shift_days} dom:tasks_n in [1..5000],crews_n in [1..200],task_hrs in [1..50000] calc:{hours_per_crew=(((task_hrs+crews_n) minus 1)//crews_n),shift_days=floor(((((task_hrs+crews_n) minus 1)//crews_n) plus 7) by 8)}\nonet-2919-compute-estimates-actual-costs-factors (Compute estimates and actual costs of factors such as materials, labor, or outside contractors): needs est_cts act_cts tol_bps. err=bad_input|bad_shape. out={variance_cents,abs_var_bps,within_budget=boolean} dom:est_cts in [100..100000000],act_cts in [0..100000000],tol_bps in [100..5000] calc:{variance_cents=(act_cts-est_cts),abs_var_bps=div_he((10000*abs((act_cts-est_cts))),est_cts),within_budget=(div_he((10000*abs((act_cts-est_cts))),est_cts)<=tol_bps)}\nonet-2920-interpret-specifications-blueprints-job-orders (Interpret specifications, blueprints, or job orders to construct templates and lay out reference points for workers): needs ref_pts verified max_dev_mm. err=bad_input|bad_shape. out={unverified_pts,verified_bps,layout_ready=boolean} dom:ref_pts in [1..5000],verified in [0..5000],max_dev_mm in [0..500] inv_if:(verified>ref_pts) calc:{unverified_pts=(ref_pts-verified),verified_bps=div_he((10000*verified),ref_pts),layout_ready=((0==(ref_pts-verified)) and (2>=max_dev_mm))}\nonet-2926-compile-operational-personnel-records-time (Compile operational or personnel records): needs reg_min ot_min shifts. err=bad_input|bad_shape. out={total_min,ot_bps,avg_shift_min} dom:reg_min in [1..100000],ot_min in [0..50000],shifts in [1..500] calc:{total_min=(reg_min+ot_min),ot_bps=div_he((10000*ot_min),(reg_min+ot_min)),avg_shift_min=div_he((reg_min+ot_min),shifts)}\nonet-2931-develop-implement-electronic-maintenance-programs (Develop or implement electronic maintenance programs or computer information management systems): needs assets enrolled alerts_ok. err=bad_input|bad_shape. out={untracked_assets,enrolled_bps,cmms_ready=boolean} dom:assets in [1..50000],enrolled in [0..50000],alerts_ok in [0..50000] inv_if:(enrolled>assets)|(alerts_ok>enrolled) calc:{untracked_assets=(assets-enrolled),enrolled_bps=div_he((10000*enrolled),assets),cmms_ready=((0==(assets-enrolled)) and (alerts_ok==enrolled))}\nonet-3062-examine-medical-equipment-facility-structural (Examine medical equipment or facility's structural environment and check for proper use of equipment): needs rooms struct_ok eq_ok. err=bad_input|bad_shape. out={struct_issues,equip_issues,ready_bps,facility_clear=boolean} dom:rooms in [1..2000],struct_ok in [0..2000],eq_ok in [0..2000] inv_if:(struct_ok>rooms)|(eq_ok>rooms) calc:{struct_issues=(rooms-struct_ok),equip_issues=(rooms-eq_ok),ready_bps=div_he((10000*min(struct_ok,eq_ok)),rooms),facility_clear=((0==(rooms-struct_ok)) and (0==(rooms-eq_ok)))}\nonet-3073-evaluate-technical-specifications-identify-equipme (Evaluate technical specifications to identify equipment or systems best suited): needs req_specs met_specs cost_k. err=bad_input|bad_shape. out={spec_gaps,fit_bps,qualified=boolean} dom:req_specs in [1..500],met_specs in [0..500],cost_k in [1..100000] inv_if:(met_specs>req_specs) calc:{spec_gaps=(req_specs-met_specs),fit_bps=div_he((10000*met_specs),req_specs),qualified=(0==(req_specs-met_specs))}\nonet-3075-compute-power-space-requirements-installing (Compute power and space requirements for installing medical, dental): needs units kw_each sf_each. err=bad_input|bad_shape. out={total_kw,design_kw_125,total_sf} dom:units in [1..500],kw_each in [1..500],sf_each in [5..5000] calc:{total_kw=(units*kw_each),design_kw_125=div_he((125*(units*kw_each)) by 100),total_sf=(units*sf_each)}\nonet-8447-record-test-data-document-fabrication (Record test data and document fabrication techniques on reports): needs samples in_spec reworks. err=bad_input|bad_shape. out={scrap_units,first_pass_bps,lot_accepted=boolean} dom:samples in [1..50000],in_spec in [0..50000],reworks in [0..50000] inv_if:((in_spec+reworks)>samples) calc:{scrap_units=((samples-in_spec)-reworks),first_pass_bps=div_he((10000*in_spec),samples),lot_accepted=((0==((samples-in_spec)-reworks)) and (9500<=div_he((10000*in_spec),samples)))}\nonet-871-review-interpret-plans-blueprints-site (Review and interpret plans, blueprints, site layouts, specifications): needs sheets signed_ok rfis_open. err=bad_input|bad_shape. out={unsigned_sheets,signed_bps,ready_for_build=boolean} dom:sheets in [1..2000],signed_ok in [0..2000],rfis_open in [0..2000] inv_if:(signed_ok>sheets) calc:{unsigned_sheets=(sheets-signed_ok),signed_bps=div_he((10000*signed_ok),sheets),ready_for_build=((0==(sheets-signed_ok)) and (0==rfis_open))}\nonet-873-measure-dimensions-verify-level-alignment (Measure dimensions and verify level, alignment): needs span_mm tilt_mm10 lim_mm10. err=bad_input|bad_shape. out={slope_ppm,within_level=boolean} dom:span_mm in [100..100000],tilt_mm10 in [0..10000],lim_mm10 in [1..10000] calc:{slope_ppm=div_he((100000*tilt_mm10),span_mm),within_level=(tilt_mm10<=lim_mm10)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-18071-measure-energy-usage-devices-data",
+          "onet-18074-prepare-audit-reports-containing-energy",
+          "onet-18075-analyze-energy-bills-utility-rates",
+          "onet-18078-collect-analyze-field-data-energy",
+          "onet-18079-compare-existing-energy-consumption-levels",
+          "onet-18086-prepare-job-specification-sheets-home",
+          "onet-19563-verify-income-eligibility-participants-publicly",
+          "onet-20447-approve-building-plans-meet-required",
+          "onet-20449-estimate-cost-completed-renovations-upgrades",
+          "onet-2912-schedules-sequences-assignments-priority-quantity",
+          "onet-2919-compute-estimates-actual-costs-factors",
+          "onet-2920-interpret-specifications-blueprints-job-orders",
+          "onet-2926-compile-operational-personnel-records-time",
+          "onet-2931-develop-implement-electronic-maintenance-programs",
+          "onet-3062-examine-medical-equipment-facility-structural",
+          "onet-3073-evaluate-technical-specifications-identify-equipme",
+          "onet-3075-compute-power-space-requirements-installing",
+          "onet-8447-record-test-data-document-fabrication",
+          "onet-871-review-interpret-plans-blueprints-site",
+          "onet-873-measure-dimensions-verify-level-alignment"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-18071-measure-energy-usage-devices-data\",\"fields\":{}}",
+    "{\"workflow\":\"onet-873-measure-dimensions-verify-level-alignment\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Measure energy usage with devices such as data loggers, universal data recorders, light meters\nReference parameters:\n- watts: 1200\n- hours_n: 150\n- area_sf: 1500"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Prepare job specification sheets for home energy improvements\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18071-measure-energy-usage-devices-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "energy_kwh": {
+            "type": "integer"
+          },
+          "lpd_w_sf100": {
+            "type": "integer"
+          },
+          "efficient_lpd": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "energy_kwh",
+          "lpd_w_sf100",
+          "efficient_lpd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18071-measure-energy-usage-devices-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18071-measure-energy-usage-devices-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18074-prepare-audit-reports-containing-energy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "savings_bps": {
+            "type": "integer"
+          },
+          "savings_cents": {
+            "type": "integer"
+          },
+          "post_kwh": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "savings_bps",
+          "savings_cents",
+          "post_kwh"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18074-prepare-audit-reports-containing-energy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18074-prepare-audit-reports-containing-energy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18075-analyze-energy-bills-utility-rates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "blended_c10_kwh": {
+            "type": "integer"
+          },
+          "load_factor_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "blended_c10_kwh",
+          "load_factor_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18075-analyze-energy-bills-utility-rates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18075-analyze-energy-bills-utility-rates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18078-collect-analyze-field-data-energy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_points": {
+            "type": "integer"
+          },
+          "capture_bps": {
+            "type": "integer"
+          },
+          "data_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_points",
+          "capture_bps",
+          "data_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18078-collect-analyze-field-data-energy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18078-collect-analyze-field-data-energy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18079-compare-existing-energy-consumption-levels"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eui_delta": {
+            "type": "integer"
+          },
+          "norm_ratio_bps": {
+            "type": "integer"
+          },
+          "beats_benchmark": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eui_delta",
+          "norm_ratio_bps",
+          "beats_benchmark"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18079-compare-existing-energy-consumption-levels"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18079-compare-existing-energy-consumption-levels"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18086-prepare-job-specification-sheets-home"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rval_gaps": {
+            "type": "integer"
+          },
+          "spec_bps": {
+            "type": "integer"
+          },
+          "spec_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rval_gaps",
+          "spec_bps",
+          "spec_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18086-prepare-job-specification-sheets-home"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18086-prepare-job-specification-sheets-home"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19563-verify-income-eligibility-participants-publicly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fpl_pct": {
+            "type": "integer"
+          },
+          "income_limit": {
+            "type": "integer"
+          },
+          "wx_eligible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fpl_pct",
+          "income_limit",
+          "wx_eligible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19563-verify-income-eligibility-participants-publicly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19563-verify-income-eligibility-participants-publicly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20447-approve-building-plans-meet-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "code_deficiencies": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "plan_approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "code_deficiencies",
+          "pass_bps",
+          "plan_approved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20447-approve-building-plans-meet-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20447-approve-building-plans-meet-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20449-estimate-cost-completed-renovations-upgrades"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "contingency_cents": {
+            "type": "integer"
+          },
+          "total_est_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "subtotal_cents",
+          "contingency_cents",
+          "total_est_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20449-estimate-cost-completed-renovations-upgrades"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20449-estimate-cost-completed-renovations-upgrades"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2912-schedules-sequences-assignments-priority-quantity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hours_per_crew": {
+            "type": "integer"
+          },
+          "shift_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hours_per_crew",
+          "shift_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2912-schedules-sequences-assignments-priority-quantity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2912-schedules-sequences-assignments-priority-quantity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2919-compute-estimates-actual-costs-factors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "variance_cents": {
+            "type": "integer"
+          },
+          "abs_var_bps": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "variance_cents",
+          "abs_var_bps",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2919-compute-estimates-actual-costs-factors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2919-compute-estimates-actual-costs-factors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2920-interpret-specifications-blueprints-job-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unverified_pts": {
+            "type": "integer"
+          },
+          "verified_bps": {
+            "type": "integer"
+          },
+          "layout_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unverified_pts",
+          "verified_bps",
+          "layout_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2920-interpret-specifications-blueprints-job-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2920-interpret-specifications-blueprints-job-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2926-compile-operational-personnel-records-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "ot_bps": {
+            "type": "integer"
+          },
+          "avg_shift_min": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_min",
+          "ot_bps",
+          "avg_shift_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2926-compile-operational-personnel-records-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2926-compile-operational-personnel-records-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2931-develop-implement-electronic-maintenance-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untracked_assets": {
+            "type": "integer"
+          },
+          "enrolled_bps": {
+            "type": "integer"
+          },
+          "cmms_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untracked_assets",
+          "enrolled_bps",
+          "cmms_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2931-develop-implement-electronic-maintenance-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2931-develop-implement-electronic-maintenance-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3062-examine-medical-equipment-facility-structural"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "struct_issues": {
+            "type": "integer"
+          },
+          "equip_issues": {
+            "type": "integer"
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "facility_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "struct_issues",
+          "equip_issues",
+          "ready_bps",
+          "facility_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3062-examine-medical-equipment-facility-structural"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3062-examine-medical-equipment-facility-structural"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3073-evaluate-technical-specifications-identify-equipme"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spec_gaps": {
+            "type": "integer"
+          },
+          "fit_bps": {
+            "type": "integer"
+          },
+          "qualified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spec_gaps",
+          "fit_bps",
+          "qualified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3073-evaluate-technical-specifications-identify-equipme"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3073-evaluate-technical-specifications-identify-equipme"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3075-compute-power-space-requirements-installing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_kw": {
+            "type": "integer"
+          },
+          "design_kw_125": {
+            "type": "integer"
+          },
+          "total_sf": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_kw",
+          "design_kw_125",
+          "total_sf"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3075-compute-power-space-requirements-installing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3075-compute-power-space-requirements-installing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8447-record-test-data-document-fabrication"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scrap_units": {
+            "type": "integer"
+          },
+          "first_pass_bps": {
+            "type": "integer"
+          },
+          "lot_accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "scrap_units",
+          "first_pass_bps",
+          "lot_accepted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8447-record-test-data-document-fabrication"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8447-record-test-data-document-fabrication"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-871-review-interpret-plans-blueprints-site"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsigned_sheets": {
+            "type": "integer"
+          },
+          "signed_bps": {
+            "type": "integer"
+          },
+          "ready_for_build": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsigned_sheets",
+          "signed_bps",
+          "ready_for_build"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-871-review-interpret-plans-blueprints-site"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-871-review-interpret-plans-blueprints-site"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-873-measure-dimensions-verify-level-alignment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "slope_ppm": {
+            "type": "integer"
+          },
+          "within_level": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "slope_ppm",
+          "within_level"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-873-measure-dimensions-verify-level-alignment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-873-measure-dimensions-verify-level-alignment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,1963 @@
+{
+  "id": "onet-18421-report-patterns-patients-health-conditions",
+  "name": "onet-18421-report-patterns-patients-health-conditions",
+  "title": "Healthcare Bio Lab Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-18421-report-patterns-patients-health-conditions",
+    "onet-18448-document-findings-physical-examinations",
+    "onet-18456-write-medical-records-provide-narrative",
+    "onet-18524-write-reports-maintain-proper-documentation",
+    "onet-18534-perform-administrative-business-management-tasks",
+    "onet-18545-receive-store-incoming-supplies-verify",
+    "onet-18674-program-monitor-cochlear-implants-fit",
+    "onet-18676-conduct-direct-research-hearing-balance",
+    "onet-18686-monitor-patients-progress-provide-ongoing",
+    "onet-18687-measure-noise-levels-workplaces-conduct",
+    "onet-18690-maintain-patient-records-stages-initial",
+    "onet-18696-complete-physical-checks-monitor-patients",
+    "onet-18698-complete-administrative-tasks-entering-orders",
+    "onet-18704-receive-store-inventory-pharmaceutical-supplies",
+    "onet-19183-assess-risks-benefits-treatment-termination",
+    "onet-19263-calculate-corrections-refractive-errors",
+    "onet-1952-prepare-process-medical-insurance-claim",
+    "onet-1955-compute-charges-medication-equipment-dispensed",
+    "onet-20121-prepare-government-organizational-reports-include",
+    "onet-2026-record-patients-medical-history-vital"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "healthcare-bio-lab",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-18421-report-patterns-patients-health-conditions (Report patterns of patients' health conditions, such as disease status and births, to public health agencies): needs coh_tot cas_cur cas_prv thr_bps. err=bad_input|bad_shape. out={prev_bps,case_delta,alert_flag=boolean} dom:coh_tot in [1..500000],cas_cur in [0..500000],cas_prv in [0..500000],thr_bps in [1..10000] inv_if:(cas_cur>coh_tot)|(cas_prv>coh_tot) calc:{prev_bps=div_he((10000*cas_cur),coh_tot),case_delta=(cas_cur-cas_prv),alert_flag=((div_he((10000*cas_cur),coh_tot)>=thr_bps) and (0<(cas_cur-cas_prv)))}\nonet-18448-document-findings-physical-examinations (Document findings of physical examinations): needs sys_tot doc_ok abn_cnt fu_log. err=bad_input|bad_shape. out={undoc_sys,untracked_abn,exam_complete=boolean} dom:sys_tot in [1..20],doc_ok in [0..20],abn_cnt in [0..20],fu_log in [0..20] inv_if:(doc_ok>sys_tot)|(abn_cnt>sys_tot)|(fu_log>abn_cnt) calc:{undoc_sys=(sys_tot-doc_ok),untracked_abn=(abn_cnt-fu_log),exam_complete=((0==(sys_tot-doc_ok)) and (0==(abn_cnt-fu_log)))}\nonet-18456-write-medical-records-provide-narrative (Write information in medical records or provide narrative summaries to communicate patient information): needs rec_tot nar_ok sig_ok late_cnt. err=bad_input|bad_shape. out={defect_sum,narr_pass=boolean} dom:rec_tot in [1..10000],nar_ok in [0..10000],sig_ok in [0..10000],late_cnt in [0..10000] inv_if:(nar_ok>rec_tot)|(sig_ok>rec_tot)|(late_cnt>rec_tot) calc:{defect_sum=(((rec_tot-nar_ok)+(rec_tot-sig_ok))+late_cnt),narr_pass=(0==(((rec_tot-nar_ok)+(rec_tot-sig_ok))+late_cnt))}\nonet-18524-write-reports-maintain-proper-documentation (Write reports and maintain proper documentation of information): needs rpt_tot fmt_ok fil_ok aud_ok. err=bad_input|bad_shape. out={gap_sum,doc_pass=boolean} dom:rpt_tot in [1..5000],fmt_ok in [0..5000],fil_ok in [0..5000],aud_ok in [0..5000] inv_if:(fmt_ok>rpt_tot)|(fil_ok>rpt_tot)|(aud_ok>rpt_tot) calc:{gap_sum=(((rpt_tot-fmt_ok)+(rpt_tot-fil_ok))+(rpt_tot-aud_ok)),doc_pass=(0==(((rpt_tot-fmt_ok)+(rpt_tot-fil_ok))+(rpt_tot-aud_ok)))}\nonet-18534-perform-administrative-business-management-tasks (Perform administrative or business management tasks): needs tsk_tot done_cnt sla_hit ovr_cnt. err=bad_input|bad_shape. out={open_tasks,sla_pct,ops_healthy=boolean} dom:tsk_tot in [1..10000],done_cnt in [0..10000],sla_hit in [0..10000],ovr_cnt in [0..10000] inv_if:(done_cnt>tsk_tot)|(sla_hit>done_cnt)|(ovr_cnt>(tsk_tot-done_cnt)) calc:{open_tasks=(tsk_tot-done_cnt),sla_pct=div_he((100*sla_hit),tsk_tot),ops_healthy=((0==ovr_cnt) and (90<=div_he((100*sla_hit),tsk_tot)))}\nonet-18545-receive-store-incoming-supplies-verify (Receive and store incoming supplies, verify quantities against invoices): needs ord_qty rcv_qty dmg_qty temp_ok. err=bad_input|bad_shape. out={usable_qty,qty_var,accept_lot=boolean} dom:ord_qty in [1..100000],rcv_qty in [0..100000],dmg_qty in [0..100000],temp_ok in [0..1] inv_if:(dmg_qty>rcv_qty) calc:{usable_qty=(rcv_qty-dmg_qty),qty_var=((rcv_qty-dmg_qty)-ord_qty),accept_lot=((0==((rcv_qty-dmg_qty)-ord_qty)) and (0==dmg_qty) and (1==temp_ok))}\nonet-18674-program-monitor-cochlear-implants-fit (Program and monitor cochlear implants to fit the needs of patients): needs el_tot el_ok imp_hi map_ok. err=bad_input|bad_shape. out={active_pct,fit_pass=boolean} dom:el_tot in [1..32],el_ok in [0..32],imp_hi in [0..32],map_ok in [0..1] inv_if:((el_ok+imp_hi)>el_tot) calc:{active_pct=div_he((100*el_ok),el_tot),fit_pass=((85<=div_he((100*el_ok),el_tot)) and (0==imp_hi) and (1==map_ok))}\nonet-18676-conduct-direct-research-hearing-balance (Conduct or direct research on hearing or balance topics and report findings to help): needs enr_cnt tgt_cnt drp_cnt irb_ok. err=bad_input|bad_shape. out={active_subj,retain_pct,powered_ok=boolean} dom:enr_cnt in [1..10000],tgt_cnt in [1..10000],drp_cnt in [0..10000],irb_ok in [0..1] inv_if:(drp_cnt>enr_cnt) calc:{active_subj=(enr_cnt-drp_cnt),retain_pct=div_he((100*(enr_cnt-drp_cnt)),enr_cnt),powered_ok=(((enr_cnt-drp_cnt)>=tgt_cnt) and (1==irb_ok))}\nonet-18686-monitor-patients-progress-provide-ongoing (Monitor patients' progress and provide ongoing observation of hearing or balance status): needs base_sc cur_sc goal_sc ses_cnt. err=bad_input|bad_shape. out={score_gain,goal_gap,goal_met=boolean} dom:base_sc in [0..100],cur_sc in [0..100],goal_sc in [1..100],ses_cnt in [1..200] calc:{score_gain=(cur_sc-base_sc),goal_gap=max(0,(goal_sc-cur_sc)),goal_met=(cur_sc>=goal_sc)}\nonet-18687-measure-noise-levels-workplaces-conduct (Measure noise levels in workplaces and conduct hearing conservation programs in industry, military, schools): needs twa_db al_db pel_db peak_db. err=bad_input|bad_shape. out={pel_margin_db,hcp_required=boolean,controls_req=boolean} dom:twa_db in [30..140],al_db in [70..95],pel_db in [75..100],peak_db in [40..160] inv_if:(pel_db<al_db) calc:{pel_margin_db=(pel_db-twa_db),hcp_required=(twa_db>=al_db),controls_req=((twa_db>=pel_db) or (140<peak_db))}\nonet-18690-maintain-patient-records-stages-initial (Maintain patient records at all stages, including initial and subsequent evaluation and treatment activities): needs pt_tot init_ok mid_ok dc_ok. err=bad_input|bad_shape. out={gap_sum,stages_complete=boolean} dom:pt_tot in [1..5000],init_ok in [0..5000],mid_ok in [0..5000],dc_ok in [0..5000] inv_if:(init_ok>pt_tot)|(mid_ok>pt_tot)|(dc_ok>pt_tot) calc:{gap_sum=(((pt_tot-init_ok)+(pt_tot-mid_ok))+(pt_tot-dc_ok)),stages_complete=(0==(((pt_tot-init_ok)+(pt_tot-mid_ok))+(pt_tot-dc_ok)))}\nonet-18696-complete-physical-checks-monitor-patients (Complete physical checks and monitor patients to detect unusual or harmful behavior and report observations): needs req_chk done_chk abn_cnt esc_cnt. err=bad_input|bad_shape. out={missed_chks,unescalated_abn,monitor_pass=boolean} dom:req_chk in [1..5000],done_chk in [0..5000],abn_cnt in [0..5000],esc_cnt in [0..5000] inv_if:(done_chk>req_chk)|(abn_cnt>done_chk)|(esc_cnt>abn_cnt) calc:{missed_chks=(req_chk-done_chk),unescalated_abn=(abn_cnt-esc_cnt),monitor_pass=((0==(req_chk-done_chk)) and (0==(abn_cnt-esc_cnt)))}\nonet-18698-complete-administrative-tasks-entering-orders (Complete administrative tasks): needs ord_tot ent_ok ver_ok err_cnt. err=bad_input|bad_shape. out={defect_sum,orders_clean=boolean} dom:ord_tot in [1..20000],ent_ok in [0..20000],ver_ok in [0..20000],err_cnt in [0..20000] inv_if:(ent_ok>ord_tot)|(ver_ok>ent_ok)|(err_cnt>ord_tot) calc:{defect_sum=(((ord_tot-ent_ok)+(ord_tot-ver_ok))+err_cnt),orders_clean=(0==(((ord_tot-ent_ok)+(ord_tot-ver_ok))+err_cnt))}\nonet-18704-receive-store-inventory-pharmaceutical-supplies (Receive, store, and inventory pharmaceutical supplies or medications, check for out-of-date medications): needs sku_tot lot_ok exp_bad par_low. err=bad_input|bad_shape. out={safety_issues,reorder_needed=boolean,inv_safe=boolean} dom:sku_tot in [1..10000],lot_ok in [0..10000],exp_bad in [0..10000],par_low in [0..10000] inv_if:(lot_ok>sku_tot)|(exp_bad>sku_tot)|(par_low>sku_tot) calc:{safety_issues=((sku_tot-lot_ok)+exp_bad),reorder_needed=(0<par_low),inv_safe=(0==((sku_tot-lot_ok)+exp_bad))}\nonet-19183-assess-risks-benefits-treatment-termination (Assess the risks and benefits of treatment termination for clients): needs ben_rem rsk_cont alt_rdy cons_ok. err=bad_input|bad_shape. out={term_net_pts,recommend_stop=boolean} dom:ben_rem in [0..100],rsk_cont in [0..100],alt_rdy in [0..1],cons_ok in [0..1] calc:{term_net_pts=(rsk_cont-ben_rem),recommend_stop=((0<(rsk_cont-ben_rem)) and (1==alt_rdy) and (1==cons_ok))}\nonet-19263-calculate-corrections-refractive-errors (Calculate corrections for refractive errors): needs sph_c cyl_c axis_d add_c. err=bad_input|bad_shape. out={sph_eq_c,tr_sph_c,tr_cyl_c,tr_axis_d} dom:sph_c in [-2000..2000],cyl_c in [-1000..1000],axis_d in [1..180],add_c in [0..400] calc:{sph_eq_c=(sph_c+div_he(cyl_c by 2)),tr_sph_c=(sph_c+cyl_c),tr_cyl_c=(-cyl_c),tr_axis_d=((axis_d plus 90) if (90>=axis_d) else (axis_d minus 90))}\nonet-1952-prepare-process-medical-insurance-claim (Prepare and process medical insurance claim forms and records): needs chg_c allw_c copay_c ded_c. err=bad_input|bad_shape. out={writeoff_c,pt_resp_c,plan_pay_c} dom:chg_c in [1..10**8],allw_c in [0..10**8],copay_c in [0..10**7],ded_c in [0..10**7] inv_if:(allw_c>chg_c) calc:{writeoff_c=(chg_c-allw_c),pt_resp_c=min(allw_c,(copay_c+ded_c)),plan_pay_c=(allw_c-min(allw_c,(copay_c+ded_c)))}\nonet-1955-compute-charges-medication-equipment-dispensed (Compute charges for medication or equipment dispensed to hospital patients and enter data in computer): needs med_c eq_c qty_cnt disc_c. err=bad_input|bad_shape. out={gross_c,net_due_c} dom:med_c in [0..10**7],eq_c in [0..10**7],qty_cnt in [1..1000],disc_c in [0..10**7] inv_if:(disc_c>((med_c+eq_c)*qty_cnt)) calc:{gross_c=((med_c+eq_c)*qty_cnt),net_due_c=(((med_c+eq_c)*qty_cnt)-disc_c)}\nonet-20121-prepare-government-organizational-reports-include (Prepare government or organizational reports which include birth, death, and disease statistics): needs sec_tot sec_ok att_ok days_rem. err=bad_input|bad_shape. out={sec_gaps,on_time=boolean,ready_file=boolean} dom:sec_tot in [1..200],sec_ok in [0..200],att_ok in [0..1],days_rem in [-90..365] inv_if:(sec_ok>sec_tot) calc:{sec_gaps=(sec_tot-sec_ok),on_time=(0<=days_rem),ready_file=((0==(sec_tot-sec_ok)) and (1==att_ok) and (0<=days_rem))}\nonet-2026-record-patients-medical-history-vital (Record patients' medical history, vital statistics, or information such as test results in medical records): needs sys_bp dia_bp hr_bpm hx_ok. err=bad_input|bad_shape. out={pulse_p,map_mmhg,htn_flag=boolean,intake_ok=boolean} dom:sys_bp in [50..260],dia_bp in [30..160],hr_bpm in [30..220],hx_ok in [0..1] inv_if:(dia_bp>=sys_bp) calc:{pulse_p=(sys_bp-dia_bp),map_mmhg=(dia_bp+div_he((sys_bp-dia_bp) by 3)),htn_flag=((140<=sys_bp) or (90<=dia_bp)),intake_ok=(1==hx_ok)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-18421-report-patterns-patients-health-conditions",
+          "onet-18448-document-findings-physical-examinations",
+          "onet-18456-write-medical-records-provide-narrative",
+          "onet-18524-write-reports-maintain-proper-documentation",
+          "onet-18534-perform-administrative-business-management-tasks",
+          "onet-18545-receive-store-incoming-supplies-verify",
+          "onet-18674-program-monitor-cochlear-implants-fit",
+          "onet-18676-conduct-direct-research-hearing-balance",
+          "onet-18686-monitor-patients-progress-provide-ongoing",
+          "onet-18687-measure-noise-levels-workplaces-conduct",
+          "onet-18690-maintain-patient-records-stages-initial",
+          "onet-18696-complete-physical-checks-monitor-patients",
+          "onet-18698-complete-administrative-tasks-entering-orders",
+          "onet-18704-receive-store-inventory-pharmaceutical-supplies",
+          "onet-19183-assess-risks-benefits-treatment-termination",
+          "onet-19263-calculate-corrections-refractive-errors",
+          "onet-1952-prepare-process-medical-insurance-claim",
+          "onet-1955-compute-charges-medication-equipment-dispensed",
+          "onet-20121-prepare-government-organizational-reports-include",
+          "onet-2026-record-patients-medical-history-vital"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-18421-report-patterns-patients-health-conditions\",\"fields\":{}}",
+    "{\"workflow\":\"onet-2026-record-patients-medical-history-vital\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Report patterns of patients' health conditions, such as disease status and births, to public health agencies\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Measure noise levels in workplaces and conduct hearing conservation programs in industry, military, schools\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18421-report-patterns-patients-health-conditions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prev_bps": {
+            "type": "integer"
+          },
+          "case_delta": {
+            "type": "integer"
+          },
+          "alert_flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prev_bps",
+          "case_delta",
+          "alert_flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18421-report-patterns-patients-health-conditions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18421-report-patterns-patients-health-conditions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18448-document-findings-physical-examinations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "undoc_sys": {
+            "type": "integer"
+          },
+          "untracked_abn": {
+            "type": "integer"
+          },
+          "exam_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "undoc_sys",
+          "untracked_abn",
+          "exam_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18448-document-findings-physical-examinations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18448-document-findings-physical-examinations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18456-write-medical-records-provide-narrative"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_sum": {
+            "type": "integer"
+          },
+          "narr_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_sum",
+          "narr_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18456-write-medical-records-provide-narrative"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18456-write-medical-records-provide-narrative"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18524-write-reports-maintain-proper-documentation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "doc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "doc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18524-write-reports-maintain-proper-documentation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18524-write-reports-maintain-proper-documentation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18534-perform-administrative-business-management-tasks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_tasks": {
+            "type": "integer"
+          },
+          "sla_pct": {
+            "type": "integer"
+          },
+          "ops_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_tasks",
+          "sla_pct",
+          "ops_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18534-perform-administrative-business-management-tasks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18534-perform-administrative-business-management-tasks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18545-receive-store-incoming-supplies-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "usable_qty": {
+            "type": "integer"
+          },
+          "qty_var": {
+            "type": "integer"
+          },
+          "accept_lot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "usable_qty",
+          "qty_var",
+          "accept_lot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18545-receive-store-incoming-supplies-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18545-receive-store-incoming-supplies-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18674-program-monitor-cochlear-implants-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_pct": {
+            "type": "integer"
+          },
+          "fit_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_pct",
+          "fit_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18674-program-monitor-cochlear-implants-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18674-program-monitor-cochlear-implants-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18676-conduct-direct-research-hearing-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_subj": {
+            "type": "integer"
+          },
+          "retain_pct": {
+            "type": "integer"
+          },
+          "powered_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_subj",
+          "retain_pct",
+          "powered_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18676-conduct-direct-research-hearing-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18676-conduct-direct-research-hearing-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18686-monitor-patients-progress-provide-ongoing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "score_gain": {
+            "type": "integer"
+          },
+          "goal_gap": {
+            "type": "integer"
+          },
+          "goal_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "score_gain",
+          "goal_gap",
+          "goal_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18686-monitor-patients-progress-provide-ongoing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18686-monitor-patients-progress-provide-ongoing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18687-measure-noise-levels-workplaces-conduct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pel_margin_db": {
+            "type": "integer"
+          },
+          "hcp_required": {
+            "type": "boolean"
+          },
+          "controls_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pel_margin_db",
+          "hcp_required",
+          "controls_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18687-measure-noise-levels-workplaces-conduct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18687-measure-noise-levels-workplaces-conduct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18690-maintain-patient-records-stages-initial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "stages_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "stages_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18690-maintain-patient-records-stages-initial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18690-maintain-patient-records-stages-initial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18696-complete-physical-checks-monitor-patients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missed_chks": {
+            "type": "integer"
+          },
+          "unescalated_abn": {
+            "type": "integer"
+          },
+          "monitor_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missed_chks",
+          "unescalated_abn",
+          "monitor_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18696-complete-physical-checks-monitor-patients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18696-complete-physical-checks-monitor-patients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18698-complete-administrative-tasks-entering-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_sum": {
+            "type": "integer"
+          },
+          "orders_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_sum",
+          "orders_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18698-complete-administrative-tasks-entering-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18698-complete-administrative-tasks-entering-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18704-receive-store-inventory-pharmaceutical-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "safety_issues": {
+            "type": "integer"
+          },
+          "reorder_needed": {
+            "type": "boolean"
+          },
+          "inv_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "safety_issues",
+          "reorder_needed",
+          "inv_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18704-receive-store-inventory-pharmaceutical-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18704-receive-store-inventory-pharmaceutical-supplies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19183-assess-risks-benefits-treatment-termination"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "term_net_pts": {
+            "type": "integer"
+          },
+          "recommend_stop": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "term_net_pts",
+          "recommend_stop"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19183-assess-risks-benefits-treatment-termination"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19183-assess-risks-benefits-treatment-termination"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19263-calculate-corrections-refractive-errors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sph_eq_c": {
+            "type": "integer"
+          },
+          "tr_sph_c": {
+            "type": "integer"
+          },
+          "tr_cyl_c": {
+            "type": "integer"
+          },
+          "tr_axis_d": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sph_eq_c",
+          "tr_sph_c",
+          "tr_cyl_c",
+          "tr_axis_d"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19263-calculate-corrections-refractive-errors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19263-calculate-corrections-refractive-errors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1952-prepare-process-medical-insurance-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "writeoff_c": {
+            "type": "integer"
+          },
+          "pt_resp_c": {
+            "type": "integer"
+          },
+          "plan_pay_c": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "writeoff_c",
+          "pt_resp_c",
+          "plan_pay_c"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1952-prepare-process-medical-insurance-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1952-prepare-process-medical-insurance-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1955-compute-charges-medication-equipment-dispensed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_c": {
+            "type": "integer"
+          },
+          "net_due_c": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_c",
+          "net_due_c"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1955-compute-charges-medication-equipment-dispensed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1955-compute-charges-medication-equipment-dispensed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20121-prepare-government-organizational-reports-include"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sec_gaps": {
+            "type": "integer"
+          },
+          "on_time": {
+            "type": "boolean"
+          },
+          "ready_file": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sec_gaps",
+          "on_time",
+          "ready_file"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20121-prepare-government-organizational-reports-include"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20121-prepare-government-organizational-reports-include"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2026-record-patients-medical-history-vital"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pulse_p": {
+            "type": "integer"
+          },
+          "map_mmhg": {
+            "type": "integer"
+          },
+          "htn_flag": {
+            "type": "boolean"
+          },
+          "intake_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pulse_p",
+          "map_mmhg",
+          "htn_flag",
+          "intake_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2026-record-patients-medical-history-vital"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2026-record-patients-medical-history-vital"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
