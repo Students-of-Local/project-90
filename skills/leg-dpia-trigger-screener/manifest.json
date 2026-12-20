@@ -1,0 +1,2308 @@
+{
+  "id": "leg-dpia-trigger-screener",
+  "name": "leg-dpia-trigger-screener",
+  "title": "Legal Admin Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "legal-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "leg-dpia-trigger-screener",
+    "leg-duplicate-definition-lint",
+    "leg-ediscovery-family-integrity",
+    "leg-edrm-metadata-overlay-qa",
+    "leg-effective-term-chrono-lint",
+    "leg-fre502d-clawback-packet",
+    "leg-garnishment-ccpa-25pct-cap",
+    "leg-gdpr-art22-adms-appeal-log",
+    "leg-gdpr-dpo-conflict-check",
+    "leg-glba-safeguards-board-rpt",
+    "leg-governing-law-venue-card",
+    "leg-h1b-paf-wage-posting-qa",
+    "leg-hipaa-accounting-disclose",
+    "leg-hipaa-breach-4factor-score",
+    "leg-holdback-release-mapper",
+    "leg-hr-employee-privacy-audit",
+    "leg-i9-timeliness-doclist-qa",
+    "leg-incorporated-policy-urls",
+    "leg-indemnification-parity-qa",
+    "leg-indemnity-defense-matrix"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "legal-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers.\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nleg-dpia-trigger-screener (Product feature spec JSON to GDPR Art. 35 DPIA mandatory-trigger report): needs profiling sensitive_data large_scale vulnerable_subjects new_tech. err=bad_input|bad_shape. out={trigger_count,dpia_required=boolean,triggered=[string]}\nleg-duplicate-definition-lint (Master agreement + schedule text to conflicting dual-definition JSON): needs main_text schedule_text. err=bad_input|bad_shape. out={conflict_count,conflicts=[{term=string,definitions=[string]}]}\nleg-ediscovery-family-integrity (Document production table with BegAttach/EndAttach to family split audit): needs matter docs. err=bad_input|bad_shape. out={ok=boolean,doc_count,issue_count,issues=[any]}\nleg-edrm-metadata-overlay-qa (EDRM production load-file CSV to required metadata field & hash audit): needs rows_csv opt=rows alt=rows/rows_csv. err=bad_input|bad_shape. out={row_count,ok=boolean}\nleg-effective-term-chrono-lint (Contract date clauses to execution, effective & billing chrono audit JSON): needs exec_date eff_date svc_start bill_start end_date term_months. err=bad_input|bad_shape. out={chrono_ok=boolean,term_ok=boolean,ok=boolean,term_months_actual}\nleg-fre502d-clawback-packet (Inadvertently produced Bates list + metadata to FRE 502(d) clawback log): needs clawback_ids volumes. err=E_BAD_PAYLOAD|E_BAD_TYPE|E_BAD_VALUE|E_BAD_VOLUME|E_DUP_BATES|E_VOLUME_BIJECTION|bad_shape. out={clawed_count,matched_volume_count,slip_sheet_count,privilege_log_delta}\nleg-garnishment-ccpa-25pct-cap (Employee disposable earnings + writ CSV to CCPA 25% / 30x-min-wage cap): needs rows opt=rows_csv alt=rows/rows_csv. err=E_BAD_PAYLOAD|E_BAD_TYPE|E_BAD_VALUE|bad_shape. out={row_count,total_withheld_cents,max_withheld_cents,rule=string}\nleg-gdpr-art22-adms-appeal-log (Automated credit/hiring decision log to GDPR Art. 22 human-review audit): needs log opt=sla_days. err=E_APPEAL_ASSIGN|E_BAD_PAYLOAD|E_BAD_TYPE|E_BAD_VALUE|E_DUP_ID|E_NO_LOGIC_NOTICE|E_SLA_BREACH|bad_shape. out={decision_count,appeal_count,notice_count,sla_met_count}\nleg-gdpr-dpo-conflict-check (DPO role & org-chart reporting JSON to GDPR Art. 38(3)/(6) independence): needs role level top it mkt hr contact. err=E_BAD_PAYLOAD|E_BAD_TYPE|E_BAD_VALUE|E_REPORTING_LEVEL|E_ROLE_CONFLICT|bad_shape. out={conflict_count,top_level,independent}\nleg-glba-safeguards-board-rpt (GLBA Qualified Individual report draft to 16 CFR 314.4(i) checklist): needs risk vendors testing reco opt=annual. err=E_BAD_PAYLOAD|E_BAD_TYPE|E_BAD_VALUE|E_NOT_ANNUAL|bad_shape. out={section_count,annual_report,grounded_sections}\nleg-governing-law-venue-card (Dispute resolution clause text to law, venue, arbitration & fee JSON): needs state forum_type forum seat jury_waiver fee_shifting section_ref opt=rules. err=bad_bool|bad_forum|bad_rules|bad_section|bad_shape|bad_state|bad_text. out={governing_law=string,jurisdiction=string,forum_type=string,forum=string,rules=string,seat=string,jury_waiver=boolean,fee_shifting=boolean,exclusive=boolean,section_ref=string}\nleg-h1b-paf-wage-posting-qa (H-1B Public Access File CSV + ETA-9035 to prevailing-wage & 10d audit): needs offered prevailing filed notice_start notice_end paf_rows opt=paf_csv alt=paf_rows/paf_csv. err=bad_date|bad_paf|bad_shape|bad_wage. out={wage_ok=boolean,wage_gap,notice_biz_days,notice_ok=boolean,paf_ok=boolean,paf_rows,compliant=boolean}\nleg-hipaa-accounting-disclose (EHR disclosure log CSV to 45 CFR 164.528 6-year Accounting report): needs as_of disclosures opt=disclosures_csv alt=disclosures/disclosures_csv. err=bad_csv|bad_date|bad_row|bad_shape. out={as_of=string,window_start=string,total_rows,excluded_tpo,outside_window,counted,disclosures=[{date=string,recipient=string,purpose=string}]}\nleg-hipaa-breach-4factor-score (HIPAA security incident facts JSON to 4-factor risk assessment & 60d .ics): needs incident_date discovery_date residents encrypted f_phi f_actor f_acquired f_mitigated. err=bad_bool|bad_count|bad_date|bad_dates|bad_factor|bad_shape. out={risk_score,risk_level=string,safe_harbor=boolean,breach_notice=boolean,factors={phi=string,actor=string,acquired=string,mitigated=string},hhs_due=string,media_required=boolean,media_due=string|null,due_ics=string}\nleg-holdback-release-mapper (Implementation contract holdback clause to milestone release & cent JSON): needs contract_cents milestones. err=bad_amount|bad_ms|bad_shape|bad_total. out={contract_cents,pct_total,milestone_cents,holdback_cents,release_cents,release_now_cents,pending_cents,all_signed_off=boolean,milestones=[{name=string,pct,holdback_pct,signed_off=boolean,amount_cents,holdback_cents,release_cents,release_now_cents,pending_cents}]}\nleg-hr-employee-privacy-audit (Workplace monitoring & HR privacy notice to CPRA/GDPR employee elements): needs categories retention_days automated_rights non_sale. err=bad_input|bad_shape. out={category_count,retention_days,automated_rights=boolean,non_sale=boolean,compliant=boolean}\nleg-i9-timeliness-doclist-qa (Employee Form I-9 audit CSV to Section 1/2 timing & List A/B/C audit): needs mode opt=rows rows_csv. err=bad_input|bad_shape. out={records,s1_ok=boolean,s2_ok=boolean,docs_ok=boolean,compliant=boolean}\nleg-incorporated-policy-urls (Contract text external URLs + link inventory to dead/unversioned JSON): needs domain urls. err=bad_input|bad_shape. out={url_count,scheme_ok=boolean,domain_ok=boolean,nongeneric=boolean,no_placeholder=boolean,compliant=boolean}\nleg-indemnification-parity-qa (Director & Officer indemnification agreements vs charter/bylaws to parity): needs roster agreements opt=note. err=bad_input|bad_shape. out={roster_count,bijection=boolean,timeframe_ok=boolean,parity_ok=boolean,coc_ok=boolean,terms_ok=boolean,compliant=boolean}\nleg-indemnity-defense-matrix (Indemnification section text to trigger, notice, control & remedy JSON): needs dir trig notice ctrl consent mitig opt=note. err=bad_input|bad_shape. out={mutual=boolean,trigger_ip=boolean,notice_ok=boolean,control_indemnifier=boolean,consent_ok=boolean,mitigation_count,compliant=boolean}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "leg-dpia-trigger-screener",
+          "leg-duplicate-definition-lint",
+          "leg-ediscovery-family-integrity",
+          "leg-edrm-metadata-overlay-qa",
+          "leg-effective-term-chrono-lint",
+          "leg-fre502d-clawback-packet",
+          "leg-garnishment-ccpa-25pct-cap",
+          "leg-gdpr-art22-adms-appeal-log",
+          "leg-gdpr-dpo-conflict-check",
+          "leg-glba-safeguards-board-rpt",
+          "leg-governing-law-venue-card",
+          "leg-h1b-paf-wage-posting-qa",
+          "leg-hipaa-accounting-disclose",
+          "leg-hipaa-breach-4factor-score",
+          "leg-holdback-release-mapper",
+          "leg-hr-employee-privacy-audit",
+          "leg-i9-timeliness-doclist-qa",
+          "leg-incorporated-policy-urls",
+          "leg-indemnification-parity-qa",
+          "leg-indemnity-defense-matrix"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"leg-dpia-trigger-screener\",\"fields\":{}}",
+    "{\"workflow\":\"leg-indemnity-defense-matrix\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Product feature spec JSON to GDPR Art. 35 DPIA mandatory-trigger report\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Inadvertently produced Bates list + metadata to FRE 502(d) clawback log\nReference parameters:\n- clawback_ids: [\"c001\"]\n- volumes: [{\"id\":\"v3\",\"start\":\"c001\",\"end\":\"c003\"}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-dpia-trigger-screener"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trigger_count": {
+            "type": "integer"
+          },
+          "dpia_required": {
+            "type": "boolean"
+          },
+          "triggered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trigger_count",
+          "dpia_required",
+          "triggered"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-dpia-trigger-screener"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-dpia-trigger-screener"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-duplicate-definition-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conflict_count": {
+            "type": "integer"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "term": {
+                  "type": "string"
+                },
+                "definitions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "term",
+                "definitions"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conflict_count",
+          "conflicts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-duplicate-definition-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-duplicate-definition-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ediscovery-family-integrity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "doc_count": {
+            "type": "integer"
+          },
+          "issue_count": {
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok",
+          "doc_count",
+          "issue_count",
+          "issues"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ediscovery-family-integrity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ediscovery-family-integrity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-edrm-metadata-overlay-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-edrm-metadata-overlay-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-edrm-metadata-overlay-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-effective-term-chrono-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chrono_ok": {
+            "type": "boolean"
+          },
+          "term_ok": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "term_months_actual": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chrono_ok",
+          "term_ok",
+          "ok",
+          "term_months_actual"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-effective-term-chrono-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-effective-term-chrono-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fre502d-clawback-packet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clawed_count": {
+            "type": "integer"
+          },
+          "matched_volume_count": {
+            "type": "integer"
+          },
+          "slip_sheet_count": {
+            "type": "integer"
+          },
+          "privilege_log_delta": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clawed_count",
+          "matched_volume_count",
+          "slip_sheet_count",
+          "privilege_log_delta"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fre502d-clawback-packet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_BAD_PAYLOAD",
+              "E_BAD_TYPE",
+              "E_BAD_VALUE",
+              "E_BAD_VOLUME",
+              "E_DUP_BATES",
+              "E_VOLUME_BIJECTION",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fre502d-clawback-packet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-garnishment-ccpa-25pct-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "total_withheld_cents": {
+            "type": "integer"
+          },
+          "max_withheld_cents": {
+            "type": "integer"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "total_withheld_cents",
+          "max_withheld_cents",
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-garnishment-ccpa-25pct-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_BAD_PAYLOAD",
+              "E_BAD_TYPE",
+              "E_BAD_VALUE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-garnishment-ccpa-25pct-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gdpr-art22-adms-appeal-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "decision_count": {
+            "type": "integer"
+          },
+          "appeal_count": {
+            "type": "integer"
+          },
+          "notice_count": {
+            "type": "integer"
+          },
+          "sla_met_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "decision_count",
+          "appeal_count",
+          "notice_count",
+          "sla_met_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gdpr-art22-adms-appeal-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_APPEAL_ASSIGN",
+              "E_BAD_PAYLOAD",
+              "E_BAD_TYPE",
+              "E_BAD_VALUE",
+              "E_DUP_ID",
+              "E_NO_LOGIC_NOTICE",
+              "E_SLA_BREACH",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gdpr-art22-adms-appeal-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gdpr-dpo-conflict-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conflict_count": {
+            "type": "integer"
+          },
+          "top_level": {
+            "type": "integer"
+          },
+          "independent": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conflict_count",
+          "top_level",
+          "independent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gdpr-dpo-conflict-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_BAD_PAYLOAD",
+              "E_BAD_TYPE",
+              "E_BAD_VALUE",
+              "E_REPORTING_LEVEL",
+              "E_ROLE_CONFLICT",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gdpr-dpo-conflict-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-glba-safeguards-board-rpt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "section_count": {
+            "type": "integer"
+          },
+          "annual_report": {
+            "type": "integer"
+          },
+          "grounded_sections": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "section_count",
+          "annual_report",
+          "grounded_sections"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-glba-safeguards-board-rpt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_BAD_PAYLOAD",
+              "E_BAD_TYPE",
+              "E_BAD_VALUE",
+              "E_NOT_ANNUAL",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-glba-safeguards-board-rpt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-governing-law-venue-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "governing_law": {
+            "type": "string"
+          },
+          "jurisdiction": {
+            "type": "string"
+          },
+          "forum_type": {
+            "type": "string"
+          },
+          "forum": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "string"
+          },
+          "seat": {
+            "type": "string"
+          },
+          "jury_waiver": {
+            "type": "boolean"
+          },
+          "fee_shifting": {
+            "type": "boolean"
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "section_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "governing_law",
+          "jurisdiction",
+          "forum_type",
+          "forum",
+          "rules",
+          "seat",
+          "jury_waiver",
+          "fee_shifting",
+          "exclusive",
+          "section_ref"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-governing-law-venue-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_forum",
+              "bad_rules",
+              "bad_section",
+              "bad_shape",
+              "bad_state",
+              "bad_text"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-governing-law-venue-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-h1b-paf-wage-posting-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wage_ok": {
+            "type": "boolean"
+          },
+          "wage_gap": {
+            "type": "integer"
+          },
+          "notice_biz_days": {
+            "type": "integer"
+          },
+          "notice_ok": {
+            "type": "boolean"
+          },
+          "paf_ok": {
+            "type": "boolean"
+          },
+          "paf_rows": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wage_ok",
+          "wage_gap",
+          "notice_biz_days",
+          "notice_ok",
+          "paf_ok",
+          "paf_rows",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-h1b-paf-wage-posting-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_paf",
+              "bad_shape",
+              "bad_wage"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-h1b-paf-wage-posting-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-accounting-disclose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "as_of": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "string"
+          },
+          "total_rows": {
+            "type": "integer"
+          },
+          "excluded_tpo": {
+            "type": "integer"
+          },
+          "outside_window": {
+            "type": "integer"
+          },
+          "counted": {
+            "type": "integer"
+          },
+          "disclosures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "recipient": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date",
+                "recipient",
+                "purpose"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "as_of",
+          "window_start",
+          "total_rows",
+          "excluded_tpo",
+          "outside_window",
+          "counted",
+          "disclosures"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-accounting-disclose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-accounting-disclose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-breach-4factor-score"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "risk_level": {
+            "type": "string"
+          },
+          "safe_harbor": {
+            "type": "boolean"
+          },
+          "breach_notice": {
+            "type": "boolean"
+          },
+          "factors": {
+            "type": "object",
+            "properties": {
+              "phi": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "acquired": {
+                "type": "string"
+              },
+              "mitigated": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "phi",
+              "actor",
+              "acquired",
+              "mitigated"
+            ],
+            "additionalProperties": false
+          },
+          "hhs_due": {
+            "type": "string"
+          },
+          "media_required": {
+            "type": "boolean"
+          },
+          "media_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risk_score",
+          "risk_level",
+          "safe_harbor",
+          "breach_notice",
+          "factors",
+          "hhs_due",
+          "media_required",
+          "media_due",
+          "due_ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-breach-4factor-score"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_count",
+              "bad_date",
+              "bad_dates",
+              "bad_factor",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-breach-4factor-score"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-holdback-release-mapper"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contract_cents": {
+            "type": "integer"
+          },
+          "pct_total": {
+            "type": "integer"
+          },
+          "milestone_cents": {
+            "type": "integer"
+          },
+          "holdback_cents": {
+            "type": "integer"
+          },
+          "release_cents": {
+            "type": "integer"
+          },
+          "release_now_cents": {
+            "type": "integer"
+          },
+          "pending_cents": {
+            "type": "integer"
+          },
+          "all_signed_off": {
+            "type": "boolean"
+          },
+          "milestones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "pct": {
+                  "type": "integer"
+                },
+                "holdback_pct": {
+                  "type": "integer"
+                },
+                "signed_off": {
+                  "type": "boolean"
+                },
+                "amount_cents": {
+                  "type": "integer"
+                },
+                "holdback_cents": {
+                  "type": "integer"
+                },
+                "release_cents": {
+                  "type": "integer"
+                },
+                "release_now_cents": {
+                  "type": "integer"
+                },
+                "pending_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "pct",
+                "holdback_pct",
+                "signed_off",
+                "amount_cents",
+                "holdback_cents",
+                "release_cents",
+                "release_now_cents",
+                "pending_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contract_cents",
+          "pct_total",
+          "milestone_cents",
+          "holdback_cents",
+          "release_cents",
+          "release_now_cents",
+          "pending_cents",
+          "all_signed_off",
+          "milestones"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-holdback-release-mapper"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount",
+              "bad_ms",
+              "bad_shape",
+              "bad_total"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-holdback-release-mapper"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hr-employee-privacy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "category_count": {
+            "type": "integer"
+          },
+          "retention_days": {
+            "type": "integer"
+          },
+          "automated_rights": {
+            "type": "boolean"
+          },
+          "non_sale": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "category_count",
+          "retention_days",
+          "automated_rights",
+          "non_sale",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hr-employee-privacy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hr-employee-privacy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-i9-timeliness-doclist-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "records": {
+            "type": "integer"
+          },
+          "s1_ok": {
+            "type": "boolean"
+          },
+          "s2_ok": {
+            "type": "boolean"
+          },
+          "docs_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "records",
+          "s1_ok",
+          "s2_ok",
+          "docs_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-i9-timeliness-doclist-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-i9-timeliness-doclist-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-incorporated-policy-urls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "url_count": {
+            "type": "integer"
+          },
+          "scheme_ok": {
+            "type": "boolean"
+          },
+          "domain_ok": {
+            "type": "boolean"
+          },
+          "nongeneric": {
+            "type": "boolean"
+          },
+          "no_placeholder": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "url_count",
+          "scheme_ok",
+          "domain_ok",
+          "nongeneric",
+          "no_placeholder",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-incorporated-policy-urls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-incorporated-policy-urls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-indemnification-parity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "roster_count": {
+            "type": "integer"
+          },
+          "bijection": {
+            "type": "boolean"
+          },
+          "timeframe_ok": {
+            "type": "boolean"
+          },
+          "parity_ok": {
+            "type": "boolean"
+          },
+          "coc_ok": {
+            "type": "boolean"
+          },
+          "terms_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "roster_count",
+          "bijection",
+          "timeframe_ok",
+          "parity_ok",
+          "coc_ok",
+          "terms_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-indemnification-parity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-indemnification-parity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-indemnity-defense-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mutual": {
+            "type": "boolean"
+          },
+          "trigger_ip": {
+            "type": "boolean"
+          },
+          "notice_ok": {
+            "type": "boolean"
+          },
+          "control_indemnifier": {
+            "type": "boolean"
+          },
+          "consent_ok": {
+            "type": "boolean"
+          },
+          "mitigation_count": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mutual",
+          "trigger_ip",
+          "notice_ok",
+          "control_indemnifier",
+          "consent_ok",
+          "mitigation_count",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-indemnity-defense-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-indemnity-defense-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
