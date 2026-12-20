@@ -1,0 +1,1961 @@
+{
+  "id": "ops-email-travel-confirm-ics",
+  "name": "ops-email-travel-confirm-ics",
+  "title": "Email Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "email-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-8856-prepare-direct-preparation-financial-statements",
+    "onet-8859-maintain-current-knowledge-organizational-policies",
+    "onet-8860-conduct-coordinate-audits-company-accounts",
+    "onet-8861-receive-record-authorize-requests-disbursements",
+    "onet-8863-monitor-evaluate-performance-accounting-financial",
+    "onet-8866-develop-internal-control-policies-guidelines",
+    "onet-8867-analyze-financial-details-past-present",
+    "onet-8873-compute-withhold-account-payroll-deductions",
+    "onet-8874-perform-tax-planning",
+    "onet-8875-depreciation-rates-apply-capitalized-advise",
+    "onet-9-prepare-budgets-approve-budget-expenditures",
+    "onet-91-conduct-special-studies-develop-establish",
+    "ops-email-travel-confirm-ics",
+    "ops-email-unsubscribe-compliance",
+    "ops-email-unsubscribe-rfc8058",
+    "sw-fw-lin-bus-frame-sched-audit",
+    "sw-fw-neopixel-dma-buffer-calc",
+    "sw-fw-nmea0183-checksum-vectors",
+    "sw-fw-ntc-steinhart-lut-gen",
+    "sw-fw-optocoupler-ctr-margin"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "email-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-8856-prepare-direct-preparation-financial-statements (Prepare or direct preparation of financial statements, business activity reports, financial position forecasts): needs rev_usd exp_usd assets_usd liab_usd. err=bad_input|bad_shape. out={net_income_usd,equity_usd,solvent=boolean} dom:rev_usd in [0..100000000],exp_usd in [0..100000000],assets_usd in [0..100000000],liab_usd in [0..100000000] calc:{net_income_usd=(rev_usd-exp_usd),equity_usd=(assets_usd-liab_usd),solvent=(0<=(assets_usd-liab_usd))}\nonet-8859-maintain-current-knowledge-organizational-policies (Maintain current knowledge of organizational policies and procedures, federal and state policies and directives): needs policies_n reviewed_n reg_updates. err=bad_input|bad_shape. out={review_bps,current_pol=boolean} dom:policies_n in [1..5000],reviewed_n in [0..5000],reg_updates in [0..1000] inv_if:(reviewed_n>policies_n) calc:{review_bps=div_he((10000*reviewed_n),policies_n),current_pol=((reviewed_n==policies_n) and (0==reg_updates))}\nonet-8860-conduct-coordinate-audits-company-accounts (Conduct or coordinate audits of company accounts and financial transactions to ensure compliance): needs accts_n sampled_n findings_n. err=bad_input|bad_shape. out={sample_bps,finding_bps,clean_opinion=boolean} dom:accts_n in [1..50000],sampled_n in [1..50000],findings_n in [0..50000] inv_if:(sampled_n>accts_n)|(findings_n>sampled_n) calc:{sample_bps=div_he((10000*sampled_n),accts_n),finding_bps=div_he((10000*findings_n),sampled_n),clean_opinion=(0==findings_n)}\nonet-8861-receive-record-authorize-requests-disbursements (Receive, record, and authorize requests for disbursements in accordance with company policies and procedures): needs req_usd auth_lim_usd signoffs_n. err=bad_input|bad_shape. out={req_signoffs,authorized=boolean} dom:req_usd in [1..100000000],auth_lim_usd in [1..100000000],signoffs_n in [0..10] calc:{req_signoffs=(2 if (req_usd>auth_lim_usd) else 1),authorized=(signoffs_n>=(2 if (req_usd>auth_lim_usd) else 1))}\nonet-8863-monitor-evaluate-performance-accounting-financial (Monitor and evaluate the performance of accounting and other financial staff): needs close_days target_days rework_cnt. err=bad_input|bad_shape. out={day_var,on_time_clean=boolean} dom:close_days in [1..90],target_days in [1..90],rework_cnt in [0..500] calc:{day_var=(close_days-target_days),on_time_clean=((close_days<=target_days) and (0==rework_cnt))}\nonet-8866-develop-internal-control-policies-guidelines (Develop internal control policies, guidelines, and procedures for activities): needs controls_n tested_n defic_n. err=bad_input|bad_shape. out={tested_bps,effective_ctl,sox_ready=boolean} dom:controls_n in [1..5000],tested_n in [0..5000],defic_n in [0..5000] inv_if:(tested_n>controls_n)|(defic_n>tested_n) calc:{tested_bps=div_he((10000*tested_n),controls_n),effective_ctl=(tested_n-defic_n),sox_ready=((tested_n==controls_n) and (0==defic_n))}\nonet-8867-analyze-financial-details-past-present (Analyze the financial details of past, present): needs prior_usd curr_usd. err=bad_input|bad_shape. out={delta_usd,growth_bps,growing=boolean} dom:prior_usd in [1..100000000],curr_usd in [0..100000000] calc:{delta_usd=(curr_usd-prior_usd),growth_bps=(((-1) if (0>(curr_usd-prior_usd)) else 1)*div_he((10000*abs((curr_usd-prior_usd))),prior_usd)),growing=(0<(curr_usd-prior_usd))}\nonet-8873-compute-withhold-account-payroll-deductions (Compute, withhold, and account for all payroll deductions): needs gross_c tax_bps ben_c. err=bad_input|bad_shape. out={tax_c,net_pay_c} dom:gross_c in [100..100000000],tax_bps in [0..5000],ben_c in [0..50000000] inv_if:((div_he((gross_c*tax_bps) by 10000)+ben_c)>gross_c) calc:{tax_c=div_he((gross_c*tax_bps) by 10000),net_pay_c=((gross_c-div_he((gross_c*tax_bps) by 10000))-ben_c)}\nonet-8874-perform-tax-planning (Perform tax planning work): needs income_usd deduct_usd rate_bps. err=bad_input|bad_shape. out={taxable_usd,est_tax_usd,eff_bps} dom:income_usd in [1..100000000],deduct_usd in [0..100000000],rate_bps in [0..6000] calc:{taxable_usd=max(0,(income_usd-deduct_usd)),est_tax_usd=div_he((max(0,(income_usd-deduct_usd))*rate_bps) by 10000),eff_bps=div_he((10000*div_he((max(0,(income_usd-deduct_usd))*rate_bps) by 10000)),income_usd)}\nonet-8875-depreciation-rates-apply-capitalized-advise (Determine depreciation rates to apply to capitalized items and advise management): needs cost_usd salvage_usd life_yr. err=bad_input|bad_shape. out={depreciable_usd,annual_sl_usd,sl_rate_bps} dom:cost_usd in [100..100000000],salvage_usd in [0..100000000],life_yr in [1..50] inv_if:(salvage_usd>cost_usd) calc:{depreciable_usd=(cost_usd-salvage_usd),annual_sl_usd=div_he((cost_usd-salvage_usd),life_yr),sl_rate_bps=div_he(10000,life_yr)}\nonet-9-prepare-budgets-approve-budget-expenditures (Prepare budgets and approve budget expenditures): needs budget_usd actual_usd commit_usd. err=bad_input|bad_shape. out={avail_usd,burn_bps,within_budget=boolean} dom:budget_usd in [1..100000000],actual_usd in [0..100000000],commit_usd in [0..100000000] calc:{avail_usd=(budget_usd-(actual_usd+commit_usd)),burn_bps=div_he((10000*(actual_usd+commit_usd)),budget_usd),within_budget=((actual_usd+commit_usd)<=budget_usd)}\nonet-91-conduct-special-studies-develop-establish (Conduct special studies to develop and establish standard hour and related cost data or to reduce cost): needs std_min act_min rate_hr_usd. err=bad_input|bad_shape. out={eff_bps,std_cost_c,on_std=boolean} dom:std_min in [1..10000],act_min in [1..10000],rate_hr_usd in [1..1000] calc:{eff_bps=div_he((10000*std_min),act_min),std_cost_c=div_he((100*(std_min*rate_hr_usd)) by 60),on_std=(act_min<=std_min)}\nops-email-travel-confirm-ics (Airline, rail & hotel confirmation emails to TZ-exact .ics itinerary): needs booking_spec. err=bad_input|bad_shape. out={leg_count,total_min,has_overlap=boolean,ics_events=[string]} dom:booking_spec ';'-separated 'flight|rail|hotel|ref|YYYY-MM-DDTHHMM|YYYY-MM-DDTHHMM|tz_off_min' (tz_off_min in [-720..840], end>start) ASCII [1..2000]. rules: convert local times to UTC (utc=local-tz_off_min) as YYYYMMDDTHHMMZ; emit 'VEVENT/mode/ref/start_utc/end_utc' sorted by (start_utc,ref); total_min=sum durations; has_overlap=(any sorted adjacent prev_end>cur_start).\nops-email-unsubscribe-compliance (Marketing email HTML + brand registry to CAN-SPAM footer & link audit): needs email_spec brand_domain. err=bad_input|bad_shape. out={failed_checks=[string],fail_count,canspam_ok=boolean} dom:brand_domain ASCII domain [3..80], email_spec ';'-separated k=v requiring from_addr, unsub_url (http(s)://), postal_addr, unsub_ttl_days in [1..365], deceptive_subj (true|false) ASCII [1..2000]. rules: fail 'from_domain_mismatch' if from domain!=brand_domain and not subdomain, 'insecure_unsub' if not https://, 'missing_postal_addr' if none/missing/- or len<8, 'short_unsub_ttl' if <30, 'deceptive_subject' if true; canspam_ok=(fail_count==0).\nops-email-unsubscribe-rfc8058 (Bulk email headers dump to RFC 8058 one-click vs mailto unsubscribe table): needs total_hdrs oneclick_n mailto_n. err=bad_input|bad_shape. out={oneclick_bps,rfc8058_full=boolean} dom:total_hdrs in [1..10000],oneclick_n in [0..10000],mailto_n in [0..10000] inv_if:(oneclick_n>total_hdrs)|(mailto_n>total_hdrs) calc:{oneclick_bps=div_he((10000*oneclick_n),total_hdrs),rfc8058_full=(oneclick_n==total_hdrs)}\nsw-fw-lin-bus-frame-sched-audit (LIN 2.x LDF frame IDs, byte lengths & schedule slots to bus load audit): needs frames_n slot_ms frame_ms. err=bad_input|bad_shape. out={cycle_ms,bus_load_bps,sched_ok=boolean} dom:frames_n in [1..64],slot_ms in [5..200],frame_ms in [1..200] calc:{cycle_ms=(frames_n*slot_ms),bus_load_bps=div_he((10000*frame_ms),slot_ms),sched_ok=((frame_ms<=slot_ms) and (8000>=div_he((10000*frame_ms),slot_ms)))}\nsw-fw-neopixel-dma-buffer-calc (WS2812/SK6812 LED count, bpp & SPI/PWM clock to DMA RAM & max FPS): needs led_cnt bpp bit_ns. err=bad_input|bad_shape. out={dma_bytes,frame_us,max_fps} dom:led_cnt in [1..5000],bpp in [3..4],bit_ns in [500..3000] calc:{dma_bytes=(led_cnt*bpp),frame_us=(div_he(((8*(led_cnt*bpp))*bit_ns) by 1000) plus 50),max_fps=(1000000//(div_he(((8*(led_cnt*bpp))*bit_ns) by 1000) plus 50))}\nsw-fw-nmea0183-checksum-vectors (GPS GGA/RMC fields to valid NMEA-0183 sentences & XOR checksum suite): needs b1 b2 b3 given_xor. err=bad_input|bad_shape. out={calc_xor,checksum_ok=boolean} dom:b1 in [32..126],b2 in [32..126],b3 in [32..126],given_xor in [0..255] calc:{calc_xor=((b1^b2)^b3),checksum_ok=(((b1^b2)^b3)==given_xor)}\nsw-fw-ntc-steinhart-lut-gen (NTC thermistor R25/Beta + pullup + ADC bits to C int16 LUT & max error): needs adc_bits r_ntc_ohm r_pull_ohm. err=bad_input|bad_shape. out={adc_max,adc_code} dom:adc_bits in [8..16],r_ntc_ohm in [100..1000000],r_pull_ohm in [100..1000000] calc:{adc_max=((1<<adc_bits) minus 1),adc_code=div_he((((1<<adc_bits) minus 1)*r_ntc_ohm),(r_ntc_ohm+r_pull_ohm))}\nsw-fw-optocoupler-ctr-margin (Optocoupler min CTR %, aging derate, LED If & pullup to saturation proof): needs ctr_pct if_ma ic_req_ma. err=bad_input|bad_shape. out={ic_derated_x10,saturated=boolean} dom:ctr_pct in [10..600],if_ma in [1..50],ic_req_ma in [1..50] calc:{ic_derated_x10=div_he((10*(if_ma*ctr_pct)) by 200),saturated=(div_he((10*(if_ma*ctr_pct)) by 200)>=(10*ic_req_ma))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-8856-prepare-direct-preparation-financial-statements",
+          "onet-8859-maintain-current-knowledge-organizational-policies",
+          "onet-8860-conduct-coordinate-audits-company-accounts",
+          "onet-8861-receive-record-authorize-requests-disbursements",
+          "onet-8863-monitor-evaluate-performance-accounting-financial",
+          "onet-8866-develop-internal-control-policies-guidelines",
+          "onet-8867-analyze-financial-details-past-present",
+          "onet-8873-compute-withhold-account-payroll-deductions",
+          "onet-8874-perform-tax-planning",
+          "onet-8875-depreciation-rates-apply-capitalized-advise",
+          "onet-9-prepare-budgets-approve-budget-expenditures",
+          "onet-91-conduct-special-studies-develop-establish",
+          "ops-email-travel-confirm-ics",
+          "ops-email-unsubscribe-compliance",
+          "ops-email-unsubscribe-rfc8058",
+          "sw-fw-lin-bus-frame-sched-audit",
+          "sw-fw-neopixel-dma-buffer-calc",
+          "sw-fw-nmea0183-checksum-vectors",
+          "sw-fw-ntc-steinhart-lut-gen",
+          "sw-fw-optocoupler-ctr-margin"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-8856-prepare-direct-preparation-financial-statements\",\"fields\":{}}",
+    "{\"workflow\":\"sw-fw-optocoupler-ctr-margin\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: WS2812/SK6812 LED count, bpp & SPI/PWM clock to DMA RAM & max FPS\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Optocoupler min CTR %, aging derate, LED If & pullup to saturation proof\nReference parameters:\n- ctr_pct: 120\n- if_ma: 10\n- ic_req_ma: 5"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8856-prepare-direct-preparation-financial-statements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_income_usd": {
+            "type": "integer"
+          },
+          "equity_usd": {
+            "type": "integer"
+          },
+          "solvent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_income_usd",
+          "equity_usd",
+          "solvent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8856-prepare-direct-preparation-financial-statements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8856-prepare-direct-preparation-financial-statements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8859-maintain-current-knowledge-organizational-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "review_bps": {
+            "type": "integer"
+          },
+          "current_pol": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "review_bps",
+          "current_pol"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8859-maintain-current-knowledge-organizational-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8859-maintain-current-knowledge-organizational-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8860-conduct-coordinate-audits-company-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_bps": {
+            "type": "integer"
+          },
+          "finding_bps": {
+            "type": "integer"
+          },
+          "clean_opinion": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_bps",
+          "finding_bps",
+          "clean_opinion"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8860-conduct-coordinate-audits-company-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8860-conduct-coordinate-audits-company-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8861-receive-record-authorize-requests-disbursements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_signoffs": {
+            "type": "integer"
+          },
+          "authorized": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_signoffs",
+          "authorized"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8861-receive-record-authorize-requests-disbursements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8861-receive-record-authorize-requests-disbursements"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8863-monitor-evaluate-performance-accounting-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "day_var": {
+            "type": "integer"
+          },
+          "on_time_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "day_var",
+          "on_time_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8863-monitor-evaluate-performance-accounting-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8863-monitor-evaluate-performance-accounting-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8866-develop-internal-control-policies-guidelines"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tested_bps": {
+            "type": "integer"
+          },
+          "effective_ctl": {
+            "type": "integer"
+          },
+          "sox_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tested_bps",
+          "effective_ctl",
+          "sox_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8866-develop-internal-control-policies-guidelines"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8866-develop-internal-control-policies-guidelines"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8867-analyze-financial-details-past-present"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_usd": {
+            "type": "integer"
+          },
+          "growth_bps": {
+            "type": "integer"
+          },
+          "growing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_usd",
+          "growth_bps",
+          "growing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8867-analyze-financial-details-past-present"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8867-analyze-financial-details-past-present"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8873-compute-withhold-account-payroll-deductions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_c": {
+            "type": "integer"
+          },
+          "net_pay_c": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_c",
+          "net_pay_c"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8873-compute-withhold-account-payroll-deductions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8873-compute-withhold-account-payroll-deductions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8874-perform-tax-planning"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "taxable_usd": {
+            "type": "integer"
+          },
+          "est_tax_usd": {
+            "type": "integer"
+          },
+          "eff_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "taxable_usd",
+          "est_tax_usd",
+          "eff_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8874-perform-tax-planning"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8874-perform-tax-planning"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8875-depreciation-rates-apply-capitalized-advise"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "depreciable_usd": {
+            "type": "integer"
+          },
+          "annual_sl_usd": {
+            "type": "integer"
+          },
+          "sl_rate_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "depreciable_usd",
+          "annual_sl_usd",
+          "sl_rate_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8875-depreciation-rates-apply-capitalized-advise"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8875-depreciation-rates-apply-capitalized-advise"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9-prepare-budgets-approve-budget-expenditures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avail_usd": {
+            "type": "integer"
+          },
+          "burn_bps": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avail_usd",
+          "burn_bps",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9-prepare-budgets-approve-budget-expenditures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9-prepare-budgets-approve-budget-expenditures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-91-conduct-special-studies-develop-establish"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "std_cost_c": {
+            "type": "integer"
+          },
+          "on_std": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_bps",
+          "std_cost_c",
+          "on_std"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-91-conduct-special-studies-develop-establish"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-91-conduct-special-studies-develop-establish"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-travel-confirm-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "leg_count": {
+            "type": "integer"
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "has_overlap": {
+            "type": "boolean"
+          },
+          "ics_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "leg_count",
+          "total_min",
+          "has_overlap",
+          "ics_events"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-travel-confirm-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-travel-confirm-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-unsubscribe-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fail_count": {
+            "type": "integer"
+          },
+          "canspam_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed_checks",
+          "fail_count",
+          "canspam_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-unsubscribe-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-unsubscribe-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-unsubscribe-rfc8058"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "oneclick_bps": {
+            "type": "integer"
+          },
+          "rfc8058_full": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "oneclick_bps",
+          "rfc8058_full"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-unsubscribe-rfc8058"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-unsubscribe-rfc8058"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-lin-bus-frame-sched-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cycle_ms": {
+            "type": "integer"
+          },
+          "bus_load_bps": {
+            "type": "integer"
+          },
+          "sched_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cycle_ms",
+          "bus_load_bps",
+          "sched_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-lin-bus-frame-sched-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-lin-bus-frame-sched-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-neopixel-dma-buffer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dma_bytes": {
+            "type": "integer"
+          },
+          "frame_us": {
+            "type": "integer"
+          },
+          "max_fps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dma_bytes",
+          "frame_us",
+          "max_fps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-neopixel-dma-buffer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-neopixel-dma-buffer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-nmea0183-checksum-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "calc_xor": {
+            "type": "integer"
+          },
+          "checksum_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "calc_xor",
+          "checksum_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-nmea0183-checksum-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-nmea0183-checksum-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ntc-steinhart-lut-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adc_max": {
+            "type": "integer"
+          },
+          "adc_code": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adc_max",
+          "adc_code"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ntc-steinhart-lut-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ntc-steinhart-lut-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-optocoupler-ctr-margin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ic_derated_x10": {
+            "type": "integer"
+          },
+          "saturated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ic_derated_x10",
+          "saturated"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-optocoupler-ctr-margin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-optocoupler-ctr-margin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

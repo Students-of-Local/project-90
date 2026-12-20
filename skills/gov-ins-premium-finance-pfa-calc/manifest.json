@@ -1,0 +1,1991 @@
+{
+  "id": "gov-ins-premium-finance-pfa-calc",
+  "name": "gov-ins-premium-finance-pfa-calc",
+  "title": "Insurance Actuarial Claims Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "insurance-actuarial-claims",
+  "version": "1.0.0",
+  "fulfills": [
+    "gov-ins-premium-finance-pfa-calc",
+    "gov-ins-prof-liab-hammer-audit",
+    "gov-ins-prop-fnol-peril-reserve",
+    "gov-ins-wc-third-party-subro",
+    "life-insurance-ladder-calc",
+    "onet-11293-assemble-compile-documents-loan-closings",
+    "onet-1262-write-field-medical-personnel-others",
+    "onet-1265-review-company-records-amount-insurance",
+    "onet-17699-verify-adherence-documentation-customs-insurance",
+    "onet-19573-assess-potential-impact-climate-change",
+    "onet-21045-examine-documents-degree-risk-factors",
+    "onet-21417-examine-claims-forms-records-insurance",
+    "onet-21418-analyze-gathered-investigation-report-findings",
+    "onet-21419-review-police-reports-medical-treatment",
+    "onet-21427-examine-claims-investigated-insurance-adjusters",
+    "onet-21428-verify-analyze-data-used-settling",
+    "onet-21429-enter-claim-payments-reserves-new",
+    "onet-21431-collect-evidence-support-contested-claims",
+    "onet-21434-maintain-claim-files-records-settled",
+    "onet-21438-examine-titles-property-validity-act"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "insurance-actuarial-claims",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ngov-ins-premium-finance-pfa-calc (Annual premium, down-payment % & PFA APR to installment schedule & unearned pay): needs prem_c dn_bps apr_bps inst_n. err=bad_input|bad_shape. out={fin_c,fin_chg_c,inst_c,low_apr=boolean} dom:prem_c in [1000..10**9],dn_bps in [500..8000],apr_bps in [100..4000],inst_n in [2..12] calc:{fin_c=(prem_c-div_he((prem_c*dn_bps) by 10000)),fin_chg_c=div_he((((prem_c-div_he((prem_c*dn_bps) by 10000))*apr_bps)*inst_n) by 120000),inst_c=div_he(((prem_c-div_he((prem_c*dn_bps) by 10000))+div_he((((prem_c-div_he((prem_c*dn_bps) by 10000))*apr_bps)*inst_n) by 120000)),inst_n),low_apr=(1800>=apr_bps)}\ngov-ins-prof-liab-hammer-audit (Professional liability / medmal quotes to defense-inside/outside & consent audit): needs lim_c def_c set_c hmr_bps. err=bad_input|bad_shape. out={ins_rem_c,hmr_shr_c,eroded=boolean} dom:lim_c in [10000..10**9],def_c in [0..10**9],set_c in [0..10**9],hmr_bps in [0..10000] calc:{ins_rem_c=max(0,(lim_c-(def_c+set_c))),hmr_shr_c=div_he((set_c*hmr_bps) by 10000),eroded=((def_c+set_c)>lim_c)}\ngov-ins-prop-fnol-peril-reserve (Home/commercial property loss narrative to peril code, mitigation & reserve tier): needs loss_c ded_c lim_c mit_c. err=bad_input|bad_shape. out={net_loss_c,resv_c,at_limit=boolean} dom:loss_c in [100..10**9],ded_c in [0..10**8],lim_c in [1000..10**9],mit_c in [0..10**8] calc:{net_loss_c=max(0,(loss_c-ded_c)),resv_c=min(lim_c,(max(0,(loss_c-ded_c))+mit_c)),at_limit=((max(0,(loss_c-ded_c))+mit_c)>=lim_c)}\ngov-ins-wc-third-party-subro (WC paid comp/med + third-party tort recovery to statutory lien & future credit): needs paid_c rec_c fee_bps cost_c. err=bad_input|bad_shape. out={lien_c,fut_cred_c,full_lien=boolean} dom:paid_c in [100..10**9],rec_c in [100..10**9],fee_bps in [0..5000],cost_c in [0..10**8] inv_if:(cost_c>rec_c) calc:{lien_c=min(paid_c,max(0,((rec_c-div_he((rec_c*fee_bps) by 10000))-cost_c))),fut_cred_c=max(0,(max(0,((rec_c-div_he((rec_c*fee_bps) by 10000))-cost_c))-min(paid_c,max(0,((rec_c-div_he((rec_c*fee_bps) by 10000))-cost_c))))),full_lien=(min(paid_c,max(0,((rec_c-div_he((rec_c*fee_bps) by 10000))-cost_c)))==paid_c)}\nlife-insurance-ladder-calc (Term life policy quotes (10/20/30-yr) to laddered-vs-single premium JSON): needs p10_c p20_c p30_c sng_c. err=bad_input|bad_shape. out={lad_tot_c,sng_tot_c,save_c,lad_wins=boolean} dom:p10_c in [100..10**7],p20_c in [100..10**7],p30_c in [100..10**7],sng_c in [100..10**8] calc:{lad_tot_c=(((10*p10_c)+(20*p20_c))+(30*p30_c)),sng_tot_c=(30*sng_c),save_c=((30*sng_c)-(((10*p10_c)+(20*p20_c))+(30*p30_c))),lad_wins=(0<((30*sng_c)-(((10*p10_c)+(20*p20_c))+(30*p30_c))))}\nonet-11293-assemble-compile-documents-loan-closings (Assemble and compile documents for loan closings): needs docs_n recv_n sign_n max_gap. err=bad_input|bad_shape. out={gap_docs,sign_bps,cls_ready=boolean} dom:docs_n in [1..500],recv_n in [0..500],sign_n in [0..500],max_gap in [0..500] inv_if:(recv_n>docs_n)|(sign_n>recv_n) calc:{gap_docs=(docs_n-sign_n),sign_bps=div_he((10000*sign_n),docs_n),cls_ready=((docs_n-sign_n)<=max_gap)}\nonet-1262-write-field-medical-personnel-others (Write to field representatives, medical personnel, or others to obtain further information, quote rates): needs reqs_n resp_n age_d sla_d. err=bad_input|bad_shape. out={open_inq,resp_bps,sla_ok=boolean} dom:reqs_n in [1..5000],resp_n in [0..5000],age_d in [0..365],sla_d in [1..365] inv_if:(resp_n>reqs_n) calc:{open_inq=(reqs_n-resp_n),resp_bps=div_he((10000*resp_n),reqs_n),sla_ok=(age_d<=sla_d)}\nonet-1265-review-company-records-amount-insurance (Review company records to determine amount of insurance in force on single risk or group of closely related risks): needs pols_n in_f_c ret_c cap_c. err=bad_input|bad_shape. out={ceded_c,over_cap_c,reins_req=boolean} dom:pols_n in [1..10000],in_f_c in [1000..10**10],ret_c in [1000..10**10],cap_c in [1000..10**10] inv_if:(ret_c>cap_c) calc:{ceded_c=max(0,(in_f_c-ret_c)),over_cap_c=max(0,(in_f_c-cap_c)),reins_req=(0<max(0,(in_f_c-ret_c)))}\nonet-17699-verify-adherence-documentation-customs-insurance (Verify adherence of documentation to customs, insurance, or regulatory requirements): needs ship_n comp_n hold_n min_bps. err=bad_input|bad_shape. out={comp_bps,hold_cnt,clear_ok=boolean} dom:ship_n in [1..20000],comp_n in [0..20000],hold_n in [0..20000],min_bps in [100..10000] inv_if:((comp_n+hold_n)>ship_n) calc:{comp_bps=div_he((10000*comp_n),ship_n),hold_cnt=hold_n,clear_ok=((div_he((10000*comp_n),ship_n)>=min_bps) and (0==hold_n))}\nonet-19573-assess-potential-impact-climate-change (Assess the potential impact of climate change on business financial issues): needs exp_c base_bp str_bp cap_c. err=bad_input|bad_shape. out={base_loss_c,str_loss_c,delta_c,cap_ok=boolean} dom:exp_c in [1000..10**10],base_bp in [1..5000],str_bp in [1..8000],cap_c in [1000..10**10] calc:{base_loss_c=div_he((exp_c*base_bp) by 10000),str_loss_c=div_he((exp_c*str_bp) by 10000),delta_c=(div_he((exp_c*str_bp) by 10000)-div_he((exp_c*base_bp) by 10000)),cap_ok=(div_he((exp_c*str_bp) by 10000)<=cap_c)}\nonet-21045-examine-documents-degree-risk-factors (Examine documents to determine degree of risk from factors such as applicant health, financial standing and value): needs hlth_pt fin_pt val_pt max_pt. err=bad_input|bad_shape. out={risk_tot,avg_x10,accept=boolean} dom:hlth_pt in [0..100],fin_pt in [0..100],val_pt in [0..100],max_pt in [10..300] calc:{risk_tot=((hlth_pt+fin_pt)+val_pt),avg_x10=div_he((10*((hlth_pt+fin_pt)+val_pt)) by 3),accept=(((hlth_pt+fin_pt)+val_pt)<=max_pt)}\nonet-21417-examine-claims-forms-records-insurance (Examine claims forms and other records to determine insurance coverage): needs clm_c ded_c lim_c excl_n. err=bad_input|bad_shape. out={pay_c,covered=boolean} dom:clm_c in [100..10**9],ded_c in [0..10**8],lim_c in [1000..10**9],excl_n in [0..50] calc:{pay_c=(0 if (0<excl_n) else min(lim_c,max(0,(clm_c-ded_c)))),covered=((0==excl_n) and (0<(0 if (0<excl_n) else min(lim_c,max(0,(clm_c-ded_c))))))}\nonet-21418-analyze-gathered-investigation-report-findings (Analyze information gathered by investigation and report findings and recommendations): needs fnd_n ver_n red_n max_red. err=bad_input|bad_shape. out={ver_bps,unver_n,escalate=boolean} dom:fnd_n in [1..2000],ver_n in [0..2000],red_n in [0..2000],max_red in [0..500] inv_if:(ver_n>fnd_n)|(red_n>fnd_n) calc:{ver_bps=div_he((10000*ver_n),fnd_n),unver_n=(fnd_n-ver_n),escalate=(red_n>max_red)}\nonet-21419-review-police-reports-medical-treatment (Review police reports, medical treatment records, medical bills): needs bill_c elig_c fault_p cap_c. err=bad_input|bad_shape. out={adj_med_c,pay_med_c,capped=boolean} dom:bill_c in [100..10**9],elig_c in [0..10**9],fault_p in [0..100],cap_c in [1000..10**9] inv_if:(elig_c>bill_c) calc:{adj_med_c=div_he((elig_c*(100-fault_p)) by 100),pay_med_c=min(cap_c,div_he((elig_c*(100-fault_p)) by 100)),capped=(div_he((elig_c*(100-fault_p)) by 100)>cap_c)}\nonet-21427-examine-claims-investigated-insurance-adjusters (Examine claims investigated by insurance adjusters): needs adj_c aud_c tol_bps files_n. err=bad_input|bad_shape. out={var_c,var_bps,in_tol=boolean} dom:adj_c in [100..10**9],aud_c in [100..10**9],tol_bps in [10..5000],files_n in [1..5000] calc:{var_c=abs((adj_c-aud_c)),var_bps=div_he((10000*abs((adj_c-aud_c))),aud_c),in_tol=(div_he((10000*abs((adj_c-aud_c))),aud_c)<=tol_bps)}\nonet-21428-verify-analyze-data-used-settling (Verify and analyze data used in settling claims): needs rec_n ver_n err_n max_err. err=bad_input|bad_shape. out={ver_bps,pend_n,settle_ok=boolean} dom:rec_n in [1..20000],ver_n in [0..20000],err_n in [0..20000],max_err in [0..2000] inv_if:(ver_n>rec_n)|(err_n>rec_n) calc:{ver_bps=div_he((10000*ver_n),rec_n),pend_n=(rec_n-ver_n),settle_ok=((ver_n==rec_n) and (err_n<=max_err))}\nonet-21429-enter-claim-payments-reserves-new (Enter claim payments, reserves and new claims on computer system): needs open_c paid_c add_c cap_c. err=bad_input|bad_shape. out={end_rsv_c,incur_c,over_auth=boolean} dom:open_c in [0..10**9],paid_c in [0..10**9],add_c in [0..10**9],cap_c in [1000..10**9] calc:{end_rsv_c=max(0,((open_c+add_c)-paid_c)),incur_c=(paid_c+max(0,((open_c+add_c)-paid_c))),over_auth=((paid_c+max(0,((open_c+add_c)-paid_c)))>cap_c)}\nonet-21431-collect-evidence-support-contested-claims (Collect evidence to support contested claims in court): needs exh_n auth_n wit_n min_exh. err=bad_input|bad_shape. out={auth_bps,gap_exh,trial_ok=boolean} dom:exh_n in [1..2000],auth_n in [0..2000],wit_n in [0..500],min_exh in [1..2000] inv_if:(auth_n>exh_n) calc:{auth_bps=div_he((10000*auth_n),exh_n),gap_exh=max(0,(min_exh-auth_n)),trial_ok=((auth_n>=min_exh) and (1<=wit_n))}\nonet-21434-maintain-claim-files-records-settled (Maintain claim files, such as records of settled claims and an inventory of claims requiring detailed analysis): needs tot_n set_n rev_n max_rev. err=bad_input|bad_shape. out={set_bps,open_n,rev_ok=boolean} dom:tot_n in [1..50000],set_n in [0..50000],rev_n in [0..50000],max_rev in [0..50000] inv_if:((set_n+rev_n)>tot_n) calc:{set_bps=div_he((10000*set_n),tot_n),open_n=(tot_n-set_n),rev_ok=(rev_n<=max_rev)}\nonet-21438-examine-titles-property-validity-act (Examine titles to property to determine validity and act as company agent in transactions with property owners): needs deed_n lien_n clr_n yrs_n. err=bad_input|bad_shape. out={open_lien,clr_bps,title_ok=boolean} dom:deed_n in [1..500],lien_n in [0..500],clr_n in [0..500],yrs_n in [1..120] inv_if:(clr_n>lien_n) calc:{open_lien=(lien_n-clr_n),clr_bps=(div_he((10000*clr_n),lien_n) if (0<lien_n) else 10000),title_ok=((0==(lien_n-clr_n)) and (30<=yrs_n))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "gov-ins-premium-finance-pfa-calc",
+          "gov-ins-prof-liab-hammer-audit",
+          "gov-ins-prop-fnol-peril-reserve",
+          "gov-ins-wc-third-party-subro",
+          "life-insurance-ladder-calc",
+          "onet-11293-assemble-compile-documents-loan-closings",
+          "onet-1262-write-field-medical-personnel-others",
+          "onet-1265-review-company-records-amount-insurance",
+          "onet-17699-verify-adherence-documentation-customs-insurance",
+          "onet-19573-assess-potential-impact-climate-change",
+          "onet-21045-examine-documents-degree-risk-factors",
+          "onet-21417-examine-claims-forms-records-insurance",
+          "onet-21418-analyze-gathered-investigation-report-findings",
+          "onet-21419-review-police-reports-medical-treatment",
+          "onet-21427-examine-claims-investigated-insurance-adjusters",
+          "onet-21428-verify-analyze-data-used-settling",
+          "onet-21429-enter-claim-payments-reserves-new",
+          "onet-21431-collect-evidence-support-contested-claims",
+          "onet-21434-maintain-claim-files-records-settled",
+          "onet-21438-examine-titles-property-validity-act"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"gov-ins-premium-finance-pfa-calc\",\"fields\":{}}",
+    "{\"workflow\":\"onet-21438-examine-titles-property-validity-act\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Annual premium, down-payment % & PFA APR to installment schedule & unearned pay\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Assess the potential impact of climate change on business financial issues\nReference parameters:\n- exp_c: 400000000\n- base_bp: 125\n- str_bp: 275\n- cap_c: 15000000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-premium-finance-pfa-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fin_c": {
+            "type": "integer"
+          },
+          "fin_chg_c": {
+            "type": "integer"
+          },
+          "inst_c": {
+            "type": "integer"
+          },
+          "low_apr": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fin_c",
+          "fin_chg_c",
+          "inst_c",
+          "low_apr"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-premium-finance-pfa-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-premium-finance-pfa-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-prof-liab-hammer-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ins_rem_c": {
+            "type": "integer"
+          },
+          "hmr_shr_c": {
+            "type": "integer"
+          },
+          "eroded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ins_rem_c",
+          "hmr_shr_c",
+          "eroded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-prof-liab-hammer-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-prof-liab-hammer-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-prop-fnol-peril-reserve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_loss_c": {
+            "type": "integer"
+          },
+          "resv_c": {
+            "type": "integer"
+          },
+          "at_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_loss_c",
+          "resv_c",
+          "at_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-prop-fnol-peril-reserve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-prop-fnol-peril-reserve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-third-party-subro"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lien_c": {
+            "type": "integer"
+          },
+          "fut_cred_c": {
+            "type": "integer"
+          },
+          "full_lien": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lien_c",
+          "fut_cred_c",
+          "full_lien"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-third-party-subro"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-third-party-subro"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "life-insurance-ladder-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lad_tot_c": {
+            "type": "integer"
+          },
+          "sng_tot_c": {
+            "type": "integer"
+          },
+          "save_c": {
+            "type": "integer"
+          },
+          "lad_wins": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lad_tot_c",
+          "sng_tot_c",
+          "save_c",
+          "lad_wins"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "life-insurance-ladder-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "life-insurance-ladder-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11293-assemble-compile-documents-loan-closings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_docs": {
+            "type": "integer"
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "cls_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_docs",
+          "sign_bps",
+          "cls_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11293-assemble-compile-documents-loan-closings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11293-assemble-compile-documents-loan-closings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1262-write-field-medical-personnel-others"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_inq": {
+            "type": "integer"
+          },
+          "resp_bps": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_inq",
+          "resp_bps",
+          "sla_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1262-write-field-medical-personnel-others"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1262-write-field-medical-personnel-others"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1265-review-company-records-amount-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ceded_c": {
+            "type": "integer"
+          },
+          "over_cap_c": {
+            "type": "integer"
+          },
+          "reins_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ceded_c",
+          "over_cap_c",
+          "reins_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1265-review-company-records-amount-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1265-review-company-records-amount-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17699-verify-adherence-documentation-customs-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "comp_bps": {
+            "type": "integer"
+          },
+          "hold_cnt": {
+            "type": "integer"
+          },
+          "clear_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "comp_bps",
+          "hold_cnt",
+          "clear_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17699-verify-adherence-documentation-customs-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17699-verify-adherence-documentation-customs-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19573-assess-potential-impact-climate-change"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_loss_c": {
+            "type": "integer"
+          },
+          "str_loss_c": {
+            "type": "integer"
+          },
+          "delta_c": {
+            "type": "integer"
+          },
+          "cap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_loss_c",
+          "str_loss_c",
+          "delta_c",
+          "cap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19573-assess-potential-impact-climate-change"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19573-assess-potential-impact-climate-change"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21045-examine-documents-degree-risk-factors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risk_tot": {
+            "type": "integer"
+          },
+          "avg_x10": {
+            "type": "integer"
+          },
+          "accept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risk_tot",
+          "avg_x10",
+          "accept"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21045-examine-documents-degree-risk-factors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21045-examine-documents-degree-risk-factors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21417-examine-claims-forms-records-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pay_c": {
+            "type": "integer"
+          },
+          "covered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pay_c",
+          "covered"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21417-examine-claims-forms-records-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21417-examine-claims-forms-records-insurance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21418-analyze-gathered-investigation-report-findings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "unver_n": {
+            "type": "integer"
+          },
+          "escalate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "unver_n",
+          "escalate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21418-analyze-gathered-investigation-report-findings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21418-analyze-gathered-investigation-report-findings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21419-review-police-reports-medical-treatment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adj_med_c": {
+            "type": "integer"
+          },
+          "pay_med_c": {
+            "type": "integer"
+          },
+          "capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adj_med_c",
+          "pay_med_c",
+          "capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21419-review-police-reports-medical-treatment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21419-review-police-reports-medical-treatment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21427-examine-claims-investigated-insurance-adjusters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "var_c": {
+            "type": "integer"
+          },
+          "var_bps": {
+            "type": "integer"
+          },
+          "in_tol": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "var_c",
+          "var_bps",
+          "in_tol"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21427-examine-claims-investigated-insurance-adjusters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21427-examine-claims-investigated-insurance-adjusters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21428-verify-analyze-data-used-settling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "pend_n": {
+            "type": "integer"
+          },
+          "settle_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "pend_n",
+          "settle_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21428-verify-analyze-data-used-settling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21428-verify-analyze-data-used-settling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21429-enter-claim-payments-reserves-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "end_rsv_c": {
+            "type": "integer"
+          },
+          "incur_c": {
+            "type": "integer"
+          },
+          "over_auth": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "end_rsv_c",
+          "incur_c",
+          "over_auth"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21429-enter-claim-payments-reserves-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21429-enter-claim-payments-reserves-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21431-collect-evidence-support-contested-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "auth_bps": {
+            "type": "integer"
+          },
+          "gap_exh": {
+            "type": "integer"
+          },
+          "trial_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "auth_bps",
+          "gap_exh",
+          "trial_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21431-collect-evidence-support-contested-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21431-collect-evidence-support-contested-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21434-maintain-claim-files-records-settled"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "set_bps": {
+            "type": "integer"
+          },
+          "open_n": {
+            "type": "integer"
+          },
+          "rev_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "set_bps",
+          "open_n",
+          "rev_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21434-maintain-claim-files-records-settled"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21434-maintain-claim-files-records-settled"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21438-examine-titles-property-validity-act"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_lien": {
+            "type": "integer"
+          },
+          "clr_bps": {
+            "type": "integer"
+          },
+          "title_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_lien",
+          "clr_bps",
+          "title_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21438-examine-titles-property-validity-act"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21438-examine-titles-property-validity-act"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

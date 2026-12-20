@@ -1,0 +1,2054 @@
+{
+  "id": "bill-due-tracker",
+  "name": "bill-due-tracker",
+  "title": "Personal Finance Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "personal-finance",
+  "version": "1.0.0",
+  "fulfills": [
+    "bill-due-tracker",
+    "budget-variance",
+    "fin-pf-bond-ladder-tuition-match",
+    "fin-pf-card-5-24-velocity-dates",
+    "fin-pf-cd-treasury-ladder-build",
+    "fin-pf-checking-overdraft-sweep",
+    "fin-pf-coast-barista-fire-calc",
+    "fin-pf-equity-collar-payoff-grid",
+    "fin-pf-ev-vs-ice-5yr-tco-sheet",
+    "fin-pf-event-wedding-cash-sched",
+    "fin-tax-1098-1098e-1098t-audit",
+    "fin-tax-1099b-8949-wash-sale",
+    "fin-tax-1099int-oid-treasury",
+    "fin-tax-1099k-personal-vs-biz",
+    "reimbursement-claim",
+    "rent-vs-buy-breakeven",
+    "retirement-cap-headroom",
+    "roth-vs-trad-tax-compare",
+    "schedule-c-se-calc",
+    "split-bill-calc"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "personal-finance",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nbill-due-tracker (Utility/bill notices to due-date schedule JSON): needs bills due_cents paid_cents overdue. err=bad_input|bad_shape. out={remaining_cents,paid_bps,all_current=boolean} dom:bills in [1..500],due_cents in [1..100000000],paid_cents in [0..100000000],overdue in [0..500] inv_if:(paid_cents>due_cents)|(overdue>bills) calc:{remaining_cents=(due_cents-paid_cents),paid_bps=div_he((10000*paid_cents),due_cents),all_current=((0==overdue) and (0==(due_cents-paid_cents)))}\nbudget-variance (Planned vs actual monthly budget variance report): needs plan_cents actual_cents. err=bad_input|bad_shape. out={variance_cents,variance_bps,over_budget=boolean} dom:plan_cents in [1..1000000000],actual_cents in [0..1000000000] calc:{variance_cents=(actual_cents-plan_cents),variance_bps=div_he((10000*(actual_cents-plan_cents)),plan_cents),over_budget=(0<(actual_cents-plan_cents))}\nfin-pf-bond-ladder-tuition-match (Dated future college/retirement outlays + Treasury quotes to bond ladder): needs outlay_usd yield_bps years. err=bad_input|bad_shape. out={pv_bond_usd,discount_usd,ladder_years} dom:outlay_usd in [100..10000000],yield_bps in [0..2000],years in [1..30] calc:{pv_bond_usd=div_he((10000*outlay_usd),(10000+(yield_bps*years))),discount_usd=(outlay_usd-div_he((10000*outlay_usd),(10000+(yield_bps*years)))),ladder_years=years}\nfin-pf-card-5-24-velocity-dates (Credit card open-date log to rolling 24-month 5/24 count & drop-off date): needs open_24m oldest_mo biz_cards. err=bad_input|bad_shape. out={remaining_slots,months_to_drop,under_limit=boolean,biz_exempt} dom:open_24m in [0..50],oldest_mo in [1..24],biz_cards in [0..50] calc:{remaining_slots=max(0,(5-open_24m)),months_to_drop=(25-oldest_mo),under_limit=(5>open_24m),biz_exempt=biz_cards}\nfin-pf-cd-treasury-ladder-build (Cash sum + target 3m/6m/9m/12m/24m rungs & yields to weighted APY map): needs cash_usd rungs avg_bps. err=bad_input|bad_shape. out={rung_usd,annual_int_usd,monthly_int_usd} dom:cash_usd in [100..100000000],rungs in [2..12],avg_bps in [1..2000] calc:{rung_usd=div_he(cash_usd,rungs),annual_int_usd=div_he((cash_usd*avg_bps) by 10000),monthly_int_usd=div_he(div_he((cash_usd*avg_bps) by 10000) by 12)}\nfin-pf-checking-overdraft-sweep (Daily checking txns + pending holds + savings balance to overdraft buffer): needs chk_cents holds_cents sav_cents min_buf. err=bad_input|bad_shape. out={avail_cents,sweep_cents,buffer_covered=boolean} dom:chk_cents in [0..100000000],holds_cents in [0..100000000],sav_cents in [0..100000000],min_buf in [0..10000000] calc:{avail_cents=(chk_cents-holds_cents),sweep_cents=min(max(0,(min_buf-(chk_cents-holds_cents))),sav_cents),buffer_covered=(min(max(0,(min_buf-(chk_cents-holds_cents))),sav_cents)==max(0,(min_buf-(chk_cents-holds_cents))))}\nfin-pf-coast-barista-fire-calc (Current invested assets, real return %, target age & spend to Coast FIRE): needs assets_usd spend_usd swr_bps grow_bps. err=bad_input|bad_shape. out={fire_target_usd,projected_usd,gap_usd,coast_reached=boolean} dom:assets_usd in [1..100000000],spend_usd in [1000..5000000],swr_bps in [200..600],grow_bps in [10000..100000] calc:{fire_target_usd=div_he((10000*spend_usd),swr_bps),projected_usd=div_he((assets_usd*grow_bps) by 10000),gap_usd=max(0,(div_he((10000*spend_usd),swr_bps)-div_he((assets_usd*grow_bps) by 10000))),coast_reached=(div_he((assets_usd*grow_bps) by 10000)>=div_he((10000*spend_usd),swr_bps))}\nfin-pf-equity-collar-payoff-grid (Concentrated stock basis + protective put + short call to collar P&L): needs shares spot_c put_c call_c. err=bad_input|bad_shape. out={eff_price_cents,collar_val_cents,floor_cents,cap_cents} dom:shares in [1..1000000],spot_c in [1..1000000],put_c in [1..1000000],call_c in [1..1000000] inv_if:(put_c>=call_c) calc:{eff_price_cents=min(max(spot_c,put_c),call_c),collar_val_cents=(shares*min(max(spot_c,put_c),call_c)),floor_cents=(shares*put_c),cap_cents=(shares*call_c)}\nfin-pf-ev-vs-ice-5yr-tco-sheet (Vehicle price, $7.5k credit, loan APR, $/kWh vs $/gal & insurance to TCO): needs ev_price ev_credit ice_price fuel_save. err=bad_input|bad_shape. out={ev_net_usd,ev_minus_ice_usd,ev_cheaper=boolean} dom:ev_price in [10000..300000],ev_credit in [0..15000],ice_price in [10000..300000],fuel_save in [0..100000] inv_if:(ev_credit>ev_price) calc:{ev_net_usd=(ev_price-ev_credit),ev_minus_ice_usd=(((ev_price-ev_credit)-fuel_save)-ice_price),ev_cheaper=(0>(((ev_price-ev_credit)-fuel_save)-ice_price))}\nfin-pf-event-wedding-cash-sched (Vendor contracts, deposit due dates, guest count & service fee to calendar): needs guests plate_usd svc_bps dep_bps. err=bad_input|bad_shape. out={subtotal_usd,service_usd,total_usd,deposit_usd,balance_usd} dom:guests in [10..2000],plate_usd in [10..1000],svc_bps in [0..3500],dep_bps in [500..10000] calc:{subtotal_usd=(guests*plate_usd),service_usd=div_he(((guests*plate_usd)*svc_bps) by 10000),total_usd=((guests*plate_usd)+div_he(((guests*plate_usd)*svc_bps) by 10000)),deposit_usd=div_he((((guests*plate_usd)+div_he(((guests*plate_usd)*svc_bps) by 10000))*dep_bps) by 10000),balance_usd=(((guests*plate_usd)+div_he(((guests*plate_usd)*svc_bps) by 10000))-div_he((((guests*plate_usd)+div_he(((guests*plate_usd)*svc_bps) by 10000))*dep_bps) by 10000))}\nfin-tax-1098-1098e-1098t-audit (Received 1098 mortgage/student-loan/tuition forms to box & cap sanity): needs mort_int stu_int tuition grants. err=bad_input|bad_shape. out={capped_stu_int,net_tuition,total_qual_usd,stu_capped=boolean} dom:mort_int in [0..500000],stu_int in [0..50000],tuition in [0..200000],grants in [0..200000] calc:{capped_stu_int=min(stu_int,2500),net_tuition=max(0,(tuition-grants)),total_qual_usd=((mort_int+min(stu_int,2500))+max(0,(tuition-grants))),stu_capped=(2500<stu_int)}\nfin-tax-1099b-8949-wash-sale (Brokerage 1099-B trades + +/-30d cross-account buys to Form 8949 wash sale): needs sold_sh repurch_sh loss_cents. err=bad_input|bad_shape. out={wash_shares,disallowed_cents,allowed_loss_cents,has_wash=boolean} dom:sold_sh in [1..1000000],repurch_sh in [0..1000000],loss_cents in [0..1000000000] calc:{wash_shares=min(sold_sh,repurch_sh),disallowed_cents=div_he((loss_cents*min(sold_sh,repurch_sh)),sold_sh),allowed_loss_cents=(loss_cents-div_he((loss_cents*min(sold_sh,repurch_sh)),sold_sh)),has_wash=((0<min(sold_sh,repurch_sh)) and (0<loss_cents))}\nfin-tax-1099int-oid-treasury (1099-INT + 1099-OID + Treasury Box 3 + bond premium to fed/state int): needs box1_c box3_c oid_c prem_c. err=bad_input|bad_shape. out={fed_taxable_cents,state_taxable_cents,tsy_exempt_cents} dom:box1_c in [0..100000000],box3_c in [0..100000000],oid_c in [0..100000000],prem_c in [0..100000000] inv_if:(box3_c>box1_c)|(prem_c>(box1_c+oid_c)) calc:{fed_taxable_cents=((box1_c+oid_c)-prem_c),state_taxable_cents=max(0,(((box1_c+oid_c)-prem_c)-box3_c)),tsy_exempt_cents=box3_c}\nfin-tax-1099k-personal-vs-biz (Form 1099-K gross payouts + personal-item basis & fees to Sched 1/C tie): needs gross_c pers_basis biz_fees. err=bad_input|bad_shape. out={after_fees_cents,net_diff_cents,taxable_gain_cents,personal_loss=boolean} dom:gross_c in [1..1000000000],pers_basis in [0..1000000000],biz_fees in [0..1000000000] inv_if:(biz_fees>gross_c) calc:{after_fees_cents=(gross_c-biz_fees),net_diff_cents=((gross_c-biz_fees)-pers_basis),taxable_gain_cents=max(0,((gross_c-biz_fees)-pers_basis)),personal_loss=(0>((gross_c-biz_fees)-pers_basis))}\nreimbursement-claim (Multiple receipts to expense reimbursement manifest): needs receipts_log cap_cents. err=bad_input|bad_shape. out={receipt_count,claim_cents,eligible_cents,approved_cents,denied_cents,unverified_ids=[string],full_payout=boolean} dom:receipts_log single-line ASCII [1..2000] of '|'-separated id=<str>;cat=<str>;cents=<1..10000000>;ok=<true|false> entries (unique ids), cap_cents in [1..100000000]. rules: sum all cents as claim_cents and ok=true cents as eligible_cents; approved_cents=min(eligible_cents,cap_cents), denied_cents=claim_cents-approved_cents, unverified_ids=sorted ids with ok=false, full_payout=(denied_cents==0).\nrent-vs-buy-breakeven (Home price, rate, tax, HOA & rent inputs to year-by-year breakeven table): needs buy_mo rent_mo close_usd eq_mo. err=bad_input|bad_shape. out={net_own_mo_usd,monthly_buy_adv_usd,breakeven_months,buy_breaks_even=boolean} dom:buy_mo in [500..50000],rent_mo in [500..50000],close_usd in [0..200000],eq_mo in [0..40000] inv_if:(eq_mo>buy_mo) calc:{net_own_mo_usd=(buy_mo-eq_mo),monthly_buy_adv_usd=(rent_mo-(buy_mo-eq_mo)),breakeven_months=(div_he(close_usd,(rent_mo-(buy_mo-eq_mo))) if (0<(rent_mo-(buy_mo-eq_mo))) else 0),buy_breaks_even=(0<(rent_mo-(buy_mo-eq_mo)))}\nretirement-cap-headroom (YTD 401k/IRA/HSA contributions to remaining annual cap & per-paycheck plan): needs cap_usd ytd_usd paychecks. err=bad_input|bad_shape. out={headroom_usd,per_paycheck_usd,used_bps,maxed_out=boolean} dom:cap_usd in [1000..100000],ytd_usd in [0..100000],paychecks in [1..52] inv_if:(ytd_usd>cap_usd) calc:{headroom_usd=(cap_usd-ytd_usd),per_paycheck_usd=div_he((cap_usd-ytd_usd),paychecks),used_bps=div_he((10000*ytd_usd),cap_usd),maxed_out=(0==(cap_usd-ytd_usd))}\nroth-vs-trad-tax-compare (Contribution amount + current/retirement marginal brackets to after-tax math): needs contrib_usd now_bps ret_bps. err=bad_input|bad_shape. out={roth_net_usd,trad_net_usd,roth_adv_usd,prefer_roth=boolean} dom:contrib_usd in [100..500000],now_bps in [0..5500],ret_bps in [0..5500] calc:{roth_net_usd=div_he((contrib_usd*(10000-now_bps)) by 10000),trad_net_usd=div_he((contrib_usd*(10000-ret_bps)) by 10000),roth_adv_usd=(div_he((contrib_usd*(10000-now_bps)) by 10000)-div_he((contrib_usd*(10000-ret_bps)) by 10000)),prefer_roth=(now_bps<ret_bps)}\nschedule-c-se-calc (Freelance income & expenses to Schedule C & SE tax worksheet): needs gross_usd exp_usd. err=bad_input|bad_shape. out={net_profit_usd,se_base_usd,se_tax_usd,se_deduct_usd} dom:gross_usd in [1..10000000],exp_usd in [0..10000000] calc:{net_profit_usd=(gross_usd-exp_usd),se_base_usd=(div_he((9235*(gross_usd-exp_usd)) by 10000) if (0<(gross_usd-exp_usd)) else 0),se_tax_usd=div_he((1530*(div_he((9235*(gross_usd-exp_usd)) by 10000) if (0<(gross_usd-exp_usd)) else 0)) by 10000),se_deduct_usd=div_he(div_he((1530*(div_he((9235*(gross_usd-exp_usd)) by 10000) if (0<(gross_usd-exp_usd)) else 0)) by 10000) by 2)}\nsplit-bill-calc (Group dinner / trip receipt split JSON): needs sub_cents tax_bps tip_bps diners. err=bad_input|bad_shape. out={tax_cents,tip_cents,total_cents,per_person_cents} dom:sub_cents in [100..10000000],tax_bps in [0..2500],tip_bps in [0..5000],diners in [1..200] calc:{tax_cents=div_he((sub_cents*tax_bps) by 10000),tip_cents=div_he((sub_cents*tip_bps) by 10000),total_cents=((sub_cents+div_he((sub_cents*tax_bps) by 10000))+div_he((sub_cents*tip_bps) by 10000)),per_person_cents=div_he(((sub_cents+div_he((sub_cents*tax_bps) by 10000))+div_he((sub_cents*tip_bps) by 10000)),diners)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "bill-due-tracker",
+          "budget-variance",
+          "fin-pf-bond-ladder-tuition-match",
+          "fin-pf-card-5-24-velocity-dates",
+          "fin-pf-cd-treasury-ladder-build",
+          "fin-pf-checking-overdraft-sweep",
+          "fin-pf-coast-barista-fire-calc",
+          "fin-pf-equity-collar-payoff-grid",
+          "fin-pf-ev-vs-ice-5yr-tco-sheet",
+          "fin-pf-event-wedding-cash-sched",
+          "fin-tax-1098-1098e-1098t-audit",
+          "fin-tax-1099b-8949-wash-sale",
+          "fin-tax-1099int-oid-treasury",
+          "fin-tax-1099k-personal-vs-biz",
+          "reimbursement-claim",
+          "rent-vs-buy-breakeven",
+          "retirement-cap-headroom",
+          "roth-vs-trad-tax-compare",
+          "schedule-c-se-calc",
+          "split-bill-calc"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"bill-due-tracker\",\"fields\":{}}",
+    "{\"workflow\":\"split-bill-calc\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Utility/bill notices to due-date schedule JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Daily checking txns + pending holds + savings balance to overdraft buffer\nReference parameters:\n- chk_cents: 200000\n- holds_cents: 110000\n- sav_cents: 300000\n- min_buf: 50000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bill-due-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining_cents": {
+            "type": "integer"
+          },
+          "paid_bps": {
+            "type": "integer"
+          },
+          "all_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining_cents",
+          "paid_bps",
+          "all_current"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bill-due-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bill-due-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "budget-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "variance_cents": {
+            "type": "integer"
+          },
+          "variance_bps": {
+            "type": "integer"
+          },
+          "over_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "variance_cents",
+          "variance_bps",
+          "over_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "budget-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "budget-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-bond-ladder-tuition-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pv_bond_usd": {
+            "type": "integer"
+          },
+          "discount_usd": {
+            "type": "integer"
+          },
+          "ladder_years": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pv_bond_usd",
+          "discount_usd",
+          "ladder_years"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-bond-ladder-tuition-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-bond-ladder-tuition-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-card-5-24-velocity-dates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining_slots": {
+            "type": "integer"
+          },
+          "months_to_drop": {
+            "type": "integer"
+          },
+          "under_limit": {
+            "type": "boolean"
+          },
+          "biz_exempt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining_slots",
+          "months_to_drop",
+          "under_limit",
+          "biz_exempt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-card-5-24-velocity-dates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-card-5-24-velocity-dates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-cd-treasury-ladder-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rung_usd": {
+            "type": "integer"
+          },
+          "annual_int_usd": {
+            "type": "integer"
+          },
+          "monthly_int_usd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rung_usd",
+          "annual_int_usd",
+          "monthly_int_usd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-cd-treasury-ladder-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-cd-treasury-ladder-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-checking-overdraft-sweep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avail_cents": {
+            "type": "integer"
+          },
+          "sweep_cents": {
+            "type": "integer"
+          },
+          "buffer_covered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avail_cents",
+          "sweep_cents",
+          "buffer_covered"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-checking-overdraft-sweep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-checking-overdraft-sweep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-coast-barista-fire-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fire_target_usd": {
+            "type": "integer"
+          },
+          "projected_usd": {
+            "type": "integer"
+          },
+          "gap_usd": {
+            "type": "integer"
+          },
+          "coast_reached": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fire_target_usd",
+          "projected_usd",
+          "gap_usd",
+          "coast_reached"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-coast-barista-fire-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-coast-barista-fire-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-equity-collar-payoff-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_price_cents": {
+            "type": "integer"
+          },
+          "collar_val_cents": {
+            "type": "integer"
+          },
+          "floor_cents": {
+            "type": "integer"
+          },
+          "cap_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_price_cents",
+          "collar_val_cents",
+          "floor_cents",
+          "cap_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-equity-collar-payoff-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-equity-collar-payoff-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-ev-vs-ice-5yr-tco-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ev_net_usd": {
+            "type": "integer"
+          },
+          "ev_minus_ice_usd": {
+            "type": "integer"
+          },
+          "ev_cheaper": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ev_net_usd",
+          "ev_minus_ice_usd",
+          "ev_cheaper"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-ev-vs-ice-5yr-tco-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-ev-vs-ice-5yr-tco-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-event-wedding-cash-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "subtotal_usd": {
+            "type": "integer"
+          },
+          "service_usd": {
+            "type": "integer"
+          },
+          "total_usd": {
+            "type": "integer"
+          },
+          "deposit_usd": {
+            "type": "integer"
+          },
+          "balance_usd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "subtotal_usd",
+          "service_usd",
+          "total_usd",
+          "deposit_usd",
+          "balance_usd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-event-wedding-cash-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-pf-event-wedding-cash-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1098-1098e-1098t-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "capped_stu_int": {
+            "type": "integer"
+          },
+          "net_tuition": {
+            "type": "integer"
+          },
+          "total_qual_usd": {
+            "type": "integer"
+          },
+          "stu_capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "capped_stu_int",
+          "net_tuition",
+          "total_qual_usd",
+          "stu_capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1098-1098e-1098t-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1098-1098e-1098t-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099b-8949-wash-sale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wash_shares": {
+            "type": "integer"
+          },
+          "disallowed_cents": {
+            "type": "integer"
+          },
+          "allowed_loss_cents": {
+            "type": "integer"
+          },
+          "has_wash": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wash_shares",
+          "disallowed_cents",
+          "allowed_loss_cents",
+          "has_wash"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099b-8949-wash-sale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099b-8949-wash-sale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099int-oid-treasury"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fed_taxable_cents": {
+            "type": "integer"
+          },
+          "state_taxable_cents": {
+            "type": "integer"
+          },
+          "tsy_exempt_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fed_taxable_cents",
+          "state_taxable_cents",
+          "tsy_exempt_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099int-oid-treasury"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099int-oid-treasury"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099k-personal-vs-biz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "after_fees_cents": {
+            "type": "integer"
+          },
+          "net_diff_cents": {
+            "type": "integer"
+          },
+          "taxable_gain_cents": {
+            "type": "integer"
+          },
+          "personal_loss": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "after_fees_cents",
+          "net_diff_cents",
+          "taxable_gain_cents",
+          "personal_loss"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099k-personal-vs-biz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-1099k-personal-vs-biz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "reimbursement-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "receipt_count": {
+            "type": "integer"
+          },
+          "claim_cents": {
+            "type": "integer"
+          },
+          "eligible_cents": {
+            "type": "integer"
+          },
+          "approved_cents": {
+            "type": "integer"
+          },
+          "denied_cents": {
+            "type": "integer"
+          },
+          "unverified_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "full_payout": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "receipt_count",
+          "claim_cents",
+          "eligible_cents",
+          "approved_cents",
+          "denied_cents",
+          "unverified_ids",
+          "full_payout"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "reimbursement-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "reimbursement-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rent-vs-buy-breakeven"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_own_mo_usd": {
+            "type": "integer"
+          },
+          "monthly_buy_adv_usd": {
+            "type": "integer"
+          },
+          "breakeven_months": {
+            "type": "integer"
+          },
+          "buy_breaks_even": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_own_mo_usd",
+          "monthly_buy_adv_usd",
+          "breakeven_months",
+          "buy_breaks_even"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rent-vs-buy-breakeven"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rent-vs-buy-breakeven"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "retirement-cap-headroom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "headroom_usd": {
+            "type": "integer"
+          },
+          "per_paycheck_usd": {
+            "type": "integer"
+          },
+          "used_bps": {
+            "type": "integer"
+          },
+          "maxed_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "headroom_usd",
+          "per_paycheck_usd",
+          "used_bps",
+          "maxed_out"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "retirement-cap-headroom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "retirement-cap-headroom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "roth-vs-trad-tax-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "roth_net_usd": {
+            "type": "integer"
+          },
+          "trad_net_usd": {
+            "type": "integer"
+          },
+          "roth_adv_usd": {
+            "type": "integer"
+          },
+          "prefer_roth": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "roth_net_usd",
+          "trad_net_usd",
+          "roth_adv_usd",
+          "prefer_roth"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "roth-vs-trad-tax-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "roth-vs-trad-tax-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schedule-c-se-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_profit_usd": {
+            "type": "integer"
+          },
+          "se_base_usd": {
+            "type": "integer"
+          },
+          "se_tax_usd": {
+            "type": "integer"
+          },
+          "se_deduct_usd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_profit_usd",
+          "se_base_usd",
+          "se_tax_usd",
+          "se_deduct_usd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schedule-c-se-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schedule-c-se-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "split-bill-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_cents": {
+            "type": "integer"
+          },
+          "tip_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "per_person_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_cents",
+          "tip_cents",
+          "total_cents",
+          "per_person_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "split-bill-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "split-bill-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
