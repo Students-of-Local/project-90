@@ -1,0 +1,1920 @@
+{
+  "id": "sec-macos-pkgbuild-scripts",
+  "name": "sec-macos-pkgbuild-scripts",
+  "title": "Desktop Os Ops Deterministic Suite (19 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "desktop-os-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-macos-pkgbuild-scripts",
+    "sec-macos-pmset-battery-audit",
+    "sec-macos-sandbox-sbpl-lint",
+    "sec-macos-spctl-notarize-parse",
+    "sec-macos-spotlight-exclude",
+    "sec-macos-time-machine-excl",
+    "sec-macos-vm-utms-utm-config",
+    "sec-macos-yabai-skhd-lint",
+    "sec-macos-zsh-path-helper",
+    "sec-win-autohotkey-v2-lint",
+    "sec-win-batterycfg-report-parse",
+    "sec-win-bitlocker-tpm-audit",
+    "sec-win-choco-winget-diff",
+    "sec-win-defender-excl-audit",
+    "sec-win-hosts-dns-cache-lint",
+    "sec-win-powershell-profile",
+    "sec-win-scoop-bucket-audit",
+    "sec-win-smartscreen-uac-audit",
+    "sec-win-terminal-json-lint"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 19 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "desktop-os-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsec-macos-pkgbuild-scripts (macOS .pkg Distribution XML & installer scripts to safety audit): needs dist_xml postinstall. err=bad_input|bad_shape. out={line_count,signed_dev=boolean,root_req=boolean,net_fetch_count,pipe_exec_count,priv_esc_count,pkg_safe=boolean} dom:dist_xml '<dist auth=\\'none|root\\' signed=\\'true|false\\' domains=\\'user|local\\'/>'; postinstall ';'-delimited 1..10 shell lines. rules: count curl/wget fetches, net-to-shell pipes (sh/bash/zsh/dash/ash), and sudo/chmod 777/chown root; pkg_safe=(signed_dev and not root_req and all 3 risk counts==0).\nsec-macos-pmset-battery-audit (macOS pmset -g custom & assertions to sleep-blocker triage): needs prevent_cnt idle_min max_idle. err=bad_input|bad_shape. out={sleep_blocked=boolean,idle_ok=boolean,bat_ok=boolean} dom:prevent_cnt in [0..100],idle_min in [0..1440],max_idle in [1..1440] calc:{sleep_blocked=(0<prevent_cnt),idle_ok=(idle_min<=max_idle),bat_ok=((0==prevent_cnt) and (idle_min<=max_idle))}\nsec-macos-sandbox-sbpl-lint (macOS Seatbelt .sb profile to balanced S-expr & deny audit): needs open_p close_p deny_def. err=bad_input|bad_shape. out={balanced=boolean,delta,profile_ok=boolean} dom:open_p in [1..10000],close_p in [1..10000] calc:{balanced=(open_p==close_p),delta=(open_p-close_p),profile_ok=((open_p==close_p) and deny_def)}\nsec-macos-spctl-notarize-parse (macOS spctl/codesign notarization output to Gatekeeper checklist): needs signed notarized hardened. err=bad_input|bad_shape. out={gatekeeper_pass=boolean,missing_cnt} dom:signed,notarized,hardened booleans. rules: gatekeeper_pass=(signed and notarized and hardened); missing_cnt=count of false flags.\nsec-macos-spotlight-exclude (macOS project directory tree to Spotlight indexing exclusion): needs dirs_tot build_dirs excl_dirs. err=bad_input|bad_shape. out={unexcl_dirs,clean_index=boolean} dom:dirs_tot in [1..10000],build_dirs in [0..10000],excl_dirs in [0..10000] inv_if:(build_dirs>dirs_tot)|(excl_dirs>build_dirs) calc:{unexcl_dirs=(build_dirs-excl_dirs),clean_index=(0==(build_dirs-excl_dirs))}\nsec-macos-time-machine-excl (macOS project tree + tmutil isexcluded list to bloat exclude): needs total_gb bloat_gb excl_gb. err=bad_input|bad_shape. out={backup_gb,rem_bloat_gb,lean_backup=boolean} dom:total_gb in [1..100000],bloat_gb in [0..100000],excl_gb in [0..100000] inv_if:(bloat_gb>total_gb)|(excl_gb>bloat_gb) calc:{backup_gb=(total_gb-excl_gb),rem_bloat_gb=(bloat_gb-excl_gb),lean_backup=(0==(bloat_gb-excl_gb))}\nsec-macos-vm-utms-utm-config (UTM VM config.plist to RAM cap, VirtioFS & CPU topology lint): needs plist_xml host_gb host_cpu. err=bad_input|bad_shape. out={ram_mb,vm_cpu,ram_ok=boolean,cpu_ok=boolean,fs_safe=boolean,vm_safe=boolean} dom:host_gb in [4..1024],host_cpu in [2..128], plist_xml '<plist><ram_mb>512..524288</ram_mb><cpu>1..128</cpu><arch>arm64|x86_64</arch><virtiofs>off|ro|rw</virtiofs><net>shared|hostonly|bridged</net></plist>'. rules: ram_ok=(ram_mb*2<=host_gb*1024); cpu_ok=(vm_cpu<=host_cpu-1); fs_safe=(virtiofs!='rw'); vm_safe=(ram_ok and cpu_ok and fs_safe).\nsec-macos-yabai-skhd-lint (macOS skhdrc & yabairc dotfiles to hotkey collision & flag lint): needs binds uniq_binds sip_dep. err=bad_input|bad_shape. out={collisions,sip_clean=boolean,lint_pass=boolean} dom:binds in [1..500],uniq_binds in [1..500] inv_if:(uniq_binds>binds) calc:{collisions=(binds-uniq_binds),sip_clean=(not sip_dep),lint_pass=((0==(binds-uniq_binds)) and (not sip_dep))}\nsec-macos-zsh-path-helper (/etc/paths + /etc/paths.d + ~/.zprofile to PATH order fix): needs entries uniq_entries brew_first. err=bad_input|bad_shape. out={dup_cnt,path_clean=boolean} dom:entries in [1..200],uniq_entries in [1..200] inv_if:(uniq_entries>entries) calc:{dup_cnt=(entries-uniq_entries),path_clean=((0==(entries-uniq_entries)) and brew_first)}\nsec-win-autohotkey-v2-lint (AutoHotkey v2 .ahk script to v1 syntax leftovers & hotkey lint): needs has_req_v2 v1_cmds dup_keys. err=bad_input|bad_shape. out={issues,v2_clean=boolean} dom:v1_cmds in [0..500],dup_keys in [0..500] calc:{issues=((v1_cmds+dup_keys)+(0 if has_req_v2 else 1)),v2_clean=(has_req_v2 and (0==v1_cmds) and (0==dup_keys))}\nsec-win-batterycfg-report-parse (Windows powercfg /batteryreport XML/HTML to wear & cycle card): needs report_xml. err=bad_input|bad_shape. out={bat_id=string,chem=string,health_bps,wear_bps,lost_mwh,cycles,replace_soon=boolean} dom:report_xml '<br><id>alnum1..16</id><chem>LION|LIP|NIMH</chem><des>10000..200000</des><full>1000..des</full><cyc>0..5000</cyc></br>'. rules: health_bps=div_he(full*10000,des); wear_bps=10000-health_bps; lost_mwh=des-full; replace_soon=(health_bps<8000 or cycles>=800).\nsec-win-bitlocker-tpm-audit (Windows manage-bde/BitLocker TPM 2.0 status to compliance audit): needs xts256 tpm2 prot_on. err=bad_input|bad_shape. out={compliant=boolean,gaps} dom:xts256,tpm2,prot_on booleans. rules: compliant=(xts256 and tpm2 and prot_on); gaps=count of false flags.\nsec-win-choco-winget-diff (Chocolatey packages.config to clean Winget manifest migration): needs choco_xml winget_map. err=bad_input|bad_shape. out={choco_count,mapped_count,unmapped_count,pinned_count,map_bps,migration_ready=boolean} dom:choco_xml '<pkgs><p id=\\'id\\' [v=\\'ver\\']/>...</pkgs>' (1..15 unique ids); winget_map 'none' or comma-separated 'id=Winget.Id'. rules: count mapped ids and pinned dotted-numeric versions (!='latest'); map_bps=div_he(mapped_count*10000,choco_count); migration_ready=(unmapped_count==0 and pinned_count==choco_count).\nsec-win-defender-excl-audit (Windows Defender Get-MpPreference JSON to broad-exclusion audit): needs excl_cnt root_excl tamper_on. err=bad_input|bad_shape. out={broad_risk=boolean,defender_ok=boolean} dom:excl_cnt in [0..200],root_excl in [0..200] inv_if:(root_excl>excl_cnt) calc:{broad_risk=(0<root_excl),defender_ok=((0==root_excl) and tamper_on)}\nsec-win-hosts-dns-cache-lint (Windows hosts file & ipconfig /displaydns to conflict audit): needs hosts_cnt uniq_hosts bad_ips. err=bad_input|bad_shape. out={conflicts,hosts_clean=boolean} dom:hosts_cnt in [1..50000],uniq_hosts in [1..50000],bad_ips in [0..50000] inv_if:(uniq_hosts>hosts_cnt)|(bad_ips>hosts_cnt) calc:{conflicts=(hosts_cnt-uniq_hosts),hosts_clean=((0==(hosts_cnt-uniq_hosts)) and (0==bad_ips))}\nsec-win-powershell-profile (PowerShell $PROFILE script to IEX risk & startup bloat audit): needs ps_script max_ms. err=bad_input|bad_shape. out={line_count,iex_hits,import_count,heavy_init_count,est_start_ms,fast_start=boolean,profile_ok=boolean} dom:max_ms in [50..10000], ps_script '|'-delimited 1..15 PowerShell statements. rules: count iex/invoke-expression/downloadstring hits, Import-Module (120ms), heavy inits conda/nvm/oh-my-posh/starship/pyenv (180ms), other lines (15ms); fast_start=(est_start_ms<=max_ms); profile_ok=(iex_hits==0 and fast_start).\nsec-win-scoop-bucket-audit (Windows scoop export JSON to unmaintained bucket & shim audit): needs buckets stale_bkt broken_shim. err=bad_input|bad_shape. out={active_bkt,scoop_ok=boolean} dom:buckets in [1..100],stale_bkt in [0..100],broken_shim in [0..500] inv_if:(stale_bkt>buckets) calc:{active_bkt=(buckets-stale_bkt),scoop_ok=((0==stale_bkt) and (0==broken_shim))}\nsec-win-smartscreen-uac-audit (Windows Registry security export JSON to UAC & SMBv1 audit): needs uac_lvl smbv1_on smart_on. err=bad_input|bad_shape. out={uac_ok=boolean,hardened=boolean} dom:uac_lvl in [0..3] calc:{uac_ok=(2<=uac_lvl),hardened=((2<=uac_lvl) and (not smbv1_on) and smart_on)}\nsec-win-terminal-json-lint (Windows Terminal settings.json to GUID & keybinding lint): needs profiles uniq_guid dup_bind. err=bad_input|bad_shape. out={guid_dups,cfg_valid=boolean} dom:profiles in [1..200],uniq_guid in [1..200],dup_bind in [0..500] inv_if:(uniq_guid>profiles) calc:{guid_dups=(profiles-uniq_guid),cfg_valid=((0==(profiles-uniq_guid)) and (0==dup_bind))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-macos-pkgbuild-scripts",
+          "sec-macos-pmset-battery-audit",
+          "sec-macos-sandbox-sbpl-lint",
+          "sec-macos-spctl-notarize-parse",
+          "sec-macos-spotlight-exclude",
+          "sec-macos-time-machine-excl",
+          "sec-macos-vm-utms-utm-config",
+          "sec-macos-yabai-skhd-lint",
+          "sec-macos-zsh-path-helper",
+          "sec-win-autohotkey-v2-lint",
+          "sec-win-batterycfg-report-parse",
+          "sec-win-bitlocker-tpm-audit",
+          "sec-win-choco-winget-diff",
+          "sec-win-defender-excl-audit",
+          "sec-win-hosts-dns-cache-lint",
+          "sec-win-powershell-profile",
+          "sec-win-scoop-bucket-audit",
+          "sec-win-smartscreen-uac-audit",
+          "sec-win-terminal-json-lint"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-macos-pkgbuild-scripts\",\"fields\":{}}",
+    "{\"workflow\":\"sec-win-terminal-json-lint\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: macOS Seatbelt .sb profile to balanced S-expr & deny audit\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: UTM VM config.plist to RAM cap, VirtioFS & CPU topology lint\nReference parameters:\n- plist_xml: <plist><ram_mb>16384</ram_mb><cpu>6</cpu><arch>arm64</arch><virtiofs>off</virtiofs><net>hostonly</net></plist>\n- host_gb: 64\n- host_cpu: 12"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-pkgbuild-scripts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "signed_dev": {
+            "type": "boolean"
+          },
+          "root_req": {
+            "type": "boolean"
+          },
+          "net_fetch_count": {
+            "type": "integer"
+          },
+          "pipe_exec_count": {
+            "type": "integer"
+          },
+          "priv_esc_count": {
+            "type": "integer"
+          },
+          "pkg_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "signed_dev",
+          "root_req",
+          "net_fetch_count",
+          "pipe_exec_count",
+          "priv_esc_count",
+          "pkg_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-pkgbuild-scripts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-pkgbuild-scripts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-pmset-battery-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sleep_blocked": {
+            "type": "boolean"
+          },
+          "idle_ok": {
+            "type": "boolean"
+          },
+          "bat_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sleep_blocked",
+          "idle_ok",
+          "bat_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-pmset-battery-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-pmset-battery-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-sandbox-sbpl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "profile_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "balanced",
+          "delta",
+          "profile_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-sandbox-sbpl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-sandbox-sbpl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-spctl-notarize-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gatekeeper_pass": {
+            "type": "boolean"
+          },
+          "missing_cnt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gatekeeper_pass",
+          "missing_cnt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-spctl-notarize-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-spctl-notarize-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-spotlight-exclude"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unexcl_dirs": {
+            "type": "integer"
+          },
+          "clean_index": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unexcl_dirs",
+          "clean_index"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-spotlight-exclude"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-spotlight-exclude"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-time-machine-excl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "backup_gb": {
+            "type": "integer"
+          },
+          "rem_bloat_gb": {
+            "type": "integer"
+          },
+          "lean_backup": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "backup_gb",
+          "rem_bloat_gb",
+          "lean_backup"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-time-machine-excl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-time-machine-excl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-vm-utms-utm-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ram_mb": {
+            "type": "integer"
+          },
+          "vm_cpu": {
+            "type": "integer"
+          },
+          "ram_ok": {
+            "type": "boolean"
+          },
+          "cpu_ok": {
+            "type": "boolean"
+          },
+          "fs_safe": {
+            "type": "boolean"
+          },
+          "vm_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ram_mb",
+          "vm_cpu",
+          "ram_ok",
+          "cpu_ok",
+          "fs_safe",
+          "vm_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-vm-utms-utm-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-vm-utms-utm-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-yabai-skhd-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "collisions": {
+            "type": "integer"
+          },
+          "sip_clean": {
+            "type": "boolean"
+          },
+          "lint_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "collisions",
+          "sip_clean",
+          "lint_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-yabai-skhd-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-yabai-skhd-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-zsh-path-helper"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dup_cnt": {
+            "type": "integer"
+          },
+          "path_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dup_cnt",
+          "path_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-zsh-path-helper"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-macos-zsh-path-helper"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-autohotkey-v2-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "issues": {
+            "type": "integer"
+          },
+          "v2_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "issues",
+          "v2_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-autohotkey-v2-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-autohotkey-v2-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-batterycfg-report-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bat_id": {
+            "type": "string"
+          },
+          "chem": {
+            "type": "string"
+          },
+          "health_bps": {
+            "type": "integer"
+          },
+          "wear_bps": {
+            "type": "integer"
+          },
+          "lost_mwh": {
+            "type": "integer"
+          },
+          "cycles": {
+            "type": "integer"
+          },
+          "replace_soon": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bat_id",
+          "chem",
+          "health_bps",
+          "wear_bps",
+          "lost_mwh",
+          "cycles",
+          "replace_soon"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-batterycfg-report-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-batterycfg-report-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-bitlocker-tpm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "gaps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "compliant",
+          "gaps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-bitlocker-tpm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-bitlocker-tpm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-choco-winget-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "choco_count": {
+            "type": "integer"
+          },
+          "mapped_count": {
+            "type": "integer"
+          },
+          "unmapped_count": {
+            "type": "integer"
+          },
+          "pinned_count": {
+            "type": "integer"
+          },
+          "map_bps": {
+            "type": "integer"
+          },
+          "migration_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "choco_count",
+          "mapped_count",
+          "unmapped_count",
+          "pinned_count",
+          "map_bps",
+          "migration_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-choco-winget-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-choco-winget-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-defender-excl-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "broad_risk": {
+            "type": "boolean"
+          },
+          "defender_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "broad_risk",
+          "defender_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-defender-excl-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-defender-excl-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-hosts-dns-cache-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conflicts": {
+            "type": "integer"
+          },
+          "hosts_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conflicts",
+          "hosts_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-hosts-dns-cache-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-hosts-dns-cache-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-powershell-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "iex_hits": {
+            "type": "integer"
+          },
+          "import_count": {
+            "type": "integer"
+          },
+          "heavy_init_count": {
+            "type": "integer"
+          },
+          "est_start_ms": {
+            "type": "integer"
+          },
+          "fast_start": {
+            "type": "boolean"
+          },
+          "profile_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "iex_hits",
+          "import_count",
+          "heavy_init_count",
+          "est_start_ms",
+          "fast_start",
+          "profile_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-powershell-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-powershell-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-scoop-bucket-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_bkt": {
+            "type": "integer"
+          },
+          "scoop_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_bkt",
+          "scoop_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-scoop-bucket-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-scoop-bucket-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-smartscreen-uac-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uac_ok": {
+            "type": "boolean"
+          },
+          "hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uac_ok",
+          "hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-smartscreen-uac-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-smartscreen-uac-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-terminal-json-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "guid_dups": {
+            "type": "integer"
+          },
+          "cfg_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "guid_dups",
+          "cfg_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-terminal-json-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-terminal-json-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

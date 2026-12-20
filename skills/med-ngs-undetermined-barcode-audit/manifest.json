@@ -1,0 +1,1991 @@
+{
+  "id": "med-ngs-undetermined-barcode-audit",
+  "name": "med-ngs-undetermined-barcode-audit",
+  "title": "Laboratory Clinical Data Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "laboratory-clinical-data",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-ngs-undetermined-barcode-audit",
+    "med-nursing-nanda-nic-noc-careplan-lint",
+    "med-oligo-primer-probe-qc-lint",
+    "med-omop-source-to-concept-map-lint",
+    "med-oms-omaha-system-code-audit",
+    "med-open-mhealth-ieee11073-norm",
+    "med-orcid-researcher-mod11-2-check",
+    "med-patient-merge-audit-trail-check",
+    "med-patient-portal-minor-proxy-rules",
+    "med-pdb-mmcif-coord-header-lint",
+    "med-pprl-bloom-filter-hash-lint",
+    "med-sam-bitwise-flag-metrics-audit",
+    "med-sam-cigar-seq-length-parity",
+    "med-sdoh-gravity-loinc-zcode-map",
+    "med-singlecell-10x-mtx-barcodes-lint",
+    "med-trial-site-milestone-invoice-tie",
+    "med-trial-subject-stipend-600-1099",
+    "med-ucum-expression-dim-convert",
+    "med-udi-gs1-hibcc-isbt-parser",
+    "med-umls-rrf-mrconso-mrsty-extract"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "laboratory-clinical-data",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmed-ngs-undetermined-barcode-audit (Demultiplexing Undetermined_R1 index histogram vs expected SampleSheet): needs tot_reads undet_r max_bps. err=bad_input|bad_shape. out={demux_reads,undet_bps,demux_ok=boolean} dom:tot_reads in [1..10**10],undet_r in [0..10**10],max_bps in [1..5000] inv_if:(undet_r>tot_reads) calc:{demux_reads=(tot_reads-undet_r),undet_bps=div_he((10000*undet_r),tot_reads),demux_ok=(div_he((10000*undet_r),tot_reads)<=max_bps)}\nmed-nursing-nanda-nic-noc-careplan-lint (Coded nursing care-plan export to NANDA-I / NIC / NOC code syntax & link): needs plans valid_n unlinked. err=bad_input|bad_shape. out={linked_p,link_bps,plan_clean=boolean} dom:plans in [1..10**5],valid_n in [0..10**5],unlinked in [0..10**5] inv_if:(valid_n>plans)|(unlinked>valid_n) calc:{linked_p=(valid_n-unlinked),link_bps=div_he((10000*(valid_n-unlinked)),plans),plan_clean=((valid_n-unlinked)==plans)}\nmed-oligo-primer-probe-qc-lint (PCR primer/probe order sheet to GC%, Tm nearest-neighbor & homopolymer QA): needs at_cnt gc_cnt max_run. err=bad_input|bad_shape. out={tm_c,gc_bps,primer_ok=boolean} dom:at_cnt in [1..100],gc_cnt in [1..100],max_run in [1..20] calc:{tm_c=((2*at_cnt)+(4*gc_cnt)),gc_bps=div_he((10000*gc_cnt),(at_cnt+gc_cnt)),primer_ok=((4000<=div_he((10000*gc_cnt),(at_cnt+gc_cnt))<=6000) and (4>=max_run))}\nmed-omop-source-to-concept-map-lint (OMOP SOURCE_TO_CONCEPT_MAP ETL table coverage & target validity check): needs src_codes mapped_c invalid_t. err=bad_input|bad_shape. out={valid_map,cov_bps,etl_ok=boolean} dom:src_codes in [1..10**6],mapped_c in [0..10**6],invalid_t in [0..10**6] inv_if:(mapped_c>src_codes)|(invalid_t>mapped_c) calc:{valid_map=(mapped_c-invalid_t),cov_bps=div_he((10000*(mapped_c-invalid_t)),src_codes),etl_ok=((0==invalid_t) and (mapped_c==src_codes))}\nmed-oms-omaha-system-code-audit (Home-health / community nursing Omaha System export to 4-domain code audit): needs entries valid_dom bad_code. err=bad_input|bad_shape. out={bad_dom,dom_bps,omaha_ok=boolean} dom:entries in [1..10**5],valid_dom in [0..10**5],bad_code in [0..10**5] inv_if:(valid_dom>entries)|(bad_code>entries) calc:{bad_dom=(entries-valid_dom),dom_bps=div_he((10000*valid_dom),entries),omaha_ok=((valid_dom==entries) and (0==bad_code))}\nmed-open-mhealth-ieee11073-norm (Open mHealth / IEEE 11073 health device telemetry JSON to schema & UCUM): needs pkts schema_ok bad_ucum. err=bad_input|bad_shape. out={bad_schema,schema_bps,norm_ok=boolean} dom:pkts in [1..10**7],schema_ok in [0..10**7],bad_ucum in [0..10**7] inv_if:(schema_ok>pkts)|(bad_ucum>pkts) calc:{bad_schema=(pkts-schema_ok),schema_bps=div_he((10000*schema_ok),pkts),norm_ok=((schema_ok==pkts) and (0==bad_ucum))}\nmed-orcid-researcher-mod11-2-check (Clinical study author/PI 16-digit ORCID ID ISO 7064 Mod 11-2 check-digit): needs orc_base chk_val. err=bad_input|bad_shape. out={exp_chk,valid_orcid=boolean} dom:orc_base in [10000..999999999999999],chk_val in [0..10] rules:ISO 7064 Mod 11-2 over digits of orc_base: tot=0; for ch in str(orc_base): tot=(tot+int(ch))*2; exp_chk=(12-(tot%11))%11; valid_orcid=(exp_chk==chk_val).\nmed-patient-merge-audit-trail-check (HIM duplicate-MRN merge/unmerge ticket log vs EHR master index audit): needs merges ticket_ok unmerge_c. err=bad_input|bad_shape. out={unticketed,ticket_bps,audit_ok=boolean} dom:merges in [1..10**6],ticket_ok in [0..10**6],unmerge_c in [0..10**6] inv_if:(ticket_ok>merges)|(unmerge_c>merges) calc:{unticketed=(merges-ticket_ok),ticket_bps=div_he((10000*ticket_ok),merges),audit_ok=(ticket_ok==merges)}\nmed-patient-portal-minor-proxy-rules (Patient portal proxy-access roster vs state minor-consent age cutoff matrix): needs pat_age min_age cons_cnt. err=bad_input|bad_shape. out={is_minor=boolean,needs_cons=boolean,proxy_ok=boolean} dom:pat_age in [0..120],min_age in [12..21],cons_cnt in [0..10] calc:{is_minor=(pat_age<min_age),needs_cons=(13<=pat_age<min_age),proxy_ok=((not (13<=pat_age<min_age)) or (1<=cons_cnt))}\nmed-pdb-mmcif-coord-header-lint (PDB / mmCIF macromolecular coordinate file chain, occupancy & B-factor QA): needs atoms low_occ high_bfac. err=bad_input|bad_shape. out={low_occ_bps,high_bfac,struct_ok=boolean} dom:atoms in [1..10**7],low_occ in [0..10**7],high_bfac in [0..10**7] inv_if:(low_occ>atoms)|(high_bfac>atoms) calc:{low_occ_bps=div_he((10000*low_occ),atoms),high_bfac=high_bfac,struct_ok=((0==low_occ) and (0==high_bfac))}\nmed-pprl-bloom-filter-hash-lint (Privacy-Preserving Record Linkage (PPRL) salted Bloom-filter token audit): needs bits_tot bits_set k_hash. err=bad_input|bad_shape. out={fill_bps,zero_bits,balanced=boolean} dom:bits_tot in [64..65536],bits_set in [0..65536],k_hash in [1..64] inv_if:(bits_set>bits_tot) calc:{fill_bps=div_he((10000*bits_set),bits_tot),zero_bits=(bits_tot-bits_set),balanced=(2000<=div_he((10000*bits_set),bits_tot)<=8000)}\nmed-sam-bitwise-flag-metrics-audit (SAM/flagstat alignment flags (0x1..0x800) to mapped, dup & pair breakdown): needs flag_val mapq. err=bad_input|bad_shape. out={unmapped=boolean,is_dup=boolean,primary_ok=boolean} dom:flag_val in [0..4095],mapq in [0..255] calc:{unmapped=(0!=(flag_val&4)),is_dup=(0!=(flag_val&1024)),primary_ok=((not (0!=(flag_val&4))) and (not (0!=(flag_val&1024))) and (20<=mapq) and (0!=(flag_val&2)))}\nmed-sam-cigar-seq-length-parity (SAM alignment records & @HD/@SQ/@RG/@PG header to CIGAR length parity): needs seq_len m_ops i_ops s_ops. err=bad_input|bad_shape. out={cigar_qlen,diff_len,parity_ok=boolean} dom:seq_len in [1..10**6],m_ops in [0..10**6],i_ops in [0..10**6],s_ops in [0..10**6] calc:{cigar_qlen=((m_ops+i_ops)+s_ops),diff_len=(((m_ops+i_ops)+s_ops)-seq_len),parity_ok=(((m_ops+i_ops)+s_ops)==seq_len)}\nmed-sdoh-gravity-loinc-zcode-map (SDOH screening responses (PRAPARE/AHC-HRSN) to Gravity LOINC + Z55-Z65 map): needs screens pos_scr z_coded. err=bad_input|bad_shape. out={uncoded,z_bps,full_map=boolean} dom:screens in [1..10**6],pos_scr in [1..10**6],z_coded in [0..10**6] inv_if:(pos_scr>screens)|(z_coded>pos_scr) calc:{uncoded=(pos_scr-z_coded),z_bps=div_he((10000*z_coded),pos_scr),full_map=(z_coded==pos_scr)}\nmed-singlecell-10x-mtx-barcodes-lint (Single-cell 10x MatrixMarket (.mtx + barcodes.tsv + features.tsv) check): needs mtx_spec barcodes_tsv features_tsv. err=bad_input|bad_shape. out={bc_cnt,feat_cnt,nnz_obs,total_umi,oob_entries,dim_ok=boolean,lint_ok=boolean} dom:mtx_spec single-line ';'-separated ASCII [1..2000] starting with '%%MatrixMarket matrix coordinate integer general', header '<n_feat> <n_bc> <nnz>' (n_feat/n_bc in [1..10**6], nnz in [1..10**9]), and >=1 'r c v' triplet (v in [1..10**9]); barcodes_tsv '|'-separated DNA [ACGTN]+(-digits)? ASCII [1..2000]; features_tsv '|'-separated 'gene_id,gene_sym' ASCII [1..2000]. rules: count bc_cnt, feat_cnt, nnz_obs, total_umi=sum(v), oob_entries (r outside [1..feat_cnt] or c outside [1..bc_cnt]); dim_ok=(n_feat==feat_cnt and n_bc==bc_cnt and nnz==nnz_obs); lint_ok=(dim_ok and oob_entries==0 and no duplicate barcodes or gene_ids).\nmed-trial-site-milestone-invoice-tie (Clinical trial verified CRF visit log vs site CTA milestone payout invoice): needs visits_ok rate_v invoiced_c. err=bad_input|bad_shape. out={exp_pay,var_cents,tied=boolean} dom:visits_ok in [1..10**5],rate_v in [1..10**9],invoiced_c in [0..10**12] calc:{exp_pay=(visits_ok*rate_v),var_cents=(invoiced_c-(visits_ok*rate_v)),tied=(0==(invoiced_c-(visits_ok*rate_v)))}\nmed-trial-subject-stipend-600-1099 (Research participant reimbursement log to calendar-year $600 W-9 alert): needs prior_c curr_c w9_on_file. err=bad_input|bad_shape. out={ytd_cents,req_1099=boolean,hold_pay=boolean} dom:prior_c in [0..10**8],curr_c in [1..10**8],w9_on_file in [0..1] calc:{ytd_cents=(prior_c+curr_c),req_1099=(60000<=(prior_c+curr_c)),hold_pay=((60000<=(prior_c+curr_c)) and (0==w9_on_file))}\nmed-ucum-expression-dim-convert (UCUM unit expression parser, SI dimensional check & exact scalar convert): needs val_x100 num_fac den_fac. err=bad_input|bad_shape. out={conv_x100,scaled_up=boolean} dom:val_x100 in [1..10**9],num_fac in [1..10**6],den_fac in [1..10**6] calc:{conv_x100=div_he((val_x100*num_fac),den_fac),scaled_up=(num_fac>den_fac)}\nmed-udi-gs1-hibcc-isbt-parser (Medical device UDI barcode (GS1 GTIN-14 / HIBCC / ISBT-128) DI+PI parser): needs devices di_ok pi_ok. err=bad_input|bad_shape. out={full_udi,udi_bps,all_valid=boolean} dom:devices in [1..10**6],di_ok in [0..10**6],pi_ok in [0..10**6] inv_if:(di_ok>devices)|(pi_ok>devices) calc:{full_udi=min(di_ok,pi_ok),udi_bps=div_he((10000*min(di_ok,pi_ok)),devices),all_valid=((di_ok==devices) and (pi_ok==devices))}\nmed-umls-rrf-mrconso-mrsty-extract (UMLS pipe-delimited MRCONSO.RRF + MRSTY.RRF CUI/SAB/STY subgraph builder): needs cuis atoms_c sty_miss. err=bad_input|bad_shape. out={typed_cuis,atoms_per_x10,graph_ok=boolean} dom:cuis in [1..10**7],atoms_c in [1..10**8],sty_miss in [0..10**7] inv_if:(sty_miss>cuis) calc:{typed_cuis=(cuis-sty_miss),atoms_per_x10=div_he((10*atoms_c),cuis),graph_ok=(0==sty_miss)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-ngs-undetermined-barcode-audit",
+          "med-nursing-nanda-nic-noc-careplan-lint",
+          "med-oligo-primer-probe-qc-lint",
+          "med-omop-source-to-concept-map-lint",
+          "med-oms-omaha-system-code-audit",
+          "med-open-mhealth-ieee11073-norm",
+          "med-orcid-researcher-mod11-2-check",
+          "med-patient-merge-audit-trail-check",
+          "med-patient-portal-minor-proxy-rules",
+          "med-pdb-mmcif-coord-header-lint",
+          "med-pprl-bloom-filter-hash-lint",
+          "med-sam-bitwise-flag-metrics-audit",
+          "med-sam-cigar-seq-length-parity",
+          "med-sdoh-gravity-loinc-zcode-map",
+          "med-singlecell-10x-mtx-barcodes-lint",
+          "med-trial-site-milestone-invoice-tie",
+          "med-trial-subject-stipend-600-1099",
+          "med-ucum-expression-dim-convert",
+          "med-udi-gs1-hibcc-isbt-parser",
+          "med-umls-rrf-mrconso-mrsty-extract"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"med-ngs-undetermined-barcode-audit\",\"fields\":{}}",
+    "{\"workflow\":\"med-umls-rrf-mrconso-mrsty-extract\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: PCR primer/probe order sheet to GC%, Tm nearest-neighbor & homopolymer QA\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Clinical study author/PI 16-digit ORCID ID ISO 7064 Mod 11-2 check-digit\nReference parameters:\n- orc_base: 3000123\n- chk_val: 2"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ngs-undetermined-barcode-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "demux_reads": {
+            "type": "integer"
+          },
+          "undet_bps": {
+            "type": "integer"
+          },
+          "demux_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "demux_reads",
+          "undet_bps",
+          "demux_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ngs-undetermined-barcode-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ngs-undetermined-barcode-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-nursing-nanda-nic-noc-careplan-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "linked_p": {
+            "type": "integer"
+          },
+          "link_bps": {
+            "type": "integer"
+          },
+          "plan_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "linked_p",
+          "link_bps",
+          "plan_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-nursing-nanda-nic-noc-careplan-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-nursing-nanda-nic-noc-careplan-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-oligo-primer-probe-qc-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tm_c": {
+            "type": "integer"
+          },
+          "gc_bps": {
+            "type": "integer"
+          },
+          "primer_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tm_c",
+          "gc_bps",
+          "primer_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-oligo-primer-probe-qc-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-oligo-primer-probe-qc-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-omop-source-to-concept-map-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valid_map": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "etl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valid_map",
+          "cov_bps",
+          "etl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-omop-source-to-concept-map-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-omop-source-to-concept-map-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-oms-omaha-system-code-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_dom": {
+            "type": "integer"
+          },
+          "dom_bps": {
+            "type": "integer"
+          },
+          "omaha_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_dom",
+          "dom_bps",
+          "omaha_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-oms-omaha-system-code-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-oms-omaha-system-code-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-open-mhealth-ieee11073-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_schema": {
+            "type": "integer"
+          },
+          "schema_bps": {
+            "type": "integer"
+          },
+          "norm_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_schema",
+          "schema_bps",
+          "norm_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-open-mhealth-ieee11073-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-open-mhealth-ieee11073-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-orcid-researcher-mod11-2-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_chk": {
+            "type": "integer"
+          },
+          "valid_orcid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_chk",
+          "valid_orcid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-orcid-researcher-mod11-2-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-orcid-researcher-mod11-2-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-patient-merge-audit-trail-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unticketed": {
+            "type": "integer"
+          },
+          "ticket_bps": {
+            "type": "integer"
+          },
+          "audit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unticketed",
+          "ticket_bps",
+          "audit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-patient-merge-audit-trail-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-patient-merge-audit-trail-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-patient-portal-minor-proxy-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "is_minor": {
+            "type": "boolean"
+          },
+          "needs_cons": {
+            "type": "boolean"
+          },
+          "proxy_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "is_minor",
+          "needs_cons",
+          "proxy_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-patient-portal-minor-proxy-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-patient-portal-minor-proxy-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-pdb-mmcif-coord-header-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "low_occ_bps": {
+            "type": "integer"
+          },
+          "high_bfac": {
+            "type": "integer"
+          },
+          "struct_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "low_occ_bps",
+          "high_bfac",
+          "struct_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-pdb-mmcif-coord-header-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-pdb-mmcif-coord-header-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-pprl-bloom-filter-hash-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "zero_bits": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fill_bps",
+          "zero_bits",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-pprl-bloom-filter-hash-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-pprl-bloom-filter-hash-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sam-bitwise-flag-metrics-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmapped": {
+            "type": "boolean"
+          },
+          "is_dup": {
+            "type": "boolean"
+          },
+          "primary_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmapped",
+          "is_dup",
+          "primary_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sam-bitwise-flag-metrics-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sam-bitwise-flag-metrics-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sam-cigar-seq-length-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cigar_qlen": {
+            "type": "integer"
+          },
+          "diff_len": {
+            "type": "integer"
+          },
+          "parity_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cigar_qlen",
+          "diff_len",
+          "parity_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sam-cigar-seq-length-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sam-cigar-seq-length-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sdoh-gravity-loinc-zcode-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncoded": {
+            "type": "integer"
+          },
+          "z_bps": {
+            "type": "integer"
+          },
+          "full_map": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncoded",
+          "z_bps",
+          "full_map"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sdoh-gravity-loinc-zcode-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-sdoh-gravity-loinc-zcode-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-singlecell-10x-mtx-barcodes-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bc_cnt": {
+            "type": "integer"
+          },
+          "feat_cnt": {
+            "type": "integer"
+          },
+          "nnz_obs": {
+            "type": "integer"
+          },
+          "total_umi": {
+            "type": "integer"
+          },
+          "oob_entries": {
+            "type": "integer"
+          },
+          "dim_ok": {
+            "type": "boolean"
+          },
+          "lint_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bc_cnt",
+          "feat_cnt",
+          "nnz_obs",
+          "total_umi",
+          "oob_entries",
+          "dim_ok",
+          "lint_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-singlecell-10x-mtx-barcodes-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-singlecell-10x-mtx-barcodes-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-site-milestone-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_pay": {
+            "type": "integer"
+          },
+          "var_cents": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_pay",
+          "var_cents",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-site-milestone-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-site-milestone-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-subject-stipend-600-1099"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ytd_cents": {
+            "type": "integer"
+          },
+          "req_1099": {
+            "type": "boolean"
+          },
+          "hold_pay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ytd_cents",
+          "req_1099",
+          "hold_pay"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-subject-stipend-600-1099"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-subject-stipend-600-1099"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ucum-expression-dim-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conv_x100": {
+            "type": "integer"
+          },
+          "scaled_up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conv_x100",
+          "scaled_up"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ucum-expression-dim-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ucum-expression-dim-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-udi-gs1-hibcc-isbt-parser"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "full_udi": {
+            "type": "integer"
+          },
+          "udi_bps": {
+            "type": "integer"
+          },
+          "all_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "full_udi",
+          "udi_bps",
+          "all_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-udi-gs1-hibcc-isbt-parser"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-udi-gs1-hibcc-isbt-parser"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-umls-rrf-mrconso-mrsty-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "typed_cuis": {
+            "type": "integer"
+          },
+          "atoms_per_x10": {
+            "type": "integer"
+          },
+          "graph_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "typed_cuis",
+          "atoms_per_x10",
+          "graph_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-umls-rrf-mrconso-mrsty-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-umls-rrf-mrconso-mrsty-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
