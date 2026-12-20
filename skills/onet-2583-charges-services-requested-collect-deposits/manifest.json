@@ -1,0 +1,1979 @@
+{
+  "id": "onet-2583-charges-services-requested-collect-deposits",
+  "name": "onet-2583-charges-services-requested-collect-deposits",
+  "title": "Accounting Bookkeeping Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-2583-charges-services-requested-collect-deposits",
+    "onet-2611-verify-customers-credit-establish-how",
+    "onet-2616-review-accounts-charges-guests-during",
+    "onet-2617-post-charges-rooms-food-liquor",
+    "onet-2669-prepare-invoices-shipping-documents-contracts",
+    "onet-2672-verify-customer-order-correctness-checking",
+    "onet-2689-record-data-each-employee-addresses",
+    "onet-2692-examine-employee-files-answer-inquiries",
+    "onet-2697-compile-prepare-reports-documents-pertaining",
+    "onet-2771-prepare-invoices-reports-memos-letters",
+    "onet-2815-check-preliminary-final-proofs-errors",
+    "onet-3372-prepare-research-results-publication-form",
+    "onet-3394-analyze-monthly-department-budgeting-accounting",
+    "onet-3405-compile-analyze-accounting-records-data",
+    "onet-3426-prepare-reports-send-customers-accounts",
+    "onet-5288-collect-taxes-individuals-businesses-according",
+    "onet-5289-maintain-knowledge-tax-code-changes",
+    "onet-5290-maintain-records-each-case-contacts",
+    "onet-5293-send-notices-taxpayers-accounts-delinquent",
+    "onet-5294-notify-taxpayers-any-overpayment-underpayment"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "accounting-bookkeeping",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-2583-charges-services-requested-collect-deposits (Determine charges for services requested, collect deposits or payments, or arrange for billing): needs svc_cents dep_bps paid_cents. err=bad_input|bad_shape. out={req_dep,dep_met=boolean,bal_due} dom:svc_cents in [1..10**11],dep_bps in [0..10000],paid_cents in [0..10**11] calc:{req_dep=div_he((svc_cents*dep_bps) by 10000),dep_met=(paid_cents>=div_he((svc_cents*dep_bps) by 10000)),bal_due=max(0,(svc_cents-paid_cents))}\nonet-2611-verify-customers-credit-establish-how (Verify customers' credit, and establish how the customer will pay for the accommodation): needs nights night_cents hold_cents card_limit. err=bad_input|bad_shape. out={auth_cents,approved=boolean,shortfall} dom:nights in [1..365],night_cents in [1..10**8],hold_cents in [0..10**9],card_limit in [0..10**11] calc:{auth_cents=((nights*night_cents)+hold_cents),approved=(card_limit>=((nights*night_cents)+hold_cents)),shortfall=max(0,(((nights*night_cents)+hold_cents)-card_limit))}\nonet-2616-review-accounts-charges-guests-during (Review accounts and charges with guests during the check out process): needs room_cents inc_cents dep_cents. err=bad_input|bad_shape. out={folio_total,net_due,refund_due=boolean} dom:room_cents in [0..10**10],inc_cents in [0..10**10],dep_cents in [0..10**10] calc:{folio_total=(room_cents+inc_cents),net_due=((room_cents+inc_cents)-dep_cents),refund_due=(0>((room_cents+inc_cents)-dep_cents))}\nonet-2617-post-charges-rooms-food-liquor (Post charges, such as those for rooms, food, liquor, or telephone calls, to ledgers, manually or by using computers): needs room food phone tax_bps. err=bad_input|bad_shape. out={subtotal,tax_cents,grand_total} dom:room in [0..10**10],food in [0..10**10],phone in [0..10**9],tax_bps in [0..3000] calc:{subtotal=((room+food)+phone),tax_cents=div_he((((room+food)+phone)*tax_bps) by 10000),grand_total=(((room+food)+phone)+div_he((((room+food)+phone)*tax_bps) by 10000))}\nonet-2669-prepare-invoices-shipping-documents-contracts (Prepare invoices, shipping documents, and contracts): needs cartons wt_kg rate_kg doc_fee. err=bad_input|bad_shape. out={total_kg,freight_cents,invoice_cents} dom:cartons in [1..10000],wt_kg in [1..10000],rate_kg in [1..10**7],doc_fee in [0..10**8] calc:{total_kg=(cartons*wt_kg),freight_cents=((cartons*wt_kg)*rate_kg),invoice_cents=(((cartons*wt_kg)*rate_kg)+doc_fee)}\nonet-2672-verify-customer-order-correctness-checking (Verify customer and order information for correctness): needs qty unit_cents tax_bps ord_total. err=bad_input|bad_shape. out={calc_total,diff_cents,correct=boolean} dom:qty in [1..10**6],unit_cents in [1..10**7],tax_bps in [0..3000],ord_total in [0..10**12] calc:{calc_total=((qty*unit_cents)+div_he(((qty*unit_cents)*tax_bps) by 10000)),diff_cents=(ord_total-((qty*unit_cents)+div_he(((qty*unit_cents)*tax_bps) by 10000))),correct=(ord_total==((qty*unit_cents)+div_he(((qty*unit_cents)*tax_bps) by 10000)))}\nonet-2689-record-data-each-employee-addresses (Record data for each employee): needs total_emp missing_addr missing_tax. err=bad_input|bad_shape. out={total_gaps,addr_ok_bps,clean=boolean} dom:total_emp in [1..10**6],missing_addr in [0..10**6],missing_tax in [0..10**6] inv_if:(missing_addr>total_emp)|(missing_tax>total_emp) calc:{total_gaps=(missing_addr+missing_tax),addr_ok_bps=div_he((10000*(total_emp-missing_addr)),total_emp),clean=(0==(missing_addr+missing_tax))}\nonet-2692-examine-employee-files-answer-inquiries (Examine employee files to answer inquiries and provide information for personnel actions): needs tenure_mo pto_accrued pto_used. err=bad_input|bad_shape. out={tenure_yrs,pto_bal,vested=boolean} dom:tenure_mo in [0..600],pto_accrued in [0..5000],pto_used in [0..5000] inv_if:(pto_used>pto_accrued) calc:{tenure_yrs=floor(tenure_mo by 12),pto_bal=(pto_accrued-pto_used),vested=(12<=tenure_mo)}\nonet-2697-compile-prepare-reports-documents-pertaining (Compile and prepare reports and documents pertaining to personnel activities): needs active on_leave open_reqs. err=bad_input|bad_shape. out={headcount,authorized,vacancy_bps} dom:active in [0..10**6],on_leave in [0..10**6],open_reqs in [0..10**6] inv_if:(0==((active+on_leave)+open_reqs)) calc:{headcount=(active+on_leave),authorized=((active+on_leave)+open_reqs),vacancy_bps=div_he((10000*open_reqs),((active+on_leave)+open_reqs))}\nonet-2771-prepare-invoices-reports-memos-letters (Prepare invoices, reports, memos, letters, financial statements, and other documents): needs inv_cnt rpt_cnt ltr_cnt min_per_doc. err=bad_input|bad_shape. out={total_docs,total_min,hrs_ceil} dom:inv_cnt in [0..10**5],rpt_cnt in [0..10**5],ltr_cnt in [0..10**5],min_per_doc in [1..240] calc:{total_docs=((inv_cnt+rpt_cnt)+ltr_cnt),total_min=(((inv_cnt+rpt_cnt)+ltr_cnt)*min_per_doc),hrs_ceil=(floor(((((inv_cnt+rpt_cnt)+ltr_cnt)*min_per_doc) plus 59) by 60) if (0<(((inv_cnt+rpt_cnt)+ltr_cnt)*min_per_doc)) else 0)}\nonet-2815-check-preliminary-final-proofs-errors (Check preliminary and final proofs for errors and make necessary corrections): needs pages typos fixed max_open. err=bad_input|bad_shape. out={open_err,err_per_100pg,print_ready=boolean} dom:pages in [1..10000],typos in [0..100000],fixed in [0..100000],max_open in [0..10000] inv_if:(fixed>typos) calc:{open_err=(typos-fixed),err_per_100pg=div_he((100*(typos-fixed)),pages),print_ready=((typos-fixed)<=max_open)}\nonet-3372-prepare-research-results-publication-form (Prepare research results for publication in form of journals, books, manuals, and film): needs words words_pg figs fig_pg. err=bad_input|bad_shape. out={text_pages,fig_pages,total_pages} dom:words in [1..10**7],words_pg in [50..2000],figs in [0..1000],fig_pg in [1..20] calc:{text_pages=(((words+words_pg) minus 1)//words_pg),fig_pages=((((figs+fig_pg) minus 1)//fig_pg) if (0<figs) else 0),total_pages=((((words+words_pg) minus 1)//words_pg)+((((figs+fig_pg) minus 1)//fig_pg) if (0<figs) else 0))}\nonet-3394-analyze-monthly-department-budgeting-accounting (Analyze monthly department budgeting and accounting reports to maintain expenditure controls): needs ytd_spend mo_elap ann_bdg. err=bad_input|bad_shape. out={run_rate,proj_var,over_pace=boolean} dom:ytd_spend in [0..10**12],mo_elap in [1..12],ann_bdg in [1..10**12] calc:{run_rate=div_he((12*ytd_spend),mo_elap),proj_var=(div_he((12*ytd_spend),mo_elap)-ann_bdg),over_pace=(div_he((12*ytd_spend),mo_elap)>ann_bdg)}\nonet-3405-compile-analyze-accounting-records-data (Compile and analyze accounting records and other data to determine the financial resources required): needs proj_cost cash_hand credit_line. err=bad_input|bad_shape. out={total_avail,funding_gap,fully_funded=boolean} dom:proj_cost in [1..10**12],cash_hand in [0..10**12],credit_line in [0..10**12] calc:{total_avail=(cash_hand+credit_line),funding_gap=max(0,(proj_cost-(cash_hand+credit_line))),fully_funded=(0==max(0,(proj_cost-(cash_hand+credit_line))))}\nonet-3426-prepare-reports-send-customers-accounts (Prepare reports to send to customers whose accounts are delinquent): needs past_due late_bps min_fee. err=bad_input|bad_shape. out={late_fee,total_demand} dom:past_due in [1..10**11],late_bps in [0..5000],min_fee in [0..10**8] calc:{late_fee=max(div_he((past_due*late_bps) by 10000),min_fee),total_demand=(past_due+max(div_he((past_due*late_bps) by 10000),min_fee))}\nonet-5288-collect-taxes-individuals-businesses-according (Collect taxes from individuals or businesses according to prescribed laws and regulations): needs assessed collected inst_cnt. err=bad_input|bad_shape. out={remaining,per_inst,settled=boolean} dom:assessed in [1..10**12],collected in [0..10**12],inst_cnt in [1..120] calc:{remaining=max(0,(assessed-collected)),per_inst=((((max(0,(assessed-collected))+inst_cnt) minus 1)//inst_cnt) if (0<max(0,(assessed-collected))) else 0),settled=(0==max(0,(assessed-collected)))}\nonet-5289-maintain-knowledge-tax-code-changes (Maintain knowledge of tax code changes): needs base_amt old_bps new_bps. err=bad_input|bad_shape. out={old_tax,new_tax,impact} dom:base_amt in [1..10**12],old_bps in [0..6000],new_bps in [0..6000] calc:{old_tax=div_he((base_amt*old_bps) by 10000),new_tax=div_he((base_amt*new_bps) by 10000),impact=(div_he((base_amt*new_bps) by 10000)-div_he((base_amt*old_bps) by 10000))}\nonet-5290-maintain-records-each-case-contacts (Maintain records for each case, including contacts, telephone numbers, and actions taken): needs calls letters min_contacts. err=bad_input|bad_shape. out={total_contacts,shortfall,threshold_met=boolean} dom:calls in [0..1000],letters in [0..1000],min_contacts in [1..1000] calc:{total_contacts=(calls+letters),shortfall=max(0,(min_contacts-(calls+letters))),threshold_met=((calls+letters)>=min_contacts)}\nonet-5293-send-notices-taxpayers-accounts-delinquent (Send notices to taxpayers when accounts are delinquent): needs tax_due mo_late pen_bps_mo cap_bps. err=bad_input|bad_shape. out={eff_bps,penalty,total_due} dom:tax_due in [1..10**12],mo_late in [0..120],pen_bps_mo in [0..1000],cap_bps in [0..5000] calc:{eff_bps=min((mo_late*pen_bps_mo),cap_bps),penalty=div_he((tax_due*min((mo_late*pen_bps_mo),cap_bps)) by 10000),total_due=(tax_due+div_he((tax_due*min((mo_late*pen_bps_mo),cap_bps)) by 10000))}\nonet-5294-notify-taxpayers-any-overpayment-underpayment (Notify taxpayers of any overpayment or underpayment, and either issue a refund or request further payment): needs liability paid_amt. err=bad_input|bad_shape. out={delta,action=string,abs_amt} dom:liability in [0..10**12],paid_amt in [0..10**12] calc:{delta=(paid_amt-liability),action=('refund' if (0<(paid_amt-liability)) else ('collect' if (0>(paid_amt-liability)) else 'settled')),abs_amt=abs((paid_amt-liability))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-2583-charges-services-requested-collect-deposits",
+          "onet-2611-verify-customers-credit-establish-how",
+          "onet-2616-review-accounts-charges-guests-during",
+          "onet-2617-post-charges-rooms-food-liquor",
+          "onet-2669-prepare-invoices-shipping-documents-contracts",
+          "onet-2672-verify-customer-order-correctness-checking",
+          "onet-2689-record-data-each-employee-addresses",
+          "onet-2692-examine-employee-files-answer-inquiries",
+          "onet-2697-compile-prepare-reports-documents-pertaining",
+          "onet-2771-prepare-invoices-reports-memos-letters",
+          "onet-2815-check-preliminary-final-proofs-errors",
+          "onet-3372-prepare-research-results-publication-form",
+          "onet-3394-analyze-monthly-department-budgeting-accounting",
+          "onet-3405-compile-analyze-accounting-records-data",
+          "onet-3426-prepare-reports-send-customers-accounts",
+          "onet-5288-collect-taxes-individuals-businesses-according",
+          "onet-5289-maintain-knowledge-tax-code-changes",
+          "onet-5290-maintain-records-each-case-contacts",
+          "onet-5293-send-notices-taxpayers-accounts-delinquent",
+          "onet-5294-notify-taxpayers-any-overpayment-underpayment"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-2583-charges-services-requested-collect-deposits\",\"fields\":{}}",
+    "{\"workflow\":\"onet-5294-notify-taxpayers-any-overpayment-underpayment\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Post charges, such as those for rooms, food, liquor, or telephone calls, to ledgers, manually or by using computers\nReference parameters:\n- room: 15000\n- food: 4000\n- phone: 300\n- tax_bps: 1100"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Examine employee files to answer inquiries and provide information for personnel actions\nReference parameters:\n- tenure_mo: 36\n- pto_accrued: 160\n- pto_used: 40"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2583-charges-services-requested-collect-deposits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_dep": {
+            "type": "integer"
+          },
+          "dep_met": {
+            "type": "boolean"
+          },
+          "bal_due": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_dep",
+          "dep_met",
+          "bal_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2583-charges-services-requested-collect-deposits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2583-charges-services-requested-collect-deposits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2611-verify-customers-credit-establish-how"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "auth_cents": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "shortfall": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "auth_cents",
+          "approved",
+          "shortfall"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2611-verify-customers-credit-establish-how"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2611-verify-customers-credit-establish-how"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2616-review-accounts-charges-guests-during"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "folio_total": {
+            "type": "integer"
+          },
+          "net_due": {
+            "type": "integer"
+          },
+          "refund_due": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "folio_total",
+          "net_due",
+          "refund_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2616-review-accounts-charges-guests-during"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2616-review-accounts-charges-guests-during"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2617-post-charges-rooms-food-liquor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "subtotal": {
+            "type": "integer"
+          },
+          "tax_cents": {
+            "type": "integer"
+          },
+          "grand_total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "subtotal",
+          "tax_cents",
+          "grand_total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2617-post-charges-rooms-food-liquor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2617-post-charges-rooms-food-liquor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2669-prepare-invoices-shipping-documents-contracts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_kg": {
+            "type": "integer"
+          },
+          "freight_cents": {
+            "type": "integer"
+          },
+          "invoice_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_kg",
+          "freight_cents",
+          "invoice_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2669-prepare-invoices-shipping-documents-contracts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2669-prepare-invoices-shipping-documents-contracts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2672-verify-customer-order-correctness-checking"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "calc_total": {
+            "type": "integer"
+          },
+          "diff_cents": {
+            "type": "integer"
+          },
+          "correct": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "calc_total",
+          "diff_cents",
+          "correct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2672-verify-customer-order-correctness-checking"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2672-verify-customer-order-correctness-checking"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2689-record-data-each-employee-addresses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_gaps": {
+            "type": "integer"
+          },
+          "addr_ok_bps": {
+            "type": "integer"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_gaps",
+          "addr_ok_bps",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2689-record-data-each-employee-addresses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2689-record-data-each-employee-addresses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2692-examine-employee-files-answer-inquiries"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tenure_yrs": {
+            "type": "integer"
+          },
+          "pto_bal": {
+            "type": "integer"
+          },
+          "vested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tenure_yrs",
+          "pto_bal",
+          "vested"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2692-examine-employee-files-answer-inquiries"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2692-examine-employee-files-answer-inquiries"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2697-compile-prepare-reports-documents-pertaining"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "headcount": {
+            "type": "integer"
+          },
+          "authorized": {
+            "type": "integer"
+          },
+          "vacancy_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "headcount",
+          "authorized",
+          "vacancy_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2697-compile-prepare-reports-documents-pertaining"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2697-compile-prepare-reports-documents-pertaining"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2771-prepare-invoices-reports-memos-letters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_docs": {
+            "type": "integer"
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "hrs_ceil": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_docs",
+          "total_min",
+          "hrs_ceil"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2771-prepare-invoices-reports-memos-letters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2771-prepare-invoices-reports-memos-letters"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2815-check-preliminary-final-proofs-errors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_err": {
+            "type": "integer"
+          },
+          "err_per_100pg": {
+            "type": "integer"
+          },
+          "print_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_err",
+          "err_per_100pg",
+          "print_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2815-check-preliminary-final-proofs-errors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2815-check-preliminary-final-proofs-errors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3372-prepare-research-results-publication-form"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "text_pages": {
+            "type": "integer"
+          },
+          "fig_pages": {
+            "type": "integer"
+          },
+          "total_pages": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "text_pages",
+          "fig_pages",
+          "total_pages"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3372-prepare-research-results-publication-form"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3372-prepare-research-results-publication-form"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3394-analyze-monthly-department-budgeting-accounting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "run_rate": {
+            "type": "integer"
+          },
+          "proj_var": {
+            "type": "integer"
+          },
+          "over_pace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "run_rate",
+          "proj_var",
+          "over_pace"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3394-analyze-monthly-department-budgeting-accounting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3394-analyze-monthly-department-budgeting-accounting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3405-compile-analyze-accounting-records-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_avail": {
+            "type": "integer"
+          },
+          "funding_gap": {
+            "type": "integer"
+          },
+          "fully_funded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_avail",
+          "funding_gap",
+          "fully_funded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3405-compile-analyze-accounting-records-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3405-compile-analyze-accounting-records-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3426-prepare-reports-send-customers-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "late_fee": {
+            "type": "integer"
+          },
+          "total_demand": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "late_fee",
+          "total_demand"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3426-prepare-reports-send-customers-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3426-prepare-reports-send-customers-accounts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5288-collect-taxes-individuals-businesses-according"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "per_inst": {
+            "type": "integer"
+          },
+          "settled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining",
+          "per_inst",
+          "settled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5288-collect-taxes-individuals-businesses-according"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5288-collect-taxes-individuals-businesses-according"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5289-maintain-knowledge-tax-code-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "old_tax": {
+            "type": "integer"
+          },
+          "new_tax": {
+            "type": "integer"
+          },
+          "impact": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "old_tax",
+          "new_tax",
+          "impact"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5289-maintain-knowledge-tax-code-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5289-maintain-knowledge-tax-code-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5290-maintain-records-each-case-contacts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_contacts": {
+            "type": "integer"
+          },
+          "shortfall": {
+            "type": "integer"
+          },
+          "threshold_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_contacts",
+          "shortfall",
+          "threshold_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5290-maintain-records-each-case-contacts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5290-maintain-records-each-case-contacts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5293-send-notices-taxpayers-accounts-delinquent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "penalty": {
+            "type": "integer"
+          },
+          "total_due": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_bps",
+          "penalty",
+          "total_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5293-send-notices-taxpayers-accounts-delinquent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5293-send-notices-taxpayers-accounts-delinquent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5294-notify-taxpayers-any-overpayment-underpayment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          },
+          "abs_amt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta",
+          "action",
+          "abs_amt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5294-notify-taxpayers-any-overpayment-underpayment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5294-notify-taxpayers-any-overpayment-underpayment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
