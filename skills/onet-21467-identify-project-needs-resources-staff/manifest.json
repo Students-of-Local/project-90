@@ -1,0 +1,2078 @@
+{
+  "id": "onet-21467-identify-project-needs-resources-staff",
+  "name": "onet-21467-identify-project-needs-resources-staff",
+  "title": "Business Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "business-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-21467-identify-project-needs-resources-staff",
+    "onet-21475-produce-distribute-project-documents",
+    "onet-21485-design-security-policies-programs-practices",
+    "onet-21488-develop-review-specifications-design-construction",
+    "onet-21497-prepare-documentation-case-reports-court",
+    "onet-21498-prepare-maintain-update-security-security",
+    "onet-21502-review-design-drawings-technical-documents",
+    "onet-23131-monitor-payment-hand-delivered-jackpots",
+    "onet-23138-record-specifics-malfunctioning-machines-document",
+    "onet-23139-report-customer-incidents-occurring-gaming",
+    "onet-23148-record-issue-receipts-pay-off",
+    "onet-23150-how-many-gaming-tables-open",
+    "onet-23154-establish-policies-types-gambling-offered",
+    "onet-23157-analyze-record-personnel-operational-data",
+    "onet-3273-analyze-compensation-policies-government-regulatio",
+    "onet-5206-write-articles-manuals-publications-assist",
+    "onet-5210-review-approve-new-programs-recommend",
+    "onet-5211-prepare-maintain-oversee-preparation-maintenance",
+    "onet-5216-organize-direct-committees-volunteers-staff",
+    "onet-5227-establish-coordinate-oversee-particular-programs"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "business-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-21467-identify-project-needs-resources-staff (Identify project needs such as resources, staff, or finances by reviewing project objectives and schedules): needs project_id start_date end_date staff_hours hourly_rate_cents materials_cents reserve_bps. err=bad_input|bad_shape. out={duration_days,staff_cost_cents,reserve_cents,total_budget_cents,avg_hours_per_day} dom:staff_hours in [0..1000000],hourly_rate_cents in [0..10000000],materials_cents in [0..1000000000000],reserve_bps in [0..10000] rules: project_id is valid ID; start_date and end_date are ISO dates with end_date>=start_date; duration_days=(end_date-start_date).days+1; staff_cost_cents=staff_hours*hourly_rate_cents; sub=staff_cost_cents+materials_cents; reserve_cents=div_he(sub*reserve_bps, 10000); total_budget_cents=sub+reserve_cents; avg_hours_per_day=div_he(staff_hours, duration_days).\nonet-21475-produce-distribute-project-documents (Produce and distribute project documents): needs doc_id pages copies print_cost_cents_per_page distribution_cost_cents deadline_date ready_date. err=bad_input|bad_shape. out={total_pages,print_cost_cents,total_cost_cents,slack_days} dom:pages in [0..1000000],copies in [0..1000000],print_cost_cents_per_page in [0..10000000],distribution_cost_cents in [0..1000000000000] rules: doc_id is valid ID; deadline_date and ready_date are ISO dates with ready_date<=deadline_date; total_pages=pages*copies; print_cost_cents=total_pages*print_cost_cents_per_page; total_cost_cents=print_cost_cents+distribution_cost_cents; slack_days=(deadline_date-ready_date).days.\nonet-21485-design-security-policies-programs-practices (Design security policies, programs, or practices to ensure adequate security relating to alarm response): needs policy_id alarm_count response_minutes false_alarm_count coverage_bps review_date. err=bad_input|bad_shape. out={total_response_minutes,false_alarm_rate_bps,coverage_target_minutes} dom:alarm_count in [1..1000000],response_minutes in [0..1440],false_alarm_count in [0..1000000],coverage_bps in [0..10000] inv_if:(false_alarm_count>alarm_count) calc:{total_response_minutes=(alarm_count*response_minutes),false_alarm_rate_bps=div_he((10000*false_alarm_count),alarm_count),coverage_target_minutes=div_he(((alarm_count*response_minutes)*coverage_bps) by 10000)}\nonet-21488-develop-review-specifications-design-construction (Develop or review specifications for design or construction of security systems): needs spec_id device_count unit_cost_cents installation_hours labor_rate_cents permit_fee_cents tax_bps. err=bad_input|bad_shape. out={equipment_cost_cents,labor_cost_cents,tax_cents,total_cost_cents} dom:device_count in [0..1000000],unit_cost_cents in [0..10000000],installation_hours in [0..1000000],labor_rate_cents in [0..10000000],permit_fee_cents in [0..1000000000000],tax_bps in [0..10000] calc:{equipment_cost_cents=(device_count*unit_cost_cents),labor_cost_cents=(installation_hours*labor_rate_cents),tax_cents=div_he(((((device_count*unit_cost_cents)+(installation_hours*labor_rate_cents))+permit_fee_cents)*tax_bps) by 10000),total_cost_cents=((((device_count*unit_cost_cents)+(installation_hours*labor_rate_cents))+permit_fee_cents)+div_he(((((device_count*unit_cost_cents)+(installation_hours*labor_rate_cents))+permit_fee_cents)*tax_bps) by 10000))}\nonet-21497-prepare-documentation-case-reports-court (Prepare documentation for case reports or court proceedings): needs case_id exhibit_count pages_per_exhibit redaction_count redaction_minutes filing_fee_cents filing_date due_date. err=bad_input|bad_shape. out={total_pages,redaction_minutes_total,days_until_due,filing_fee_cents} dom:exhibit_count in [0..1000000],pages_per_exhibit in [0..1000000],redaction_count in [0..1000000],redaction_minutes in [0..1440],filing_fee_cents in [0..1000000000000] rules: case_id is valid ID; filing_date and due_date are ISO dates with due_date>=filing_date; total_pages=exhibit_count*pages_per_exhibit; redaction_minutes_total=redaction_count*redaction_minutes; days_until_due=(due_date-filing_date).days; echo filing_fee_cents.\nonet-21498-prepare-maintain-update-security-security (Prepare, maintain, or update security procedures, security system drawings, or related documentation): needs doc_id revision total_pages reviewed_pages effective_date. err=bad_input|bad_shape. out={completion_bps,remaining_pages,revision,effective_ordinal,field_names=[string]} dom:revision in [1..999],total_pages in [1..5000],reviewed_pages in [0..5000] rules: doc_id is valid ID; reviewed_pages<=total_pages; effective_date is ISO date; completion_bps=div_he(10000*reviewed_pages, total_pages); remaining_pages=total_pages-reviewed_pages; effective_ordinal=effective_date.toordinal(); echo revision; field_names=['doc_id','revision','total_pages','reviewed_pages','effective_date'].\nonet-21502-review-design-drawings-technical-documents (Review design drawings or technical documents for completeness, correctness, or appropriateness): needs drawing_id sheet_count checked_sheets defect_count review_date. err=bad_input|bad_shape. out={defect_rate_bps,unchecked_sheets,review_ordinal,field_names=[string]} dom:sheet_count in [1..2000],checked_sheets in [0..2000],defect_count in [0..10000] rules: drawing_id is valid ID; checked_sheets<=sheet_count; review_date is ISO date; defect_rate_bps=div_he(10000*defect_count, checked_sheets) if checked_sheets>0 else 0; unchecked_sheets=sheet_count-checked_sheets; review_ordinal=review_date.toordinal(); field_names=['drawing_id','sheet_count','checked_sheets','defect_count','review_date'].\nonet-23131-monitor-payment-hand-delivered-jackpots (Monitor payment of hand-delivered jackpots to ensure promptness): needs ticket_id jackpot_cents paid_cents hand_delivered due_date paid_date. err=bad_input|bad_shape. out={outstanding_cents,delay_days,paid_ratio_bps,field_names=[string]} dom:jackpot_cents in [1..1000000000],paid_cents in [0..1000000000] rules: ticket_id is valid ID; paid_cents<=jackpot_cents; hand_delivered must be true; due_date and paid_date are ISO dates with paid_date>=due_date; outstanding_cents=jackpot_cents-paid_cents; delay_days=(paid_date-due_date).days; paid_ratio_bps=div_he(10000*paid_cents, jackpot_cents); field_names=['ticket_id','jackpot_cents','paid_cents','hand_delivered','due_date','paid_date'].\nonet-23138-record-specifics-malfunctioning-machines-document (Record the specifics of malfunctioning machines and document malfunctions needing repair): needs machine_id fault_code downtime_minutes repair_needed report_date. err=bad_input|bad_shape. out={downtime_centihours,repair_flag,report_ordinal,field_names=[string]} dom:fault_code in [1..9999],downtime_minutes in [0..100000] rules: machine_id is valid ID; repair_needed is bool; report_date is ISO date; downtime_centihours=div_he(100*downtime_minutes, 60); repair_flag=1 if repair_needed else 0; report_ordinal=report_date.toordinal(); field_names=['machine_id','fault_code','downtime_minutes','repair_needed','report_date'].\nonet-23139-report-customer-incidents-occurring-gaming (Report customer-related incidents occurring in gaming areas to supervisors): needs report_id severity witness_count event_date reported_date. err=bad_input|bad_shape. out={severity,witness_count,response_days,field_names=[string]} dom:severity in [1..5],witness_count in [0..500] rules: report_id is valid ID; event_date and reported_date are ISO dates with reported_date>=event_date; response_days=(reported_date-event_date).days; echo severity, witness_count; field_names=['report_id','severity','witness_count','event_date','reported_date'].\nonet-23148-record-issue-receipts-pay-off (Record, issue receipts for, and pay off bets): needs bet_id stake_cents odds_num odds_den paid_cents. err=bad_input|bad_shape. out={bet_id=string,payout_cents,net_cents,settle_cents} dom:stake_cents in [0..10**12],odds_num in [1..10**6],odds_den in [1..10**6],paid_cents in [0..10**12] calc:{bet_id=bet_id,payout_cents=div_he((stake_cents*odds_num),odds_den),net_cents=(div_he((stake_cents*odds_num),odds_den)-stake_cents),settle_cents=(paid_cents-div_he((stake_cents*odds_num),odds_den))}\nonet-23150-how-many-gaming-tables-open (Determine how many gaming tables to open each day and schedule staff accordingly): needs day players players_per_table staff_per_table. err=bad_input|bad_shape. out={day=string,tables_open,staff_needed} dom:players in [0..10**6],players_per_table in [1..1000],staff_per_table in [1..100] rules: day is ISO YYYY-MM-DD date; tables_open=ceil(players/players_per_table); staff_needed=tables_open*staff_per_table; echo day (ISO).\nonet-23154-establish-policies-types-gambling-offered (Establish policies on types of gambling offered, odds, or extension of credit): needs policy_id max_credit_cents min_odds_num min_odds_den max_odds_num max_odds_den. err=bad_input|bad_shape. out={policy_id=string,credit_limit_cents,odds_ok=boolean} dom:max_credit_cents in [0..10**12],min_odds_num in [1..10**6],min_odds_den in [1..10**6],max_odds_num in [1..10**6],max_odds_den in [1..10**6] inv_if:((min_odds_num*max_odds_den)>(max_odds_num*min_odds_den)) calc:{policy_id=policy_id,credit_limit_cents=max_credit_cents,odds_ok=True}\nonet-23157-analyze-record-personnel-operational-data (Analyze and record personnel or operational data and write related activity reports): needs report_id hours_total staff_count events. err=bad_input|bad_shape. out={report_id=string,hours_total,avg_hours,events} dom:hours_total in [0..10**7],staff_count in [1..10**5],events in [0..10**6] calc:{report_id=report_id,hours_total=hours_total,avg_hours=div_he(hours_total,staff_count),events=events}\nonet-3273-analyze-compensation-policies-government-regulatio (Analyze compensation policies, government regulations): needs policy_id salary_cents min_wage_cents hours_per_week. err=bad_input|bad_shape. out={policy_id=string,weekly_cents,floor_cents,ok=boolean} dom:salary_cents in [0..10**12],min_wage_cents in [0..10**12],hours_per_week in [1..168] calc:{policy_id=policy_id,weekly_cents=div_he(salary_cents by 52),floor_cents=(min_wage_cents*hours_per_week),ok=(div_he(salary_cents by 52)>=(min_wage_cents*hours_per_week))}\nonet-5206-write-articles-manuals-publications-assist (Write articles, manuals, and other publications and assist): needs article_count words_per_article revision_rounds hourly_rate_cents minutes_per_100_words. err=bad_input|bad_shape. out={total_words,base_minutes,revision_minutes,total_minutes,labor_cents} dom:article_count in [0..1000],words_per_article in [0..100000],revision_rounds in [0..50],hourly_rate_cents in [0..1000000],minutes_per_100_words in [1..600] calc:{total_words=(article_count*words_per_article),base_minutes=div_he(((article_count*words_per_article)*minutes_per_100_words) by 100),revision_minutes=div_he((15*(div_he(((article_count*words_per_article)*minutes_per_100_words) by 100)*revision_rounds)) by 100),total_minutes=(div_he(((article_count*words_per_article)*minutes_per_100_words) by 100)+div_he((15*(div_he(((article_count*words_per_article)*minutes_per_100_words) by 100)*revision_rounds)) by 100)),labor_cents=div_he(((div_he(((article_count*words_per_article)*minutes_per_100_words) by 100)+div_he((15*(div_he(((article_count*words_per_article)*minutes_per_100_words) by 100)*revision_rounds)) by 100))*hourly_rate_cents) by 60)}\nonet-5210-review-approve-new-programs-recommend (Review and approve new programs, or recommend modifications to existing programs): needs program_count review_minutes_each committee_size hourly_rate_cents approval_rate_bps. err=bad_input|bad_shape. out={total_minutes,labor_cents,approved_count,modification_count} dom:program_count in [1..500],review_minutes_each in [1..10000],committee_size in [1..100],hourly_rate_cents in [0..1000000],approval_rate_bps in [0..10000] calc:{total_minutes=((program_count*review_minutes_each)*committee_size),labor_cents=div_he((((program_count*review_minutes_each)*committee_size)*hourly_rate_cents) by 60),approved_count=div_he((program_count*approval_rate_bps) by 10000),modification_count=(program_count-div_he((program_count*approval_rate_bps) by 10000))}\nonet-5211-prepare-maintain-oversee-preparation-maintenance (Prepare, maintain, or oversee the preparation and maintenance of attendance, activity, planning): needs record_count minutes_per_record staff_count hourly_rate_cents error_rate_bps. err=bad_input|bad_shape. out={total_minutes,minutes_per_staff,labor_cents,error_records} dom:record_count in [0..100000],minutes_per_record in [1..600],staff_count in [1..1000],hourly_rate_cents in [0..1000000],error_rate_bps in [0..10000] calc:{total_minutes=(record_count*minutes_per_record),minutes_per_staff=div_he((record_count*minutes_per_record),staff_count),labor_cents=div_he(((record_count*minutes_per_record)*hourly_rate_cents) by 60),error_records=div_he((record_count*error_rate_bps) by 10000)}\nonet-5216-organize-direct-committees-volunteers-staff (Organize and direct committees of specialists, volunteers): needs committee_count members_per_committee meeting_minutes meetings_per_committee hourly_rate_cents. err=bad_input|bad_shape. out={total_members,total_meeting_minutes,total_person_minutes,labor_cents} dom:committee_count in [1..200],members_per_committee in [1..500],meeting_minutes in [1..1000],meetings_per_committee in [1..100],hourly_rate_cents in [0..1000000] calc:{total_members=(committee_count*members_per_committee),total_meeting_minutes=((committee_count*meetings_per_committee)*meeting_minutes),total_person_minutes=(((committee_count*meetings_per_committee)*meeting_minutes)*members_per_committee),labor_cents=div_he(((((committee_count*meetings_per_committee)*meeting_minutes)*members_per_committee)*hourly_rate_cents) by 60)}\nonet-5227-establish-coordinate-oversee-particular-programs (Establish, coordinate, and oversee particular programs across school districts): needs district_count programs_per_district coordination_hours_each hourly_rate_cents travel_cost_cents. err=bad_input|bad_shape. out={total_programs,total_hours,labor_cents,total_cost_cents} dom:district_count in [1..1000],programs_per_district in [1..100],coordination_hours_each in [1..10000],hourly_rate_cents in [0..1000000],travel_cost_cents in [0..100000000] calc:{total_programs=(district_count*programs_per_district),total_hours=((district_count*programs_per_district)*coordination_hours_each),labor_cents=(((district_count*programs_per_district)*coordination_hours_each)*hourly_rate_cents),total_cost_cents=((((district_count*programs_per_district)*coordination_hours_each)*hourly_rate_cents)+travel_cost_cents)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-21467-identify-project-needs-resources-staff",
+          "onet-21475-produce-distribute-project-documents",
+          "onet-21485-design-security-policies-programs-practices",
+          "onet-21488-develop-review-specifications-design-construction",
+          "onet-21497-prepare-documentation-case-reports-court",
+          "onet-21498-prepare-maintain-update-security-security",
+          "onet-21502-review-design-drawings-technical-documents",
+          "onet-23131-monitor-payment-hand-delivered-jackpots",
+          "onet-23138-record-specifics-malfunctioning-machines-document",
+          "onet-23139-report-customer-incidents-occurring-gaming",
+          "onet-23148-record-issue-receipts-pay-off",
+          "onet-23150-how-many-gaming-tables-open",
+          "onet-23154-establish-policies-types-gambling-offered",
+          "onet-23157-analyze-record-personnel-operational-data",
+          "onet-3273-analyze-compensation-policies-government-regulatio",
+          "onet-5206-write-articles-manuals-publications-assist",
+          "onet-5210-review-approve-new-programs-recommend",
+          "onet-5211-prepare-maintain-oversee-preparation-maintenance",
+          "onet-5216-organize-direct-committees-volunteers-staff",
+          "onet-5227-establish-coordinate-oversee-particular-programs"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-21467-identify-project-needs-resources-staff\",\"fields\":{}}",
+    "{\"workflow\":\"onet-5227-establish-coordinate-oversee-particular-programs\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Identify project needs such as resources, staff, or finances by reviewing project objectives and schedules\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Prepare, maintain, or update security procedures, security system drawings, or related documentation\nReference parameters:\n- doc_id: SEC-P\n- revision: 3\n- total_pages: 80\n- reviewed_pages: 40\n- effective_date: \"2024-08-01\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21467-identify-project-needs-resources-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "duration_days": {
+            "type": "integer"
+          },
+          "staff_cost_cents": {
+            "type": "integer"
+          },
+          "reserve_cents": {
+            "type": "integer"
+          },
+          "total_budget_cents": {
+            "type": "integer"
+          },
+          "avg_hours_per_day": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "duration_days",
+          "staff_cost_cents",
+          "reserve_cents",
+          "total_budget_cents",
+          "avg_hours_per_day"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21467-identify-project-needs-resources-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21467-identify-project-needs-resources-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21475-produce-distribute-project-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_pages": {
+            "type": "integer"
+          },
+          "print_cost_cents": {
+            "type": "integer"
+          },
+          "total_cost_cents": {
+            "type": "integer"
+          },
+          "slack_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_pages",
+          "print_cost_cents",
+          "total_cost_cents",
+          "slack_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21475-produce-distribute-project-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21475-produce-distribute-project-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21485-design-security-policies-programs-practices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_response_minutes": {
+            "type": "integer"
+          },
+          "false_alarm_rate_bps": {
+            "type": "integer"
+          },
+          "coverage_target_minutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_response_minutes",
+          "false_alarm_rate_bps",
+          "coverage_target_minutes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21485-design-security-policies-programs-practices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21485-design-security-policies-programs-practices"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21488-develop-review-specifications-design-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "equipment_cost_cents": {
+            "type": "integer"
+          },
+          "labor_cost_cents": {
+            "type": "integer"
+          },
+          "tax_cents": {
+            "type": "integer"
+          },
+          "total_cost_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "equipment_cost_cents",
+          "labor_cost_cents",
+          "tax_cents",
+          "total_cost_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21488-develop-review-specifications-design-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21488-develop-review-specifications-design-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21497-prepare-documentation-case-reports-court"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_pages": {
+            "type": "integer"
+          },
+          "redaction_minutes_total": {
+            "type": "integer"
+          },
+          "days_until_due": {
+            "type": "integer"
+          },
+          "filing_fee_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_pages",
+          "redaction_minutes_total",
+          "days_until_due",
+          "filing_fee_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21497-prepare-documentation-case-reports-court"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21497-prepare-documentation-case-reports-court"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21498-prepare-maintain-update-security-security"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "completion_bps": {
+            "type": "integer"
+          },
+          "remaining_pages": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "effective_ordinal": {
+            "type": "integer"
+          },
+          "field_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "completion_bps",
+          "remaining_pages",
+          "revision",
+          "effective_ordinal",
+          "field_names"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21498-prepare-maintain-update-security-security"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21498-prepare-maintain-update-security-security"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21502-review-design-drawings-technical-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_rate_bps": {
+            "type": "integer"
+          },
+          "unchecked_sheets": {
+            "type": "integer"
+          },
+          "review_ordinal": {
+            "type": "integer"
+          },
+          "field_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_rate_bps",
+          "unchecked_sheets",
+          "review_ordinal",
+          "field_names"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21502-review-design-drawings-technical-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21502-review-design-drawings-technical-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23131-monitor-payment-hand-delivered-jackpots"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "outstanding_cents": {
+            "type": "integer"
+          },
+          "delay_days": {
+            "type": "integer"
+          },
+          "paid_ratio_bps": {
+            "type": "integer"
+          },
+          "field_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "outstanding_cents",
+          "delay_days",
+          "paid_ratio_bps",
+          "field_names"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23131-monitor-payment-hand-delivered-jackpots"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23131-monitor-payment-hand-delivered-jackpots"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23138-record-specifics-malfunctioning-machines-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "downtime_centihours": {
+            "type": "integer"
+          },
+          "repair_flag": {
+            "type": "integer"
+          },
+          "report_ordinal": {
+            "type": "integer"
+          },
+          "field_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "downtime_centihours",
+          "repair_flag",
+          "report_ordinal",
+          "field_names"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23138-record-specifics-malfunctioning-machines-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23138-record-specifics-malfunctioning-machines-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23139-report-customer-incidents-occurring-gaming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "severity": {
+            "type": "integer"
+          },
+          "witness_count": {
+            "type": "integer"
+          },
+          "response_days": {
+            "type": "integer"
+          },
+          "field_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "severity",
+          "witness_count",
+          "response_days",
+          "field_names"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23139-report-customer-incidents-occurring-gaming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23139-report-customer-incidents-occurring-gaming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23148-record-issue-receipts-pay-off"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bet_id": {
+            "type": "string"
+          },
+          "payout_cents": {
+            "type": "integer"
+          },
+          "net_cents": {
+            "type": "integer"
+          },
+          "settle_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bet_id",
+          "payout_cents",
+          "net_cents",
+          "settle_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23148-record-issue-receipts-pay-off"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23148-record-issue-receipts-pay-off"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23150-how-many-gaming-tables-open"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "day": {
+            "type": "string"
+          },
+          "tables_open": {
+            "type": "integer"
+          },
+          "staff_needed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "day",
+          "tables_open",
+          "staff_needed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23150-how-many-gaming-tables-open"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23150-how-many-gaming-tables-open"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23154-establish-policies-types-gambling-offered"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "policy_id": {
+            "type": "string"
+          },
+          "credit_limit_cents": {
+            "type": "integer"
+          },
+          "odds_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "policy_id",
+          "credit_limit_cents",
+          "odds_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23154-establish-policies-types-gambling-offered"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23154-establish-policies-types-gambling-offered"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23157-analyze-record-personnel-operational-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "report_id": {
+            "type": "string"
+          },
+          "hours_total": {
+            "type": "integer"
+          },
+          "avg_hours": {
+            "type": "integer"
+          },
+          "events": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "report_id",
+          "hours_total",
+          "avg_hours",
+          "events"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23157-analyze-record-personnel-operational-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23157-analyze-record-personnel-operational-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3273-analyze-compensation-policies-government-regulatio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "policy_id": {
+            "type": "string"
+          },
+          "weekly_cents": {
+            "type": "integer"
+          },
+          "floor_cents": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "policy_id",
+          "weekly_cents",
+          "floor_cents",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3273-analyze-compensation-policies-government-regulatio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3273-analyze-compensation-policies-government-regulatio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5206-write-articles-manuals-publications-assist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_words": {
+            "type": "integer"
+          },
+          "base_minutes": {
+            "type": "integer"
+          },
+          "revision_minutes": {
+            "type": "integer"
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "labor_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_words",
+          "base_minutes",
+          "revision_minutes",
+          "total_minutes",
+          "labor_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5206-write-articles-manuals-publications-assist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5206-write-articles-manuals-publications-assist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5210-review-approve-new-programs-recommend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "labor_cents": {
+            "type": "integer"
+          },
+          "approved_count": {
+            "type": "integer"
+          },
+          "modification_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_minutes",
+          "labor_cents",
+          "approved_count",
+          "modification_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5210-review-approve-new-programs-recommend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5210-review-approve-new-programs-recommend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5211-prepare-maintain-oversee-preparation-maintenance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "minutes_per_staff": {
+            "type": "integer"
+          },
+          "labor_cents": {
+            "type": "integer"
+          },
+          "error_records": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_minutes",
+          "minutes_per_staff",
+          "labor_cents",
+          "error_records"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5211-prepare-maintain-oversee-preparation-maintenance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5211-prepare-maintain-oversee-preparation-maintenance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5216-organize-direct-committees-volunteers-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_members": {
+            "type": "integer"
+          },
+          "total_meeting_minutes": {
+            "type": "integer"
+          },
+          "total_person_minutes": {
+            "type": "integer"
+          },
+          "labor_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_members",
+          "total_meeting_minutes",
+          "total_person_minutes",
+          "labor_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5216-organize-direct-committees-volunteers-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5216-organize-direct-committees-volunteers-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5227-establish-coordinate-oversee-particular-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_programs": {
+            "type": "integer"
+          },
+          "total_hours": {
+            "type": "integer"
+          },
+          "labor_cents": {
+            "type": "integer"
+          },
+          "total_cost_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_programs",
+          "total_hours",
+          "labor_cents",
+          "total_cost_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5227-establish-coordinate-oversee-particular-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5227-establish-coordinate-oversee-particular-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
