@@ -1,0 +1,2010 @@
+{
+  "id": "hr-offer-relocation-grossup",
+  "name": "hr-offer-relocation-grossup",
+  "title": "HR & Business-Ops Compensation, Equity, Benefits & Vendor Arithmetic Suite (15 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "business-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-ben-401k-top-heavy-60pct",
+    "hr-ben-eap-utilization-bill",
+    "hr-biz-bonus-accrual-monthly-gl",
+    "hr-biz-contingent-sow-milestone",
+    "hr-biz-employee-equity-tender",
+    "hr-biz-labor-burden-rate-build",
+    "hr-biz-rd-tax-credit-wage-split",
+    "hr-comp-commission-split-cred",
+    "hr-comp-spot-award-budget-cap",
+    "hr-offer-409a-strike-validity",
+    "hr-offer-approval-chain-gate",
+    "hr-offer-counteroffer-roi-calc",
+    "hr-offer-equity-pool-headroom",
+    "hr-offer-relocation-grossup",
+    "hr-pto-asc710-accrual-liability"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 15 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "business-ops",
+    "hr",
+    "compensation",
+    "equity",
+    "benefits",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-ben-401k-top-heavy-60pct: needs balances. err=bad_csv|bad_shape|bad_value. out={is_top_heavy=boolean,key_balance_cents,key_share_bp,non_key_count,non_key_minimums=[{emp_id=string,min_contrib_cents}],total_balance_cents,total_min_contrib_cents} def:min_contrib_bp=300 dom:(300 if (min_contrib_bp is None) else min_contrib_bp) in [0..1000] rules: optional min_contrib_bp defaults to 300 in [0..1000]; accept 1..50 unique-emp_id rows ({emp_id, is_key bool, balance_cents 0..10^12, eligible_comp_cents 0..10^12}) via balances or balances_csv; total_balance_cents==0 -> needs_more_data ['positive_plan_balances']; key_share_bp=div_he(10000*key_bal, total_bal); is_top_heavy=(100*key_bal>60*total_bal); for sorted non-key emps, min_contrib_cents=div_he(eligible_comp_cents*min_contrib_bp,10000) if is_top_heavy else 0; sum total_min_contrib_cents.\nhr-ben-eap-utilization-bill: needs pepm_rate_cents months. err=bad_shape|bad_value. out={months=[{amount_variance_cents,billed_amount_cents,expected_amount_cents,month=string,overbilled=boolean,seat_variance}],overbilled_months=[string],total_billed_cents,total_expected_cents,total_variance_cents,zero_overbilling=boolean} dom:pepm_rate_cents in [1..10**8],m['active_headcount'] in [0..10**7],m['billed_seats'] in [0..10**7],m['billed_amount_cents'] in [0..10**12] rules: months is 1..24 unique YYYY-MM dicts {month, active_headcount 0..10^7, billed_seats 0..10^7, billed_amount_cents 0..10^12}; sort by month; expected=active_headcount*pepm_rate_cents; seat_variance=billed_seats-active_headcount; amount_variance_cents=billed_amount_cents-expected; overbilled=(amount_variance>0 or seat_variance>0); sum totals, collect overbilled_months, zero_overbilling=(not overbilled_months).\nhr-biz-bonus-accrual-monthly-gl: needs ytd_months_elapsed forecast_attainment_bp prior_gl_accrual_cents employees. err=bad_shape|bad_value. out={employee_count,employees=[{emp_id=string,ytd_accrual_cents}],monthly_gl_entry_cents,prior_gl_accrual_cents,total_ytd_accrual_cents} dom:ytd_months_elapsed in [1..12],forecast_attainment_bp in [0..30000],prior_gl_accrual_cents in [0..10**13],e['annual_salary_cents'] in [1..10**11],e['target_bonus_bp'] in [0..10000],e['eligible_months_ytd'] in [0..ym] rules: employees is 1..50 unique-emp_id dicts {emp_id, annual_salary_cents 1..10^11, target_bonus_bp 0..10000, eligible_months_ytd 0..ytd_months_elapsed}; sort by emp_id; per emp ytd_accrual_cents=div_he(annual_salary_cents*target_bonus_bp*forecast_attainment_bp*eligible_months_ytd, 1200000000); total_ytd_accrual_cents=sum; monthly_gl_entry_cents=total_ytd_accrual_cents-prior_gl_accrual_cents.\nhr-biz-contingent-sow-milestone: needs nte_ceiling_cents milestones invoices. err=bad_shape|bad_value. out={all_compliant=boolean,blocked_invoice_ids=[string],invoices=[{billed_cents,disposition=string,invoice_id=string,milestone_id=string}],nte_remaining_cents,total_invoiced_cents,within_nte=boolean} dom:nte_ceiling_cents in [1..10**12],m['contract_cents'] in [1..10**12],iv['billed_cents'] in [1..10**12] rules: milestones 1..50 unique {milestone_id, contract_cents 1..10^12, signed_off bool}; invoices 1..50 unique {invoice_id, milestone_id, billed_cents 1..10^12}; sum billed per milestone; for sorted invoice_id disposition='unknown_milestone' if missing else ('unsigned_milestone' if not signed_off else ('over_milestone_cap' if sum_billed>contract_cents else 'approved')); collect non-approved in blocked_invoice_ids; within_nte=(total_invoiced_cents<=nte_ceiling_cents); nte_remaining_cents=nte-total; all_compliant=(within_nte and not blocked).\nhr-biz-employee-equity-tender: needs offer_price_cents max_vested_cap_bp withholding_bp holders. err=bad_shape|bad_value. out={capped_emp_ids=[string],holders=[{cap_shares,capped=boolean,eligible_shares,emp_id=string,gross_proceeds_cents,net_wire_cents,tax_withheld_cents}],total_eligible_shares,total_gross_proceeds_cents,total_net_wire_cents,total_tax_withheld_cents} dom:offer_price_cents in [1..10**9],max_vested_cap_bp in [1..10000],withholding_bp in [0..6000],h['vested_shares'] in [0..10**10],h['requested_shares'] in [0..10**10] rules: holders 1..50 unique {emp_id, vested_shares 0..10^10, requested_shares 0..10^10}; sort by emp_id; cap_shares=(vested_shares*max_vested_cap_bp)//10000; eligible_shares=min(requested_shares, cap_shares); capped=(requested_shares>cap_shares); gross=eligible_shares*offer_price_cents; tax=div_he(gross*withholding_bp, 10000); net=gross-tax; sum totals and collect capped_emp_ids.\nhr-biz-labor-burden-rate-build: needs rates. err=bad_csv|bad_shape|bad_value. out={blended_burden_rate_bp,departments=[{base_wage_cents,burden_rate_bp,dept=string,fully_burdened_cents,multiplier_bp,total_burden_cents}],total_base_wage_cents,total_burden_cents,total_fully_burdened_cents} dom:non-empty rules: accept 1..50 unique-dept rows ({dept, base_wage_cents 1..10^12, fica_bp/futa_suta_bp/wc_bp/match_401k_bp 0..5000, health_cents 0..10^11}) via rates or rates_csv; sort by dept; total_burden=sum(div_he(base*bp,10000) for each of 4 bps)+health_cents; fully_burdened=base+burden; burden_rate_bp=div_he(10000*burden, base); multiplier_bp=10000+burden_rate_bp; sum totals and blended_burden_rate_bp=div_he(10000*total_burden, total_base).\nhr-biz-rd-tax-credit-wage-split: needs engineers. err=bad_shape|bad_value. out={all_allocations_valid=boolean,engineers=[{emp_id=string,over_100_pct=boolean,qre_wage_cents,qualified_bp,total_alloc_bp}],over_allocated_emp_ids=[string],total_qre_wage_cents,total_w2_cents} dom:e['w2_box1_cents'] in [0..10**11] rules: engineers 1..50 unique {emp_id, w2_box1_cents 0..10^11, allocations 1..20 unique {project_id, pct_bp 0..10000, qualified_us_rd bool}}; sort by emp_id; total_alloc_bp=sum(pct_bp); qualified_bp=sum(pct_bp where qualified_us_rd); over_100_pct=(total_alloc_bp>10000); qre_wage_cents=0 if over else div_he(w2*qualified_bp, 10000); sum totals, collect over_allocated_emp_ids, all_allocations_valid=(not over_ids).\nhr-comp-commission-split-cred: needs commission_rate_bp deals. err=bad_csv|bad_shape|bad_value. out={all_splits_valid=boolean,invalid_split_deals=[string],reps=[{overlay_quota_credit_cents,primary_quota_credit_cents,rep_id=string,total_commission_cents}],total_commission_cents,total_deal_acv_cents} dom:commission_rate_bp in [0..5000] rules: accept 1..50 unique-(deal_id,rep_id,role) lines ({deal_id, acv_cents 1..10^12 consistent per deal, rep_id, role in {primary,overlay}, split_bp 1..10000}) via deals or deals_csv; quota_credit=div_he(acv*split_bp,10000); comm=div_he(quota_credit*commission_rate_bp,10000); aggregate by sorted rep_id; invalid_split_deals=sorted deal_ids whose primary split_bp sum!=10000; all_splits_valid=(not invalid); sum unique deal ACVs and commissions.\nhr-comp-spot-award-budget-cap: needs dept_budget_cents per_emp_quarter_cap_cents tax_grossup_bp nominations. err=bad_shape|bad_value. out={budget_variance_cents,compliant=boolean,emp_cap_breaches=[string],nomination_count,total_gross_cents,total_net_cents,within_budget=boolean} dom:dept_budget_cents in [0..10**12],per_emp_quarter_cap_cents in [1..10**11],tax_grossup_bp in [0..5000],nm['prior_quarter_awards_cents'] in [0..10**11],nm['award_net_cents'] in [1..10**11] rules: nominations 1..50 unique-nom_id {nom_id, emp_id, prior_quarter_awards_cents 0..10^11 consistent per emp, award_net_cents 1..10^11}; gross=net if tax_grossup_bp==0 else div_he(10000*net, 10000-tax_grossup_bp); sum total_net_cents and total_gross_cents; budget_variance_cents=dept_budget_cents-total_gross_cents; within_budget=(total_gross_cents<=dept_budget_cents); emp_cap_breaches=sorted emps with prior+sum(net)>per_emp_quarter_cap_cents; compliant=(within_budget and not breaches).\nhr-offer-409a-strike-validity: needs grant_date exercise_price_cents valuations. err=bad_shape|bad_value. out={active_fmv_cents,active_valuation_id=string,compliant=boolean,expired=boolean,material_event_triggered=boolean|null,strike_meets_fmv=boolean,strike_shortfall_cents,valuation_valid=boolean} dom:exercise_price_cents in [1..10**10],v['fmv_cents'] in [1..10**10] rules: grant_date ISO; valuations 1..20 unique-id/unique-effective_date {valuation_id, effective_date<=expiration_date, fmv_cents 1..10^10, material_event_date null or >=effective_date}; pick valuation with max effective_date<=grant_date (none -> needs_more_data ['active_409a_valuation']); expired=(grant_date>expiration_date); material_event_triggered=(med!=null and grant_date>=med); valuation_valid=(not expired and not material_event_triggered); strike_meets_fmv=(exercise_price_cents>=fmv_cents); strike_shortfall_cents=max(0, fmv-strike); compliant=(valuation_valid and strike_meets_fmv).\nhr-offer-approval-chain-gate: needs salary_cents band_max_cents signon_cents signon_threshold_cents equity_shares equity_level_cap_shares approvals. err=bad_csv|bad_shape|bad_value. out={approved_roles=[string],missing_roles=[string],ready_to_send=boolean,required_roles=[string]} dom:salary_cents in [0..10**11],band_max_cents in [1..10**11],signon_cents in [0..10**11],signon_threshold_cents in [0..10**11],equity_shares in [0..10**12],equity_level_cap_shares in [0..10**12] rules: accept <=50 unique-(approver_role,approval_id) rows (role in {vp,cfo,comp_committee}, approved bool) via approvals or approvals_csv; required_roles in order: 'vp' if salary_cents>band_max_cents, 'cfo' if signon_cents>signon_threshold_cents, 'comp_committee' if equity_shares>equity_level_cap_shares; approved_roles=[r in (vp,cfo,comp_committee) if approved]; missing_roles=[r in required not approved]; ready_to_send=(not missing_roles).\nhr-offer-counteroffer-roi-calc: needs candidate_level current_offer_cents counteroffer_cents band_mid_cents peers. err=bad_csv|bad_shape|bad_value. out={candidate_level=string,compa_shift_bp,counter_compa_bp,current_compa_bp,delta_vs_offer_cents,delta_vs_peer_avg_cents,delta_vs_peer_max_cents,exceeds_peer_max=boolean,pct_above_mid_bp,peer_avg_cents,peer_count,peer_max_cents} dom:current_offer_cents in [1..10**11],counteroffer_cents in [1..10**11],band_mid_cents in [1..10**11] rules: accept 1..50 unique-emp_id peers ({emp_id, level, salary_cents 1..10^11}) via peers or peers_csv; filter to level==candidate_level (empty -> needs_more_data ['same_level_peers']); delta_vs_offer_cents=counteroffer-current_offer; current/counter_compa_bp=div_he(10000*val, band_mid); compa_shift_bp=counter-current; pct_above_mid_bp=div_he(10000*(counter-mid), mid); peer_avg=div_he(sum,count), peer_max=max; compute deltas and exceeds_peer_max=(counter>peer_max).\nhr-offer-equity-pool-headroom: needs pool_available_shares pending_offers. err=bad_shape|bad_value. out={meets_reserve_floor=boolean,offer_count,pool_available_shares,pool_sufficient=boolean,remaining_after_pending_shares,shortfall_shares,total_pending_shares} def:reserve_floor_shares=0 dom:pool_available_shares in [0..10**12],(0 if (reserve_floor_shares is None) else reserve_floor_shares) in [0..10**12],o['shares'] in [0..10**12] rules: optional reserve_floor_shares defaults to 0 in [0..10^12]; pending_offers 1..50 unique-offer_id {offer_id, shares 0..10^12}; total_pending_shares=sum(shares); remaining=pool_available_shares-total_pending_shares; pool_sufficient=(remaining>=0); meets_reserve_floor=(remaining>=reserve_floor_shares); shortfall_shares=max(0,-remaining).\nhr-offer-relocation-grossup: needs target_net_cents fed_supp_bp fica_bp state_bp. err=bad_rates|bad_shape|bad_value. out={exact_net_match=boolean,fed_tax_cents,fica_tax_cents,gross_cents,local_tax_cents,net_after_tax_cents,net_residual_cents,state_tax_cents,target_net_cents,total_tax_bp,total_tax_cents} def:local_bp=0 dom:target_net_cents in [1..10**11],fed_supp_bp in [0..9999],fica_bp in [0..9999],state_bp in [0..9999],(0 if (local_bp is None) else local_bp) in [0..9999] rules: optional local_bp defaults to 0 in [0..9999]; total_tax_bp=fed_supp_bp+fica_bp+state_bp+local_bp<=9000 (bad_rates); for candidate gross g, taxes are div_he(g*bp,10000) each and net_after=g-sum(taxes); search g around g0=div_he(10000*target_net_cents, 10000-total_tax_bp) within radius=(30000//(10000-total_tax_bp))+4 for smallest g yielding net_after==target_net_cents (else smallest net_after>target_net_cents, else g0); exact_net_match=(net_after==target), net_residual_cents=net_after-target.\nhr-pto-asc710-accrual-liability: needs employer_load_bp balances. err=bad_csv|bad_shape|bad_value. out={employee_count,employees=[{base_liability_cents,emp_id=string,load_cents,total_liability_cents}],gl_variance_cents=integer|null,tied_out=boolean|null,total_accrual_cents,total_base_cents,total_load_cents} dom:employer_load_bp in [0..5000],gl_recorded_cents in [0..10**12] rules: optional gl_recorded_cents in [0..10^12]; accept 1..50 unique-emp_id rows ({emp_id, vested_hours_hundredths 0..10^7, hourly_rate_cents 1..10^9}) via balances or balances_csv; sort by emp_id; base=div_he(hrs*rate,100); load=div_he(base*employer_load_bp,10000); tot=base+load; sum totals; if gl_recorded_cents present: gl_variance_cents=total_accrual_cents-gl_recorded_cents and tied_out=(gl_variance==0), else both null.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-ben-401k-top-heavy-60pct",
+          "hr-ben-eap-utilization-bill",
+          "hr-biz-bonus-accrual-monthly-gl",
+          "hr-biz-contingent-sow-milestone",
+          "hr-biz-employee-equity-tender",
+          "hr-biz-labor-burden-rate-build",
+          "hr-biz-rd-tax-credit-wage-split",
+          "hr-comp-commission-split-cred",
+          "hr-comp-spot-award-budget-cap",
+          "hr-offer-409a-strike-validity",
+          "hr-offer-approval-chain-gate",
+          "hr-offer-counteroffer-roi-calc",
+          "hr-offer-equity-pool-headroom",
+          "hr-offer-relocation-grossup",
+          "hr-pto-asc710-accrual-liability"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-ben-401k-top-heavy-60pct\",\"fields\":{}}",
+    "{\"workflow\":\"hr-pto-asc710-accrual-liability\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_reloc_grossup",
+        "input": "Example Intake: Relocation net benefit + marginal tax rates to tax-assisted gross-up JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_eq_pool",
+        "input": "Example Intake: Cap table option pool balance + pending offers JSON to pool depletion QA\nReference parameters:\n- pool_available_shares: 75000\n- pending_offers: [{\"offer_id\":\"PRB-1\",\"shares\":18000}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-ben-401k-top-heavy-60pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "is_top_heavy": {
+            "type": "boolean"
+          },
+          "key_balance_cents": {
+            "type": "integer"
+          },
+          "key_share_bp": {
+            "type": "integer"
+          },
+          "non_key_count": {
+            "type": "integer"
+          },
+          "non_key_minimums": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emp_id": {
+                  "type": "string"
+                },
+                "min_contrib_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "emp_id",
+                "min_contrib_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_balance_cents": {
+            "type": "integer"
+          },
+          "total_min_contrib_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "is_top_heavy",
+          "key_balance_cents",
+          "key_share_bp",
+          "non_key_count",
+          "non_key_minimums",
+          "total_balance_cents",
+          "total_min_contrib_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-ben-401k-top-heavy-60pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-ben-401k-top-heavy-60pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-ben-eap-utilization-bill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount_variance_cents": {
+                  "type": "integer"
+                },
+                "billed_amount_cents": {
+                  "type": "integer"
+                },
+                "expected_amount_cents": {
+                  "type": "integer"
+                },
+                "month": {
+                  "type": "string"
+                },
+                "overbilled": {
+                  "type": "boolean"
+                },
+                "seat_variance": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "amount_variance_cents",
+                "billed_amount_cents",
+                "expected_amount_cents",
+                "month",
+                "overbilled",
+                "seat_variance"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "overbilled_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_billed_cents": {
+            "type": "integer"
+          },
+          "total_expected_cents": {
+            "type": "integer"
+          },
+          "total_variance_cents": {
+            "type": "integer"
+          },
+          "zero_overbilling": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "months",
+          "overbilled_months",
+          "total_billed_cents",
+          "total_expected_cents",
+          "total_variance_cents",
+          "zero_overbilling"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-ben-eap-utilization-bill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-ben-eap-utilization-bill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-bonus-accrual-monthly-gl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_count": {
+            "type": "integer"
+          },
+          "employees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emp_id": {
+                  "type": "string"
+                },
+                "ytd_accrual_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "emp_id",
+                "ytd_accrual_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "monthly_gl_entry_cents": {
+            "type": "integer"
+          },
+          "prior_gl_accrual_cents": {
+            "type": "integer"
+          },
+          "total_ytd_accrual_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_count",
+          "employees",
+          "monthly_gl_entry_cents",
+          "prior_gl_accrual_cents",
+          "total_ytd_accrual_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-bonus-accrual-monthly-gl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-bonus-accrual-monthly-gl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-contingent-sow-milestone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "all_compliant": {
+            "type": "boolean"
+          },
+          "blocked_invoice_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "billed_cents": {
+                  "type": "integer"
+                },
+                "disposition": {
+                  "type": "string"
+                },
+                "invoice_id": {
+                  "type": "string"
+                },
+                "milestone_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "billed_cents",
+                "disposition",
+                "invoice_id",
+                "milestone_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nte_remaining_cents": {
+            "type": "integer"
+          },
+          "total_invoiced_cents": {
+            "type": "integer"
+          },
+          "within_nte": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "all_compliant",
+          "blocked_invoice_ids",
+          "invoices",
+          "nte_remaining_cents",
+          "total_invoiced_cents",
+          "within_nte"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-contingent-sow-milestone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-contingent-sow-milestone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-employee-equity-tender"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "capped_emp_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "holders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cap_shares": {
+                  "type": "integer"
+                },
+                "capped": {
+                  "type": "boolean"
+                },
+                "eligible_shares": {
+                  "type": "integer"
+                },
+                "emp_id": {
+                  "type": "string"
+                },
+                "gross_proceeds_cents": {
+                  "type": "integer"
+                },
+                "net_wire_cents": {
+                  "type": "integer"
+                },
+                "tax_withheld_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "cap_shares",
+                "capped",
+                "eligible_shares",
+                "emp_id",
+                "gross_proceeds_cents",
+                "net_wire_cents",
+                "tax_withheld_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_eligible_shares": {
+            "type": "integer"
+          },
+          "total_gross_proceeds_cents": {
+            "type": "integer"
+          },
+          "total_net_wire_cents": {
+            "type": "integer"
+          },
+          "total_tax_withheld_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "capped_emp_ids",
+          "holders",
+          "total_eligible_shares",
+          "total_gross_proceeds_cents",
+          "total_net_wire_cents",
+          "total_tax_withheld_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-employee-equity-tender"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-employee-equity-tender"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-labor-burden-rate-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "blended_burden_rate_bp": {
+            "type": "integer"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "base_wage_cents": {
+                  "type": "integer"
+                },
+                "burden_rate_bp": {
+                  "type": "integer"
+                },
+                "dept": {
+                  "type": "string"
+                },
+                "fully_burdened_cents": {
+                  "type": "integer"
+                },
+                "multiplier_bp": {
+                  "type": "integer"
+                },
+                "total_burden_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "base_wage_cents",
+                "burden_rate_bp",
+                "dept",
+                "fully_burdened_cents",
+                "multiplier_bp",
+                "total_burden_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_base_wage_cents": {
+            "type": "integer"
+          },
+          "total_burden_cents": {
+            "type": "integer"
+          },
+          "total_fully_burdened_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "blended_burden_rate_bp",
+          "departments",
+          "total_base_wage_cents",
+          "total_burden_cents",
+          "total_fully_burdened_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-labor-burden-rate-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-labor-burden-rate-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-rd-tax-credit-wage-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "all_allocations_valid": {
+            "type": "boolean"
+          },
+          "engineers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emp_id": {
+                  "type": "string"
+                },
+                "over_100_pct": {
+                  "type": "boolean"
+                },
+                "qre_wage_cents": {
+                  "type": "integer"
+                },
+                "qualified_bp": {
+                  "type": "integer"
+                },
+                "total_alloc_bp": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "emp_id",
+                "over_100_pct",
+                "qre_wage_cents",
+                "qualified_bp",
+                "total_alloc_bp"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "over_allocated_emp_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_qre_wage_cents": {
+            "type": "integer"
+          },
+          "total_w2_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "all_allocations_valid",
+          "engineers",
+          "over_allocated_emp_ids",
+          "total_qre_wage_cents",
+          "total_w2_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-rd-tax-credit-wage-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-rd-tax-credit-wage-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-commission-split-cred"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "all_splits_valid": {
+            "type": "boolean"
+          },
+          "invalid_split_deals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "overlay_quota_credit_cents": {
+                  "type": "integer"
+                },
+                "primary_quota_credit_cents": {
+                  "type": "integer"
+                },
+                "rep_id": {
+                  "type": "string"
+                },
+                "total_commission_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "overlay_quota_credit_cents",
+                "primary_quota_credit_cents",
+                "rep_id",
+                "total_commission_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_commission_cents": {
+            "type": "integer"
+          },
+          "total_deal_acv_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "all_splits_valid",
+          "invalid_split_deals",
+          "reps",
+          "total_commission_cents",
+          "total_deal_acv_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-commission-split-cred"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-commission-split-cred"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-spot-award-budget-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "budget_variance_cents": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "emp_cap_breaches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nomination_count": {
+            "type": "integer"
+          },
+          "total_gross_cents": {
+            "type": "integer"
+          },
+          "total_net_cents": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "budget_variance_cents",
+          "compliant",
+          "emp_cap_breaches",
+          "nomination_count",
+          "total_gross_cents",
+          "total_net_cents",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-spot-award-budget-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-spot-award-budget-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-409a-strike-validity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_fmv_cents": {
+            "type": "integer"
+          },
+          "active_valuation_id": {
+            "type": "string"
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "material_event_triggered": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "strike_meets_fmv": {
+            "type": "boolean"
+          },
+          "strike_shortfall_cents": {
+            "type": "integer"
+          },
+          "valuation_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_fmv_cents",
+          "active_valuation_id",
+          "compliant",
+          "expired",
+          "material_event_triggered",
+          "strike_meets_fmv",
+          "strike_shortfall_cents",
+          "valuation_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-409a-strike-validity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-409a-strike-validity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-approval-chain-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "approved_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ready_to_send": {
+            "type": "boolean"
+          },
+          "required_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "approved_roles",
+          "missing_roles",
+          "ready_to_send",
+          "required_roles"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-approval-chain-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-approval-chain-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-counteroffer-roi-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "candidate_level": {
+            "type": "string"
+          },
+          "compa_shift_bp": {
+            "type": "integer"
+          },
+          "counter_compa_bp": {
+            "type": "integer"
+          },
+          "current_compa_bp": {
+            "type": "integer"
+          },
+          "delta_vs_offer_cents": {
+            "type": "integer"
+          },
+          "delta_vs_peer_avg_cents": {
+            "type": "integer"
+          },
+          "delta_vs_peer_max_cents": {
+            "type": "integer"
+          },
+          "exceeds_peer_max": {
+            "type": "boolean"
+          },
+          "pct_above_mid_bp": {
+            "type": "integer"
+          },
+          "peer_avg_cents": {
+            "type": "integer"
+          },
+          "peer_count": {
+            "type": "integer"
+          },
+          "peer_max_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "candidate_level",
+          "compa_shift_bp",
+          "counter_compa_bp",
+          "current_compa_bp",
+          "delta_vs_offer_cents",
+          "delta_vs_peer_avg_cents",
+          "delta_vs_peer_max_cents",
+          "exceeds_peer_max",
+          "pct_above_mid_bp",
+          "peer_avg_cents",
+          "peer_count",
+          "peer_max_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-counteroffer-roi-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-counteroffer-roi-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-equity-pool-headroom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "meets_reserve_floor": {
+            "type": "boolean"
+          },
+          "offer_count": {
+            "type": "integer"
+          },
+          "pool_available_shares": {
+            "type": "integer"
+          },
+          "pool_sufficient": {
+            "type": "boolean"
+          },
+          "remaining_after_pending_shares": {
+            "type": "integer"
+          },
+          "shortfall_shares": {
+            "type": "integer"
+          },
+          "total_pending_shares": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "meets_reserve_floor",
+          "offer_count",
+          "pool_available_shares",
+          "pool_sufficient",
+          "remaining_after_pending_shares",
+          "shortfall_shares",
+          "total_pending_shares"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-equity-pool-headroom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-equity-pool-headroom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-relocation-grossup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exact_net_match": {
+            "type": "boolean"
+          },
+          "fed_tax_cents": {
+            "type": "integer"
+          },
+          "fica_tax_cents": {
+            "type": "integer"
+          },
+          "gross_cents": {
+            "type": "integer"
+          },
+          "local_tax_cents": {
+            "type": "integer"
+          },
+          "net_after_tax_cents": {
+            "type": "integer"
+          },
+          "net_residual_cents": {
+            "type": "integer"
+          },
+          "state_tax_cents": {
+            "type": "integer"
+          },
+          "target_net_cents": {
+            "type": "integer"
+          },
+          "total_tax_bp": {
+            "type": "integer"
+          },
+          "total_tax_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exact_net_match",
+          "fed_tax_cents",
+          "fica_tax_cents",
+          "gross_cents",
+          "local_tax_cents",
+          "net_after_tax_cents",
+          "net_residual_cents",
+          "state_tax_cents",
+          "target_net_cents",
+          "total_tax_bp",
+          "total_tax_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-relocation-grossup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rates",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-offer-relocation-grossup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-asc710-accrual-liability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_count": {
+            "type": "integer"
+          },
+          "employees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "base_liability_cents": {
+                  "type": "integer"
+                },
+                "emp_id": {
+                  "type": "string"
+                },
+                "load_cents": {
+                  "type": "integer"
+                },
+                "total_liability_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "base_liability_cents",
+                "emp_id",
+                "load_cents",
+                "total_liability_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "gl_variance_cents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tied_out": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "total_accrual_cents": {
+            "type": "integer"
+          },
+          "total_base_cents": {
+            "type": "integer"
+          },
+          "total_load_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_count",
+          "employees",
+          "gl_variance_cents",
+          "tied_out",
+          "total_accrual_cents",
+          "total_base_cents",
+          "total_load_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-asc710-accrual-liability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-asc710-accrual-liability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
