@@ -1,0 +1,1979 @@
+{
+  "id": "onet-730-monitor-insurance-claims-they-settled",
+  "name": "onet-730-monitor-insurance-claims-they-settled",
+  "title": "Insurance Actuarial Claims Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "insurance-actuarial-claims",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-17242-prepare-comprehensive-interpretive-reports-findin",
+    "onet-17248-document-performance-interpretation-outcomes-perf",
+    "onet-17392-input-details-specimens-logs-computer",
+    "onet-17401-document-specimens-verifying-patients-specimens",
+    "onet-17534-collect-compile-data-document-clients",
+    "onet-17535-document-clients-progress-toward-meeting",
+    "onet-17540-prepare-charts-graphs-visual-displays",
+    "onet-1889-enter-data-analysis-medical-tests",
+    "onet-1904-analyze-results-tests-experiments-conformity",
+    "onet-1905-analyze-record-test-data-issue",
+    "onet-20388-evaluate-laboratory-safety-compliance-standards",
+    "onet-20568-input-details-specimen-processing-analysis",
+    "onet-22744-test-dosage-evaluation-instruments-survey",
+    "onet-730-monitor-insurance-claims-they-settled",
+    "onet-7536-study-economic-statistical-data-area",
+    "onet-756-calculate-quote-rates-tours-stocks",
+    "onet-788-complete-insurance-claim-forms",
+    "onet-9740-schedule-benefits-claimants-adjudication-interview",
+    "onet-9745-monitor-payments-benefits-throughout-duration",
+    "onet-9753-assemble-issue-required-documentation-tickets"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "insurance-actuarial-claims",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-17242-prepare-comprehensive-interpretive-reports-findin (Prepare comprehensive interpretive reports of findings): needs findings cited_cnt pages_n. err=bad_input|bad_shape. out={uncited_cnt,cite_bps,report_ok=boolean} dom:findings in [1..5000],cited_cnt in [0..5000],pages_n in [1..2000] inv_if:(cited_cnt>findings) calc:{uncited_cnt=(findings-cited_cnt),cite_bps=div_he((10000*cited_cnt),findings),report_ok=((0==(findings-cited_cnt)) and (2<=pages_n))}\nonet-17248-document-performance-interpretation-outcomes-perf (Document the performance, interpretation, or outcomes of all procedures performed): needs procs_n logged_n flagged_n. err=bad_input|bad_shape. out={unlogged_n,pass_bps,audit_ok=boolean} dom:procs_n in [1..20000],logged_n in [0..20000],flagged_n in [0..20000] inv_if:(logged_n>procs_n)|(flagged_n>procs_n) calc:{unlogged_n=(procs_n-logged_n),pass_bps=div_he((10000*(procs_n-flagged_n)),procs_n),audit_ok=((0==(procs_n-logged_n)) and (0==flagged_n))}\nonet-17392-input-details-specimens-logs-computer (Input details of specimens into logs or computer systems): needs specimens entered_n dup_ids. err=bad_input|bad_shape. out={pending_n,entry_bps,log_clean=boolean} dom:specimens in [1..50000],entered_n in [0..50000],dup_ids in [0..50000] inv_if:(entered_n>specimens)|(dup_ids>entered_n) calc:{pending_n=(specimens-entered_n),entry_bps=div_he((10000*entered_n),specimens),log_clean=((0==(specimens-entered_n)) and (0==dup_ids))}\nonet-17401-document-specimens-verifying-patients-specimens (Document specimens by verifying patients' and specimens' information): needs samples matched_n label_gaps. err=bad_input|bad_shape. out={mismatch_n,match_bps,verified=boolean} dom:samples in [1..50000],matched_n in [0..50000],label_gaps in [0..50000] inv_if:(matched_n>samples)|(label_gaps>samples) calc:{mismatch_n=(samples-matched_n),match_bps=div_he((10000*matched_n),samples),verified=((0==(samples-matched_n)) and (0==label_gaps))}\nonet-17534-collect-compile-data-document-clients (Collect and compile data to document clients' performance or assess program quality): needs clients_n metrics_n score_sum. err=bad_input|bad_shape. out={total_pts,avg_score,above_target=boolean} dom:clients_n in [1..10000],metrics_n in [1..200],score_sum in [0..1000000] inv_if:(score_sum>(100*clients_n)) calc:{total_pts=(clients_n*metrics_n),avg_score=div_he(score_sum,clients_n),above_target=(80<=div_he(score_sum,clients_n))}\nonet-17535-document-clients-progress-toward-meeting (Document clients' progress toward meeting established treatment objectives): needs goals_set goals_met sessions. err=bad_input|bad_shape. out={goals_left,met_bps,on_track=boolean} dom:goals_set in [1..500],goals_met in [0..500],sessions in [1..1000] inv_if:(goals_met>goals_set) calc:{goals_left=(goals_set-goals_met),met_bps=div_he((10000*goals_met),goals_set),on_track=(7000<=div_he((10000*goals_met),goals_set))}\nonet-17540-prepare-charts-graphs-visual-displays (Prepare charts, graphs, or other visual displays to communicate clients' performance information): needs series_n points_n axes_lbl. err=bad_input|bad_shape. out={total_marks,dense_plot=boolean,labels_ok=boolean} dom:series_n in [1..50],points_n in [1..10000],axes_lbl in [0..20] calc:{total_marks=(series_n*points_n),dense_plot=(500<(series_n*points_n)),labels_ok=(2<=axes_lbl)}\nonet-1889-enter-data-analysis-medical-tests (Enter data from analysis of medical tests or clinical results into computer for storage): needs tests_n stored_n abnorm_n. err=bad_input|bad_shape. out={queue_left,abnorm_bps,entry_done=boolean} dom:tests_n in [1..50000],stored_n in [0..50000],abnorm_n in [0..50000] inv_if:(stored_n>tests_n)|(abnorm_n>tests_n) calc:{queue_left=(tests_n-stored_n),abnorm_bps=div_he((10000*abnorm_n),tests_n),entry_done=(0==(tests_n-stored_n))}\nonet-1904-analyze-results-tests-experiments-conformity (Analyze the results of tests or experiments to ensure conformity to specifications): needs trials_n in_spec tol_ppm. err=bad_input|bad_shape. out={out_spec,yield_bps,conforms=boolean} dom:trials_n in [1..100000],in_spec in [0..100000],tol_ppm in [0..50000] inv_if:(in_spec>trials_n) calc:{out_spec=(trials_n-in_spec),yield_bps=div_he((10000*in_spec),trials_n),conforms=((0==(trials_n-in_spec)) and (500>=tol_ppm))}\nonet-1905-analyze-record-test-data-issue (Analyze and record test data to issue reports that use charts, graphs, or narratives): needs runs_n pass_n charts_n. err=bad_input|bad_shape. out={fail_n,pass_rate_bps,issue_ready=boolean} dom:runs_n in [1..50000],pass_n in [0..50000],charts_n in [0..500] inv_if:(pass_n>runs_n) calc:{fail_n=(runs_n-pass_n),pass_rate_bps=div_he((10000*pass_n),runs_n),issue_ready=((0==(runs_n-pass_n)) and (1<=charts_n))}\nonet-20388-evaluate-laboratory-safety-compliance-standards (Evaluate laboratory safety procedures to ensure compliance with standards or to make improvements as needed): needs checks_n passed_n hazards_n. err=bad_input|bad_shape. out={gaps_n,score_bps,lab_compliant=boolean} dom:checks_n in [1..1000],passed_n in [0..1000],hazards_n in [0..500] inv_if:(passed_n>checks_n) calc:{gaps_n=(checks_n-passed_n),score_bps=div_he((10000*passed_n),checks_n),lab_compliant=((0==(checks_n-passed_n)) and (0==hazards_n))}\nonet-20568-input-details-specimen-processing-analysis (Input details of specimen processing, analysis): needs batches aliquots rejects. err=bad_input|bad_shape. out={usable_cnt,yield_bps,batch_clean=boolean} dom:batches in [1..500],aliquots in [1..50000],rejects in [0..50000] inv_if:(rejects>aliquots) calc:{usable_cnt=(aliquots-rejects),yield_bps=div_he((10000*(aliquots-rejects)),aliquots),batch_clean=(0==rejects)}\nonet-22744-test-dosage-evaluation-instruments-survey (Test dosage evaluation instruments and survey meters to ensure they are operating properly): needs ref_usv meas_usv tol_bps. err=bad_input|bad_shape. out={drift_usv,drift_bps,in_cal=boolean} dom:ref_usv in [1..100000],meas_usv in [0..200000],tol_bps in [10..5000] calc:{drift_usv=((meas_usv-ref_usv) if (meas_usv>=ref_usv) else (ref_usv-meas_usv)),drift_bps=div_he((10000*((meas_usv-ref_usv) if (meas_usv>=ref_usv) else (ref_usv-meas_usv))),ref_usv),in_cal=(div_he((10000*((meas_usv-ref_usv) if (meas_usv>=ref_usv) else (ref_usv-meas_usv))),ref_usv)<=tol_bps)}\nonet-730-monitor-insurance-claims-they-settled (Monitor insurance claims to ensure they are settled equitably for both the client and the insurer): needs claimed_usd settled_usd deduct_usd. err=bad_input|bad_shape. out={payout_usd,settle_bps,equitable=boolean} dom:claimed_usd in [1..10000000],settled_usd in [0..10000000],deduct_usd in [0..500000] inv_if:(settled_usd>claimed_usd) calc:{payout_usd=((settled_usd-deduct_usd) if (settled_usd>deduct_usd) else 0),settle_bps=div_he((10000*settled_usd),claimed_usd),equitable=(7500<=div_he((10000*settled_usd),claimed_usd))}\nonet-7536-study-economic-statistical-data-area (Study economic and statistical data in area of specialization, such as finance, labor, or agriculture): needs obs_cnt sum_val base_val. err=bad_input|bad_shape. out={mean_val,delta_val,grew=boolean} dom:obs_cnt in [1..100000],sum_val in [-100000000..100000000],base_val in [-1000000..1000000] calc:{mean_val=div_he(sum_val,obs_cnt),delta_val=(div_he(sum_val,obs_cnt)-base_val),grew=(0<(div_he(sum_val,obs_cnt)-base_val))}\nonet-756-calculate-quote-rates-tours-stocks (Calculate and quote rates for tours, stocks, insurance policies, or other products or services): needs base_cents units markup_bps. err=bad_input|bad_shape. out={sub_cents,quote_cents,high_margin=boolean} dom:base_cents in [1..5000000],units in [1..10000],markup_bps in [0..10000] calc:{sub_cents=(base_cents*units),quote_cents=((base_cents*units)+div_he(((base_cents*units)*markup_bps) by 10000)),high_margin=(1500<=markup_bps)}\nonet-788-complete-insurance-claim-forms (Complete insurance or other claim forms): needs fields_tot filled_cnt docs_att. err=bad_input|bad_shape. out={open_fields,fill_bps,form_ready=boolean} dom:fields_tot in [1..500],filled_cnt in [0..500],docs_att in [0..100] inv_if:(filled_cnt>fields_tot) calc:{open_fields=(fields_tot-filled_cnt),fill_bps=div_he((10000*filled_cnt),fields_tot),form_ready=((0==(fields_tot-filled_cnt)) and (1<=docs_att))}\nonet-9740-schedule-benefits-claimants-adjudication-interview (Schedule benefits claimants for adjudication interviews to address questions of eligibility): needs claimants slots_day days_avail. err=bad_input|bad_shape. out={cap_slots,backlog,fits_window=boolean} dom:claimants in [1..50000],slots_day in [1..500],days_avail in [1..365] calc:{cap_slots=(slots_day*days_avail),backlog=((claimants-(slots_day*days_avail)) if (claimants>(slots_day*days_avail)) else 0),fits_window=(claimants<=(slots_day*days_avail))}\nonet-9745-monitor-payments-benefits-throughout-duration (Monitor the payments of benefits throughout the duration of a claim): needs award_usd paid_usd weeks_left. err=bad_input|bad_shape. out={rem_usd,weekly_usd,fully_paid=boolean} dom:award_usd in [1..10000000],paid_usd in [0..10000000],weeks_left in [1..520] inv_if:(paid_usd>award_usd) calc:{rem_usd=(award_usd-paid_usd),weekly_usd=div_he((award_usd-paid_usd),weeks_left),fully_paid=(0==(award_usd-paid_usd))}\nonet-9753-assemble-issue-required-documentation-tickets (Assemble and issue required documentation, such as tickets, travel insurance policies, or itineraries): needs travelers tickets_ok policies_ok. err=bad_input|bad_shape. out={doc_shortfall,pack_ready=boolean} dom:travelers in [1..1000],tickets_ok in [0..1000],policies_ok in [0..1000] inv_if:(tickets_ok>travelers)|(policies_ok>travelers) calc:{doc_shortfall=((travelers-tickets_ok)+(travelers-policies_ok)),pack_ready=(0==((travelers-tickets_ok)+(travelers-policies_ok)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-17242-prepare-comprehensive-interpretive-reports-findin",
+          "onet-17248-document-performance-interpretation-outcomes-perf",
+          "onet-17392-input-details-specimens-logs-computer",
+          "onet-17401-document-specimens-verifying-patients-specimens",
+          "onet-17534-collect-compile-data-document-clients",
+          "onet-17535-document-clients-progress-toward-meeting",
+          "onet-17540-prepare-charts-graphs-visual-displays",
+          "onet-1889-enter-data-analysis-medical-tests",
+          "onet-1904-analyze-results-tests-experiments-conformity",
+          "onet-1905-analyze-record-test-data-issue",
+          "onet-20388-evaluate-laboratory-safety-compliance-standards",
+          "onet-20568-input-details-specimen-processing-analysis",
+          "onet-22744-test-dosage-evaluation-instruments-survey",
+          "onet-730-monitor-insurance-claims-they-settled",
+          "onet-7536-study-economic-statistical-data-area",
+          "onet-756-calculate-quote-rates-tours-stocks",
+          "onet-788-complete-insurance-claim-forms",
+          "onet-9740-schedule-benefits-claimants-adjudication-interview",
+          "onet-9745-monitor-payments-benefits-throughout-duration",
+          "onet-9753-assemble-issue-required-documentation-tickets"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-17242-prepare-comprehensive-interpretive-reports-findin\",\"fields\":{}}",
+    "{\"workflow\":\"onet-9753-assemble-issue-required-documentation-tickets\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Monitor insurance claims to ensure they are settled equitably for both the client and the insurer\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Prepare comprehensive interpretive reports of findings\nReference parameters:\n- findings: 25\n- cited_cnt: 25\n- pages_n: 10"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17242-prepare-comprehensive-interpretive-reports-findin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncited_cnt": {
+            "type": "integer"
+          },
+          "cite_bps": {
+            "type": "integer"
+          },
+          "report_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncited_cnt",
+          "cite_bps",
+          "report_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17242-prepare-comprehensive-interpretive-reports-findin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17242-prepare-comprehensive-interpretive-reports-findin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17248-document-performance-interpretation-outcomes-perf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlogged_n": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "audit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlogged_n",
+          "pass_bps",
+          "audit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17248-document-performance-interpretation-outcomes-perf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17248-document-performance-interpretation-outcomes-perf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17392-input-details-specimens-logs-computer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_n": {
+            "type": "integer"
+          },
+          "entry_bps": {
+            "type": "integer"
+          },
+          "log_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_n",
+          "entry_bps",
+          "log_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17392-input-details-specimens-logs-computer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17392-input-details-specimens-logs-computer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17401-document-specimens-verifying-patients-specimens"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mismatch_n": {
+            "type": "integer"
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mismatch_n",
+          "match_bps",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17401-document-specimens-verifying-patients-specimens"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17401-document-specimens-verifying-patients-specimens"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17534-collect-compile-data-document-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_pts": {
+            "type": "integer"
+          },
+          "avg_score": {
+            "type": "integer"
+          },
+          "above_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_pts",
+          "avg_score",
+          "above_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17534-collect-compile-data-document-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17534-collect-compile-data-document-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17535-document-clients-progress-toward-meeting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "goals_left": {
+            "type": "integer"
+          },
+          "met_bps": {
+            "type": "integer"
+          },
+          "on_track": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "goals_left",
+          "met_bps",
+          "on_track"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17535-document-clients-progress-toward-meeting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17535-document-clients-progress-toward-meeting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17540-prepare-charts-graphs-visual-displays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_marks": {
+            "type": "integer"
+          },
+          "dense_plot": {
+            "type": "boolean"
+          },
+          "labels_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_marks",
+          "dense_plot",
+          "labels_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17540-prepare-charts-graphs-visual-displays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17540-prepare-charts-graphs-visual-displays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1889-enter-data-analysis-medical-tests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "queue_left": {
+            "type": "integer"
+          },
+          "abnorm_bps": {
+            "type": "integer"
+          },
+          "entry_done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "queue_left",
+          "abnorm_bps",
+          "entry_done"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1889-enter-data-analysis-medical-tests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1889-enter-data-analysis-medical-tests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1904-analyze-results-tests-experiments-conformity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "out_spec": {
+            "type": "integer"
+          },
+          "yield_bps": {
+            "type": "integer"
+          },
+          "conforms": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "out_spec",
+          "yield_bps",
+          "conforms"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1904-analyze-results-tests-experiments-conformity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1904-analyze-results-tests-experiments-conformity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1905-analyze-record-test-data-issue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fail_n": {
+            "type": "integer"
+          },
+          "pass_rate_bps": {
+            "type": "integer"
+          },
+          "issue_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fail_n",
+          "pass_rate_bps",
+          "issue_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1905-analyze-record-test-data-issue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1905-analyze-record-test-data-issue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20388-evaluate-laboratory-safety-compliance-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gaps_n": {
+            "type": "integer"
+          },
+          "score_bps": {
+            "type": "integer"
+          },
+          "lab_compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gaps_n",
+          "score_bps",
+          "lab_compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20388-evaluate-laboratory-safety-compliance-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20388-evaluate-laboratory-safety-compliance-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20568-input-details-specimen-processing-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "usable_cnt": {
+            "type": "integer"
+          },
+          "yield_bps": {
+            "type": "integer"
+          },
+          "batch_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "usable_cnt",
+          "yield_bps",
+          "batch_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20568-input-details-specimen-processing-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20568-input-details-specimen-processing-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22744-test-dosage-evaluation-instruments-survey"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "drift_usv": {
+            "type": "integer"
+          },
+          "drift_bps": {
+            "type": "integer"
+          },
+          "in_cal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "drift_usv",
+          "drift_bps",
+          "in_cal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22744-test-dosage-evaluation-instruments-survey"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22744-test-dosage-evaluation-instruments-survey"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-730-monitor-insurance-claims-they-settled"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payout_usd": {
+            "type": "integer"
+          },
+          "settle_bps": {
+            "type": "integer"
+          },
+          "equitable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payout_usd",
+          "settle_bps",
+          "equitable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-730-monitor-insurance-claims-they-settled"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-730-monitor-insurance-claims-they-settled"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7536-study-economic-statistical-data-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mean_val": {
+            "type": "integer"
+          },
+          "delta_val": {
+            "type": "integer"
+          },
+          "grew": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mean_val",
+          "delta_val",
+          "grew"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7536-study-economic-statistical-data-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7536-study-economic-statistical-data-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-756-calculate-quote-rates-tours-stocks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sub_cents": {
+            "type": "integer"
+          },
+          "quote_cents": {
+            "type": "integer"
+          },
+          "high_margin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sub_cents",
+          "quote_cents",
+          "high_margin"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-756-calculate-quote-rates-tours-stocks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-756-calculate-quote-rates-tours-stocks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-788-complete-insurance-claim-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_fields": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "form_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_fields",
+          "fill_bps",
+          "form_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-788-complete-insurance-claim-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-788-complete-insurance-claim-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9740-schedule-benefits-claimants-adjudication-interview"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_slots": {
+            "type": "integer"
+          },
+          "backlog": {
+            "type": "integer"
+          },
+          "fits_window": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap_slots",
+          "backlog",
+          "fits_window"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9740-schedule-benefits-claimants-adjudication-interview"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9740-schedule-benefits-claimants-adjudication-interview"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9745-monitor-payments-benefits-throughout-duration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_usd": {
+            "type": "integer"
+          },
+          "weekly_usd": {
+            "type": "integer"
+          },
+          "fully_paid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_usd",
+          "weekly_usd",
+          "fully_paid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9745-monitor-payments-benefits-throughout-duration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9745-monitor-payments-benefits-throughout-duration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9753-assemble-issue-required-documentation-tickets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_shortfall": {
+            "type": "integer"
+          },
+          "pack_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_shortfall",
+          "pack_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9753-assemble-issue-required-documentation-tickets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9753-assemble-issue-required-documentation-tickets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

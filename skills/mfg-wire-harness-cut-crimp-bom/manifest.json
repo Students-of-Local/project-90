@@ -1,0 +1,1987 @@
+{
+  "id": "mfg-wire-harness-cut-crimp-bom",
+  "name": "mfg-wire-harness-cut-crimp-bom",
+  "title": "Manufacturing Qa Cad Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "manufacturing-qa-cad",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-wire-harness-cut-crimp-bom",
+    "mfg-workcenter-routing-cap-sum",
+    "mfg-z14-switching-rule-fsm",
+    "onet-10063-record-production-data-weight-amount",
+    "onet-10065-read-orders-quantities-types-products",
+    "onet-10078-measure-inspect-machined-parts-conformance",
+    "onet-10079-read-orders-blueprints-specified-tolerances",
+    "onet-10535-examine-prescriptions-orders-broken-used",
+    "onet-11961-analyze-job-orders-drawings-blueprints",
+    "onet-11964-compare-encoded-tapes-computer-printouts",
+    "onet-11965-enter-coordinates-hole-locations-program",
+    "onet-11966-write-programs-language-machine-controller",
+    "onet-11968-enter-computer-commands-store-retrieve",
+    "onet-11969-prepare-geometric-layouts-graphic-displays",
+    "onet-11970-write-instruction-sheets-cutter-lists",
+    "onet-11971-sort-shop-orders-groups-maximize",
+    "onet-12029-record-specifications-production-operations-final",
+    "onet-12200-create-master-pattern-each-size",
+    "onet-12207-examine-sketches-sample-articles-design",
+    "onet-12300-prepare-switching-orders-isolate-areas"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "manufacturing-qa-cad",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-wire-harness-cut-crimp-bom (Harness From-To wire table + crimp specs to cut-length & pull-force audit): needs wires len_mm pull_n min_n. err=bad_input|bad_shape. out={total_m,pull_margin,crimp_pass=boolean} dom:wires in [1..10000],len_mm in [10..50000],pull_n in [1..5000],min_n in [1..5000] calc:{total_m=div_he((wires*len_mm) by 1000),pull_margin=(pull_n-min_n),crimp_pass=(0<=(pull_n-min_n))}\nmfg-workcenter-routing-cap-sum (Production schedule + routing op times to workcenter capacity overload JSON): needs load_min cap_min ops_n setup_m. err=bad_input|bad_shape. out={total_min,util_bps,over_min,overload=boolean} dom:load_min in [1..10**6],cap_min in [1..10**6],ops_n in [1..5000],setup_m in [0..500000] calc:{total_min=(load_min+setup_m),util_bps=div_he((10000*(load_min+setup_m)),cap_min),over_min=max(0,((load_min+setup_m)-cap_min)),overload=(0<max(0,((load_min+setup_m)-cap_min)))}\nmfg-z14-switching-rule-fsm (Sequential lot inspection pass/fail stream to ANSI/ASQ Z1.4 switching state): needs lots_ok rej_cnt streak_ok sample_n. err=bad_input|bad_shape. out={pass_bps,tighten=boolean,reduce_ok=boolean} dom:lots_ok in [0..50000],rej_cnt in [0..50000],streak_ok in [0..50000],sample_n in [1..5000] inv_if:(streak_ok>lots_ok)|(0==(lots_ok+rej_cnt)) calc:{pass_bps=div_he((10000*lots_ok),(lots_ok+rej_cnt)),tighten=(2<=rej_cnt),reduce_ok=((10<=streak_ok) and (0==rej_cnt))}\nonet-10063-record-production-data-weight-amount (Record production data, such as weight and amount of product processed, type of product): needs batches wt_kg good_kg scrap_kg. err=bad_input|bad_shape. out={yield_bps,avg_batch_kg,yield_ok=boolean} dom:batches in [1..5000],wt_kg in [1..10**7],good_kg in [0..10**7],scrap_kg in [0..10**7] inv_if:((good_kg+scrap_kg)!=wt_kg) calc:{yield_bps=div_he((10000*good_kg),wt_kg),avg_batch_kg=div_he(wt_kg,batches),yield_ok=(9500<=div_he((10000*good_kg),wt_kg))}\nonet-10065-read-orders-quantities-types-products (Read work orders to determine quantities and types of products to be baked, dried, or roasted): needs trays pcs_tray req_pcs oven_min. err=bad_input|bad_shape. out={batch_pcs,short_pcs,order_met=boolean} dom:trays in [1..5000],pcs_tray in [1..500],req_pcs in [1..1000000],oven_min in [1..1440] calc:{batch_pcs=(trays*pcs_tray),short_pcs=max(0,(req_pcs-(trays*pcs_tray))),order_met=(0==max(0,(req_pcs-(trays*pcs_tray))))}\nonet-10078-measure-inspect-machined-parts-conformance (Measure and inspect machined parts to ensure conformance to product specifications): needs parts in_tol nom_um meas_um. err=bad_input|bad_shape. out={pass_bps,dev_um,lot_pass=boolean} dom:parts in [1..100000],in_tol in [0..100000],nom_um in [100..10**6],meas_um in [100..10**6] inv_if:(in_tol>parts) calc:{pass_bps=div_he((10000*in_tol),parts),dev_um=abs((meas_um-nom_um)),lot_pass=((in_tol==parts) and (50>=abs((meas_um-nom_um))))}\nonet-10079-read-orders-blueprints-specified-tolerances (Read work orders or blueprints to determine specified tolerances and sequences of operations for machine setup): needs ops_n tol_um cap_um setup_ok. err=bad_input|bad_shape. out={setup_bps,tol_cap_x100,capable=boolean} dom:ops_n in [1..500],tol_um in [1..50000],cap_um in [1..50000],setup_ok in [0..500] inv_if:(setup_ok>ops_n) calc:{setup_bps=div_he((10000*setup_ok),ops_n),tol_cap_x100=div_he((100*tol_um),cap_um),capable=((setup_ok==ops_n) and (cap_um<=tol_um))}\nonet-10535-examine-prescriptions-orders-broken-used (Examine prescriptions, work orders, or broken or used eyeglasses to determine specifications for lenses): needs orders rx_ok err_md tol_md. err=bad_input|bad_shape. out={rx_bps,md_excess,lens_pass=boolean} dom:orders in [1..50000],rx_ok in [0..50000],err_md in [0..5000],tol_md in [1..5000] inv_if:(rx_ok>orders) calc:{rx_bps=div_he((10000*rx_ok),orders),md_excess=max(0,(err_md-tol_md)),lens_pass=((rx_ok==orders) and (0==max(0,(err_md-tol_md))))}\nonet-11961-analyze-job-orders-drawings-blueprints (Analyze job orders, drawings, blueprints, specifications, printed circuit board pattern films): needs films reg_ok layers_n err_cnt. err=bad_input|bad_shape. out={reg_bps,bad_films,film_pass=boolean} dom:films in [1..5000],reg_ok in [0..5000],layers_n in [1..64],err_cnt in [0..5000] inv_if:(reg_ok>films) calc:{reg_bps=div_he((10000*reg_ok),films),bad_films=(films-reg_ok),film_pass=((reg_ok==films) and (0==err_cnt))}\nonet-11964-compare-encoded-tapes-computer-printouts (Compare encoded tapes or computer printouts with original part specifications and blueprints): needs blocks match_b crc_err lines_n. err=bad_input|bad_shape. out={match_bps,diff_blocks,tape_valid=boolean} dom:blocks in [1..100000],match_b in [0..100000],crc_err in [0..100000],lines_n in [1..10**6] inv_if:(match_b>blocks) calc:{match_bps=div_he((10000*match_b),blocks),diff_blocks=(blocks-match_b),tape_valid=((match_b==blocks) and (0==crc_err))}\nonet-11965-enter-coordinates-hole-locations-program (Enter coordinates of hole locations into program memories by depressing pedals or buttons of programmers): needs holes prog_h dup_h err_um. err=bad_input|bad_shape. out={prog_bps,miss_holes,coords_ok=boolean} dom:holes in [1..50000],prog_h in [0..50000],dup_h in [0..50000],err_um in [0..5000] inv_if:(prog_h>holes)|(dup_h>holes) calc:{prog_bps=div_he((10000*prog_h),holes),miss_holes=(holes-prog_h),coords_ok=((prog_h==holes) and (0==dup_h) and (25>=err_um))}\nonet-11966-write-programs-language-machine-controller (Write programs in the language of a machine's controller and store programs on media): needs ops_n sim_ok warns_n cycle_s. err=bad_input|bad_shape. out={sim_bps,parts_hr,prog_ready=boolean} dom:ops_n in [1..5000],sim_ok in [0..5000],warns_n in [0..5000],cycle_s in [1..86400] inv_if:(sim_ok>ops_n) calc:{sim_bps=div_he((10000*sim_ok),ops_n),parts_hr=div_he(3600,cycle_s),prog_ready=((sim_ok==ops_n) and (0==warns_n))}\nonet-11968-enter-computer-commands-store-retrieve (Enter computer commands to store or retrieve parts patterns, graphic displays): needs cmds ok_cmds rev_num err_cnt. err=bad_input|bad_shape. out={ok_bps,failed_cmds,store_ok=boolean} dom:cmds in [1..100000],ok_cmds in [0..100000],rev_num in [1..10000],err_cnt in [0..100000] inv_if:((ok_cmds+err_cnt)!=cmds) calc:{ok_bps=div_he((10000*ok_cmds),cmds),failed_cmds=err_cnt,store_ok=(0==err_cnt)}\nonet-11969-prepare-geometric-layouts-graphic-displays (Prepare geometric layouts from graphic displays): needs shapes fit_ok area_cm2 sheet_cm2. err=bad_input|bad_shape. out={nest_bps,waste_cm2,layout_ok=boolean} dom:shapes in [1..50000],fit_ok in [0..50000],area_cm2 in [1..10**7],sheet_cm2 in [1..10**7] inv_if:(fit_ok>shapes)|(area_cm2>sheet_cm2) calc:{nest_bps=div_he((10000*area_cm2),sheet_cm2),waste_cm2=(sheet_cm2-area_cm2),layout_ok=((fit_ok==shapes) and (7500<=div_he((10000*area_cm2),sheet_cm2)))}\nonet-11970-write-instruction-sheets-cutter-lists (Write instruction sheets and cutter lists for a machine's controller): needs tools life_ok sheets_n miss_t. err=bad_input|bad_shape. out={life_bps,worn_tools,list_ready=boolean} dom:tools in [1..5000],life_ok in [0..5000],sheets_n in [1..5000],miss_t in [0..5000] inv_if:(life_ok>tools)|(miss_t>tools) calc:{life_bps=div_he((10000*life_ok),tools),worn_tools=(tools-life_ok),list_ready=((life_ok==tools) and (0==miss_t))}\nonet-11971-sort-shop-orders-groups-maximize (Sort shop orders into groups to maximize materials utilization and minimize machine setup time): needs orders grouped mat_bps setup_m. err=bad_input|bad_shape. out={group_bps,ungrouped,batch_opt=boolean} dom:orders in [1..50000],grouped in [0..50000],mat_bps in [0..10000],setup_m in [0..100000] inv_if:(grouped>orders) calc:{group_bps=div_he((10000*grouped),orders),ungrouped=(orders-grouped),batch_opt=((grouped==orders) and (8500<=mat_bps))}\nonet-12029-record-specifications-production-operations-final (Record specifications, production operations): needs ops rec_ok sign_ok dev_cnt. err=bad_input|bad_shape. out={rec_bps,sign_bps,lot_released=boolean} dom:ops in [1..50000],rec_ok in [0..50000],sign_ok in [0..50000],dev_cnt in [0..50000] inv_if:(rec_ok>ops)|(sign_ok>rec_ok) calc:{rec_bps=div_he((10000*rec_ok),ops),sign_bps=div_he((10000*sign_ok),ops),lot_released=((sign_ok==ops) and (0==dev_cnt))}\nonet-12200-create-master-pattern-each-size (Create a master pattern for each size within a range of garment sizes): needs sizes graded seam_mm tol_mm. err=bad_input|bad_shape. out={grade_bps,missing_sz,pattern_ok=boolean} dom:sizes in [1..100],graded in [0..100],seam_mm in [1..100],tol_mm in [1..50] inv_if:(graded>sizes) calc:{grade_bps=div_he((10000*graded),sizes),missing_sz=(sizes-graded),pattern_ok=((graded==sizes) and (seam_mm>=tol_mm))}\nonet-12207-examine-sketches-sample-articles-design (Examine sketches, sample articles, and design specifications to determine quantities, shapes): needs samples match_s qty_est mat_m2. err=bad_input|bad_shape. out={match_bps,total_m2,sample_ok=boolean} dom:samples in [1..5000],match_s in [0..5000],qty_est in [1..100000],mat_m2 in [1..1000] inv_if:(match_s>samples) calc:{match_bps=div_he((10000*match_s),samples),total_m2=(qty_est*mat_m2),sample_ok=(match_s==samples)}\nonet-12300-prepare-switching-orders-isolate-areas (Prepare switching orders that will isolate work areas without causing power outages): needs steps ver_s lock_ok outage_n. err=bad_input|bad_shape. out={ver_bps,lock_bps,iso_safe=boolean} dom:steps in [1..500],ver_s in [0..500],lock_ok in [0..500],outage_n in [0..500] inv_if:(ver_s>steps)|(lock_ok>steps) calc:{ver_bps=div_he((10000*ver_s),steps),lock_bps=div_he((10000*lock_ok),steps),iso_safe=((ver_s==steps) and (lock_ok==steps) and (0==outage_n))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-wire-harness-cut-crimp-bom",
+          "mfg-workcenter-routing-cap-sum",
+          "mfg-z14-switching-rule-fsm",
+          "onet-10063-record-production-data-weight-amount",
+          "onet-10065-read-orders-quantities-types-products",
+          "onet-10078-measure-inspect-machined-parts-conformance",
+          "onet-10079-read-orders-blueprints-specified-tolerances",
+          "onet-10535-examine-prescriptions-orders-broken-used",
+          "onet-11961-analyze-job-orders-drawings-blueprints",
+          "onet-11964-compare-encoded-tapes-computer-printouts",
+          "onet-11965-enter-coordinates-hole-locations-program",
+          "onet-11966-write-programs-language-machine-controller",
+          "onet-11968-enter-computer-commands-store-retrieve",
+          "onet-11969-prepare-geometric-layouts-graphic-displays",
+          "onet-11970-write-instruction-sheets-cutter-lists",
+          "onet-11971-sort-shop-orders-groups-maximize",
+          "onet-12029-record-specifications-production-operations-final",
+          "onet-12200-create-master-pattern-each-size",
+          "onet-12207-examine-sketches-sample-articles-design",
+          "onet-12300-prepare-switching-orders-isolate-areas"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-wire-harness-cut-crimp-bom\",\"fields\":{}}",
+    "{\"workflow\":\"onet-12300-prepare-switching-orders-isolate-areas\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Production schedule + routing op times to workcenter capacity overload JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Read work orders or blueprints to determine specified tolerances and sequences of operations for machine setup\nReference parameters:\n- ops_n: 6\n- tol_um: 40\n- cap_um: 25\n- setup_ok: 6"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wire-harness-cut-crimp-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_m": {
+            "type": "integer"
+          },
+          "pull_margin": {
+            "type": "integer"
+          },
+          "crimp_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_m",
+          "pull_margin",
+          "crimp_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wire-harness-cut-crimp-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wire-harness-cut-crimp-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-workcenter-routing-cap-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "over_min": {
+            "type": "integer"
+          },
+          "overload": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_min",
+          "util_bps",
+          "over_min",
+          "overload"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-workcenter-routing-cap-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-workcenter-routing-cap-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-z14-switching-rule-fsm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "tighten": {
+            "type": "boolean"
+          },
+          "reduce_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "tighten",
+          "reduce_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-z14-switching-rule-fsm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-z14-switching-rule-fsm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10063-record-production-data-weight-amount"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yield_bps": {
+            "type": "integer"
+          },
+          "avg_batch_kg": {
+            "type": "integer"
+          },
+          "yield_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yield_bps",
+          "avg_batch_kg",
+          "yield_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10063-record-production-data-weight-amount"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10063-record-production-data-weight-amount"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10065-read-orders-quantities-types-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "batch_pcs": {
+            "type": "integer"
+          },
+          "short_pcs": {
+            "type": "integer"
+          },
+          "order_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "batch_pcs",
+          "short_pcs",
+          "order_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10065-read-orders-quantities-types-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10065-read-orders-quantities-types-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10078-measure-inspect-machined-parts-conformance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "dev_um": {
+            "type": "integer"
+          },
+          "lot_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "dev_um",
+          "lot_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10078-measure-inspect-machined-parts-conformance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10078-measure-inspect-machined-parts-conformance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10079-read-orders-blueprints-specified-tolerances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "setup_bps": {
+            "type": "integer"
+          },
+          "tol_cap_x100": {
+            "type": "integer"
+          },
+          "capable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "setup_bps",
+          "tol_cap_x100",
+          "capable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10079-read-orders-blueprints-specified-tolerances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10079-read-orders-blueprints-specified-tolerances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10535-examine-prescriptions-orders-broken-used"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rx_bps": {
+            "type": "integer"
+          },
+          "md_excess": {
+            "type": "integer"
+          },
+          "lens_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rx_bps",
+          "md_excess",
+          "lens_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10535-examine-prescriptions-orders-broken-used"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10535-examine-prescriptions-orders-broken-used"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11961-analyze-job-orders-drawings-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reg_bps": {
+            "type": "integer"
+          },
+          "bad_films": {
+            "type": "integer"
+          },
+          "film_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reg_bps",
+          "bad_films",
+          "film_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11961-analyze-job-orders-drawings-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11961-analyze-job-orders-drawings-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11964-compare-encoded-tapes-computer-printouts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "diff_blocks": {
+            "type": "integer"
+          },
+          "tape_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "match_bps",
+          "diff_blocks",
+          "tape_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11964-compare-encoded-tapes-computer-printouts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11964-compare-encoded-tapes-computer-printouts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11965-enter-coordinates-hole-locations-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prog_bps": {
+            "type": "integer"
+          },
+          "miss_holes": {
+            "type": "integer"
+          },
+          "coords_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prog_bps",
+          "miss_holes",
+          "coords_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11965-enter-coordinates-hole-locations-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11965-enter-coordinates-hole-locations-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11966-write-programs-language-machine-controller"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sim_bps": {
+            "type": "integer"
+          },
+          "parts_hr": {
+            "type": "integer"
+          },
+          "prog_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sim_bps",
+          "parts_hr",
+          "prog_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11966-write-programs-language-machine-controller"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11966-write-programs-language-machine-controller"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11968-enter-computer-commands-store-retrieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok_bps": {
+            "type": "integer"
+          },
+          "failed_cmds": {
+            "type": "integer"
+          },
+          "store_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok_bps",
+          "failed_cmds",
+          "store_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11968-enter-computer-commands-store-retrieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11968-enter-computer-commands-store-retrieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11969-prepare-geometric-layouts-graphic-displays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nest_bps": {
+            "type": "integer"
+          },
+          "waste_cm2": {
+            "type": "integer"
+          },
+          "layout_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nest_bps",
+          "waste_cm2",
+          "layout_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11969-prepare-geometric-layouts-graphic-displays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11969-prepare-geometric-layouts-graphic-displays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11970-write-instruction-sheets-cutter-lists"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "life_bps": {
+            "type": "integer"
+          },
+          "worn_tools": {
+            "type": "integer"
+          },
+          "list_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "life_bps",
+          "worn_tools",
+          "list_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11970-write-instruction-sheets-cutter-lists"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11970-write-instruction-sheets-cutter-lists"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11971-sort-shop-orders-groups-maximize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "group_bps": {
+            "type": "integer"
+          },
+          "ungrouped": {
+            "type": "integer"
+          },
+          "batch_opt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "group_bps",
+          "ungrouped",
+          "batch_opt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11971-sort-shop-orders-groups-maximize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11971-sort-shop-orders-groups-maximize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12029-record-specifications-production-operations-final"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rec_bps": {
+            "type": "integer"
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "lot_released": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rec_bps",
+          "sign_bps",
+          "lot_released"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12029-record-specifications-production-operations-final"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12029-record-specifications-production-operations-final"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12200-create-master-pattern-each-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grade_bps": {
+            "type": "integer"
+          },
+          "missing_sz": {
+            "type": "integer"
+          },
+          "pattern_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grade_bps",
+          "missing_sz",
+          "pattern_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12200-create-master-pattern-each-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12200-create-master-pattern-each-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12207-examine-sketches-sample-articles-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "total_m2": {
+            "type": "integer"
+          },
+          "sample_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "match_bps",
+          "total_m2",
+          "sample_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12207-examine-sketches-sample-articles-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12207-examine-sketches-sample-articles-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12300-prepare-switching-orders-isolate-areas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "lock_bps": {
+            "type": "integer"
+          },
+          "iso_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "lock_bps",
+          "iso_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12300-prepare-switching-orders-isolate-areas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12300-prepare-switching-orders-isolate-areas"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
