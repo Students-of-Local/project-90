@@ -1,0 +1,1983 @@
+{
+  "id": "hr-soc-transit-fta-drug-pool-50",
+  "name": "hr-soc-transit-fta-drug-pool-50",
+  "title": "Social Services Admin Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "social-services-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-soc-transit-fta-drug-pool-50",
+    "hr-soc-union-steward-release-time",
+    "hr-soc-veteran-service-vso-cert",
+    "hr-soc-volunteer-gaap-value",
+    "hr-tb-immunization-clinical",
+    "hr-timecard-wa-healthcare-breaks",
+    "hr-wfm-bilingual-shift-coverage",
+    "hr-wfm-campus-resident-duty-80h",
+    "hr-wfm-evv-caregiver-gps-tie",
+    "hr-wfm-nurse-skillmix-12h-grid",
+    "onet-12977-develop-direct-study-courses-religious",
+    "onet-12983-schedule-special-events-camps-conferences",
+    "onet-1591-maintain-confidentiality-records-relating-clients",
+    "onet-1594-prepare-maintain-required-treatment-records",
+    "onet-1604-evaluate-effectiveness-counseling-programs-clients",
+    "onet-1615-write-reports-describing-offenders-progress",
+    "onet-1627-assess-suitability-penitentiary-inmates-release",
+    "onet-1633-develop-prepare-packets-containing-about",
+    "onet-19027-distribute-flyers-brochures-informational-educati",
+    "onet-19031-maintain-updated-client-records-plans"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "social-services-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-soc-transit-fta-drug-pool-50 (Public transit safety-sensitive roster to FTA 50% drug & 10% alcohol): needs pool_n tested pos_n rate_pct. err=bad_input|bad_shape. out={test_bps,req_tests,fta_ok=boolean} dom:pool_n in [1..50000],tested in [0..50000],pos_n in [0..50000],rate_pct in [10..100] inv_if:(pos_n>tested) calc:{test_bps=div_he((10000*tested),pool_n),req_tests=floor(((pool_n*rate_pct) plus 99) by 100),fta_ok=(tested>=floor(((pool_n*rate_pct) plus 99) by 100))}\nhr-soc-union-steward-release-time (Public-sector union steward timecards to CBA paid release-time cap): needs used_h bank_h stewards cap_each. err=bad_input|bad_shape. out={rem_hrs,avg_hrs,within_bank=boolean} dom:used_h in [0..50000],bank_h in [1..50000],stewards in [1..500],cap_each in [1..2000] calc:{rem_hrs=(bank_h-used_h),avg_hrs=div_he(used_h,stewards),within_bank=((0<=(bank_h-used_h)) and (div_he(used_h,stewards)<=cap_each))}\nhr-soc-veteran-service-vso-cert (County Veteran Service Officer (VSO) roster to VA accreditation & TRIP): needs vsos accred ceu_ok lapsed. err=bad_input|bad_shape. out={acc_bps,lapsed_n,vso_ok=boolean} dom:vsos in [1..5000],accred in [0..5000],ceu_ok in [0..5000],lapsed in [0..5000] inv_if:((accred+lapsed)!=vsos)|(ceu_ok>accred) calc:{acc_bps=div_he((10000*accred),vsos),lapsed_n=lapsed,vso_ok=((0==lapsed) and (ceu_ok==vsos))}\nhr-soc-volunteer-gaap-value (Nonprofit volunteer time logs + Independent Sector state rates to GAAP): needs vol_hrs rate_c pro_hrs pro_c. err=bad_input|bad_shape. out={gaap_usd,note_usd,bookable=boolean} dom:vol_hrs in [0..500000],rate_c in [500..20000],pro_hrs in [0..500000],pro_c in [1000..100000] calc:{gaap_usd=div_he((pro_hrs*pro_c) by 100),note_usd=div_he((vol_hrs*rate_c) by 100),bookable=(0<div_he((pro_hrs*pro_c) by 100))}\nhr-tb-immunization-clinical (Clinical/social-care new-hire health clearance log to Day-1 vaccine gate): needs clin_n tb_ok vax_ok exempt. err=bad_input|bad_shape. out={tb_bps,vax_bps,clin_ok=boolean} dom:clin_n in [1..50000],tb_ok in [0..50000],vax_ok in [0..50000],exempt in [0..50000] inv_if:(tb_ok>clin_n)|((vax_ok+exempt)>clin_n) calc:{tb_bps=div_he((10000*tb_ok),clin_n),vax_bps=div_he((10000*(vax_ok+exempt)),clin_n),clin_ok=((tb_ok==clin_n) and ((vax_ok+exempt)==clin_n))}\nhr-timecard-wa-healthcare-breaks (WA nurse/clinic timecards + missed-break codes to RCW 49.12.480 audit): needs shifts meal_ok rest_ok missed. err=bad_input|bad_shape. out={meal_bps,rest_bps,wa_ok=boolean} dom:shifts in [1..50000],meal_ok in [0..50000],rest_ok in [0..50000],missed in [0..50000] inv_if:(meal_ok>shifts)|(rest_ok>shifts) calc:{meal_bps=div_he((10000*meal_ok),shifts),rest_bps=div_he((10000*rest_ok),shifts),wa_ok=((8000<=div_he((10000*meal_ok),shifts)) and (8000<=div_he((10000*rest_ok),shifts)) and (0==missed))}\nhr-wfm-bilingual-shift-coverage (Intake clinic schedule + bilingual staff tags to Spanish/ASL coverage): needs shifts cov_sh calls_n drop_n. err=bad_input|bad_shape. out={cov_bps,drop_bps,cov_ok=boolean} dom:shifts in [1..5000],cov_sh in [0..5000],calls_n in [1..50000],drop_n in [0..50000] inv_if:(cov_sh>shifts)|(drop_n>calls_n) calc:{cov_bps=div_he((10000*cov_sh),shifts),drop_bps=div_he((10000*drop_n),calls_n),cov_ok=((cov_sh==shifts) and (200>=div_he((10000*drop_n),calls_n)))}\nhr-wfm-campus-resident-duty-80h (Medical resident/intern shift logs to ACGME 80h/wk & 24+4h duty rules): needs wk1_h wk2_h wk3_h wk4_h. err=bad_input|bad_shape. out={tot_4wk,avg_wk,acgme_ok=boolean} dom:wk1_h in [0..140],wk2_h in [0..140],wk3_h in [0..140],wk4_h in [0..140] calc:{tot_4wk=(((wk1_h+wk2_h)+wk3_h)+wk4_h),avg_wk=div_he((((wk1_h+wk2_h)+wk3_h)+wk4_h) by 4),acgme_ok=(320>=(((wk1_h+wk2_h)+wk3_h)+wk4_h))}\nhr-wfm-evv-caregiver-gps-tie (Home-care Electronic Visit Verification (EVV) punches to Medicaid auth): needs visits gps_ok man_fix max_m. err=bad_input|bad_shape. out={gps_bps,unver_v,evv_ok=boolean} dom:visits in [1..50000],gps_ok in [0..50000],man_fix in [0..50000],max_m in [10..5000] inv_if:((gps_ok+man_fix)>visits) calc:{gps_bps=div_he((10000*gps_ok),visits),unver_v=((visits-gps_ok)-man_fix),evv_ok=((8500<=div_he((10000*gps_ok),visits)) and ((gps_ok+man_fix)==visits))}\nhr-wfm-nurse-skillmix-12h-grid (Hospital unit census acuity + RN/LPN/CNA shifts to 12h skill-mix floor): needs rn_n lpn_n cna_n min_rn. err=bad_input|bad_shape. out={tot_staff,rn_bps,mix_ok=boolean} dom:rn_n in [0..500],lpn_n in [0..500],cna_n in [0..500],min_rn in [1..100] inv_if:(0==((rn_n+lpn_n)+cna_n)) calc:{tot_staff=((rn_n+lpn_n)+cna_n),rn_bps=div_he((10000*rn_n),((rn_n+lpn_n)+cna_n)),mix_ok=(div_he((10000*rn_n),((rn_n+lpn_n)+cna_n))>=(100*min_rn))}\nonet-12977-develop-direct-study-courses-religious (Develop or direct study courses or religious education programs within congregations): needs lessons ready_l enrol cap_en. err=bad_input|bad_shape. out={ready_bps,seats_left,course_ok=boolean} dom:lessons in [1..500],ready_l in [0..500],enrol in [0..5000],cap_en in [1..5000] inv_if:(ready_l>lessons) calc:{ready_bps=div_he((10000*ready_l),lessons),seats_left=(cap_en-enrol),course_ok=((ready_l==lessons) and (enrol<=cap_en))}\nonet-12983-schedule-special-events-camps-conferences (Schedule special events, such as camps, conferences, meetings, seminars, or retreats): needs guests rooms per_rm days_n. err=bad_input|bad_shape. out={cap_guests,spare_beds,fits_venue=boolean} dom:guests in [1..50000],rooms in [1..5000],per_rm in [1..500],days_n in [1..60] calc:{cap_guests=(rooms*per_rm),spare_beds=((rooms*per_rm)-guests),fits_venue=(0<=((rooms*per_rm)-guests))}\nonet-1591-maintain-confidentiality-records-relating-clients (Maintain confidentiality of records relating to clients' treatment): needs files locked breach audits. err=bad_input|bad_shape. out={lock_bps,unlocked,priv_ok=boolean} dom:files in [1..50000],locked in [0..50000],breach in [0..5000],audits in [1..5000] inv_if:(locked>files) calc:{lock_bps=div_he((10000*locked),files),unlocked=(files-locked),priv_ok=((locked==files) and (0==breach))}\nonet-1594-prepare-maintain-required-treatment-records (Prepare and maintain all required treatment records and reports): needs charts signed late_n plans. err=bad_input|bad_shape. out={sign_bps,unsigned,chart_ok=boolean} dom:charts in [1..50000],signed in [0..50000],late_n in [0..50000],plans in [0..50000] inv_if:(signed>charts) calc:{sign_bps=div_he((10000*signed),charts),unsigned=(charts-signed),chart_ok=((signed==charts) and (0==late_n))}\nonet-1604-evaluate-effectiveness-counseling-programs-clients (Evaluate the effectiveness of counseling programs on clients' progress): needs clients impr_n drop_n sess_n. err=bad_input|bad_shape. out={impr_bps,sess_per,prog_ok=boolean} dom:clients in [1..50000],impr_n in [0..50000],drop_n in [0..50000],sess_n in [1..500000] inv_if:((impr_n+drop_n)>clients) calc:{impr_bps=div_he((10000*impr_n),clients),sess_per=div_he(sess_n,clients),prog_ok=(7000<=div_he((10000*impr_n),clients))}\nonet-1615-write-reports-describing-offenders-progress (Write reports describing offenders' progress): needs cases filed_r viol_n on_time. err=bad_input|bad_shape. out={filed_bps,pending_r,rep_ok=boolean} dom:cases in [1..5000],filed_r in [0..5000],viol_n in [0..5000],on_time in [0..5000] inv_if:(filed_r>cases)|(on_time>filed_r) calc:{filed_bps=div_he((10000*filed_r),cases),pending_r=(cases-filed_r),rep_ok=((filed_r==cases) and (on_time==cases))}\nonet-1627-assess-suitability-penitentiary-inmates-release (Assess the suitability of penitentiary inmates): needs risk_pt max_rsk prog_ok req_prg. err=bad_input|bad_shape. out={risk_margin,prog_margin,elig_rel=boolean} dom:risk_pt in [0..100],max_rsk in [1..100],prog_ok in [0..50],req_prg in [1..50] calc:{risk_margin=(max_rsk-risk_pt),prog_margin=(prog_ok-req_prg),elig_rel=((0<=(max_rsk-risk_pt)) and (0<=(prog_ok-req_prg)))}\nonet-1633-develop-prepare-packets-containing-about (Develop and prepare packets containing information about social service agencies, assistance organizations): needs packets items_p checked errs. err=bad_input|bad_shape. out={tot_items,chk_bps,pkt_ok=boolean} dom:packets in [1..50000],items_p in [1..100],checked in [0..50000],errs in [0..50000] inv_if:(checked>packets) calc:{tot_items=(packets*items_p),chk_bps=div_he((10000*checked),packets),pkt_ok=((checked==packets) and (0==errs))}\nonet-19027-distribute-flyers-brochures-informational-educati (Distribute flyers, brochures): needs printed dist_n sites left_n. err=bad_input|bad_shape. out={dist_bps,per_site,goal_met=boolean} dom:printed in [1..500000],dist_n in [0..500000],sites in [1..5000],left_n in [0..500000] inv_if:((dist_n+left_n)!=printed) calc:{dist_bps=div_he((10000*dist_n),printed),per_site=div_he(dist_n,sites),goal_met=(9000<=div_he((10000*dist_n),printed))}\nonet-19031-maintain-updated-client-records-plans (Maintain updated client records with plans, notes, appropriate forms, or related information): needs clients upd_n overdue revs. err=bad_input|bad_shape. out={upd_bps,overdue_n,plans_ok=boolean} dom:clients in [1..50000],upd_n in [0..50000],overdue in [0..50000],revs in [0..100000] inv_if:((upd_n+overdue)!=clients) calc:{upd_bps=div_he((10000*upd_n),clients),overdue_n=overdue,plans_ok=(0==overdue)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-soc-transit-fta-drug-pool-50",
+          "hr-soc-union-steward-release-time",
+          "hr-soc-veteran-service-vso-cert",
+          "hr-soc-volunteer-gaap-value",
+          "hr-tb-immunization-clinical",
+          "hr-timecard-wa-healthcare-breaks",
+          "hr-wfm-bilingual-shift-coverage",
+          "hr-wfm-campus-resident-duty-80h",
+          "hr-wfm-evv-caregiver-gps-tie",
+          "hr-wfm-nurse-skillmix-12h-grid",
+          "onet-12977-develop-direct-study-courses-religious",
+          "onet-12983-schedule-special-events-camps-conferences",
+          "onet-1591-maintain-confidentiality-records-relating-clients",
+          "onet-1594-prepare-maintain-required-treatment-records",
+          "onet-1604-evaluate-effectiveness-counseling-programs-clients",
+          "onet-1615-write-reports-describing-offenders-progress",
+          "onet-1627-assess-suitability-penitentiary-inmates-release",
+          "onet-1633-develop-prepare-packets-containing-about",
+          "onet-19027-distribute-flyers-brochures-informational-educati",
+          "onet-19031-maintain-updated-client-records-plans"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-soc-transit-fta-drug-pool-50\",\"fields\":{}}",
+    "{\"workflow\":\"onet-19031-maintain-updated-client-records-plans\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Nonprofit volunteer time logs + Independent Sector state rates to GAAP\nReference parameters:\n- vol_hrs: 300\n- rate_c: 3300\n- pro_hrs: 50\n- pro_c: 14000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Medical resident/intern shift logs to ACGME 80h/wk & 24+4h duty rules\nReference parameters:\n- wk1_h: 72\n- wk2_h: 76\n- wk3_h: 80\n- wk4_h: 76"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-transit-fta-drug-pool-50"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "test_bps": {
+            "type": "integer"
+          },
+          "req_tests": {
+            "type": "integer"
+          },
+          "fta_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "test_bps",
+          "req_tests",
+          "fta_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-transit-fta-drug-pool-50"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-transit-fta-drug-pool-50"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-union-steward-release-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_hrs": {
+            "type": "integer"
+          },
+          "avg_hrs": {
+            "type": "integer"
+          },
+          "within_bank": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_hrs",
+          "avg_hrs",
+          "within_bank"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-union-steward-release-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-union-steward-release-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-veteran-service-vso-cert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acc_bps": {
+            "type": "integer"
+          },
+          "lapsed_n": {
+            "type": "integer"
+          },
+          "vso_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "acc_bps",
+          "lapsed_n",
+          "vso_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-veteran-service-vso-cert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-veteran-service-vso-cert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-volunteer-gaap-value"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gaap_usd": {
+            "type": "integer"
+          },
+          "note_usd": {
+            "type": "integer"
+          },
+          "bookable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gaap_usd",
+          "note_usd",
+          "bookable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-volunteer-gaap-value"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-volunteer-gaap-value"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tb-immunization-clinical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tb_bps": {
+            "type": "integer"
+          },
+          "vax_bps": {
+            "type": "integer"
+          },
+          "clin_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tb_bps",
+          "vax_bps",
+          "clin_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tb-immunization-clinical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tb-immunization-clinical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-wa-healthcare-breaks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "meal_bps": {
+            "type": "integer"
+          },
+          "rest_bps": {
+            "type": "integer"
+          },
+          "wa_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "meal_bps",
+          "rest_bps",
+          "wa_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-wa-healthcare-breaks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-wa-healthcare-breaks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-bilingual-shift-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "drop_bps": {
+            "type": "integer"
+          },
+          "cov_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "drop_bps",
+          "cov_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-bilingual-shift-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-bilingual-shift-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-campus-resident-duty-80h"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_4wk": {
+            "type": "integer"
+          },
+          "avg_wk": {
+            "type": "integer"
+          },
+          "acgme_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_4wk",
+          "avg_wk",
+          "acgme_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-campus-resident-duty-80h"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-campus-resident-duty-80h"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-evv-caregiver-gps-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gps_bps": {
+            "type": "integer"
+          },
+          "unver_v": {
+            "type": "integer"
+          },
+          "evv_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gps_bps",
+          "unver_v",
+          "evv_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-evv-caregiver-gps-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-evv-caregiver-gps-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-nurse-skillmix-12h-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_staff": {
+            "type": "integer"
+          },
+          "rn_bps": {
+            "type": "integer"
+          },
+          "mix_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_staff",
+          "rn_bps",
+          "mix_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-nurse-skillmix-12h-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-nurse-skillmix-12h-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12977-develop-direct-study-courses-religious"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "seats_left": {
+            "type": "integer"
+          },
+          "course_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ready_bps",
+          "seats_left",
+          "course_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12977-develop-direct-study-courses-religious"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12977-develop-direct-study-courses-religious"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12983-schedule-special-events-camps-conferences"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_guests": {
+            "type": "integer"
+          },
+          "spare_beds": {
+            "type": "integer"
+          },
+          "fits_venue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap_guests",
+          "spare_beds",
+          "fits_venue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12983-schedule-special-events-camps-conferences"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-12983-schedule-special-events-camps-conferences"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1591-maintain-confidentiality-records-relating-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lock_bps": {
+            "type": "integer"
+          },
+          "unlocked": {
+            "type": "integer"
+          },
+          "priv_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lock_bps",
+          "unlocked",
+          "priv_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1591-maintain-confidentiality-records-relating-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1591-maintain-confidentiality-records-relating-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1594-prepare-maintain-required-treatment-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "unsigned": {
+            "type": "integer"
+          },
+          "chart_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sign_bps",
+          "unsigned",
+          "chart_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1594-prepare-maintain-required-treatment-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1594-prepare-maintain-required-treatment-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1604-evaluate-effectiveness-counseling-programs-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "impr_bps": {
+            "type": "integer"
+          },
+          "sess_per": {
+            "type": "integer"
+          },
+          "prog_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "impr_bps",
+          "sess_per",
+          "prog_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1604-evaluate-effectiveness-counseling-programs-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1604-evaluate-effectiveness-counseling-programs-clients"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1615-write-reports-describing-offenders-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "filed_bps": {
+            "type": "integer"
+          },
+          "pending_r": {
+            "type": "integer"
+          },
+          "rep_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "filed_bps",
+          "pending_r",
+          "rep_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1615-write-reports-describing-offenders-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1615-write-reports-describing-offenders-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1627-assess-suitability-penitentiary-inmates-release"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risk_margin": {
+            "type": "integer"
+          },
+          "prog_margin": {
+            "type": "integer"
+          },
+          "elig_rel": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risk_margin",
+          "prog_margin",
+          "elig_rel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1627-assess-suitability-penitentiary-inmates-release"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1627-assess-suitability-penitentiary-inmates-release"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1633-develop-prepare-packets-containing-about"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_items": {
+            "type": "integer"
+          },
+          "chk_bps": {
+            "type": "integer"
+          },
+          "pkt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_items",
+          "chk_bps",
+          "pkt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1633-develop-prepare-packets-containing-about"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1633-develop-prepare-packets-containing-about"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19027-distribute-flyers-brochures-informational-educati"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dist_bps": {
+            "type": "integer"
+          },
+          "per_site": {
+            "type": "integer"
+          },
+          "goal_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dist_bps",
+          "per_site",
+          "goal_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19027-distribute-flyers-brochures-informational-educati"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19027-distribute-flyers-brochures-informational-educati"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19031-maintain-updated-client-records-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "upd_bps": {
+            "type": "integer"
+          },
+          "overdue_n": {
+            "type": "integer"
+          },
+          "plans_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "upd_bps",
+          "overdue_n",
+          "plans_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19031-maintain-updated-client-records-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19031-maintain-updated-client-records-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
