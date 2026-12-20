@@ -1,0 +1,1983 @@
+{
+  "id": "hr-soc-eldercare-24x7-rn-floor",
+  "name": "hr-soc-eldercare-24x7-rn-floor",
+  "title": "Social Services Admin Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "social-services-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-soc-eldercare-24x7-rn-floor",
+    "hr-soc-foster-kinship-background",
+    "hr-soc-headstart-parent-hire-pref",
+    "hr-soc-home-visitor-safety-chk",
+    "hr-soc-kelly-day-fire-schedule",
+    "hr-soc-municipal-residency-qa",
+    "hr-soc-nonprofit-990-comp-sched",
+    "hr-soc-nonprofit-board-990-indep",
+    "hr-soc-nonprofit-ed-eval-board",
+    "hr-soc-peer-specialist-supervis",
+    "hr-soc-pension-pers-strs-tier",
+    "hr-soc-police-extra-duty-detail",
+    "hr-soc-prison-prea-background",
+    "hr-soc-school-bus-cdl-physical",
+    "hr-soc-social-work-loan-repay",
+    "hr-soc-stipend-fellow-w2-vs-1099",
+    "hr-soc-teacher-10vs12-escrow",
+    "hr-soc-teacher-lane-credit-audit",
+    "hr-soc-title-ix-ferpa-annual",
+    "hr-soc-title-vi-lep-linguist"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "social-services-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-soc-eldercare-24x7-rn-floor (Long-term care / group-home shift roster to CMS PPD & RN-cover audit): needs rn_hrs min_hrs beds cna_n. err=bad_input|bad_shape. out={rn_gap,beds_x10,floor_ok=boolean} dom:rn_hrs in [0..500],min_hrs in [1..500],beds in [1..1000],cna_n in [1..500] calc:{rn_gap=(rn_hrs-min_hrs),beds_x10=div_he((10*beds),cna_n),floor_ok=(0<=(rn_hrs-min_hrs))}\nhr-soc-foster-kinship-background (Social-agency staff & adult-household checks to Adam Walsh Act audit): needs adults cleared flags days_old. err=bad_input|bad_shape. out={clr_bps,pending_n,home_ok=boolean} dom:adults in [1..500],cleared in [0..500],flags in [0..500],days_old in [0..3650] inv_if:(cleared>adults) calc:{clr_bps=div_he((10000*cleared),adults),pending_n=(adults-cleared),home_ok=((cleared==adults) and (0==flags) and (365>=days_old))}\nhr-soc-headstart-parent-hire-pref (Head Start hiring logs + parent-applicant flags to 45 CFR §1302.90 QA): needs openings par_app par_hire min_pct. err=bad_input|bad_shape. out={par_bps,par_hired,pref_met=boolean} dom:openings in [1..5000],par_app in [0..5000],par_hire in [0..5000],min_pct in [1..100] inv_if:(par_hire>openings)|(par_hire>par_app) calc:{par_bps=div_he((10000*par_hire),openings),par_hired=par_hire,pref_met=(div_he((10000*par_hire),openings)>=(100*min_pct))}\nhr-soc-home-visitor-safety-chk (Community health/caseworker field-visit calendar to check-in/out SLA): needs visits chk_in missed buddy_n. err=bad_input|bad_shape. out={chk_bps,missed_cnt,safe_ok=boolean} dom:visits in [1..50000],chk_in in [0..50000],missed in [0..50000],buddy_n in [0..50000] inv_if:((chk_in+missed)!=visits) calc:{chk_bps=div_he((10000*chk_in),visits),missed_cnt=missed,safe_ok=(0==missed)}\nhr-soc-kelly-day-fire-schedule (Firefighter 24/48 Platoon calendar + Kelly Days to 53h/wk FLSA §207(k)): needs shifts hrs_sh kelly_n flsa_cap. err=bad_input|bad_shape. out={net_hrs,ot_hrs,no_ot=boolean} dom:shifts in [1..30],hrs_sh in [8..24],kelly_n in [0..10],flsa_cap in [100..300] inv_if:(kelly_n>shifts) calc:{net_hrs=((shifts-kelly_n)*hrs_sh),ot_hrs=max(0,(((shifts-kelly_n)*hrs_sh)-flsa_cap)),no_ot=(0==max(0,(((shifts-kelly_n)*hrs_sh)-flsa_cap)))}\nhr-soc-municipal-residency-qa (City/county employee home addresses + ordinance exemptions to residency): needs emp_n in_city waivers out_n. err=bad_input|bad_shape. out={comp_bps,non_comp,res_ok=boolean} dom:emp_n in [1..50000],in_city in [0..50000],waivers in [0..50000],out_n in [0..50000] inv_if:(((in_city+waivers)+out_n)!=emp_n) calc:{comp_bps=div_he((10000*(in_city+waivers)),emp_n),non_comp=out_n,res_ok=(0==out_n)}\nhr-soc-nonprofit-990-comp-sched (501(c)(3) officer/director/key-employee W-2s to Form 990 Part VII/J): needs base_u bonus_u ben_u thr_u. err=bad_input|bad_shape. out={tot_comp,over_thr,sched_j=boolean} dom:base_u in [1000..5*10**6],bonus_u in [0..2*10**6],ben_u in [0..10**6],thr_u in [10000..10**6] calc:{tot_comp=((base_u+bonus_u)+ben_u),over_thr=max(0,(((base_u+bonus_u)+ben_u)-thr_u)),sched_j=(((base_u+bonus_u)+ben_u)>=thr_u)}\nhr-soc-nonprofit-board-990-indep (Nonprofit board & executive COI questionnaires to Form 990 Part VI): needs voting indep_n conf_n min_pct. err=bad_input|bad_shape. out={indep_bps,non_indep,board_ok=boolean} dom:voting in [1..200],indep_n in [0..200],conf_n in [0..200],min_pct in [50..100] inv_if:(indep_n>voting) calc:{indep_bps=div_he((10000*indep_n),voting),non_indep=(voting-indep_n),board_ok=((div_he((10000*indep_n),voting)>=(100*min_pct)) and (0==conf_n))}\nhr-soc-nonprofit-ed-eval-board (Executive Director annual board evaluation + IRS 990 comparability QA): needs goals met_g board_n quorum. err=bad_input|bad_shape. out={goal_bps,quorum_ok=boolean,eval_ok=boolean} dom:goals in [1..100],met_g in [0..100],board_n in [1..100],quorum in [1..100] inv_if:(met_g>goals) calc:{goal_bps=div_he((10000*met_g),goals),quorum_ok=(board_n>=quorum),eval_ok=((board_n>=quorum) and (8000<=div_he((10000*met_g),goals)))}\nhr-soc-peer-specialist-supervis (Community Health / Peer Specialist shift logs to clinical supervision QA): needs peers sup_hrs min_hr caseload. err=bad_input|bad_shape. out={req_hrs,cases_peer,sup_ok=boolean} dom:peers in [1..500],sup_hrs in [0..5000],min_hr in [1..100],caseload in [1..50000] calc:{req_hrs=(peers*min_hr),cases_peer=div_he(caseload,peers),sup_ok=(sup_hrs>=(peers*min_hr))}\nhr-soc-pension-pers-strs-tier (Public-sector hire dates + prior reciprocity to CalPERS/STRS pension): needs yrs_svc mult_bps fas_u cap_pct. err=bad_input|bad_shape. out={eff_bps,ann_ben,capped=boolean} dom:yrs_svc in [1..60],mult_bps in [50..500],fas_u in [10000..500000],cap_pct in [50..100] calc:{eff_bps=min((yrs_svc*mult_bps),(100*cap_pct)),ann_ben=div_he((fas_u*min((yrs_svc*mult_bps),(100*cap_pct))) by 10000),capped=((yrs_svc*mult_bps)>(100*cap_pct))}\nhr-soc-police-extra-duty-detail (Municipal officer off-duty vendor detail logs to FLSA §7(p)(1) separate): needs reg_hrs det_hrs max_wk rate_u. err=bad_input|bad_shape. out={total_hrs,det_pay,within_cap=boolean} dom:reg_hrs in [0..80],det_hrs in [0..60],max_wk in [40..100],rate_u in [20..500] calc:{total_hrs=(reg_hrs+det_hrs),det_pay=(det_hrs*rate_u),within_cap=((reg_hrs+det_hrs)<=max_wk)}\nhr-soc-prison-prea-background (Corrections/juvenile-facility staff & contractor checks to PREA 5-yr QA): needs staff checked hits yrs_cyc. err=bad_input|bad_shape. out={chk_bps,unchecked,prea_ok=boolean} dom:staff in [1..50000],checked in [0..50000],hits in [0..50000],yrs_cyc in [1..20] inv_if:(checked>staff) calc:{chk_bps=div_he((10000*checked),staff),unchecked=(staff-checked),prea_ok=((checked==staff) and (0==hits) and (5>=yrs_cyc))}\nhr-soc-school-bus-cdl-physical (School district bus driver roster to CDL-S/P, DOT physical & 19A audit): needs drivers valid_m exp_30d expired. err=bad_input|bad_shape. out={valid_bps,exp_cnt,cdl_ok=boolean} dom:drivers in [1..10000],valid_m in [0..10000],exp_30d in [0..10000],expired in [0..10000] inv_if:((valid_m+expired)!=drivers)|(exp_30d>valid_m) calc:{valid_bps=div_he((10000*valid_m),drivers),exp_cnt=expired,cdl_ok=(0==expired)}\nhr-soc-social-work-loan-repay (NHSC / state behavioral-health loan-repayment staff to 2-yr service log): needs pmts req_pmt bal_u cap_u. err=bad_input|bad_shape. out={rem_pmts,forgive_u,elig=boolean} dom:pmts in [0..240],req_pmt in [12..240],bal_u in [100..500000],cap_u in [1000..500000] calc:{rem_pmts=max(0,(req_pmt-pmts)),forgive_u=(min(bal_u,cap_u) if (0==max(0,(req_pmt-pmts))) else 0),elig=(0==max(0,(req_pmt-pmts)))}\nhr-soc-stipend-fellow-w2-vs-1099 (Nonprofit/university postdoc & fellow stipends to IRS Notice 87-31 tax): needs ctrl_pts svc_hrs stip_u w2_thr. err=bad_input|bad_shape. out={eff_hr_u,ctrl_gap,is_w2=boolean} dom:ctrl_pts in [0..100],svc_hrs in [0..2500],stip_u in [500..200000],w2_thr in [1..100] calc:{eff_hr_u=(div_he(stip_u,svc_hrs) if (0<svc_hrs) else 0),ctrl_gap=(ctrl_pts-w2_thr),is_w2=(ctrl_pts>=w2_thr)}\nhr-soc-teacher-10vs12-escrow (10-month school staff electing 12-month summer pay to IRC §409A escrow): needs ann_u work_mo pay_mo esc_mo. err=bad_input|bad_shape. out={mo_pay,escrow_u,is_deferred=boolean} dom:ann_u in [12000..300000],work_mo in [8..12],pay_mo in [8..12],esc_mo in [0..10] inv_if:(pay_mo<work_mo) calc:{mo_pay=div_he(ann_u,pay_mo),escrow_u=((div_he(ann_u,work_mo)-div_he(ann_u,pay_mo))*esc_mo),is_deferred=(pay_mo>work_mo)}\nhr-soc-teacher-lane-credit-audit (Public-school teacher official transcripts + CEUs to CBA lane change): needs grad_cr req_cr app_cr bump_u. err=bad_input|bad_shape. out={rem_cr,unapp_cr,lane_ok=boolean} dom:grad_cr in [0..200],req_cr in [1..200],app_cr in [0..200],bump_u in [100..50000] inv_if:(app_cr>grad_cr) calc:{rem_cr=max(0,(req_cr-app_cr)),unapp_cr=(grad_cr-app_cr),lane_ok=(0==max(0,(req_cr-app_cr)))}\nhr-soc-title-ix-ferpa-annual (University/K-12 faculty & staff roster to Title IX, Clery & FERPA QA): needs staff tix_ok ferp_ok overdue. err=bad_input|bad_shape. out={tix_bps,ferp_bps,comp_ok=boolean} dom:staff in [1..50000],tix_ok in [0..50000],ferp_ok in [0..50000],overdue in [0..50000] inv_if:(tix_ok>staff)|(ferp_ok>staff) calc:{tix_bps=div_he((10000*tix_ok),staff),ferp_bps=div_he((10000*ferp_ok),staff),comp_ok=((tix_ok==staff) and (ferp_ok==staff) and (0==overdue))}\nhr-soc-title-vi-lep-linguist (Public benefits agency bilingual staff roster to Title VI LEP access QA): needs lep_pop tot_pop docs_tr docs_rq. err=bad_input|bad_shape. out={lep_bps,safe_harbor=boolean,tvi_ok=boolean} dom:lep_pop in [0..10**6],tot_pop in [1..10**7],docs_tr in [0..5000],docs_rq in [1..5000] inv_if:(lep_pop>tot_pop) calc:{lep_bps=div_he((10000*lep_pop),tot_pop),safe_harbor=((1000<=lep_pop) or (500<=div_he((10000*lep_pop),tot_pop))),tvi_ok=((not ((1000<=lep_pop) or (500<=div_he((10000*lep_pop),tot_pop)))) or (docs_tr>=docs_rq))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-soc-eldercare-24x7-rn-floor",
+          "hr-soc-foster-kinship-background",
+          "hr-soc-headstart-parent-hire-pref",
+          "hr-soc-home-visitor-safety-chk",
+          "hr-soc-kelly-day-fire-schedule",
+          "hr-soc-municipal-residency-qa",
+          "hr-soc-nonprofit-990-comp-sched",
+          "hr-soc-nonprofit-board-990-indep",
+          "hr-soc-nonprofit-ed-eval-board",
+          "hr-soc-peer-specialist-supervis",
+          "hr-soc-pension-pers-strs-tier",
+          "hr-soc-police-extra-duty-detail",
+          "hr-soc-prison-prea-background",
+          "hr-soc-school-bus-cdl-physical",
+          "hr-soc-social-work-loan-repay",
+          "hr-soc-stipend-fellow-w2-vs-1099",
+          "hr-soc-teacher-10vs12-escrow",
+          "hr-soc-teacher-lane-credit-audit",
+          "hr-soc-title-ix-ferpa-annual",
+          "hr-soc-title-vi-lep-linguist"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-soc-eldercare-24x7-rn-floor\",\"fields\":{}}",
+    "{\"workflow\":\"hr-soc-title-vi-lep-linguist\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Firefighter 24/48 Platoon calendar + Kelly Days to 53h/wk FLSA §207(k)\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: 501(c)(3) officer/director/key-employee W-2s to Form 990 Part VII/J\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-eldercare-24x7-rn-floor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rn_gap": {
+            "type": "integer"
+          },
+          "beds_x10": {
+            "type": "integer"
+          },
+          "floor_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rn_gap",
+          "beds_x10",
+          "floor_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-eldercare-24x7-rn-floor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-eldercare-24x7-rn-floor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-foster-kinship-background"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clr_bps": {
+            "type": "integer"
+          },
+          "pending_n": {
+            "type": "integer"
+          },
+          "home_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clr_bps",
+          "pending_n",
+          "home_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-foster-kinship-background"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-foster-kinship-background"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-headstart-parent-hire-pref"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "par_bps": {
+            "type": "integer"
+          },
+          "par_hired": {
+            "type": "integer"
+          },
+          "pref_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "par_bps",
+          "par_hired",
+          "pref_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-headstart-parent-hire-pref"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-headstart-parent-hire-pref"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-home-visitor-safety-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chk_bps": {
+            "type": "integer"
+          },
+          "missed_cnt": {
+            "type": "integer"
+          },
+          "safe_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chk_bps",
+          "missed_cnt",
+          "safe_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-home-visitor-safety-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-home-visitor-safety-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-kelly-day-fire-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_hrs": {
+            "type": "integer"
+          },
+          "ot_hrs": {
+            "type": "integer"
+          },
+          "no_ot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_hrs",
+          "ot_hrs",
+          "no_ot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-kelly-day-fire-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-kelly-day-fire-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-municipal-residency-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "comp_bps": {
+            "type": "integer"
+          },
+          "non_comp": {
+            "type": "integer"
+          },
+          "res_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "comp_bps",
+          "non_comp",
+          "res_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-municipal-residency-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-municipal-residency-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-990-comp-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_comp": {
+            "type": "integer"
+          },
+          "over_thr": {
+            "type": "integer"
+          },
+          "sched_j": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_comp",
+          "over_thr",
+          "sched_j"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-990-comp-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-990-comp-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-board-990-indep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "indep_bps": {
+            "type": "integer"
+          },
+          "non_indep": {
+            "type": "integer"
+          },
+          "board_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "indep_bps",
+          "non_indep",
+          "board_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-board-990-indep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-board-990-indep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-ed-eval-board"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "goal_bps": {
+            "type": "integer"
+          },
+          "quorum_ok": {
+            "type": "boolean"
+          },
+          "eval_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "goal_bps",
+          "quorum_ok",
+          "eval_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-ed-eval-board"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-nonprofit-ed-eval-board"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-peer-specialist-supervis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_hrs": {
+            "type": "integer"
+          },
+          "cases_peer": {
+            "type": "integer"
+          },
+          "sup_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_hrs",
+          "cases_peer",
+          "sup_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-peer-specialist-supervis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-peer-specialist-supervis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-pension-pers-strs-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "ann_ben": {
+            "type": "integer"
+          },
+          "capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_bps",
+          "ann_ben",
+          "capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-pension-pers-strs-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-pension-pers-strs-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-police-extra-duty-detail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_hrs": {
+            "type": "integer"
+          },
+          "det_pay": {
+            "type": "integer"
+          },
+          "within_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_hrs",
+          "det_pay",
+          "within_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-police-extra-duty-detail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-police-extra-duty-detail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-prison-prea-background"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chk_bps": {
+            "type": "integer"
+          },
+          "unchecked": {
+            "type": "integer"
+          },
+          "prea_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chk_bps",
+          "unchecked",
+          "prea_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-prison-prea-background"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-prison-prea-background"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-school-bus-cdl-physical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "exp_cnt": {
+            "type": "integer"
+          },
+          "cdl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valid_bps",
+          "exp_cnt",
+          "cdl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-school-bus-cdl-physical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-school-bus-cdl-physical"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-social-work-loan-repay"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_pmts": {
+            "type": "integer"
+          },
+          "forgive_u": {
+            "type": "integer"
+          },
+          "elig": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_pmts",
+          "forgive_u",
+          "elig"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-social-work-loan-repay"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-social-work-loan-repay"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-stipend-fellow-w2-vs-1099"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_hr_u": {
+            "type": "integer"
+          },
+          "ctrl_gap": {
+            "type": "integer"
+          },
+          "is_w2": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_hr_u",
+          "ctrl_gap",
+          "is_w2"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-stipend-fellow-w2-vs-1099"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-stipend-fellow-w2-vs-1099"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-teacher-10vs12-escrow"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mo_pay": {
+            "type": "integer"
+          },
+          "escrow_u": {
+            "type": "integer"
+          },
+          "is_deferred": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mo_pay",
+          "escrow_u",
+          "is_deferred"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-teacher-10vs12-escrow"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-teacher-10vs12-escrow"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-teacher-lane-credit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_cr": {
+            "type": "integer"
+          },
+          "unapp_cr": {
+            "type": "integer"
+          },
+          "lane_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_cr",
+          "unapp_cr",
+          "lane_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-teacher-lane-credit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-teacher-lane-credit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-title-ix-ferpa-annual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tix_bps": {
+            "type": "integer"
+          },
+          "ferp_bps": {
+            "type": "integer"
+          },
+          "comp_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tix_bps",
+          "ferp_bps",
+          "comp_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-title-ix-ferpa-annual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-title-ix-ferpa-annual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-title-vi-lep-linguist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lep_bps": {
+            "type": "integer"
+          },
+          "safe_harbor": {
+            "type": "boolean"
+          },
+          "tvi_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lep_bps",
+          "safe_harbor",
+          "tvi_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-title-vi-lep-linguist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-soc-title-vi-lep-linguist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
