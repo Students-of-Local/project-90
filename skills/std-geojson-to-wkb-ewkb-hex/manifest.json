@@ -1,0 +1,1949 @@
+{
+  "id": "std-geojson-to-wkb-ewkb-hex",
+  "name": "std-geojson-to-wkb-ewkb-hex",
+  "title": "Science Gis Engineering Deterministic Suite (19 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "science-gis-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-geojson-to-wkb-ewkb-hex",
+    "std-gpx-to-geojson-linestring",
+    "std-hamming-secded-ecc-check",
+    "std-hardy-weinberg-chi-square",
+    "std-hvac-duct-friction-ashrae",
+    "std-icao-aircraft-hex-decode",
+    "std-ideal-real-gas-compressibility",
+    "std-ieee754-float-bit-decode",
+    "std-isa-standard-atmosphere-calc",
+    "std-kml-gxtrack-to-geojson",
+    "std-magnetic-declination-grid",
+    "std-maidenhead-grid-locator",
+    "std-mgrs-grid-ref-convert",
+    "std-michaelis-menten-kinetics",
+    "std-mmsi-maritime-decode",
+    "std-nuts-lau-eu-region-parse",
+    "std-ohm-nec-ampacity-voltage-drop",
+    "std-optics-snell-fresnel-thinlens",
+    "std-orifice-plate-flow-iso5167"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 19 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "science-gis-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nstd-geojson-to-wkb-ewkb-hex (GeoJSON geometries <-> ISO/OGC Well-Known Binary (WKB/EWKB) hex): needs geom_spec. err=bad_input|bad_shape. out={mode=string,geom_type=string,is_ewkb=boolean,srid,vertex_count,byte_len,wkb_hex=string,first_lon_e3,first_lat_e3} dom:geom_spec printable ASCII [5..220] either 'enc|Point|srid|lon_e3,lat_e3', 'enc|LineString|srid|lon1,lat1;lon2,lat2' (srid 0..99999, lon -180000..180000, lat -90000..90000), or 'dec|<little-endian WKB/EWKB hex>'. rules: encode/decode little-endian ISO WKB / PostGIS EWKB (0x20000000 SRID flag, IEEE-754 float64 coords), returning mode, geom_type, is_ewkb, srid, vertex_count, byte_len, uppercase wkb_hex, and first vertex millidegrees.\nstd-gpx-to-geojson-linestring (GPX 1.1 Track/Route/Waypoint XML to RFC 7946 GeoJSON Features): needs gpx_xml. err=bad_input|bad_shape. out={wpt_count,trkpt_count,rtept_count,feature_count,elev_gain_m,bbox_e3=[integer],geom_types=[string]} dom:gpx_xml single-line printable ASCII [1..2000] '<gpx>...</gpx>' with 1..30 '<wpt|trkpt|rtept lat=\\'int\\' lon=\\'int\\'><ele>int</ele></...>' elements (lat in [-90000..90000], lon in [-180000..180000], ele in [-500..9000]). rules: count wpt/trkpt/rtept; feature_count=wpt_count+(1 if trkpt_count>=2)+(1 if rtept_count>=2); elev_gain_m=sum of positive elevation steps along trkpt (or rtept if no trkpt); bbox_e3=[min_lon,min_lat,max_lon,max_lat]; geom_types=sorted unique 'Point'/'LineString' emitted.\nstd-hamming-secded-ecc-check (Hamming (7,4), (15,11) & SECDED (72,64) syndrome & 1-bit ECC repair): needs code7. err=bad_input|bad_shape. out={syndrome,repaired=boolean,data4=string} dom:code7 7-char binary string ('0'/'1'). rules: compute syndrome=s1|(s2<<1)|(s4<<2) from parity bits at 1-based positions (1,3,5,7), (2,3,6,7), (4,5,6,7); flip bit at 1-based syndrome if !=0; repaired=(syndrome!=0); data4=repaired bits at indices 2,4,5,6.\nstd-hardy-weinberg-chi-square (Genotype counts (AA, Aa, aa) to allele freq (p, q) & HWE chi-square): needs aa_hom ab_het bb_hom. err=bad_input|bad_shape. out={p_bps,chi2_x100=number,in_hwe=boolean} dom:aa_hom in [1..100000],ab_het in [0..100000],bb_hom in [1..100000]. rules: n=aa_hom+ab_het+bb_hom, p=(2*aa_hom+ab_het)/(2*n), q=1-p; p_bps=div_he((2*aa_hom+ab_het)*10000,2*n); chi2=sum((obs-exp)^2/exp) over (p^2*n, 2*p*q*n, q^2*n); chi2_x100=round(chi2*100); in_hwe=(chi2_x100<=384).\nstd-hvac-duct-friction-ashrae (Airflow CFM & friction limit to ASHRAE equivalent duct size & loss): needs duct cfm len_ft fric_lim_x1000. err=bad_input|bad_shape. out={eq_diam_in_x10=number,vel_fpm=number,reynolds=number,fric_100ft_x1000=number,total_loss_x1000=number,within_limit=boolean} dom:cfm in [50..100000],len_ft in [1..2000],fric_lim_x1000 in [10..2000], duct='shape=rect,w=4..120,h=4..120,mat=galv|alum|flex|fiberglass' or 'shape=round,d=4..120,mat=...'. rules: Huebscher De for rect (d for round); Dh=(2wh/(w+h))/12 or d/12; V=cfm/A_ft2; Re=(V/60)*Dh/1.63e-4; Altshul-Tsal f from roughness eps (galv 0.0003, alum 0.00015, flex/fiberglass 0.003); fric_100ft=f*(100/Dh)*(V/4005)^2; total_loss=fric_100ft*len_ft/100; scale x1000 rounded; within_limit=(fric_100ft_x1000<=fric_lim_x1000).\nstd-icao-aircraft-hex-decode (24-bit ICAO Mode-S ADS-B transponder hex country block decoder): needs icao24. err=bad_input|bad_shape. out={addr_int,country=string} dom:icao24 6-char hex string. rules: addr_int=int(icao24,16); country='US' if 0xA00000..0xAFFFFF, 'GB' if 0x400000..0x43FFFF, 'DE' if 0x3C0000..0x3FFFFF, 'CA' if 0xC00000..0xC3FFFF, else 'OTHER'.\nstd-ideal-real-gas-compressibility (Gas P, T, M & critical props to Ideal Gas vs Peng-Robinson Z-factor): needs p_kpa v_l_x100 moles_x100 temp_k. err=bad_input|bad_shape. out={z_x1000=number,near_ideal=boolean} dom:p_kpa in [1..100000],v_l_x100 in [1..1000000],moles_x100 in [1..100000],temp_k in [50..3000] calc:{z_x1000=int(round((1000.0*((p_kpa*(v_l_x100/100.0))/((8.31446*(moles_x100/100.0))*temp_k))))),near_ideal=(950<=int(round((1000.0*((p_kpa*(v_l_x100/100.0))/((8.31446*(moles_x100/100.0))*temp_k)))))<=1050)}\nstd-ieee754-float-bit-decode (Hex IEEE 754 binary16/32/64 bitfields decoded to sign, exp & mantissa): needs hex32. err=bad_input|bad_shape. out={sign,exp_raw,mantissa,fclass=string} dom:hex32 8-char hex string. rules: bits=int(hex32,16); sign=(bits>>31)&1, exp_raw=(bits>>23)&255, mantissa=bits&0x7FFFFF; fclass='zero' if exp=0&mant=0, 'subnormal' if exp=0, 'inf' if exp=255&mant=0, 'nan' if exp=255, else 'normal'.\nstd-isa-standard-atmosphere-calc (Altitude (0-86 km) to 1976 US Standard Atmosphere T, P, rho & Mach 1): needs alt_m. err=bad_input|bad_shape. out={layer=string,temp_k_x10=number,press_pa,mach1_m_s=number} dom:alt_m in [0..20000]. rules: if alt_m<=11000 layer='troposphere', T=288.15-0.0065*alt_m, P=101325*(T/288.15)^5.25588 else layer='stratosphere', T=216.65, P=22632.06*exp(-0.000157688*(alt_m-11000)); temp_k_x10=round(T*10), press_pa=round(P), mach1_m_s=round(sqrt(1.4*287.05*T)).\nstd-kml-gxtrack-to-geojson (Google Earth KML XML (Placemark/Polygon/gx:Track) to RFC 7946 GeoJSON): needs kml_xml. err=bad_input|bad_shape. out={placemark_count,point_count,coord_dims,geom_types=[string],all_rings_closed=boolean} dom:kml_xml single-line printable ASCII [1..2000] '<kml>...</kml>' with 1..10 '<Placemark><name>id</name><Point|Polygon|gx:Track>...</Placemark>' blocks using integer millidegree lon [-180000..180000], lat [-90000..90000], optional alt [-500..9000] (Point 1 pt, Polygon 4..40 pts, gx:Track 2..40 gx:coord pts). rules: map Point->'Point', Polygon->'Polygon', gx:Track->'LineString'; sum total coordinate points in point_count; coord_dims=3 if any alt present else 2; all_rings_closed=(every Polygon starts and ends at the same lon,lat).\nstd-magnetic-declination-grid (True vs magnetic compass bearings with declination & secular drift): needs true_deg_x10 decl_x10 drift_x10 years. err=bad_input|bad_shape. out={cur_decl_x10,mag_deg_x10} dom:true_deg_x10 in [0..3599],decl_x10 in [-600..600],drift_x10 in [-50..50],years in [0..50] calc:{cur_decl_x10=(decl_x10+(drift_x10*years)),mag_deg_x10=mod((true_deg_x10-(decl_x10+(drift_x10*years))) by 3600)}\nstd-maidenhead-grid-locator (Amateur radio Maidenhead locator (FN31pr) <-> WGS84 cell & azimuth): needs grid. err=bad_input|bad_shape. out={lon_e2=number,lat_e2=number} dom:grid 6-char Maidenhead locator ([A-R][A-R][0-9][0-9][a-x][a-x], case-insensitive). rules: lon=-180+20*(field0)+2*sq2+(sub4+0.5)*(2/24), lat=-90+10*(field1)+1*sq3+(sub5+0.5)*(1/24); lon_e2=round(lon*100), lat_e2=round(lat*100).\nstd-mgrs-grid-ref-convert (Military Grid Reference System (MGRS) <-> UTM & WGS84 bbox codec): needs zone band east_m north_m. err=bad_input|bad_shape. out={hemi=string,central_merid,e_100k,n_100k} dom:zone in [1..60],east_m in [100000..900000],north_m in [0..9999999] inv_if:(1!=len(band))|(band not in 'CDEFGHJKLMNPQRSTUVWX') calc:{hemi=('N' if ('N'<=band) else 'S'),central_merid=(((6*(zone minus 1)) minus 180) plus 3),e_100k=floor(east_m by 100000),n_100k=mod(floor(north_m by 100000) by 20)}\nstd-michaelis-menten-kinetics (Substrate [S] vs velocity v0 table to Km, Vmax & R^2 kinetics JSON): needs vmax km conc. err=bad_input|bad_shape. out={v0,sat_bps,half_sat=boolean} dom:vmax in [1..100000],km in [1..100000],conc in [0..1000000] calc:{v0=div_he((vmax*conc),(km+conc)),sat_bps=div_he((10000*conc),(km+conc)),half_sat=(conc>=km)}\nstd-mmsi-maritime-decode (ITU-R M.585 9-digit MMSI maritime ID MID country & class decoder): needs mmsi. err=bad_input|bad_shape. out={mmsi_class=string,mid,mid_valid=boolean} dom:mmsi 9-digit numeric string. rules: if starts with '00' -> coast_station, mid=int(mmsi[2:5]); elif '0' -> group_ship, mid=int(mmsi[1:4]); elif '2'..'7' -> ship, mid=int(mmsi[0:3]); else special, mid=0; mid_valid=(201<=mid<=775).\nstd-nuts-lau-eu-region-parse (Eurostat NUTS 0/1/2/3 hierarchical regional codes validator): needs code. err=bad_input|bad_shape. out={country=string,level,parent=string} dom:valid non-empty strings/dates/records inv_if:(not (2<=len(code)<=5))|(not (('A'<=code[0]<='Z') and ('A'<=code[1]<='Z')))|any(((not (('A'<=ch<='Z') or ('0'<=ch<='9'))) for ch in code[2:])) calc:{country=code[:2],level=(len(code) minus 2),parent=(code[:-1] if (0<(len(code) minus 2)) else '')}\nstd-ohm-nec-ampacity-voltage-drop (Conductor AWG/kcmil, temp & length to NEC 310.16 ampacity & % Vdrop): needs amps len_ft ohm_kft_x100 volts. err=bad_input|bad_shape. out={vdrop_x100,vdrop_bps,nec_ok=boolean} dom:amps in [1..1000],len_ft in [1..5000],ohm_kft_x100 in [1..5000],volts in [12..600] calc:{vdrop_x100=div_he((((2*amps)*len_ft)*ohm_kft_x100) by 1000),vdrop_bps=div_he((100*div_he((((2*amps)*len_ft)*ohm_kft_x100) by 1000)),volts),nec_ok=(300>=div_he((100*div_he((((2*amps)*len_ft)*ohm_kft_x100) by 1000)),volts))}\nstd-optics-snell-fresnel-thinlens (Refractive indices, angle & focal length to Snell, TIR & Fresnel R): needs n1_x100 n2_x100 ang_deg. err=bad_input|bad_shape. out={tir=boolean,refr_deg_x10=number} dom:n1_x100 in [100..300],n2_x100 in [100..300],ang_deg in [0..89]. rules: sin2=(n1_x100/n2_x100)*sin(rad(ang_deg)); if sin2>=1 -> tir=true, refr_deg_x10=900; else tir=false, refr_deg_x10=round(deg(asin(sin2))*10).\nstd-orifice-plate-flow-iso5167 (Orifice/Venturi differential pressure & beta ratio to mass flow rate): needs diam_mm bore_mm dp_pa rho_x10. err=bad_input|bad_shape. out={beta_bps,qm_g_s=number,iso_beta_ok=boolean} dom:diam_mm in [20..2000],bore_mm in [10..1500],dp_pa in [10..500000],rho_x10 in [5..20000] with bore_mm<diam_mm. rules: beta=bore_mm/diam_mm, beta_bps=div_he(bore_mm*10000,diam_mm), iso_beta_ok=(1000<=beta_bps<=7500); qm_g_s=round(1000*(0.61/sqrt(1-beta^4))*(pi/4*(bore_mm/1000)^2)*sqrt(2*dp_pa*rho_x10/10)).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-geojson-to-wkb-ewkb-hex",
+          "std-gpx-to-geojson-linestring",
+          "std-hamming-secded-ecc-check",
+          "std-hardy-weinberg-chi-square",
+          "std-hvac-duct-friction-ashrae",
+          "std-icao-aircraft-hex-decode",
+          "std-ideal-real-gas-compressibility",
+          "std-ieee754-float-bit-decode",
+          "std-isa-standard-atmosphere-calc",
+          "std-kml-gxtrack-to-geojson",
+          "std-magnetic-declination-grid",
+          "std-maidenhead-grid-locator",
+          "std-mgrs-grid-ref-convert",
+          "std-michaelis-menten-kinetics",
+          "std-mmsi-maritime-decode",
+          "std-nuts-lau-eu-region-parse",
+          "std-ohm-nec-ampacity-voltage-drop",
+          "std-optics-snell-fresnel-thinlens",
+          "std-orifice-plate-flow-iso5167"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-geojson-to-wkb-ewkb-hex\",\"fields\":{}}",
+    "{\"workflow\":\"std-orifice-plate-flow-iso5167\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Hamming (7,4), (15,11) & SECDED (72,64) syndrome & 1-bit ECC repair\nReference parameters:\n- code7: \"1010101\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Altitude (0-86 km) to 1976 US Standard Atmosphere T, P, rho & Mach 1\nReference parameters:\n- alt_m: 10000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-geojson-to-wkb-ewkb-hex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mode": {
+            "type": "string"
+          },
+          "geom_type": {
+            "type": "string"
+          },
+          "is_ewkb": {
+            "type": "boolean"
+          },
+          "srid": {
+            "type": "integer"
+          },
+          "vertex_count": {
+            "type": "integer"
+          },
+          "byte_len": {
+            "type": "integer"
+          },
+          "wkb_hex": {
+            "type": "string"
+          },
+          "first_lon_e3": {
+            "type": "integer"
+          },
+          "first_lat_e3": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mode",
+          "geom_type",
+          "is_ewkb",
+          "srid",
+          "vertex_count",
+          "byte_len",
+          "wkb_hex",
+          "first_lon_e3",
+          "first_lat_e3"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-geojson-to-wkb-ewkb-hex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-geojson-to-wkb-ewkb-hex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-gpx-to-geojson-linestring"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wpt_count": {
+            "type": "integer"
+          },
+          "trkpt_count": {
+            "type": "integer"
+          },
+          "rtept_count": {
+            "type": "integer"
+          },
+          "feature_count": {
+            "type": "integer"
+          },
+          "elev_gain_m": {
+            "type": "integer"
+          },
+          "bbox_e3": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "geom_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wpt_count",
+          "trkpt_count",
+          "rtept_count",
+          "feature_count",
+          "elev_gain_m",
+          "bbox_e3",
+          "geom_types"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-gpx-to-geojson-linestring"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-gpx-to-geojson-linestring"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hamming-secded-ecc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "syndrome": {
+            "type": "integer"
+          },
+          "repaired": {
+            "type": "boolean"
+          },
+          "data4": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "syndrome",
+          "repaired",
+          "data4"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hamming-secded-ecc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hamming-secded-ecc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hardy-weinberg-chi-square"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "p_bps": {
+            "type": "integer"
+          },
+          "chi2_x100": {
+            "type": "number"
+          },
+          "in_hwe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "p_bps",
+          "chi2_x100",
+          "in_hwe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hardy-weinberg-chi-square"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hardy-weinberg-chi-square"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hvac-duct-friction-ashrae"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eq_diam_in_x10": {
+            "type": "number"
+          },
+          "vel_fpm": {
+            "type": "integer"
+          },
+          "reynolds": {
+            "type": "integer"
+          },
+          "fric_100ft_x1000": {
+            "type": "number"
+          },
+          "total_loss_x1000": {
+            "type": "number"
+          },
+          "within_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eq_diam_in_x10",
+          "vel_fpm",
+          "reynolds",
+          "fric_100ft_x1000",
+          "total_loss_x1000",
+          "within_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hvac-duct-friction-ashrae"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hvac-duct-friction-ashrae"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-icao-aircraft-hex-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "addr_int": {
+            "type": "integer"
+          },
+          "country": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "addr_int",
+          "country"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-icao-aircraft-hex-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-icao-aircraft-hex-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ideal-real-gas-compressibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "z_x1000": {
+            "type": "number"
+          },
+          "near_ideal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "z_x1000",
+          "near_ideal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ideal-real-gas-compressibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ideal-real-gas-compressibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ieee754-float-bit-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sign": {
+            "type": "integer"
+          },
+          "exp_raw": {
+            "type": "integer"
+          },
+          "mantissa": {
+            "type": "integer"
+          },
+          "fclass": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sign",
+          "exp_raw",
+          "mantissa",
+          "fclass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ieee754-float-bit-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ieee754-float-bit-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-isa-standard-atmosphere-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "layer": {
+            "type": "string"
+          },
+          "temp_k_x10": {
+            "type": "number"
+          },
+          "press_pa": {
+            "type": "integer"
+          },
+          "mach1_m_s": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "layer",
+          "temp_k_x10",
+          "press_pa",
+          "mach1_m_s"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-isa-standard-atmosphere-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-isa-standard-atmosphere-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kml-gxtrack-to-geojson"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "placemark_count": {
+            "type": "integer"
+          },
+          "point_count": {
+            "type": "integer"
+          },
+          "coord_dims": {
+            "type": "integer"
+          },
+          "geom_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_rings_closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "placemark_count",
+          "point_count",
+          "coord_dims",
+          "geom_types",
+          "all_rings_closed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kml-gxtrack-to-geojson"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kml-gxtrack-to-geojson"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-magnetic-declination-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cur_decl_x10": {
+            "type": "integer"
+          },
+          "mag_deg_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cur_decl_x10",
+          "mag_deg_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-magnetic-declination-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-magnetic-declination-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-maidenhead-grid-locator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lon_e2": {
+            "type": "number"
+          },
+          "lat_e2": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lon_e2",
+          "lat_e2"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-maidenhead-grid-locator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-maidenhead-grid-locator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mgrs-grid-ref-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hemi": {
+            "type": "string"
+          },
+          "central_merid": {
+            "type": "integer"
+          },
+          "e_100k": {
+            "type": "integer"
+          },
+          "n_100k": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hemi",
+          "central_merid",
+          "e_100k",
+          "n_100k"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mgrs-grid-ref-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mgrs-grid-ref-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-michaelis-menten-kinetics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "v0": {
+            "type": "integer"
+          },
+          "sat_bps": {
+            "type": "integer"
+          },
+          "half_sat": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "v0",
+          "sat_bps",
+          "half_sat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-michaelis-menten-kinetics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-michaelis-menten-kinetics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mmsi-maritime-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mmsi_class": {
+            "type": "string"
+          },
+          "mid": {
+            "type": "integer"
+          },
+          "mid_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mmsi_class",
+          "mid",
+          "mid_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mmsi-maritime-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mmsi-maritime-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-nuts-lau-eu-region-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "country": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "parent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "country",
+          "level",
+          "parent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-nuts-lau-eu-region-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-nuts-lau-eu-region-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ohm-nec-ampacity-voltage-drop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vdrop_x100": {
+            "type": "integer"
+          },
+          "vdrop_bps": {
+            "type": "integer"
+          },
+          "nec_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vdrop_x100",
+          "vdrop_bps",
+          "nec_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ohm-nec-ampacity-voltage-drop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ohm-nec-ampacity-voltage-drop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-optics-snell-fresnel-thinlens"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tir": {
+            "type": "boolean"
+          },
+          "refr_deg_x10": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tir",
+          "refr_deg_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-optics-snell-fresnel-thinlens"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-optics-snell-fresnel-thinlens"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-orifice-plate-flow-iso5167"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "beta_bps": {
+            "type": "integer"
+          },
+          "qm_g_s": {
+            "type": "number"
+          },
+          "iso_beta_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "beta_bps",
+          "qm_g_s",
+          "iso_beta_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-orifice-plate-flow-iso5167"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-orifice-plate-flow-iso5167"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

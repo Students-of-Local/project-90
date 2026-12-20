@@ -1,0 +1,2094 @@
+{
+  "id": "hr-resume-cover-letter-claims",
+  "name": "hr-resume-cover-letter-claims",
+  "title": "Hr Recruiting Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "hr-recruiting-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-resume-cover-letter-claims",
+    "hr-resume-management-span-parse",
+    "hr-resume-multilingual-cv-split",
+    "hr-resume-patent-inventor-extract",
+    "hr-resume-portfolio-links-audit",
+    "hr-timecard-rounding-bias-audit",
+    "hr-timecard-timezone-dst-shift",
+    "hr-wfm-oncall-holiday-fairness",
+    "hr-wfm-predictive-right-to-hours",
+    "hr-wfm-shift-swap-eligibility",
+    "onet-15967-analyze-corporate-intelligence-data-identify",
+    "onet-18853-analyze-employment-data-prepare-required",
+    "onet-18863-maintain-update-human-resources-documents",
+    "onet-18866-prepare-maintain-employment-records-events",
+    "onet-18870-schedule-conduct-new-employee-orientations",
+    "onet-18874-evaluate-recruitment-selection-criteria-conforman",
+    "onet-18876-review-evaluate-applicant-qualifications-eligibil",
+    "onet-20474-design-plan-organize-direct-orientation",
+    "onet-23985-develop-administer-compensation-programs-merit",
+    "onet-3351-evaluate-job-positions-determining-classification"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "hr-recruiting-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-resume-cover-letter-claims (Cover letter prose vs structured resume JSON to unsupported-claim flags): needs claims_spec resume_skills. err=bad_input|bad_shape. out={total_claims,supported_cnt,unsupported_ids=[string],backed_bps,claims_verified=boolean} dom:claims_spec '|'-separated 1..50 unique '<id>=<skill>' (<=500c), resume_skills '|'-separated skills (<=500c) rules:case-insensitive skill match; unsupported_ids=sorted claim ids not in resume_skills; backed_bps=div_he(supported_cnt*10000,total_claims); claims_verified=(len(unsupported_ids)==0).\nhr-resume-management-span-parse (Leadership resume job blocks to max team size & budget ownership JSON): needs job_blocks. err=bad_input|bad_shape. out={role_count,max_direct,max_org,max_budget_k,exec_scope=boolean} dom:job_blocks '|'-separated 1..20 '<role>;dir=1..100;org=1..50000;budg_k=0..10000000' with dir<=org (<=500c) rules:take max across blocks for max_direct, max_org, max_budget_k; exec_scope=(max_org>=25 and max_budget_k>=2000).\nhr-resume-multilingual-cv-split (Bilingual EN/ES/FR resume text to language-tagged section blocks JSON): needs cv_sections. err=bad_input|bad_shape. out={block_count,en_cnt,es_cnt,fr_cnt,mixed_cnt,untagged_cnt,split_clean=boolean} dom:cv_sections '|'-separated 1..30 '<EN|ES|FR|MIX>/<hdr>=<txt>' or untagged '<hdr>=<txt>' (<=500c) rules:count each language tag and untagged blocks; split_clean=(mixed_cnt==0 and untagged_cnt==0).\nhr-resume-patent-inventor-extract (R&D candidate CV patent section to USPTO/EP/WO number & status JSON): needs patent_lines. err=bad_input|bad_shape. out={patent_count,us_cnt,ep_cnt,wo_cnt,granted_cnt,pending_cnt,granted_bps,has_granted=boolean} dom:patent_lines '|'-separated 1..30 unique '<US|EP|WO><5..10digits>;<granted|pending|expired>' (<=500c) rules:count by office and status; granted_bps=div_he(granted_cnt*10000,patent_count); has_granted=(granted_cnt>=1).\nhr-resume-portfolio-links-audit (Candidate resume & cover letter URLs to typed link & domain-valid JSON): needs links_spec. err=bad_input|bad_shape. out={link_count,https_cnt,valid_domain_cnt,invalid_domain_cnt,github_cnt,links_healthy=boolean} dom:links_spec '|'-separated 1..30 '<github|linkedin|site|paper>=<url>' (<=500c) rules:https_cnt counts https://; valid_domain_cnt counts http(s):// with valid dotted host; links_healthy=(invalid_domain_cnt==0 and https_cnt==link_count).\nhr-timecard-rounding-bias-audit (Raw clock punches vs rounded payroll hours to FLSA neutrality proof): needs punches. err=bad_input|bad_shape. out={shift_count,raw_total_min,rnd_total_min,net_bias_min,abs_bias_bps,flsa_neutral=boolean} dom:punches '|'-separated 1..30 '<raw_min>,<rnd_min>' each in [60..1440] (<=500c) rules:sum raw_total_min and rnd_total_min; net_bias_min=rnd_total_min-raw_total_min; abs_bias_bps=div_he(abs(net_bias_min)*10000,raw_total_min); flsa_neutral=(net_bias_min>=0 or abs_bias_bps<=50).\nhr-timecard-timezone-dst-shift (Overnight shift punches across Spring/Fall DST switch to exact paid hrs): needs shift_spec. err=bad_input|bad_shape. out={wall_min,dst_shift_min,paid_min,ot_triggered=boolean} dom:shift_spec 'start=HH:MM; end=HH:MM; dst=spring|fall|none; meal_min=0..120' (<=200c) rules:wall_min=end-start (+1440 if end<=start), require 120<=wall_min<=1440; dst_shift_min=-60(spring)|60(fall)|0(none); require meal_min<wall_min+dst_shift_min; paid_min=wall_min+dst_shift_min-meal_min; ot_triggered=(paid_min>480).\nhr-wfm-oncall-holiday-fairness (On-call engineering/clinical rotation history to balanced holiday rota): needs rota_history. err=bad_input|bad_shape. out={engineer_count,total_holidays,min_assigned,max_assigned,load_spread,next_assignee=string,rota_balanced=boolean} dom:rota_history '|'-separated 2..20 unique '<eng>=<0..50>' with total>=1 (<=500c) rules:load_spread=max_assigned-min_assigned; next_assignee=lexicographically smallest eng with min_assigned; rota_balanced=(load_spread<=1).\nhr-wfm-predictive-right-to-hours (Open shifts list + existing part-time staff to Fair Workweek offer log): needs shifts_log. err=bad_input|bad_shape. out={open_shifts,offered_pt_cnt,unoffered_cnt,ext_without_offer_cnt,offered_bps,fww_compliant=boolean} dom:shifts_log '|'-separated 1..30 unique '<id>;pt_offered=yes|no;ext=yes|no' (<=500c) rules:ext_without_offer_cnt counts pt_offered=no and ext=yes; offered_bps=div_he(offered_pt_cnt*10000,open_shifts); fww_compliant=(unoffered_cnt==0 and ext_without_offer_cnt==0).\nhr-wfm-shift-swap-eligibility (Employee shift-swap request pairs to skill, OT & rest-gap approval): needs swap_spec. err=bad_input|bad_shape. out={new_wk_hrs,no_overtime=boolean,rest_gap_ok=boolean,skills_match=boolean,swap_approved=boolean} dom:swap_spec 'req_skills=<csv>; target_skills=<csv>; target_wk_hrs=0..80; shift_hrs=1..16; rest_hrs=0..72' (<=300c) rules:new_wk_hrs=target_wk_hrs+shift_hrs; no_overtime=(new_wk_hrs<=40); rest_gap_ok=(rest_hrs>=10); skills_match=set(req_skills)<=set(target_skills); swap_approved=(no_overtime and rest_gap_ok and skills_match).\nonet-15967-analyze-corporate-intelligence-data-identify (Analyze corporate intelligence data to identify trends, patterns): needs signals verified high_prio. err=bad_input|bad_shape. out={unverified_signals,verified_bps,brief_ready=boolean} dom:signals in [1..50000],verified in [0..50000],high_prio in [0..50000] inv_if:(verified>signals)|(high_prio>verified) calc:{unverified_signals=(signals-verified),verified_bps=div_he((10000*verified),signals),brief_ready=(0==(signals-verified))}\nonet-18853-analyze-employment-data-prepare-required (Analyze employment-related data and prepare required reports): needs headcount exits_n hires_n. err=bad_input|bad_shape. out={ending_headcount,attrition_bps,net_growth=boolean} dom:headcount in [1..500000],exits_n in [0..500000],hires_n in [0..500000] inv_if:(exits_n>headcount) calc:{ending_headcount=((headcount-exits_n)+hires_n),attrition_bps=div_he((10000*exits_n),headcount),net_growth=(hires_n>exits_n)}\nonet-18863-maintain-update-human-resources-documents (Maintain and update human resources documents): needs policies updated expired. err=bad_input|bad_shape. out={due_for_review,current_bps,handbook_current=boolean} dom:policies in [1..10000],updated in [0..10000],expired in [0..10000] inv_if:((updated+expired)>policies) calc:{due_for_review=((policies-updated)-expired),current_bps=div_he((10000*updated),policies),handbook_current=((0==expired) and (0==((policies-updated)-expired)))}\nonet-18866-prepare-maintain-employment-records-events (Prepare or maintain employment records related to events): needs events logged late_log. err=bad_input|bad_shape. out={unlogged_events,ontime_bps,records_clean=boolean} dom:events in [1..50000],logged in [0..50000],late_log in [0..50000] inv_if:(logged>events)|(late_log>logged) calc:{unlogged_events=(events-logged),ontime_bps=div_he((10000*(logged-late_log)),events),records_clean=((0==(events-logged)) and (0==late_log))}\nonet-18870-schedule-conduct-new-employee-orientations (Schedule or conduct new employee orientations): needs new_hires scheduled attended. err=bad_input|bad_shape. out={unscheduled_hires,attended_bps,cohort_onboarded=boolean} dom:new_hires in [1..10000],scheduled in [0..10000],attended in [0..10000] inv_if:(scheduled>new_hires)|(attended>scheduled) calc:{unscheduled_hires=(new_hires-scheduled),attended_bps=div_he((10000*attended),new_hires),cohort_onboarded=(attended==new_hires)}\nonet-18874-evaluate-recruitment-selection-criteria-conforman (Evaluate recruitment or selection criteria to ensure conformance to professional, statistical): needs rate_a_bps rate_b_bps sample_n. err=bad_input|bad_shape. out={impact_ratio_bps,four_fifths_pass=boolean} dom:rate_a_bps in [1..10000],rate_b_bps in [1..10000],sample_n in [10..100000] calc:{impact_ratio_bps=div_he((10000*min(rate_a_bps,rate_b_bps)),max(rate_a_bps,rate_b_bps)),four_fifths_pass=(8000<=div_he((10000*min(rate_a_bps,rate_b_bps)),max(rate_a_bps,rate_b_bps)))}\nonet-18876-review-evaluate-applicant-qualifications-eligibil (Review and evaluate applicant qualifications or eligibility for specified licensing): needs applicants lic_valid qual_met. err=bad_input|bad_shape. out={ineligible_count,eligible_bps,pool_has_candidates=boolean} dom:applicants in [1..50000],lic_valid in [0..50000],qual_met in [0..50000] inv_if:(lic_valid>applicants)|(qual_met>lic_valid) calc:{ineligible_count=(applicants-qual_met),eligible_bps=div_he((10000*qual_met),applicants),pool_has_candidates=(1<=qual_met)}\nonet-20474-design-plan-organize-direct-orientation (Design, plan, organize, or direct orientation and training programs for employees or customers): needs enrolled completed pass_quiz. err=bad_input|bad_shape. out={incomplete_count,certified_bps,target_met=boolean} dom:enrolled in [1..50000],completed in [0..50000],pass_quiz in [0..50000] inv_if:(completed>enrolled)|(pass_quiz>completed) calc:{incomplete_count=(enrolled-completed),certified_bps=div_he((10000*pass_quiz),enrolled),target_met=(8500<=div_he((10000*pass_quiz),enrolled))}\nonet-23985-develop-administer-compensation-programs-merit (Develop and administer compensation programs, such as merit or incentive pay): needs budget_usd alloc_usd eligible_n. err=bad_input|bad_shape. out={remaining_usd,avg_award_usd,within_pool=boolean} dom:budget_usd in [1000..100000000],alloc_usd in [0..100000000],eligible_n in [1..50000] calc:{remaining_usd=(budget_usd-alloc_usd),avg_award_usd=div_he(alloc_usd,eligible_n),within_pool=(0<=(budget_usd-alloc_usd))}\nonet-3351-evaluate-job-positions-determining-classification (Evaluate job positions, determining classification, exempt or non-exempt status, and salary): needs sal_wk_cts flsa_floor duties_ok. err=bad_input|bad_shape. out={salary_test_pass=boolean,flsa_exempt=boolean} dom:sal_wk_cts in [10000..5000000],flsa_floor in [40000..500000],duties_ok in [0..1] calc:{salary_test_pass=(sal_wk_cts>=flsa_floor),flsa_exempt=((sal_wk_cts>=flsa_floor) and (1==duties_ok))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-resume-cover-letter-claims",
+          "hr-resume-management-span-parse",
+          "hr-resume-multilingual-cv-split",
+          "hr-resume-patent-inventor-extract",
+          "hr-resume-portfolio-links-audit",
+          "hr-timecard-rounding-bias-audit",
+          "hr-timecard-timezone-dst-shift",
+          "hr-wfm-oncall-holiday-fairness",
+          "hr-wfm-predictive-right-to-hours",
+          "hr-wfm-shift-swap-eligibility",
+          "onet-15967-analyze-corporate-intelligence-data-identify",
+          "onet-18853-analyze-employment-data-prepare-required",
+          "onet-18863-maintain-update-human-resources-documents",
+          "onet-18866-prepare-maintain-employment-records-events",
+          "onet-18870-schedule-conduct-new-employee-orientations",
+          "onet-18874-evaluate-recruitment-selection-criteria-conforman",
+          "onet-18876-review-evaluate-applicant-qualifications-eligibil",
+          "onet-20474-design-plan-organize-direct-orientation",
+          "onet-23985-develop-administer-compensation-programs-merit",
+          "onet-3351-evaluate-job-positions-determining-classification"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-resume-cover-letter-claims\",\"fields\":{}}",
+    "{\"workflow\":\"onet-3351-evaluate-job-positions-determining-classification\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Cover letter prose vs structured resume JSON to unsupported-claim flags\nReference parameters:\n- claims_spec: \"p1=c|p2=python\"\n- resume_skills: \"c|python|bash\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Raw clock punches vs rounded payroll hours to FLSA neutrality proof\nReference parameters:\n- punches: \"481,480|479,480\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-cover-letter-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_claims": {
+            "type": "integer"
+          },
+          "supported_cnt": {
+            "type": "integer"
+          },
+          "unsupported_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "backed_bps": {
+            "type": "integer"
+          },
+          "claims_verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_claims",
+          "supported_cnt",
+          "unsupported_ids",
+          "backed_bps",
+          "claims_verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-cover-letter-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-cover-letter-claims"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-management-span-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "role_count": {
+            "type": "integer"
+          },
+          "max_direct": {
+            "type": "integer"
+          },
+          "max_org": {
+            "type": "integer"
+          },
+          "max_budget_k": {
+            "type": "integer"
+          },
+          "exec_scope": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "role_count",
+          "max_direct",
+          "max_org",
+          "max_budget_k",
+          "exec_scope"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-management-span-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-management-span-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-multilingual-cv-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "block_count": {
+            "type": "integer"
+          },
+          "en_cnt": {
+            "type": "integer"
+          },
+          "es_cnt": {
+            "type": "integer"
+          },
+          "fr_cnt": {
+            "type": "integer"
+          },
+          "mixed_cnt": {
+            "type": "integer"
+          },
+          "untagged_cnt": {
+            "type": "integer"
+          },
+          "split_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "block_count",
+          "en_cnt",
+          "es_cnt",
+          "fr_cnt",
+          "mixed_cnt",
+          "untagged_cnt",
+          "split_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-multilingual-cv-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-multilingual-cv-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-patent-inventor-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "patent_count": {
+            "type": "integer"
+          },
+          "us_cnt": {
+            "type": "integer"
+          },
+          "ep_cnt": {
+            "type": "integer"
+          },
+          "wo_cnt": {
+            "type": "integer"
+          },
+          "granted_cnt": {
+            "type": "integer"
+          },
+          "pending_cnt": {
+            "type": "integer"
+          },
+          "granted_bps": {
+            "type": "integer"
+          },
+          "has_granted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "patent_count",
+          "us_cnt",
+          "ep_cnt",
+          "wo_cnt",
+          "granted_cnt",
+          "pending_cnt",
+          "granted_bps",
+          "has_granted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-patent-inventor-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-patent-inventor-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-portfolio-links-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "link_count": {
+            "type": "integer"
+          },
+          "https_cnt": {
+            "type": "integer"
+          },
+          "valid_domain_cnt": {
+            "type": "integer"
+          },
+          "invalid_domain_cnt": {
+            "type": "integer"
+          },
+          "github_cnt": {
+            "type": "integer"
+          },
+          "links_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "link_count",
+          "https_cnt",
+          "valid_domain_cnt",
+          "invalid_domain_cnt",
+          "github_cnt",
+          "links_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-portfolio-links-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-resume-portfolio-links-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-rounding-bias-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shift_count": {
+            "type": "integer"
+          },
+          "raw_total_min": {
+            "type": "integer"
+          },
+          "rnd_total_min": {
+            "type": "integer"
+          },
+          "net_bias_min": {
+            "type": "integer"
+          },
+          "abs_bias_bps": {
+            "type": "integer"
+          },
+          "flsa_neutral": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shift_count",
+          "raw_total_min",
+          "rnd_total_min",
+          "net_bias_min",
+          "abs_bias_bps",
+          "flsa_neutral"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-rounding-bias-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-rounding-bias-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-timezone-dst-shift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wall_min": {
+            "type": "integer"
+          },
+          "dst_shift_min": {
+            "type": "integer"
+          },
+          "paid_min": {
+            "type": "integer"
+          },
+          "ot_triggered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wall_min",
+          "dst_shift_min",
+          "paid_min",
+          "ot_triggered"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-timezone-dst-shift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-timecard-timezone-dst-shift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-oncall-holiday-fairness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "engineer_count": {
+            "type": "integer"
+          },
+          "total_holidays": {
+            "type": "integer"
+          },
+          "min_assigned": {
+            "type": "integer"
+          },
+          "max_assigned": {
+            "type": "integer"
+          },
+          "load_spread": {
+            "type": "integer"
+          },
+          "next_assignee": {
+            "type": "string"
+          },
+          "rota_balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "engineer_count",
+          "total_holidays",
+          "min_assigned",
+          "max_assigned",
+          "load_spread",
+          "next_assignee",
+          "rota_balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-oncall-holiday-fairness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-oncall-holiday-fairness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-predictive-right-to-hours"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_shifts": {
+            "type": "integer"
+          },
+          "offered_pt_cnt": {
+            "type": "integer"
+          },
+          "unoffered_cnt": {
+            "type": "integer"
+          },
+          "ext_without_offer_cnt": {
+            "type": "integer"
+          },
+          "offered_bps": {
+            "type": "integer"
+          },
+          "fww_compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_shifts",
+          "offered_pt_cnt",
+          "unoffered_cnt",
+          "ext_without_offer_cnt",
+          "offered_bps",
+          "fww_compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-predictive-right-to-hours"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-predictive-right-to-hours"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-shift-swap-eligibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "new_wk_hrs": {
+            "type": "integer"
+          },
+          "no_overtime": {
+            "type": "boolean"
+          },
+          "rest_gap_ok": {
+            "type": "boolean"
+          },
+          "skills_match": {
+            "type": "boolean"
+          },
+          "swap_approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "new_wk_hrs",
+          "no_overtime",
+          "rest_gap_ok",
+          "skills_match",
+          "swap_approved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-shift-swap-eligibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-wfm-shift-swap-eligibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15967-analyze-corporate-intelligence-data-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unverified_signals": {
+            "type": "integer"
+          },
+          "verified_bps": {
+            "type": "integer"
+          },
+          "brief_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unverified_signals",
+          "verified_bps",
+          "brief_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15967-analyze-corporate-intelligence-data-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15967-analyze-corporate-intelligence-data-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18853-analyze-employment-data-prepare-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ending_headcount": {
+            "type": "integer"
+          },
+          "attrition_bps": {
+            "type": "integer"
+          },
+          "net_growth": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ending_headcount",
+          "attrition_bps",
+          "net_growth"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18853-analyze-employment-data-prepare-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18853-analyze-employment-data-prepare-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18863-maintain-update-human-resources-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "due_for_review": {
+            "type": "integer"
+          },
+          "current_bps": {
+            "type": "integer"
+          },
+          "handbook_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "due_for_review",
+          "current_bps",
+          "handbook_current"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18863-maintain-update-human-resources-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18863-maintain-update-human-resources-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18866-prepare-maintain-employment-records-events"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlogged_events": {
+            "type": "integer"
+          },
+          "ontime_bps": {
+            "type": "integer"
+          },
+          "records_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlogged_events",
+          "ontime_bps",
+          "records_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18866-prepare-maintain-employment-records-events"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18866-prepare-maintain-employment-records-events"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18870-schedule-conduct-new-employee-orientations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unscheduled_hires": {
+            "type": "integer"
+          },
+          "attended_bps": {
+            "type": "integer"
+          },
+          "cohort_onboarded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unscheduled_hires",
+          "attended_bps",
+          "cohort_onboarded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18870-schedule-conduct-new-employee-orientations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18870-schedule-conduct-new-employee-orientations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18874-evaluate-recruitment-selection-criteria-conforman"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "impact_ratio_bps": {
+            "type": "integer"
+          },
+          "four_fifths_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "impact_ratio_bps",
+          "four_fifths_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18874-evaluate-recruitment-selection-criteria-conforman"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18874-evaluate-recruitment-selection-criteria-conforman"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18876-review-evaluate-applicant-qualifications-eligibil"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ineligible_count": {
+            "type": "integer"
+          },
+          "eligible_bps": {
+            "type": "integer"
+          },
+          "pool_has_candidates": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ineligible_count",
+          "eligible_bps",
+          "pool_has_candidates"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18876-review-evaluate-applicant-qualifications-eligibil"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18876-review-evaluate-applicant-qualifications-eligibil"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20474-design-plan-organize-direct-orientation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "incomplete_count": {
+            "type": "integer"
+          },
+          "certified_bps": {
+            "type": "integer"
+          },
+          "target_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "incomplete_count",
+          "certified_bps",
+          "target_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20474-design-plan-organize-direct-orientation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20474-design-plan-organize-direct-orientation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23985-develop-administer-compensation-programs-merit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining_usd": {
+            "type": "integer"
+          },
+          "avg_award_usd": {
+            "type": "integer"
+          },
+          "within_pool": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining_usd",
+          "avg_award_usd",
+          "within_pool"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23985-develop-administer-compensation-programs-merit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23985-develop-administer-compensation-programs-merit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3351-evaluate-job-positions-determining-classification"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "salary_test_pass": {
+            "type": "boolean"
+          },
+          "flsa_exempt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "salary_test_pass",
+          "flsa_exempt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3351-evaluate-job-positions-determining-classification"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3351-evaluate-job-positions-determining-classification"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
