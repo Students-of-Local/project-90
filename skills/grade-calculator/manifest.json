@@ -1,0 +1,1983 @@
+{
+  "id": "grade-calculator",
+  "name": "grade-calculator",
+  "title": "Education Study Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "education-study",
+  "version": "1.0.0",
+  "fulfills": [
+    "grade-calculator",
+    "onet-10956-evaluate-grade-examinations-assignments-papers",
+    "onet-10961-notify-instructors-errors-problems-assignments",
+    "onet-10979-collect-evaluate-data-community-program",
+    "onet-10980-maintain-records-services-provided-effects",
+    "onet-10981-schedule-make-regular-visits-farmers",
+    "onet-10985-conduct-agricultural-research-analyze-data",
+    "onet-17020-schedule-tutoring-appointments-students-parents",
+    "onet-17021-research-recommend-textbooks-software-equipment",
+    "onet-17026-review-class-material-students-discussing",
+    "onet-17029-maintain-records-students-assessment-results",
+    "onet-19093-maintain-accurate-complete-student-records",
+    "onet-19097-prepare-reports-students-required-administration",
+    "onet-20061-prepare-laboratory-course-syllabi-homework",
+    "onet-20241-select-store-order-issue-inventory",
+    "onet-21063-develop-write-individualized-education-programs",
+    "onet-21110-develop-department-course-schedules",
+    "onet-21131-write-letters-recommendation-students",
+    "onet-22351-prepare-assignments-teacher-volunteers",
+    "onet-22393-distribute-collect-tests-homework-assignments"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "education-study",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ngrade-calculator (Weighted scores to exact course grade JSON): needs hw_pct exm_pct hw_wt pass_pt. err=bad_input|bad_shape. out={exm_wt,final_pct,passed=boolean} dom:hw_pct in [0..100],exm_pct in [0..100],hw_wt in [1..99],pass_pt in [40..95] calc:{exm_wt=(100-hw_wt),final_pct=div_he(((hw_pct*hw_wt)+(exm_pct*(100-hw_wt))) by 100),passed=(div_he(((hw_pct*hw_wt)+(exm_pct*(100-hw_wt))) by 100)>=pass_pt)}\nonet-10956-evaluate-grade-examinations-assignments-papers (Evaluate and grade examinations, assignments, or papers, and record grades): needs subs_n grd_n late_n min_bps. err=bad_input|bad_shape. out={grade_bps,pend_n,batch_done=boolean} dom:subs_n in [1..10000],grd_n in [0..10000],late_n in [0..10000],min_bps in [100..10000] inv_if:(grd_n>subs_n)|(late_n>subs_n) calc:{grade_bps=div_he((10000*grd_n),subs_n),pend_n=(subs_n-grd_n),batch_done=((div_he((10000*grd_n),subs_n)>=min_bps) and (0==(subs_n-grd_n)))}\nonet-10961-notify-instructors-errors-problems-assignments (Notify instructors of errors or problems with assignments): needs asgs_n err_n sent_n sla_hr. err=bad_input|bad_shape. out={unsent_n,err_bps,all_sent=boolean} dom:asgs_n in [1..5000],err_n in [0..5000],sent_n in [0..5000],sla_hr in [1..168] inv_if:(err_n>asgs_n)|(sent_n>err_n) calc:{unsent_n=(err_n-sent_n),err_bps=div_he((10000*err_n),asgs_n),all_sent=(0==(err_n-sent_n))}\nonet-10979-collect-evaluate-data-community-program (Collect and evaluate data to determine community program needs): needs surv_n resp_n need_n min_bps. err=bad_input|bad_shape. out={resp_bps,need_bps,launch_ok=boolean} dom:surv_n in [1..50000],resp_n in [1..50000],need_n in [0..50000],min_bps in [100..10000] inv_if:(resp_n>surv_n)|(need_n>resp_n) calc:{resp_bps=div_he((10000*resp_n),surv_n),need_bps=div_he((10000*need_n),resp_n),launch_ok=((div_he((10000*resp_n),surv_n)>=min_bps) and (5000<=div_he((10000*need_n),resp_n)))}\nonet-10980-maintain-records-services-provided-effects (Maintain records of services provided and the effects of advice given): needs sess_n imp_n log_ok min_bps. err=bad_input|bad_shape. out={imp_bps,log_bps,eff_ok=boolean} dom:sess_n in [1..20000],imp_n in [0..20000],log_ok in [0..20000],min_bps in [100..10000] inv_if:(imp_n>sess_n)|(log_ok>sess_n) calc:{imp_bps=div_he((10000*imp_n),sess_n),log_bps=div_he((10000*log_ok),sess_n),eff_ok=((div_he((10000*imp_n),sess_n)>=min_bps) and (log_ok==sess_n))}\nonet-10981-schedule-make-regular-visits-farmers (Schedule and make regular visits to farmers): needs farms_n done_n miles_n cap_mi. err=bad_input|bad_shape. out={visit_bps,left_n,plan_ok=boolean} dom:farms_n in [1..5000],done_n in [0..5000],miles_n in [0..500000],cap_mi in [1..500000] inv_if:(done_n>farms_n) calc:{visit_bps=div_he((10000*done_n),farms_n),left_n=(farms_n-done_n),plan_ok=((0==(farms_n-done_n)) and (miles_n<=cap_mi))}\nonet-10985-conduct-agricultural-research-analyze-data (Conduct agricultural research, analyze data, and prepare research reports): needs plots_n ctrl_kg trt_kg min_bps. err=bad_input|bad_shape. out={gain_kg,gain_bps,sig_lift=boolean} dom:plots_n in [1..5000],ctrl_kg in [1..10**6],trt_kg in [1..10**6],min_bps in [50..50000] calc:{gain_kg=(trt_kg-ctrl_kg),gain_bps=div_he((10000*(trt_kg-ctrl_kg)),ctrl_kg),sig_lift=(div_he((10000*(trt_kg-ctrl_kg)),ctrl_kg)>=min_bps)}\nonet-17020-schedule-tutoring-appointments-students-parents (Schedule tutoring appointments with students or their parents): needs slots_n book_n conf_n cap_n. err=bad_input|bad_shape. out={open_n,conf_bps,within_cap=boolean} dom:slots_n in [1..5000],book_n in [0..5000],conf_n in [0..5000],cap_n in [1..5000] inv_if:(book_n>slots_n)|(conf_n>book_n) calc:{open_n=(slots_n-book_n),conf_bps=(div_he((10000*conf_n),book_n) if (0<book_n) else 10000),within_cap=(book_n<=cap_n)}\nonet-17021-research-recommend-textbooks-software-equipment (Research or recommend textbooks, software, equipment, or other learning materials to complement tutoring): needs items_n unit_c budg_c align_n. err=bad_input|bad_shape. out={tot_c,align_bps,rec_ok=boolean} dom:items_n in [1..2000],unit_c in [100..10**6],budg_c in [100..10**9],align_n in [0..2000] inv_if:(align_n>items_n) calc:{tot_c=(items_n*unit_c),align_bps=div_he((10000*align_n),items_n),rec_ok=(((items_n*unit_c)<=budg_c) and (align_n==items_n))}\nonet-17026-review-class-material-students-discussing (Review class material with students by discussing text, working solutions to problems): needs probs_n solv_n mins_n min_bps. err=bad_input|bad_shape. out={solv_bps,sec_prob,rev_pass=boolean} dom:probs_n in [1..2000],solv_n in [0..2000],mins_n in [1..1440],min_bps in [100..10000] inv_if:(solv_n>probs_n) calc:{solv_bps=div_he((10000*solv_n),probs_n),sec_prob=div_he((60*mins_n),probs_n),rev_pass=(div_he((10000*solv_n),probs_n)>=min_bps)}\nonet-17029-maintain-records-students-assessment-results (Maintain records of students' assessment results, progress, feedback, or school performance): needs stud_n prof_n fb_n min_bps. err=bad_input|bad_shape. out={prof_bps,fb_bps,goal_met=boolean} dom:stud_n in [1..20000],prof_n in [0..20000],fb_n in [0..20000],min_bps in [100..10000] inv_if:(prof_n>stud_n)|(fb_n>stud_n) calc:{prof_bps=div_he((10000*prof_n),stud_n),fb_bps=div_he((10000*fb_n),stud_n),goal_met=((div_he((10000*prof_n),stud_n)>=min_bps) and (fb_n==stud_n))}\nonet-19093-maintain-accurate-complete-student-records (Maintain accurate and complete student records as required by laws, district policies): needs recs_n comp_n err_n max_err. err=bad_input|bad_shape. out={comp_bps,incomp_n,audit_ok=boolean} dom:recs_n in [1..50000],comp_n in [0..50000],err_n in [0..50000],max_err in [0..5000] inv_if:(comp_n>recs_n)|(err_n>recs_n) calc:{comp_bps=div_he((10000*comp_n),recs_n),incomp_n=(recs_n-comp_n),audit_ok=((0==(recs_n-comp_n)) and (err_n<=max_err))}\nonet-19097-prepare-reports-students-required-administration (Prepare reports on students and activities as required by administration): needs rpts_n on_tm late_n min_bps. err=bad_input|bad_shape. out={ontime_bps,open_rpts,sla_met=boolean} dom:rpts_n in [1..5000],on_tm in [0..5000],late_n in [0..5000],min_bps in [100..10000] inv_if:((on_tm+late_n)>rpts_n) calc:{ontime_bps=div_he((10000*on_tm),rpts_n),open_rpts=((rpts_n-on_tm)-late_n),sla_met=((div_he((10000*on_tm),rpts_n)>=min_bps) and (0==((rpts_n-on_tm)-late_n)))}\nonet-20061-prepare-laboratory-course-syllabi-homework (Prepare materials for laboratory activities and course materials): needs labs_n kits_n std_n per_kit. err=bad_input|bad_shape. out={req_kits,short_kits,lab_ready=boolean} dom:labs_n in [1..200],kits_n in [0..5000],std_n in [1..5000],per_kit in [1..20] calc:{req_kits=((((std_n+per_kit) minus 1)//per_kit)*labs_n),short_kits=max(0,(((((std_n+per_kit) minus 1)//per_kit)*labs_n)-kits_n)),lab_ready=(0==max(0,(((((std_n+per_kit) minus 1)//per_kit)*labs_n)-kits_n)))}\nonet-20241-select-store-order-issue-inventory (Select, store, order, issue, inventory, and maintain classroom equipment, materials, and supplies): needs on_hnd iss_n ord_n par_n. err=bad_input|bad_shape. out={proj_qty,order_qty,reorder=boolean} dom:on_hnd in [0..50000],iss_n in [0..50000],ord_n in [0..50000],par_n in [1..50000] inv_if:(iss_n>on_hnd) calc:{proj_qty=((on_hnd-iss_n)+ord_n),order_qty=max(0,(par_n-((on_hnd-iss_n)+ord_n))),reorder=(0<max(0,(par_n-((on_hnd-iss_n)+ord_n))))}\nonet-21063-develop-write-individualized-education-programs (Develop or write Individualized Education Programs (IEPs) for students): needs goals_n met_n rev_d lim_d. err=bad_input|bad_shape. out={met_bps,days_left,in_comp=boolean} dom:goals_n in [1..500],met_n in [0..500],rev_d in [0..1000],lim_d in [30..730] inv_if:(met_n>goals_n) calc:{met_bps=div_he((10000*met_n),goals_n),days_left=(lim_d-rev_d),in_comp=(0<=(lim_d-rev_d))}\nonet-21110-develop-department-course-schedules (Develop department and course schedules): needs secs_n rooms_n cfl_n cap_sec. err=bad_input|bad_shape. out={cap_tot,util_bps,sched_ok=boolean} dom:secs_n in [1..2000],rooms_n in [1..1000],cfl_n in [0..2000],cap_sec in [1..50] inv_if:(cfl_n>secs_n) calc:{cap_tot=(rooms_n*cap_sec),util_bps=div_he((10000*secs_n),(rooms_n*cap_sec)),sched_ok=((0==cfl_n) and (secs_n<=(rooms_n*cap_sec)))}\nonet-21131-write-letters-recommendation-students (Write letters of recommendation for students): needs reqs_n sent_n due_d min_bps. err=bad_input|bad_shape. out={rem_ltrs,sent_bps,on_track=boolean} dom:reqs_n in [1..2000],sent_n in [0..2000],due_d in [0..365],min_bps in [100..10000] inv_if:(sent_n>reqs_n) calc:{rem_ltrs=(reqs_n-sent_n),sent_bps=div_he((10000*sent_n),reqs_n),on_track=((div_he((10000*sent_n),reqs_n)>=min_bps) or (7<=due_d))}\nonet-22351-prepare-assignments-teacher-volunteers (Prepare assignments for teacher assistants or volunteers): needs vols_n tasks_n hrs_tot max_hr. err=bad_input|bad_shape. out={hrs_x10,tsk_x10,load_ok=boolean} dom:vols_n in [1..1000],tasks_n in [1..10000],hrs_tot in [1..50000],max_hr in [1..200] calc:{hrs_x10=div_he((10*hrs_tot),vols_n),tsk_x10=div_he((10*tasks_n),vols_n),load_ok=(div_he((10*hrs_tot),vols_n)<=(10*max_hr))}\nonet-22393-distribute-collect-tests-homework-assignments (Distribute or collect tests or homework assignments): needs dist_n coll_n abs_n min_bps. err=bad_input|bad_shape. out={exp_n,coll_bps,all_in=boolean} dom:dist_n in [1..10000],coll_n in [0..10000],abs_n in [0..10000],min_bps in [100..10000] inv_if:((coll_n+abs_n)>dist_n)|(dist_n==abs_n) calc:{exp_n=(dist_n-abs_n),coll_bps=div_he((10000*coll_n),(dist_n-abs_n)),all_in=((coll_n==(dist_n-abs_n)) and (div_he((10000*coll_n),(dist_n-abs_n))>=min_bps))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "grade-calculator",
+          "onet-10956-evaluate-grade-examinations-assignments-papers",
+          "onet-10961-notify-instructors-errors-problems-assignments",
+          "onet-10979-collect-evaluate-data-community-program",
+          "onet-10980-maintain-records-services-provided-effects",
+          "onet-10981-schedule-make-regular-visits-farmers",
+          "onet-10985-conduct-agricultural-research-analyze-data",
+          "onet-17020-schedule-tutoring-appointments-students-parents",
+          "onet-17021-research-recommend-textbooks-software-equipment",
+          "onet-17026-review-class-material-students-discussing",
+          "onet-17029-maintain-records-students-assessment-results",
+          "onet-19093-maintain-accurate-complete-student-records",
+          "onet-19097-prepare-reports-students-required-administration",
+          "onet-20061-prepare-laboratory-course-syllabi-homework",
+          "onet-20241-select-store-order-issue-inventory",
+          "onet-21063-develop-write-individualized-education-programs",
+          "onet-21110-develop-department-course-schedules",
+          "onet-21131-write-letters-recommendation-students",
+          "onet-22351-prepare-assignments-teacher-volunteers",
+          "onet-22393-distribute-collect-tests-homework-assignments"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"grade-calculator\",\"fields\":{}}",
+    "{\"workflow\":\"onet-22393-distribute-collect-tests-homework-assignments\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Weighted scores to exact course grade JSON\nReference parameters:\n- hw_pct: 92\n- exm_pct: 76\n- hw_wt: 35\n- pass_pt: 75"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Conduct agricultural research, analyze data, and prepare research reports\nReference parameters:\n- plots_n: 18\n- ctrl_kg: 2500\n- trt_kg: 2875\n- min_bps: 1000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grade-calculator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exm_wt": {
+            "type": "integer"
+          },
+          "final_pct": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exm_wt",
+          "final_pct",
+          "passed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grade-calculator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grade-calculator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10956-evaluate-grade-examinations-assignments-papers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grade_bps": {
+            "type": "integer"
+          },
+          "pend_n": {
+            "type": "integer"
+          },
+          "batch_done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grade_bps",
+          "pend_n",
+          "batch_done"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10956-evaluate-grade-examinations-assignments-papers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10956-evaluate-grade-examinations-assignments-papers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10961-notify-instructors-errors-problems-assignments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsent_n": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "all_sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsent_n",
+          "err_bps",
+          "all_sent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10961-notify-instructors-errors-problems-assignments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10961-notify-instructors-errors-problems-assignments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10979-collect-evaluate-data-community-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resp_bps": {
+            "type": "integer"
+          },
+          "need_bps": {
+            "type": "integer"
+          },
+          "launch_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resp_bps",
+          "need_bps",
+          "launch_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10979-collect-evaluate-data-community-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10979-collect-evaluate-data-community-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10980-maintain-records-services-provided-effects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "imp_bps": {
+            "type": "integer"
+          },
+          "log_bps": {
+            "type": "integer"
+          },
+          "eff_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "imp_bps",
+          "log_bps",
+          "eff_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10980-maintain-records-services-provided-effects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10980-maintain-records-services-provided-effects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10981-schedule-make-regular-visits-farmers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "visit_bps": {
+            "type": "integer"
+          },
+          "left_n": {
+            "type": "integer"
+          },
+          "plan_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "visit_bps",
+          "left_n",
+          "plan_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10981-schedule-make-regular-visits-farmers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10981-schedule-make-regular-visits-farmers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10985-conduct-agricultural-research-analyze-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gain_kg": {
+            "type": "integer"
+          },
+          "gain_bps": {
+            "type": "integer"
+          },
+          "sig_lift": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gain_kg",
+          "gain_bps",
+          "sig_lift"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10985-conduct-agricultural-research-analyze-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10985-conduct-agricultural-research-analyze-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17020-schedule-tutoring-appointments-students-parents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_n": {
+            "type": "integer"
+          },
+          "conf_bps": {
+            "type": "integer"
+          },
+          "within_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_n",
+          "conf_bps",
+          "within_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17020-schedule-tutoring-appointments-students-parents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17020-schedule-tutoring-appointments-students-parents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17021-research-recommend-textbooks-software-equipment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_c": {
+            "type": "integer"
+          },
+          "align_bps": {
+            "type": "integer"
+          },
+          "rec_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_c",
+          "align_bps",
+          "rec_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17021-research-recommend-textbooks-software-equipment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17021-research-recommend-textbooks-software-equipment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17026-review-class-material-students-discussing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "solv_bps": {
+            "type": "integer"
+          },
+          "sec_prob": {
+            "type": "integer"
+          },
+          "rev_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "solv_bps",
+          "sec_prob",
+          "rev_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17026-review-class-material-students-discussing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17026-review-class-material-students-discussing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17029-maintain-records-students-assessment-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prof_bps": {
+            "type": "integer"
+          },
+          "fb_bps": {
+            "type": "integer"
+          },
+          "goal_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prof_bps",
+          "fb_bps",
+          "goal_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17029-maintain-records-students-assessment-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17029-maintain-records-students-assessment-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19093-maintain-accurate-complete-student-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "comp_bps": {
+            "type": "integer"
+          },
+          "incomp_n": {
+            "type": "integer"
+          },
+          "audit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "comp_bps",
+          "incomp_n",
+          "audit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19093-maintain-accurate-complete-student-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19093-maintain-accurate-complete-student-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19097-prepare-reports-students-required-administration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ontime_bps": {
+            "type": "integer"
+          },
+          "open_rpts": {
+            "type": "integer"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ontime_bps",
+          "open_rpts",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19097-prepare-reports-students-required-administration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19097-prepare-reports-students-required-administration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20061-prepare-laboratory-course-syllabi-homework"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_kits": {
+            "type": "integer"
+          },
+          "short_kits": {
+            "type": "integer"
+          },
+          "lab_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_kits",
+          "short_kits",
+          "lab_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20061-prepare-laboratory-course-syllabi-homework"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20061-prepare-laboratory-course-syllabi-homework"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20241-select-store-order-issue-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proj_qty": {
+            "type": "integer"
+          },
+          "order_qty": {
+            "type": "integer"
+          },
+          "reorder": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proj_qty",
+          "order_qty",
+          "reorder"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20241-select-store-order-issue-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20241-select-store-order-issue-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21063-develop-write-individualized-education-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "met_bps": {
+            "type": "integer"
+          },
+          "days_left": {
+            "type": "integer"
+          },
+          "in_comp": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "met_bps",
+          "days_left",
+          "in_comp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21063-develop-write-individualized-education-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21063-develop-write-individualized-education-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21110-develop-department-course-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_tot": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "sched_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap_tot",
+          "util_bps",
+          "sched_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21110-develop-department-course-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21110-develop-department-course-schedules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21131-write-letters-recommendation-students"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_ltrs": {
+            "type": "integer"
+          },
+          "sent_bps": {
+            "type": "integer"
+          },
+          "on_track": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_ltrs",
+          "sent_bps",
+          "on_track"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21131-write-letters-recommendation-students"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21131-write-letters-recommendation-students"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22351-prepare-assignments-teacher-volunteers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hrs_x10": {
+            "type": "integer"
+          },
+          "tsk_x10": {
+            "type": "integer"
+          },
+          "load_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hrs_x10",
+          "tsk_x10",
+          "load_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22351-prepare-assignments-teacher-volunteers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22351-prepare-assignments-teacher-volunteers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22393-distribute-collect-tests-homework-assignments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_n": {
+            "type": "integer"
+          },
+          "coll_bps": {
+            "type": "integer"
+          },
+          "all_in": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_n",
+          "coll_bps",
+          "all_in"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22393-distribute-collect-tests-homework-assignments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-22393-distribute-collect-tests-homework-assignments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

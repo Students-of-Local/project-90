@@ -1,0 +1,1995 @@
+{
+  "id": "onet-15669-monitor-financial-operational-performance-individ",
+  "name": "onet-15669-monitor-financial-operational-performance-individ",
+  "title": "Finance Accounting Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "finance-accounting",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-15669-monitor-financial-operational-performance-individ",
+    "onet-15701-design-implement-supply-chains-support",
+    "onet-15828-update-schedules-estimates-forecasts-budgets",
+    "onet-15838-create-wind-energy-project-plans",
+    "onet-15850-estimate-costs-environmental-cleanup-remediation",
+    "onet-15872-develop-maintain-cost-estimates-forecasts",
+    "onet-15873-feasibility-designing-new-facilities-modifying",
+    "onet-15892-review-distribution-inventory-management-maximum",
+    "onet-15900-develop-maintain-models-logistics-uses",
+    "onet-15905-analyze-logistics-data-methods-data",
+    "onet-15953-create-business-continuity-disaster-recovery",
+    "onet-15959-prepare-reports-summarizing-operational-results",
+    "onet-15966-conduct-oversee-collection-corporate-intelligence",
+    "onet-15979-assess-propose-sustainability-initiatives-conside",
+    "onet-15982-prepare-requirements-documentation-use-software",
+    "onet-15984-identify-track-maintain-metrics-trading",
+    "onet-15986-research-new-financial-products-analytics",
+    "onet-15987-maintain-modify-financial-analytic-models",
+    "onet-15988-produce-written-summary-reports-financial",
+    "onet-15989-interpret-results-financial-analysis"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "finance-accounting",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-15669-monitor-financial-operational-performance-individ (Monitor financial or operational performance of individual investments to ensure portfolios meet risk goals): needs port_val pos_val var_bps max_var. err=bad_input|bad_shape. out={wt_bps,var_cents,in_risk_lim=boolean} dom:port_val in [1..10**13],pos_val in [1..10**13],var_bps in [0..10000],max_var in [0..10000] inv_if:(pos_val>port_val) calc:{wt_bps=div_he((10000*pos_val),port_val),var_cents=div_he((pos_val*var_bps) by 10000),in_risk_lim=(var_bps<=max_var)}\nonet-15701-design-implement-supply-chains-support (Design or implement supply chains that support business strategies adapted to changing market conditions): needs units mfg_cents ship_cents hold_cents. err=bad_input|bad_shape. out={unit_landed,total_cost,ship_bps} dom:units in [1..10**7],mfg_cents in [1..10**8],ship_cents in [0..10**8],hold_cents in [0..10**8] calc:{unit_landed=((mfg_cents+ship_cents)+hold_cents),total_cost=(units*((mfg_cents+ship_cents)+hold_cents)),ship_bps=div_he((10000*ship_cents),((mfg_cents+ship_cents)+hold_cents))}\nonet-15828-update-schedules-estimates-forecasts-budgets (Update schedules, estimates, forecasts, or budgets for wind projects): needs orig_bud rev_est spent pct_done. err=bad_input|bad_shape. out={var_cents,rem_cost,over_run=boolean} dom:orig_bud in [1..10**12],rev_est in [1..10**12],spent in [0..10**12],pct_done in [0..100] calc:{var_cents=(rev_est-orig_bud),rem_cost=max(0,(rev_est-spent)),over_run=(rev_est>orig_bud)}\nonet-15838-create-wind-energy-project-plans (Create wind energy project plans): needs turbines mw_each cap_bps capex_mw. err=bad_input|bad_shape. out={total_mw,eff_mw,total_capex} dom:turbines in [1..5000],mw_each in [1..50],cap_bps in [100..10000],capex_mw in [1..10**10] calc:{total_mw=(turbines*mw_each),eff_mw=div_he(((turbines*mw_each)*cap_bps) by 10000),total_capex=((turbines*mw_each)*capex_mw)}\nonet-15850-estimate-costs-environmental-cleanup-remediation (Estimate costs for environmental cleanup and remediation of land redevelopment projects): needs acres soil_acre water_fee cont_bps. err=bad_input|bad_shape. out={base_cost,cont_cost,total_est} dom:acres in [1..10**5],soil_acre in [1..10**9],water_fee in [0..10**10],cont_bps in [0..5000] calc:{base_cost=((acres*soil_acre)+water_fee),cont_cost=div_he((((acres*soil_acre)+water_fee)*cont_bps) by 10000),total_est=(((acres*soil_acre)+water_fee)+div_he((((acres*soil_acre)+water_fee)*cont_bps) by 10000))}\nonet-15872-develop-maintain-cost-estimates-forecasts (Develop or maintain cost estimates, forecasts, or cost models): needs fixed_c var_unit units esc_bps. err=bad_input|bad_shape. out={base_cost,esc_cost,forecast} dom:fixed_c in [0..10**11],var_unit in [0..10**8],units in [1..10**7],esc_bps in [0..5000] calc:{base_cost=(fixed_c+(var_unit*units)),esc_cost=div_he(((fixed_c+(var_unit*units))*esc_bps) by 10000),forecast=((fixed_c+(var_unit*units))+div_he(((fixed_c+(var_unit*units))*esc_bps) by 10000))}\nonet-15873-feasibility-designing-new-facilities-modifying (Determine feasibility of designing new facilities or modifying existing facilities): needs new_cost mod_cost new_op mod_op years. err=bad_input|bad_shape. out={new_tco,mod_tco,prefer_mod=boolean,savings} dom:new_cost in [1..10**12],mod_cost in [1..10**12],new_op in [0..10**11],mod_op in [0..10**11],years in [1..50] calc:{new_tco=(new_cost+(new_op*years)),mod_tco=(mod_cost+(mod_op*years)),prefer_mod=((mod_cost+(mod_op*years))<=(new_cost+(new_op*years))),savings=abs(((new_cost+(new_op*years))-(mod_cost+(mod_op*years))))}\nonet-15892-review-distribution-inventory-management-maximum (Review procedures, such as distribution or inventory management, to ensure maximum efficiency or minimum cost): needs cogs avg_inv tgt_turn. err=bad_input|bad_shape. out={turn_x100,dio_days,meets_tgt=boolean} dom:cogs in [1..10**12],avg_inv in [1..10**12],tgt_turn in [1..100] calc:{turn_x100=div_he((100*cogs),avg_inv),dio_days=div_he((365*avg_inv),cogs),meets_tgt=(div_he((100*cogs),avg_inv)>=(100*tgt_turn))}\nonet-15900-develop-maintain-models-logistics-uses (Develop or maintain models for logistics uses, such as cost estimating or demand forecasting): needs dem_units ord_cost hold_unit lot_sz. err=bad_input|bad_shape. out={ord_cnt,hold_cost,total_log} dom:dem_units in [1..10**8],ord_cost in [1..10**8],hold_unit in [1..10**7],lot_sz in [1..10**7] calc:{ord_cnt=div_he(dem_units,lot_sz),hold_cost=div_he((lot_sz*hold_unit) by 2),total_log=((div_he(dem_units,lot_sz)*ord_cost)+div_he((lot_sz*hold_unit) by 2))}\nonet-15905-analyze-logistics-data-methods-data (Analyze logistics data, using methods such as data mining, data modeling, or cost or benefit analysis): needs lane_cost new_cost impl_fee months. err=bad_input|bad_shape. out={mo_sav,net_ben,viable=boolean} dom:lane_cost in [1..10**10],new_cost in [1..10**10],impl_fee in [0..10**11],months in [1..120] calc:{mo_sav=(lane_cost-new_cost),net_ben=(((lane_cost-new_cost)*months)-impl_fee),viable=(0<(((lane_cost-new_cost)*months)-impl_fee))}\nonet-15953-create-business-continuity-disaster-recovery (Create business continuity and disaster recovery budgets): needs dr_site backup_mo drill_cost cap_bud. err=bad_input|bad_shape. out={ann_tot,var_bud,within_bud=boolean} dom:dr_site in [0..10**11],backup_mo in [0..10**10],drill_cost in [0..10**10],cap_bud in [1..10**11] calc:{ann_tot=((dr_site+(12*backup_mo))+drill_cost),var_bud=(((dr_site+(12*backup_mo))+drill_cost)-cap_bud),within_bud=(((dr_site+(12*backup_mo))+drill_cost)<=cap_bud)}\nonet-15959-prepare-reports-summarizing-operational-results (Prepare reports summarizing operational results, financial performance): needs rev cogs opex. err=bad_input|bad_shape. out={gross_prof,ebit,gm_bps,op_bps} dom:rev in [1..10**12],cogs in [0..10**12],opex in [0..10**12] calc:{gross_prof=(rev-cogs),ebit=((rev-cogs)-opex),gm_bps=div_he((10000*(rev-cogs)),rev),op_bps=div_he((10000*((rev-cogs)-opex)),rev)}\nonet-15966-conduct-oversee-collection-corporate-intelligence (Conduct or oversee collection of corporate intelligence to avoid fraud, financial crime, cyber attack, terrorism): needs alerts true_pos false_pos loss_prev. err=bad_input|bad_shape. out={prec_bps,avg_prev,high_prec=boolean} dom:alerts in [1..10**6],true_pos in [1..10**6],false_pos in [0..10**6],loss_prev in [0..10**12] inv_if:((true_pos+false_pos)!=alerts) calc:{prec_bps=div_he((10000*true_pos),alerts),avg_prev=div_he(loss_prev,true_pos),high_prec=(5000<=div_he((10000*true_pos),alerts))}\nonet-15979-assess-propose-sustainability-initiatives-conside (Assess or propose sustainability initiatives, considering factors such as cost effectiveness): needs cost_c rebate_c ann_sav life_yr. err=bad_input|bad_shape. out={net_cost,life_sav,net_val,approve=boolean} dom:cost_c in [1..10**11],rebate_c in [0..10**11],ann_sav in [1..10**10],life_yr in [1..40] calc:{net_cost=max(0,(cost_c-rebate_c)),life_sav=(ann_sav*life_yr),net_val=((ann_sav*life_yr)-max(0,(cost_c-rebate_c))),approve=(0<((ann_sav*life_yr)-max(0,(cost_c-rebate_c))))}\nonet-15982-prepare-requirements-documentation-use-software (Prepare requirements documentation for use by software developers): needs reqs signed_off ambig_cnt. err=bad_input|bad_shape. out={unapproved,sign_bps,ready_dev=boolean} dom:reqs in [1..10**5],signed_off in [0..10**5],ambig_cnt in [0..10**5] inv_if:(signed_off>reqs) calc:{unapproved=(reqs-signed_off),sign_bps=div_he((10000*signed_off),reqs),ready_dev=((0==(reqs-signed_off)) and (0==ambig_cnt))}\nonet-15984-identify-track-maintain-metrics-trading (Identify, track, or maintain metrics for trading system operations): needs orders fills rejects lat_us. err=bad_input|bad_shape. out={fill_bps,rej_bps,sla_ok=boolean} dom:orders in [1..10**8],fills in [0..10**8],rejects in [0..10**8],lat_us in [1..10**7] inv_if:((fills+rejects)>orders) calc:{fill_bps=div_he((10000*fills),orders),rej_bps=div_he((10000*rejects),orders),sla_ok=((50>=div_he((10000*rejects),orders)) and (500>=lat_us))}\nonet-15986-research-new-financial-products-analytics (Research new financial products or analytics to determine their usefulness): needs aum fee_bps dev_cost ops_yr. err=bad_input|bad_shape. out={ann_rev,net_yr1,viable=boolean} dom:aum in [1..10**13],fee_bps in [1..1000],dev_cost in [0..10**11],ops_yr in [0..10**11] calc:{ann_rev=div_he((aum*fee_bps) by 10000),net_yr1=((div_he((aum*fee_bps) by 10000)-dev_cost)-ops_yr),viable=(div_he((aum*fee_bps) by 10000)>ops_yr)}\nonet-15987-maintain-modify-financial-analytic-models (Maintain or modify all financial analytic models in use): needs models validated breaches. err=bad_input|bad_shape. out={pending,val_bps,compliant=boolean} dom:models in [1..10**5],validated in [0..10**5],breaches in [0..10**5] inv_if:(validated>models) calc:{pending=(models-validated),val_bps=div_he((10000*validated),models),compliant=((0==(models-validated)) and (0==breaches))}\nonet-15988-produce-written-summary-reports-financial (Produce written summary reports of financial research results): needs covered buy_cnt hold_cnt sell_cnt. err=bad_input|bad_shape. out={buy_bps,bull_net,bullish=boolean} dom:covered in [1..10**5],buy_cnt in [0..10**5],hold_cnt in [0..10**5],sell_cnt in [0..10**5] inv_if:(((buy_cnt+hold_cnt)+sell_cnt)!=covered) calc:{buy_bps=div_he((10000*buy_cnt),covered),bull_net=(buy_cnt-sell_cnt),bullish=(0<(buy_cnt-sell_cnt))}\nonet-15989-interpret-results-financial-analysis (Interpret results of financial analysis procedures): needs act_eps est_eps price_c. err=bad_input|bad_shape. out={surp_bps,pe_x10,beat=boolean} dom:act_eps in [1..10**7],est_eps in [1..10**7],price_c in [1..10**9] calc:{surp_bps=div_he((10000*(act_eps-est_eps)),est_eps),pe_x10=div_he((10*price_c),act_eps),beat=(0<(act_eps-est_eps))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-15669-monitor-financial-operational-performance-individ",
+          "onet-15701-design-implement-supply-chains-support",
+          "onet-15828-update-schedules-estimates-forecasts-budgets",
+          "onet-15838-create-wind-energy-project-plans",
+          "onet-15850-estimate-costs-environmental-cleanup-remediation",
+          "onet-15872-develop-maintain-cost-estimates-forecasts",
+          "onet-15873-feasibility-designing-new-facilities-modifying",
+          "onet-15892-review-distribution-inventory-management-maximum",
+          "onet-15900-develop-maintain-models-logistics-uses",
+          "onet-15905-analyze-logistics-data-methods-data",
+          "onet-15953-create-business-continuity-disaster-recovery",
+          "onet-15959-prepare-reports-summarizing-operational-results",
+          "onet-15966-conduct-oversee-collection-corporate-intelligence",
+          "onet-15979-assess-propose-sustainability-initiatives-conside",
+          "onet-15982-prepare-requirements-documentation-use-software",
+          "onet-15984-identify-track-maintain-metrics-trading",
+          "onet-15986-research-new-financial-products-analytics",
+          "onet-15987-maintain-modify-financial-analytic-models",
+          "onet-15988-produce-written-summary-reports-financial",
+          "onet-15989-interpret-results-financial-analysis"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-15669-monitor-financial-operational-performance-individ\",\"fields\":{}}",
+    "{\"workflow\":\"onet-15989-interpret-results-financial-analysis\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Design or implement supply chains that support business strategies adapted to changing market conditions\nReference parameters:\n- units: 400\n- mfg_cents: 1500\n- ship_cents: 250\n- hold_cents: 150"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Review procedures, such as distribution or inventory management, to ensure maximum efficiency or minimum cost\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15669-monitor-financial-operational-performance-individ"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wt_bps": {
+            "type": "integer"
+          },
+          "var_cents": {
+            "type": "integer"
+          },
+          "in_risk_lim": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wt_bps",
+          "var_cents",
+          "in_risk_lim"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15669-monitor-financial-operational-performance-individ"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15669-monitor-financial-operational-performance-individ"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15701-design-implement-supply-chains-support"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unit_landed": {
+            "type": "integer"
+          },
+          "total_cost": {
+            "type": "integer"
+          },
+          "ship_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unit_landed",
+          "total_cost",
+          "ship_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15701-design-implement-supply-chains-support"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15701-design-implement-supply-chains-support"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15828-update-schedules-estimates-forecasts-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "var_cents": {
+            "type": "integer"
+          },
+          "rem_cost": {
+            "type": "integer"
+          },
+          "over_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "var_cents",
+          "rem_cost",
+          "over_run"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15828-update-schedules-estimates-forecasts-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15828-update-schedules-estimates-forecasts-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15838-create-wind-energy-project-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_mw": {
+            "type": "integer"
+          },
+          "eff_mw": {
+            "type": "integer"
+          },
+          "total_capex": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_mw",
+          "eff_mw",
+          "total_capex"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15838-create-wind-energy-project-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15838-create-wind-energy-project-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15850-estimate-costs-environmental-cleanup-remediation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_cost": {
+            "type": "integer"
+          },
+          "cont_cost": {
+            "type": "integer"
+          },
+          "total_est": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_cost",
+          "cont_cost",
+          "total_est"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15850-estimate-costs-environmental-cleanup-remediation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15850-estimate-costs-environmental-cleanup-remediation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15872-develop-maintain-cost-estimates-forecasts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_cost": {
+            "type": "integer"
+          },
+          "esc_cost": {
+            "type": "integer"
+          },
+          "forecast": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_cost",
+          "esc_cost",
+          "forecast"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15872-develop-maintain-cost-estimates-forecasts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15872-develop-maintain-cost-estimates-forecasts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15873-feasibility-designing-new-facilities-modifying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "new_tco": {
+            "type": "integer"
+          },
+          "mod_tco": {
+            "type": "integer"
+          },
+          "prefer_mod": {
+            "type": "boolean"
+          },
+          "savings": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "new_tco",
+          "mod_tco",
+          "prefer_mod",
+          "savings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15873-feasibility-designing-new-facilities-modifying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15873-feasibility-designing-new-facilities-modifying"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15892-review-distribution-inventory-management-maximum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "turn_x100": {
+            "type": "integer"
+          },
+          "dio_days": {
+            "type": "integer"
+          },
+          "meets_tgt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "turn_x100",
+          "dio_days",
+          "meets_tgt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15892-review-distribution-inventory-management-maximum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15892-review-distribution-inventory-management-maximum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15900-develop-maintain-models-logistics-uses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ord_cnt": {
+            "type": "integer"
+          },
+          "hold_cost": {
+            "type": "integer"
+          },
+          "total_log": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ord_cnt",
+          "hold_cost",
+          "total_log"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15900-develop-maintain-models-logistics-uses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15900-develop-maintain-models-logistics-uses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15905-analyze-logistics-data-methods-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mo_sav": {
+            "type": "integer"
+          },
+          "net_ben": {
+            "type": "integer"
+          },
+          "viable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mo_sav",
+          "net_ben",
+          "viable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15905-analyze-logistics-data-methods-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15905-analyze-logistics-data-methods-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15953-create-business-continuity-disaster-recovery"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ann_tot": {
+            "type": "integer"
+          },
+          "var_bud": {
+            "type": "integer"
+          },
+          "within_bud": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ann_tot",
+          "var_bud",
+          "within_bud"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15953-create-business-continuity-disaster-recovery"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15953-create-business-continuity-disaster-recovery"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15959-prepare-reports-summarizing-operational-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_prof": {
+            "type": "integer"
+          },
+          "ebit": {
+            "type": "integer"
+          },
+          "gm_bps": {
+            "type": "integer"
+          },
+          "op_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_prof",
+          "ebit",
+          "gm_bps",
+          "op_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15959-prepare-reports-summarizing-operational-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15959-prepare-reports-summarizing-operational-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15966-conduct-oversee-collection-corporate-intelligence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prec_bps": {
+            "type": "integer"
+          },
+          "avg_prev": {
+            "type": "integer"
+          },
+          "high_prec": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prec_bps",
+          "avg_prev",
+          "high_prec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15966-conduct-oversee-collection-corporate-intelligence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15966-conduct-oversee-collection-corporate-intelligence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15979-assess-propose-sustainability-initiatives-conside"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_cost": {
+            "type": "integer"
+          },
+          "life_sav": {
+            "type": "integer"
+          },
+          "net_val": {
+            "type": "integer"
+          },
+          "approve": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_cost",
+          "life_sav",
+          "net_val",
+          "approve"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15979-assess-propose-sustainability-initiatives-conside"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15979-assess-propose-sustainability-initiatives-conside"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15982-prepare-requirements-documentation-use-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unapproved": {
+            "type": "integer"
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "ready_dev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unapproved",
+          "sign_bps",
+          "ready_dev"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15982-prepare-requirements-documentation-use-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15982-prepare-requirements-documentation-use-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15984-identify-track-maintain-metrics-trading"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "rej_bps": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fill_bps",
+          "rej_bps",
+          "sla_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15984-identify-track-maintain-metrics-trading"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15984-identify-track-maintain-metrics-trading"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15986-research-new-financial-products-analytics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ann_rev": {
+            "type": "integer"
+          },
+          "net_yr1": {
+            "type": "integer"
+          },
+          "viable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ann_rev",
+          "net_yr1",
+          "viable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15986-research-new-financial-products-analytics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15986-research-new-financial-products-analytics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15987-maintain-modify-financial-analytic-models"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "val_bps": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending",
+          "val_bps",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15987-maintain-modify-financial-analytic-models"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15987-maintain-modify-financial-analytic-models"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15988-produce-written-summary-reports-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "buy_bps": {
+            "type": "integer"
+          },
+          "bull_net": {
+            "type": "integer"
+          },
+          "bullish": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "buy_bps",
+          "bull_net",
+          "bullish"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15988-produce-written-summary-reports-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15988-produce-written-summary-reports-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15989-interpret-results-financial-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "surp_bps": {
+            "type": "integer"
+          },
+          "pe_x10": {
+            "type": "integer"
+          },
+          "beat": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "surp_bps",
+          "pe_x10",
+          "beat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15989-interpret-results-financial-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15989-interpret-results-financial-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
