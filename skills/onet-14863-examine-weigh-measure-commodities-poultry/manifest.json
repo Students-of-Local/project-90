@@ -1,0 +1,2042 @@
+{
+  "id": "onet-14863-examine-weigh-measure-commodities-poultry",
+  "name": "onet-14863-examine-weigh-measure-commodities-poultry",
+  "title": "Agriculture Env Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "agriculture-env-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "bar-pour-cost-variance",
+    "catering-prep-scale-sheet",
+    "fda-allergen-matrix",
+    "frost-date-planting-ics",
+    "irrigation-zone-gpm-check",
+    "livestock-feed-ration-sum",
+    "menu-food-cost-matrix",
+    "onet-14863-examine-weigh-measure-commodities-poultry",
+    "onet-23341-record-numbers-types-fish-shellfish",
+    "onet-23354-schedule-crews-equipment-transportation-several",
+    "onet-23359-read-inventory-records-customer-orders",
+    "onet-23362-prepare-maintain-time-payroll-reports",
+    "onet-23366-calculate-monitor-budgets-maintenance-development",
+    "onet-23368-monitor-operations-identify-solve-problems",
+    "onet-9811-evaluate-log-characteristics-grades-established",
+    "onet-9812-record-data-about-individual-trees",
+    "onet-9814-measure-felled-logs-loads-pulpwood",
+    "onet-9815-measure-log-lengths-mark-boles",
+    "onet-9816-identify-logs-substandard-special-grade",
+    "recipe-bakers-pct-scale"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "agriculture-env-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nbar-pour-cost-variance (POS drink sales + bottle inventory counts to oz-shrinkage & pour-cost %): needs pos_oz used_oz cost_c sales_c. err=bad_input|bad_shape. out={shrink_oz,shrink_bps,pour_cost_bps,pour_alert=boolean} dom:pos_oz in [1..100000],used_oz in [1..100000],cost_c in [100..10000000],sales_c in [100..50000000] calc:{shrink_oz=(used_oz-pos_oz),shrink_bps=div_he((10000*(used_oz-pos_oz)),used_oz),pour_cost_bps=div_he((10000*cost_c),sales_c),pour_alert=((2200<div_he((10000*cost_c),sales_c)) or (500<div_he((10000*(used_oz-pos_oz)),used_oz)))}\ncatering-prep-scale-sheet (Guest count + dietary splits + base recipes to consolidated prep list): needs guests vegan gf_cnt base_g. err=bad_input|bad_shape. out={std_guests,net_grams,prep_grams_10pct} dom:guests in [10..5000],vegan in [0..5000],gf_cnt in [0..5000],base_g in [50..1000] inv_if:((vegan+gf_cnt)>guests) calc:{std_guests=((guests-vegan)-gf_cnt),net_grams=(guests*base_g),prep_grams_10pct=div_he((110*(guests*base_g)) by 100)}\nfda-allergen-matrix (Menu ingredient lists to Big-9 FDA allergen & cross-contact matrix): needs dishes big9_hits cross_risk. err=bad_input|bad_shape. out={allergen_free_dishes,free_bps,zero_cross_contact=boolean} dom:dishes in [1..2000],big9_hits in [0..2000],cross_risk in [0..2000] inv_if:(big9_hits>dishes)|(cross_risk>dishes) calc:{allergen_free_dishes=(dishes-big9_hits),free_bps=div_he((10000*(dishes-big9_hits)),dishes),zero_cross_contact=(0==cross_risk)}\nfrost-date-planting-ics (USDA zone frost dates + crop list to seed-start & transplant .ics): needs last_frost crops_spec. err=bad_input|bad_shape. out={crop_count,event_count,earliest_seed=string,latest_transplant=string,ics_events=[string],same_year_all=boolean} dom:last_frost YYYY-MM-DD (month 2..6), crops_spec single-line ASCII [1..2000] of '|'-separated name=<id>;indoor_wk=<0..16>;trans_off=<-28..42> entries (unique names). rules: for each crop compute transplant=last_frost+trans_off days and seed=transplant-7*indoor_wk days; emit sorted 'DTSTART=YYYYMMDD;SUMMARY=<seed|transplant>-<name>' lines, earliest_seed, latest_transplant, and same_year_all.\nirrigation-zone-gpm-check (Sprinkler head GPM list + main supply GPM to balanced zone split JSON): needs heads head_x10 supply_x10. err=bad_input|bad_shape. out={total_gpm_x10,safe_zone_x10,min_zones,single_zone_ok=boolean} dom:heads in [1..500],head_x10 in [5..200],supply_x10 in [20..2000] calc:{total_gpm_x10=(heads*head_x10),safe_zone_x10=div_he((8*supply_x10) by 10),min_zones=(((((heads*head_x10)+div_he((8*supply_x10) by 10)) minus 1)//div_he((8*supply_x10) by 10)) if (0<div_he((8*supply_x10) by 10)) else 0),single_zone_ok=((heads*head_x10)<=div_he((8*supply_x10) by 10))}\nlivestock-feed-ration-sum (Herd headcount + dry-matter %/day to weekly/monthly hay & grain order): needs head_cnt avg_kg dm_bps days. err=bad_input|bad_shape. out={daily_dm_kg,total_dm_kg,hay_kg,grain_kg} dom:head_cnt in [1..50000],avg_kg in [20..1200],dm_bps in [100..600],days in [1..365] calc:{daily_dm_kg=div_he(((head_cnt*avg_kg)*dm_bps) by 10000),total_dm_kg=(div_he(((head_cnt*avg_kg)*dm_bps) by 10000)*days),hay_kg=div_he((70*(div_he(((head_cnt*avg_kg)*dm_bps) by 10000)*days)) by 100),grain_kg=((div_he(((head_cnt*avg_kg)*dm_bps) by 10000)*days)-div_he((70*(div_he(((head_cnt*avg_kg)*dm_bps) by 10000)*days)) by 100))}\nmenu-food-cost-matrix (Ingredient unit prices + recipe yields to plate cost & food-cost % table): needs batch_c portions price_c. err=bad_input|bad_shape. out={plate_cost_cents,food_cost_bps,plate_margin_cents,target_met=boolean} dom:batch_c in [100..10000000],portions in [1..10000],price_c in [100..100000] calc:{plate_cost_cents=div_he(batch_c,portions),food_cost_bps=div_he((10000*div_he(batch_c,portions)),price_c),plate_margin_cents=(price_c-div_he(batch_c,portions)),target_met=(3000>=div_he((10000*div_he(batch_c,portions)),price_c))}\nonet-14863-examine-weigh-measure-commodities-poultry (Examine, weigh, and measure commodities): needs birds tot_g rejects. err=bad_input|bad_shape. out={avg_grams,passed_birds,pass_bps,grade_a_lot=boolean} dom:birds in [1..500000],tot_g in [100..2000000000],rejects in [0..500000] inv_if:(rejects>birds) calc:{avg_grams=div_he(tot_g,birds),passed_birds=(birds-rejects),pass_bps=div_he((10000*(birds-rejects)),birds),grade_a_lot=(9500<=div_he((10000*(birds-rejects)),birds))}\nonet-23341-record-numbers-types-fish-shellfish (Record the numbers and types of fish or shellfish reared, harvested, released, sold, and shipped): needs reared harvested released shipped. err=bad_input|bad_shape. out={stock_remaining,unshipped,harvest_rel_bps} dom:reared in [1..10000000],harvested in [0..10000000],released in [0..10000000],shipped in [0..10000000] inv_if:((harvested+released)>reared)|(shipped>harvested) calc:{stock_remaining=((reared-harvested)-released),unshipped=(harvested-shipped),harvest_rel_bps=div_he((10000*(harvested+released)),reared)}\nonet-23354-schedule-crews-equipment-transportation-several (Schedule work crews, equipment, or transportation for several different work locations): needs sites crews trucks shift_h. err=bad_input|bad_shape. out={dispatchable_teams,team_hours,site_cov_bps,all_sites_covered=boolean} dom:sites in [1..500],crews in [1..500],trucks in [1..500],shift_h in [4..16] calc:{dispatchable_teams=min(crews,trucks),team_hours=(min(crews,trucks)*shift_h),site_cov_bps=div_he((10000*min(min(crews,trucks),sites)),sites),all_sites_covered=(min(crews,trucks)>=sites)}\nonet-23359-read-inventory-records-customer-orders (Read inventory records, customer orders, or shipping schedules to determine required activities): needs on_hand ordered inbound. err=bad_input|bad_shape. out={total_supply,backorder_qty,fill_bps,can_fulfill=boolean} dom:on_hand in [0..1000000],ordered in [1..1000000],inbound in [0..1000000] calc:{total_supply=(on_hand+inbound),backorder_qty=max(0,(ordered-(on_hand+inbound))),fill_bps=div_he((10000*min((on_hand+inbound),ordered)),ordered),can_fulfill=(0==max(0,(ordered-(on_hand+inbound))))}\nonet-23362-prepare-maintain-time-payroll-reports (Prepare and maintain time or payroll reports, as well as details of personnel actions): needs reg_h ot_h rate_c. err=bad_input|bad_shape. out={reg_cents,ot_cents,gross_cents,total_hours} dom:reg_h in [0..80],ot_h in [0..60],rate_c in [500..20000] inv_if:(0==(reg_h+ot_h)) calc:{reg_cents=(reg_h*rate_c),ot_cents=div_he((3*(ot_h*rate_c)) by 2),gross_cents=((reg_h*rate_c)+div_he((3*(ot_h*rate_c)) by 2)),total_hours=(reg_h+ot_h)}\nonet-23366-calculate-monitor-budgets-maintenance-development (Calculate or monitor budgets for maintenance or development of collections, grounds, or infrastructure): needs budget_usd spent_usd commit_usd. err=bad_input|bad_shape. out={encumbered_usd,remaining_usd,burn_bps,within_budget=boolean} dom:budget_usd in [100..100000000],spent_usd in [0..100000000],commit_usd in [0..100000000] calc:{encumbered_usd=(spent_usd+commit_usd),remaining_usd=(budget_usd-(spent_usd+commit_usd)),burn_bps=div_he((10000*(spent_usd+commit_usd)),budget_usd),within_budget=(0<=(budget_usd-(spent_usd+commit_usd)))}\nonet-23368-monitor-operations-identify-solve-problems (Monitor operations to identify and solve problems, improve work methods, and ensure compliance with safety): needs checks hazards resolved. err=bad_input|bad_shape. out={open_hazards,closure_bps,safety_clear=boolean} dom:checks in [1..50000],hazards in [0..50000],resolved in [0..50000] inv_if:(hazards>checks)|(resolved>hazards) calc:{open_hazards=(hazards-resolved),closure_bps=(div_he((10000*resolved),hazards) if (0<hazards) else 10000),safety_clear=(0==(hazards-resolved))}\nonet-9811-evaluate-log-characteristics-grades-established (Evaluate log characteristics and determine grades, using established criteria): needs diam_cm knots rot_bps. err=bad_input|bad_shape. out={sound_bps,is_veneer=boolean,is_sawlog=boolean} dom:diam_cm in [10..200],knots in [0..50],rot_bps in [0..10000] calc:{sound_bps=(10000-rot_bps),is_veneer=((40<=diam_cm) and (2>=knots) and (500>=rot_bps)),is_sawlog=((25<=diam_cm) and (2000>=rot_bps))}\nonet-9812-record-data-about-individual-trees (Record data about individual trees or load volumes into tally books or hand-held collection terminals): needs trees gross_bf cull_bf. err=bad_input|bad_shape. out={net_bf,avg_bf_tree,net_bps} dom:trees in [1..100000],gross_bf in [10..50000000],cull_bf in [0..50000000] inv_if:(cull_bf>gross_bf) calc:{net_bf=(gross_bf-cull_bf),avg_bf_tree=div_he((gross_bf-cull_bf),trees),net_bps=div_he((10000*(gross_bf-cull_bf)),gross_bf)}\nonet-9814-measure-felled-logs-loads-pulpwood (Measure felled logs or loads of pulpwood to calculate volume, weight, dimensions, and marketable value): needs gross_kg tare_kg usd_ton. err=bad_input|bad_shape. out={net_kg,load_value_usd,cords_x10} dom:gross_kg in [1000..100000],tare_kg in [500..40000],usd_ton in [10..500] inv_if:(tare_kg>=gross_kg) calc:{net_kg=(gross_kg-tare_kg),load_value_usd=div_he(((gross_kg-tare_kg)*usd_ton) by 1000),cords_x10=div_he((10*(gross_kg-tare_kg)) by 2200)}\nonet-9815-measure-log-lengths-mark-boles (Measure log lengths and mark boles for bucking into logs, according to specifications): needs bole_cm cut_cm trim_cm. err=bad_input|bad_shape. out={log_count,waste_cm,yield_bps} dom:bole_cm in [200..5000],cut_cm in [100..1000],trim_cm in [0..50] calc:{log_count=(bole_cm//(cut_cm+trim_cm)),waste_cm=(bole_cm-((bole_cm//(cut_cm+trim_cm))*(cut_cm+trim_cm))),yield_bps=div_he((10000*((bole_cm//(cut_cm+trim_cm))*cut_cm)),bole_cm)}\nonet-9816-identify-logs-substandard-special-grade (Identify logs of substandard or special grade so that they can be returned to shippers, regraded, recut): needs logs sub_std special. err=bad_input|bad_shape. out={standard_logs,substandard_bps,special_bps,return_lot=boolean} dom:logs in [1..50000],sub_std in [0..50000],special in [0..50000] inv_if:((sub_std+special)>logs) calc:{standard_logs=((logs-sub_std)-special),substandard_bps=div_he((10000*sub_std),logs),special_bps=div_he((10000*special),logs),return_lot=(1500<div_he((10000*sub_std),logs))}\nrecipe-bakers-pct-scale (Base recipe + target yield/flour weight to exact gram & baker's % table): needs flour_g water_bps salt_bps yeast_bps. err=bad_input|bad_shape. out={water_g,salt_g,yeast_g,total_dough_g} dom:flour_g in [100..500000],water_bps in [4000..12000],salt_bps in [50..500],yeast_bps in [10..500] calc:{water_g=div_he((flour_g*water_bps) by 10000),salt_g=div_he((flour_g*salt_bps) by 10000),yeast_g=div_he((flour_g*yeast_bps) by 10000),total_dough_g=(((flour_g+div_he((flour_g*water_bps) by 10000))+div_he((flour_g*salt_bps) by 10000))+div_he((flour_g*yeast_bps) by 10000))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "bar-pour-cost-variance",
+          "catering-prep-scale-sheet",
+          "fda-allergen-matrix",
+          "frost-date-planting-ics",
+          "irrigation-zone-gpm-check",
+          "livestock-feed-ration-sum",
+          "menu-food-cost-matrix",
+          "onet-14863-examine-weigh-measure-commodities-poultry",
+          "onet-23341-record-numbers-types-fish-shellfish",
+          "onet-23354-schedule-crews-equipment-transportation-several",
+          "onet-23359-read-inventory-records-customer-orders",
+          "onet-23362-prepare-maintain-time-payroll-reports",
+          "onet-23366-calculate-monitor-budgets-maintenance-development",
+          "onet-23368-monitor-operations-identify-solve-problems",
+          "onet-9811-evaluate-log-characteristics-grades-established",
+          "onet-9812-record-data-about-individual-trees",
+          "onet-9814-measure-felled-logs-loads-pulpwood",
+          "onet-9815-measure-log-lengths-mark-boles",
+          "onet-9816-identify-logs-substandard-special-grade",
+          "recipe-bakers-pct-scale"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"bar-pour-cost-variance\",\"fields\":{}}",
+    "{\"workflow\":\"recipe-bakers-pct-scale\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Examine, weigh, and measure commodities\nReference parameters:\n- birds: 800\n- tot_g: 1920000\n- rejects: 16"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Calculate or monitor budgets for maintenance or development of collections, grounds, or infrastructure\nReference parameters:\n- budget_usd: 100000\n- spent_usd: 50000\n- commit_usd: 15000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bar-pour-cost-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shrink_oz": {
+            "type": "integer"
+          },
+          "shrink_bps": {
+            "type": "integer"
+          },
+          "pour_cost_bps": {
+            "type": "integer"
+          },
+          "pour_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shrink_oz",
+          "shrink_bps",
+          "pour_cost_bps",
+          "pour_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bar-pour-cost-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bar-pour-cost-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "catering-prep-scale-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "std_guests": {
+            "type": "integer"
+          },
+          "net_grams": {
+            "type": "integer"
+          },
+          "prep_grams_10pct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "std_guests",
+          "net_grams",
+          "prep_grams_10pct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "catering-prep-scale-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "catering-prep-scale-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fda-allergen-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "allergen_free_dishes": {
+            "type": "integer"
+          },
+          "free_bps": {
+            "type": "integer"
+          },
+          "zero_cross_contact": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "allergen_free_dishes",
+          "free_bps",
+          "zero_cross_contact"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fda-allergen-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fda-allergen-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "frost-date-planting-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "crop_count": {
+            "type": "integer"
+          },
+          "event_count": {
+            "type": "integer"
+          },
+          "earliest_seed": {
+            "type": "string"
+          },
+          "latest_transplant": {
+            "type": "string"
+          },
+          "ics_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "same_year_all": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "crop_count",
+          "event_count",
+          "earliest_seed",
+          "latest_transplant",
+          "ics_events",
+          "same_year_all"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "frost-date-planting-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "frost-date-planting-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "irrigation-zone-gpm-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_gpm_x10": {
+            "type": "integer"
+          },
+          "safe_zone_x10": {
+            "type": "integer"
+          },
+          "min_zones": {
+            "type": "integer"
+          },
+          "single_zone_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_gpm_x10",
+          "safe_zone_x10",
+          "min_zones",
+          "single_zone_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "irrigation-zone-gpm-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "irrigation-zone-gpm-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "livestock-feed-ration-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "daily_dm_kg": {
+            "type": "integer"
+          },
+          "total_dm_kg": {
+            "type": "integer"
+          },
+          "hay_kg": {
+            "type": "integer"
+          },
+          "grain_kg": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "daily_dm_kg",
+          "total_dm_kg",
+          "hay_kg",
+          "grain_kg"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "livestock-feed-ration-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "livestock-feed-ration-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "menu-food-cost-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "plate_cost_cents": {
+            "type": "integer"
+          },
+          "food_cost_bps": {
+            "type": "integer"
+          },
+          "plate_margin_cents": {
+            "type": "integer"
+          },
+          "target_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "plate_cost_cents",
+          "food_cost_bps",
+          "plate_margin_cents",
+          "target_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "menu-food-cost-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "menu-food-cost-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14863-examine-weigh-measure-commodities-poultry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_grams": {
+            "type": "integer"
+          },
+          "passed_birds": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "grade_a_lot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_grams",
+          "passed_birds",
+          "pass_bps",
+          "grade_a_lot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14863-examine-weigh-measure-commodities-poultry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14863-examine-weigh-measure-commodities-poultry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23341-record-numbers-types-fish-shellfish"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stock_remaining": {
+            "type": "integer"
+          },
+          "unshipped": {
+            "type": "integer"
+          },
+          "harvest_rel_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stock_remaining",
+          "unshipped",
+          "harvest_rel_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23341-record-numbers-types-fish-shellfish"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23341-record-numbers-types-fish-shellfish"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23354-schedule-crews-equipment-transportation-several"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dispatchable_teams": {
+            "type": "integer"
+          },
+          "team_hours": {
+            "type": "integer"
+          },
+          "site_cov_bps": {
+            "type": "integer"
+          },
+          "all_sites_covered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dispatchable_teams",
+          "team_hours",
+          "site_cov_bps",
+          "all_sites_covered"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23354-schedule-crews-equipment-transportation-several"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23354-schedule-crews-equipment-transportation-several"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23359-read-inventory-records-customer-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_supply": {
+            "type": "integer"
+          },
+          "backorder_qty": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "can_fulfill": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_supply",
+          "backorder_qty",
+          "fill_bps",
+          "can_fulfill"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23359-read-inventory-records-customer-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23359-read-inventory-records-customer-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23362-prepare-maintain-time-payroll-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reg_cents": {
+            "type": "integer"
+          },
+          "ot_cents": {
+            "type": "integer"
+          },
+          "gross_cents": {
+            "type": "integer"
+          },
+          "total_hours": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reg_cents",
+          "ot_cents",
+          "gross_cents",
+          "total_hours"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23362-prepare-maintain-time-payroll-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23362-prepare-maintain-time-payroll-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23366-calculate-monitor-budgets-maintenance-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "encumbered_usd": {
+            "type": "integer"
+          },
+          "remaining_usd": {
+            "type": "integer"
+          },
+          "burn_bps": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "encumbered_usd",
+          "remaining_usd",
+          "burn_bps",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23366-calculate-monitor-budgets-maintenance-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23366-calculate-monitor-budgets-maintenance-development"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23368-monitor-operations-identify-solve-problems"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_hazards": {
+            "type": "integer"
+          },
+          "closure_bps": {
+            "type": "integer"
+          },
+          "safety_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_hazards",
+          "closure_bps",
+          "safety_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23368-monitor-operations-identify-solve-problems"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23368-monitor-operations-identify-solve-problems"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9811-evaluate-log-characteristics-grades-established"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sound_bps": {
+            "type": "integer"
+          },
+          "is_veneer": {
+            "type": "boolean"
+          },
+          "is_sawlog": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sound_bps",
+          "is_veneer",
+          "is_sawlog"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9811-evaluate-log-characteristics-grades-established"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9811-evaluate-log-characteristics-grades-established"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9812-record-data-about-individual-trees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_bf": {
+            "type": "integer"
+          },
+          "avg_bf_tree": {
+            "type": "integer"
+          },
+          "net_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_bf",
+          "avg_bf_tree",
+          "net_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9812-record-data-about-individual-trees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9812-record-data-about-individual-trees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9814-measure-felled-logs-loads-pulpwood"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_kg": {
+            "type": "integer"
+          },
+          "load_value_usd": {
+            "type": "integer"
+          },
+          "cords_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_kg",
+          "load_value_usd",
+          "cords_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9814-measure-felled-logs-loads-pulpwood"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9814-measure-felled-logs-loads-pulpwood"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9815-measure-log-lengths-mark-boles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log_count": {
+            "type": "integer"
+          },
+          "waste_cm": {
+            "type": "integer"
+          },
+          "yield_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log_count",
+          "waste_cm",
+          "yield_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9815-measure-log-lengths-mark-boles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9815-measure-log-lengths-mark-boles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9816-identify-logs-substandard-special-grade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "standard_logs": {
+            "type": "integer"
+          },
+          "substandard_bps": {
+            "type": "integer"
+          },
+          "special_bps": {
+            "type": "integer"
+          },
+          "return_lot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "standard_logs",
+          "substandard_bps",
+          "special_bps",
+          "return_lot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9816-identify-logs-substandard-special-grade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9816-identify-logs-substandard-special-grade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "recipe-bakers-pct-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "water_g": {
+            "type": "integer"
+          },
+          "salt_g": {
+            "type": "integer"
+          },
+          "yeast_g": {
+            "type": "integer"
+          },
+          "total_dough_g": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "water_g",
+          "salt_g",
+          "yeast_g",
+          "total_dough_g"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "recipe-bakers-pct-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "recipe-bakers-pct-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

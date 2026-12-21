@@ -1,0 +1,2029 @@
+{
+  "id": "onet-20874-analyze-data-harvester-monitors-develop",
+  "name": "onet-20874-analyze-data-harvester-monitors-develop",
+  "title": "Science Gis Engineering Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "science-gis-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-20874-analyze-data-harvester-monitors-develop",
+    "onet-20875-analyze-geospatial-data-agricultural-implications",
+    "onet-20876-prepare-reports-graphical-tabular-form",
+    "onet-20955-monitor-analyze-data-experiments",
+    "onet-20956-prepare-technical-reports-findings-recommendation",
+    "onet-20976-interpret-data-traffic-modeling-software",
+    "onet-20978-evaluate-transportation-project-needs-costs",
+    "onet-20979-prepare-documents-obtain-planned-project",
+    "onet-21055-write-reports-proposals-photonics-research",
+    "onet-21056-document-photonics-component-design-objectives",
+    "onet-21104-develop-computer-programs-collect-meteorological",
+    "onet-21142-analyze-incident-data-identify-trends",
+    "onet-21176-review-environmental-historical-technical-reports",
+    "onet-21846-design-conduct-follow-experimentation-generated",
+    "onet-21851-develop-statistical-models-simulations-statistica",
+    "onet-21853-maintain-databases-experiment-characteristics-res",
+    "onet-21855-prepare-project-plans-equipment-facility",
+    "onet-21856-prepare-technical-reports-data-summary",
+    "onet-21866-report-review-findings-accident-investigations",
+    "onet-21870-review-plans-specifications-construction-new"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "science-gis-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-20874-analyze-data-harvester-monitors-develop (Analyze data from harvester monitors to develop yield maps): needs harvester_id yield_values coordinates opt=crop_type date. err=bad_range|bad_shape|bad_value. out={average_yield,yield_map=object} dom:each yield_values in [0..10000],c[0] in [-180..180],c[1] in [-90..90] rules: require non-empty harvester_id and lists yield_values (0..10000) and coordinates ([x,y] pairs with x in [-180..180], y in [-90..90]); empty yield_values or coordinates returns needs_more_data ['yield_values','coordinates']; average_yield=sum(yield_values)//len(yield_values); yield_map maps each 'x,y' to yield_values[i] if i<len(yield_values) else 0. need_if:(len(yield_values)<1 or len(coordinates)<1 -> missing=['coordinates','yield_values'])\nonet-20875-analyze-geospatial-data-agricultural-implications (Analyze geospatial data to determine agricultural implications of factors such as soil quality, terrain): needs soil_samples elevation_data field_id opt=ph_levels slope_data. err=bad_range|bad_shape|bad_value. out={soil_quality,avg_elevation,suitability=string} dom:each soil_samples in [1..100],each elevation_data in [0..5000] inv_if:(not field_id) calc:{soil_quality=(sum(soil_samples)//len(soil_samples)),avg_elevation=(sum(elevation_data)//len(elevation_data)),suitability=('high' if ((60<(sum(soil_samples)//len(soil_samples))) and (2000>(sum(elevation_data)//len(elevation_data)))) else ('medium' if (40<(sum(soil_samples)//len(soil_samples))) else 'low'))} need_if:(len(soil_samples)==0 or len(elevation_data)==0 -> missing=['elevation_data','soil_samples'])\nonet-20876-prepare-reports-graphical-tabular-form (Prepare reports in graphical or tabular form, summarizing field productivity or profitability): needs productivity_data report_type period opt=profit_margin visual_format. err=bad_date|bad_range|bad_shape|bad_value. out={total_productivity,average,maximum,minimum,report_format=string} dom:each productivity_data in [0..1000000] inv_if:(report_type not in {graphical|tabular})|(not date(period)) calc:{total_productivity=sum(productivity_data),average=(sum(productivity_data)//len(productivity_data)),maximum=max(productivity_data),minimum=min(productivity_data),report_format=report_type} need_if:(len(productivity_data)==0 -> missing=['productivity_data'])\nonet-20955-monitor-analyze-data-experiments (Monitor and analyze data from processes and experiments): needs experiment_id measurements control_value opt=humidity temperature. err=bad_range|bad_shape|bad_value. out={experiment_avg,control_diff,variance,experiment_status=string} dom:control_value in [0..1000],each measurements in [0..1000] inv_if:(not experiment_id) calc:{experiment_avg=(sum(measurements)//len(measurements)),control_diff=((sum(measurements)//len(measurements))-control_value),variance=(sum((((m-(sum(measurements)//len(measurements)))**2) for m in measurements))//len(measurements)),experiment_status=('stable' if (10>=abs(((sum(measurements)//len(measurements))-control_value))) else 'unstable')} need_if:(len(measurements)<2 -> missing=['measurements'])\nonet-20956-prepare-technical-reports-findings-recommendation (Prepare technical reports of findings or recommendations, based on synthesized analyses of test results): needs test_results analysis_summary recommendations opt=confidence_score implementation_cost. err=bad_range|bad_shape|bad_value. out={avg_test_score,recommendation_count,confidence,estimated_cost} dom:each test_results in [0..100] calc:{avg_test_score=(sum(test_results)//len(test_results)),recommendation_count=len(recommendations),confidence=min(100,(2*(sum(test_results)//len(test_results)))),estimated_cost=(5000*len(recommendations))} need_if:(len(test_results)==0 or len(recommendations)==0 -> missing=['recommendations','test_results'])\nonet-20976-interpret-data-traffic-modeling-software (Interpret data from traffic modeling software, geographic information systems, or associated databases): needs vol_vph cap_vph lanes max_vc_bps. err=bad_input|bad_shape. out={total_cap_vph,vc_bps,congested=boolean} dom:vol_vph in [0..1000000],cap_vph in [1..1000000],lanes in [1..20],max_vc_bps in [1..20000] calc:{total_cap_vph=(cap_vph*lanes),vc_bps=div_he((10000*vol_vph),(cap_vph*lanes)),congested=(div_he((10000*vol_vph),(cap_vph*lanes))>max_vc_bps)}\nonet-20978-evaluate-transportation-project-needs-costs (Evaluate transportation project needs or costs): needs lane_km cents_per_lane_km bridge_cnt bridge_cents budget_cents. err=bad_input|bad_shape. out={road_cents,bridge_cents,total_cents,within_budget=boolean} dom:lane_km in [1..100000],cents_per_lane_km in [1..10**11],bridge_cnt in [0..1000],bridge_cents in [0..10**12],budget_cents in [1..10**15] calc:{road_cents=(lane_km*cents_per_lane_km),bridge_cents=(bridge_cnt*bridge_cents),total_cents=((lane_km*cents_per_lane_km)+(bridge_cnt*bridge_cents)),within_budget=(((lane_km*cents_per_lane_km)+(bridge_cnt*bridge_cents))<=budget_cents)}\nonet-20979-prepare-documents-obtain-planned-project (Prepare necessary documents to obtain planned project approvals or permits): needs agencies approved_agencies review_days buffer_days. err=bad_input|bad_shape. out={pending_agencies,est_remaining_days,all_approved=boolean} dom:agencies in [1..100],approved_agencies in [0..100],review_days in [1..1000],buffer_days in [0..1000] inv_if:(approved_agencies>agencies) calc:{pending_agencies=(agencies-approved_agencies),est_remaining_days=(((agencies-approved_agencies)*review_days)+(buffer_days if (0<(agencies-approved_agencies)) else 0)),all_approved=(0==(agencies-approved_agencies))}\nonet-21055-write-reports-proposals-photonics-research (Write reports or proposals related to photonics research or development projects): needs grant_cents equip_cents staff_cents overhead_bps. err=bad_input|bad_shape. out={direct_cents,overhead_cents,total_cents,funded=boolean} dom:grant_cents in [1..10**14],equip_cents in [0..10**14],staff_cents in [0..10**14],overhead_bps in [0..10000] calc:{direct_cents=(equip_cents+staff_cents),overhead_cents=div_he((staff_cents*overhead_bps) by 10000),total_cents=((equip_cents+staff_cents)+div_he((staff_cents*overhead_bps) by 10000)),funded=(((equip_cents+staff_cents)+div_he((staff_cents*overhead_bps) by 10000))<=grant_cents)}\nonet-21056-document-photonics-component-design-objectives (Document photonics system or component design processes, including objectives, issues, or outcomes): needs laser_mw loss_bps min_out_mw temp_c. err=bad_input|bad_shape. out={output_mw,power_ok=boolean,temp_ok=boolean,spec_met=boolean} dom:laser_mw in [1..10**7],loss_bps in [0..9999],min_out_mw in [1..10**7],temp_c in [-50..150] calc:{output_mw=div_he((laser_mw*(10000-loss_bps)) by 10000),power_ok=(div_he((laser_mw*(10000-loss_bps)) by 10000)>=min_out_mw),temp_ok=(0<=temp_c<=70),spec_met=((div_he((laser_mw*(10000-loss_bps)) by 10000)>=min_out_mw) and (0<=temp_c<=70))}\nonet-21104-develop-computer-programs-collect-meteorological (Develop computer programs to collect meteorological data or to present meteorological information): needs stations poll_sec days bytes_per_rec. err=bad_input|bad_shape. out={records_per_day,total_records,storage_kib} dom:stations in [1..10000],poll_sec in [1..86400],days in [1..3650],bytes_per_rec in [1..100000] calc:{records_per_day=((86400//poll_sec)*stations),total_records=(((86400//poll_sec)*stations)*days),storage_kib=floor((((((86400//poll_sec)*stations)*days)*bytes_per_rec) plus 1023) by 1024)}\nonet-21142-analyze-incident-data-identify-trends (Analyze incident data to identify trends in injuries, illnesses, accidents, or other hazards): needs prev_incidents curr_incidents work_hours target_rate_x100. err=bad_input|bad_shape. out={delta_incidents,trir_x100,improving=boolean,meets_target=boolean} dom:prev_incidents in [0..100000],curr_incidents in [0..100000],work_hours in [1..10**9],target_rate_x100 in [0..100000] calc:{delta_incidents=(curr_incidents-prev_incidents),trir_x100=div_he((20000000*curr_incidents),work_hours),improving=(curr_incidents<prev_incidents),meets_target=(div_he((20000000*curr_incidents),work_hours)<=target_rate_x100)}\nonet-21176-review-environmental-historical-technical-reports (Review environmental, historical, or technical reports and publications for accuracy): needs claims_total verified_claims minor_errs major_errs. err=bad_input|bad_shape. out={unverified_claims,verified_bps,penalty_pts,publishable=boolean} dom:claims_total in [1..100000],verified_claims in [0..100000],minor_errs in [0..10000],major_errs in [0..10000] inv_if:(verified_claims>claims_total) calc:{unverified_claims=(claims_total-verified_claims),verified_bps=div_he((10000*verified_claims),claims_total),penalty_pts=((2*minor_errs)+(10*major_errs)),publishable=((0==major_errs) and (9500<=div_he((10000*verified_claims),claims_total)))}\nonet-21846-design-conduct-follow-experimentation-generated (Design or conduct follow-up experimentation, based on generated data, to meet established process objectives): needs factors levels replicates min_per_run. err=bad_input|bad_shape. out={combinations,total_runs,total_minutes} dom:factors in [1..8],levels in [2..5],replicates in [1..50],min_per_run in [1..1440] calc:{combinations=(levels**factors),total_runs=((levels**factors)*replicates),total_minutes=(((levels**factors)*replicates)*min_per_run)}\nonet-21851-develop-statistical-models-simulations-statistica (Develop statistical models or simulations, using statistical or modeling software): needs trials hits cost_per_1k_cents min_hit_bps. err=bad_input|bad_shape. out={hit_bps,cost_cents,passes_threshold=boolean} dom:trials in [1..10**8],hits in [0..10**8],cost_per_1k_cents in [0..10**8],min_hit_bps in [0..10000] inv_if:(hits>trials) calc:{hit_bps=div_he((10000*hits),trials),cost_cents=(floor((trials plus 999) by 1000)*cost_per_1k_cents),passes_threshold=(div_he((10000*hits),trials)>=min_hit_bps)}\nonet-21853-maintain-databases-experiment-characteristics-res (Maintain databases of experiment characteristics or results): needs existing_rows new_rows dup_rows max_rows. err=bad_input|bad_shape. out={inserted_rows,final_rows,util_bps,within_cap=boolean} dom:existing_rows in [0..10**9],new_rows in [0..10**9],dup_rows in [0..10**9],max_rows in [1..10**9] inv_if:(dup_rows>new_rows) calc:{inserted_rows=(new_rows-dup_rows),final_rows=(existing_rows+(new_rows-dup_rows)),util_bps=div_he((10000*(existing_rows+(new_rows-dup_rows))),max_rows),within_cap=((existing_rows+(new_rows-dup_rows))<=max_rows)}\nonet-21855-prepare-project-plans-equipment-facility (Prepare project plans for equipment or facility improvements): needs tasks_cnt days_per_task parallel_crews target_days. err=bad_input|bad_shape. out={crew_days,schedule_days,slack_days,on_schedule=boolean} dom:tasks_cnt in [1..10000],days_per_task in [1..365],parallel_crews in [1..100],target_days in [1..3650] calc:{crew_days=(tasks_cnt*days_per_task),schedule_days=((((tasks_cnt*days_per_task)+parallel_crews) minus 1)//parallel_crews),slack_days=(target_days-((((tasks_cnt*days_per_task)+parallel_crews) minus 1)//parallel_crews)),on_schedule=(((((tasks_cnt*days_per_task)+parallel_crews) minus 1)//parallel_crews)<=target_days)}\nonet-21856-prepare-technical-reports-data-summary (Prepare technical reports, data summary documents, or research articles for scientific publication): needs tables_cnt figures_cnt words_cnt max_words. err=bad_input|bad_shape. out={equiv_words,over_by_words,within_limit=boolean} dom:tables_cnt in [0..500],figures_cnt in [0..500],words_cnt in [1..500000],max_words in [1..500000] calc:{equiv_words=((words_cnt+(250*tables_cnt))+(200*figures_cnt)),over_by_words=max(0,(((words_cnt+(250*tables_cnt))+(200*figures_cnt))-max_words)),within_limit=(((words_cnt+(250*tables_cnt))+(200*figures_cnt))<=max_words)}\nonet-21866-report-review-findings-accident-investigations (Report or review findings from accident investigations, facilities inspections, or environmental testing): needs findings_cnt closed_cnt high_sev_open due_days. err=bad_input|bad_shape. out={open_cnt,closure_bps,escalate=boolean} dom:findings_cnt in [1..10000],closed_cnt in [0..10000],high_sev_open in [0..10000],due_days in [0..3650] inv_if:(closed_cnt>findings_cnt)|(high_sev_open>(findings_cnt-closed_cnt)) calc:{open_cnt=(findings_cnt-closed_cnt),closure_bps=div_he((10000*closed_cnt),findings_cnt),escalate=((0<high_sev_open) or ((0<(findings_cnt-closed_cnt)) and (0==due_days)))}\nonet-21870-review-plans-specifications-construction-new (Review plans and specifications for construction of new machinery or equipment): needs design_load_kn rated_load_kn min_sf_x100. err=bad_input|bad_shape. out={sf_x100,margin_kn,safe=boolean} dom:design_load_kn in [1..10**7],rated_load_kn in [1..10**7],min_sf_x100 in [100..1000] calc:{sf_x100=div_he((100*rated_load_kn),design_load_kn),margin_kn=(rated_load_kn-design_load_kn),safe=(div_he((100*rated_load_kn),design_load_kn)>=min_sf_x100)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-20874-analyze-data-harvester-monitors-develop",
+          "onet-20875-analyze-geospatial-data-agricultural-implications",
+          "onet-20876-prepare-reports-graphical-tabular-form",
+          "onet-20955-monitor-analyze-data-experiments",
+          "onet-20956-prepare-technical-reports-findings-recommendation",
+          "onet-20976-interpret-data-traffic-modeling-software",
+          "onet-20978-evaluate-transportation-project-needs-costs",
+          "onet-20979-prepare-documents-obtain-planned-project",
+          "onet-21055-write-reports-proposals-photonics-research",
+          "onet-21056-document-photonics-component-design-objectives",
+          "onet-21104-develop-computer-programs-collect-meteorological",
+          "onet-21142-analyze-incident-data-identify-trends",
+          "onet-21176-review-environmental-historical-technical-reports",
+          "onet-21846-design-conduct-follow-experimentation-generated",
+          "onet-21851-develop-statistical-models-simulations-statistica",
+          "onet-21853-maintain-databases-experiment-characteristics-res",
+          "onet-21855-prepare-project-plans-equipment-facility",
+          "onet-21856-prepare-technical-reports-data-summary",
+          "onet-21866-report-review-findings-accident-investigations",
+          "onet-21870-review-plans-specifications-construction-new"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-20874-analyze-data-harvester-monitors-develop\",\"fields\":{}}",
+    "{\"workflow\":\"onet-21870-review-plans-specifications-construction-new\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Analyze data from harvester monitors to develop yield maps\nReference parameters:\n- harvester_id: H300\n- yield_values: [150,160,155]\n- coordinates: [[5,15],[6,16],[7,17]]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Document photonics system or component design processes, including objectives, issues, or outcomes\nReference parameters:\n- laser_mw: 600\n- loss_bps: 1000\n- min_out_mw: 500\n- temp_c: 40"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20874-analyze-data-harvester-monitors-develop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "average_yield": {
+            "type": "integer"
+          },
+          "yield_map": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "average_yield",
+          "yield_map"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20874-analyze-data-harvester-monitors-develop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_range",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20874-analyze-data-harvester-monitors-develop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20875-analyze-geospatial-data-agricultural-implications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "soil_quality": {
+            "type": "integer"
+          },
+          "avg_elevation": {
+            "type": "integer"
+          },
+          "suitability": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "soil_quality",
+          "avg_elevation",
+          "suitability"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20875-analyze-geospatial-data-agricultural-implications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_range",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20875-analyze-geospatial-data-agricultural-implications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20876-prepare-reports-graphical-tabular-form"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_productivity": {
+            "type": "integer"
+          },
+          "average": {
+            "type": "integer"
+          },
+          "maximum": {
+            "type": "integer"
+          },
+          "minimum": {
+            "type": "integer"
+          },
+          "report_format": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_productivity",
+          "average",
+          "maximum",
+          "minimum",
+          "report_format"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20876-prepare-reports-graphical-tabular-form"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_range",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20876-prepare-reports-graphical-tabular-form"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20955-monitor-analyze-data-experiments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "experiment_avg": {
+            "type": "integer"
+          },
+          "control_diff": {
+            "type": "integer"
+          },
+          "variance": {
+            "type": "integer"
+          },
+          "experiment_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "experiment_avg",
+          "control_diff",
+          "variance",
+          "experiment_status"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20955-monitor-analyze-data-experiments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_range",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20955-monitor-analyze-data-experiments"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20956-prepare-technical-reports-findings-recommendation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_test_score": {
+            "type": "integer"
+          },
+          "recommendation_count": {
+            "type": "integer"
+          },
+          "confidence": {
+            "type": "integer"
+          },
+          "estimated_cost": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_test_score",
+          "recommendation_count",
+          "confidence",
+          "estimated_cost"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20956-prepare-technical-reports-findings-recommendation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_range",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20956-prepare-technical-reports-findings-recommendation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20976-interpret-data-traffic-modeling-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cap_vph": {
+            "type": "integer"
+          },
+          "vc_bps": {
+            "type": "integer"
+          },
+          "congested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cap_vph",
+          "vc_bps",
+          "congested"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20976-interpret-data-traffic-modeling-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20976-interpret-data-traffic-modeling-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20978-evaluate-transportation-project-needs-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "road_cents": {
+            "type": "integer"
+          },
+          "bridge_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "road_cents",
+          "bridge_cents",
+          "total_cents",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20978-evaluate-transportation-project-needs-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20978-evaluate-transportation-project-needs-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20979-prepare-documents-obtain-planned-project"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_agencies": {
+            "type": "integer"
+          },
+          "est_remaining_days": {
+            "type": "integer"
+          },
+          "all_approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_agencies",
+          "est_remaining_days",
+          "all_approved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20979-prepare-documents-obtain-planned-project"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20979-prepare-documents-obtain-planned-project"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21055-write-reports-proposals-photonics-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "direct_cents": {
+            "type": "integer"
+          },
+          "overhead_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "funded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "direct_cents",
+          "overhead_cents",
+          "total_cents",
+          "funded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21055-write-reports-proposals-photonics-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21055-write-reports-proposals-photonics-research"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21056-document-photonics-component-design-objectives"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "output_mw": {
+            "type": "integer"
+          },
+          "power_ok": {
+            "type": "boolean"
+          },
+          "temp_ok": {
+            "type": "boolean"
+          },
+          "spec_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "output_mw",
+          "power_ok",
+          "temp_ok",
+          "spec_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21056-document-photonics-component-design-objectives"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21056-document-photonics-component-design-objectives"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21104-develop-computer-programs-collect-meteorological"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "records_per_day": {
+            "type": "integer"
+          },
+          "total_records": {
+            "type": "integer"
+          },
+          "storage_kib": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "records_per_day",
+          "total_records",
+          "storage_kib"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21104-develop-computer-programs-collect-meteorological"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21104-develop-computer-programs-collect-meteorological"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21142-analyze-incident-data-identify-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_incidents": {
+            "type": "integer"
+          },
+          "trir_x100": {
+            "type": "integer"
+          },
+          "improving": {
+            "type": "boolean"
+          },
+          "meets_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_incidents",
+          "trir_x100",
+          "improving",
+          "meets_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21142-analyze-incident-data-identify-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21142-analyze-incident-data-identify-trends"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21176-review-environmental-historical-technical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unverified_claims": {
+            "type": "integer"
+          },
+          "verified_bps": {
+            "type": "integer"
+          },
+          "penalty_pts": {
+            "type": "integer"
+          },
+          "publishable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unverified_claims",
+          "verified_bps",
+          "penalty_pts",
+          "publishable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21176-review-environmental-historical-technical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21176-review-environmental-historical-technical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21846-design-conduct-follow-experimentation-generated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "combinations": {
+            "type": "integer"
+          },
+          "total_runs": {
+            "type": "integer"
+          },
+          "total_minutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "combinations",
+          "total_runs",
+          "total_minutes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21846-design-conduct-follow-experimentation-generated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21846-design-conduct-follow-experimentation-generated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21851-develop-statistical-models-simulations-statistica"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hit_bps": {
+            "type": "integer"
+          },
+          "cost_cents": {
+            "type": "integer"
+          },
+          "passes_threshold": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hit_bps",
+          "cost_cents",
+          "passes_threshold"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21851-develop-statistical-models-simulations-statistica"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21851-develop-statistical-models-simulations-statistica"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21853-maintain-databases-experiment-characteristics-res"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inserted_rows": {
+            "type": "integer"
+          },
+          "final_rows": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "within_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inserted_rows",
+          "final_rows",
+          "util_bps",
+          "within_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21853-maintain-databases-experiment-characteristics-res"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21853-maintain-databases-experiment-characteristics-res"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21855-prepare-project-plans-equipment-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "crew_days": {
+            "type": "integer"
+          },
+          "schedule_days": {
+            "type": "integer"
+          },
+          "slack_days": {
+            "type": "integer"
+          },
+          "on_schedule": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "crew_days",
+          "schedule_days",
+          "slack_days",
+          "on_schedule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21855-prepare-project-plans-equipment-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21855-prepare-project-plans-equipment-facility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21856-prepare-technical-reports-data-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "equiv_words": {
+            "type": "integer"
+          },
+          "over_by_words": {
+            "type": "integer"
+          },
+          "within_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "equiv_words",
+          "over_by_words",
+          "within_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21856-prepare-technical-reports-data-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21856-prepare-technical-reports-data-summary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21866-report-review-findings-accident-investigations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_cnt": {
+            "type": "integer"
+          },
+          "closure_bps": {
+            "type": "integer"
+          },
+          "escalate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_cnt",
+          "closure_bps",
+          "escalate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21866-report-review-findings-accident-investigations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21866-report-review-findings-accident-investigations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21870-review-plans-specifications-construction-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sf_x100": {
+            "type": "integer"
+          },
+          "margin_kn": {
+            "type": "integer"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sf_x100",
+          "margin_kn",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21870-review-plans-specifications-construction-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21870-review-plans-specifications-construction-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
