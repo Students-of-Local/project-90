@@ -6,8 +6,13 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from p90 import security
+from p90 import schema, security
 from scripts import verify_ci
+
+
+def _scan_dir_for_parallel_test(path: Path) -> tuple[str, bool, int]:
+    rep = security.scan_path(path, strict=True)
+    return path.name, rep.passed, rep.files_scanned
 
 
 class ScanSessionTests(unittest.TestCase):
@@ -95,3 +100,38 @@ class ScanSessionTests(unittest.TestCase):
                     self.assertIn("scoreboard error", err.getvalue())
                 self.assertEqual(code, 7 if failure < 5 else int(failure in (5, 7)))
                 self.assertEqual(calls, commands[:4 if failure in (5, 7) else failure + 1])
+
+    def test_session_stores_sha256_digests_instead_of_raw_bytes(self):
+        with security.scan_session() as session:
+            report = security.scan_path(self.root)
+            self.assertTrue(report.passed)
+            self.assertEqual(len(session.files), 1)
+            digest = next(iter(session.files.values()))
+            self.assertEqual(len(digest), 32)
+            self.assertEqual(session.size, 32)
+
+    def test_parallel_skill_map_preserves_order_and_propagates_session_state(self):
+        dirs = []
+        for idx in range(6):
+            sdir = self.root / f"skill-{idx:02d}"
+            sdir.mkdir()
+            (sdir / "check.py").write_text(f"value = {idx}\n", encoding="utf-8")
+            dirs.append(sdir)
+        with patch.dict(os.environ, {"P90_SCAN_WORKERS": "2"}), security.scan_session() as session:
+            first = security.parallel_skill_map(dirs, _scan_dir_for_parallel_test, min_items=2)
+            self.assertEqual([name for name, _, _ in first], [d.name for d in dirs])
+            self.assertTrue(all(passed and count == 1 for _, passed, count in first))
+            self.assertEqual(len(session.files), len(dirs))
+            self.assertEqual(session.hits, 0)
+            second = security.parallel_skill_map(dirs, _scan_dir_for_parallel_test, min_items=2)
+            self.assertEqual(second, first)
+            self.assertEqual(session.hits, len(dirs))
+        with patch.dict(os.environ, {"P90_SCAN_WORKERS": "1"}):
+            sequential = security.parallel_skill_map(dirs, _scan_dir_for_parallel_test, min_items=2)
+        self.assertEqual(sequential, first)
+
+    def test_json_depth_fast_path_rejects_excessive_nesting(self):
+        ok_nested = "[" * schema._MAX_CANON_DEPTH + "1" + "]" * schema._MAX_CANON_DEPTH
+        self.assertEqual(schema.parse_strict_json(ok_nested)[0], True)
+        too_deep = "[" * (schema._MAX_CANON_DEPTH + 1) + "1" + "]" * (schema._MAX_CANON_DEPTH + 1)
+        self.assertEqual(schema.parse_strict_json(too_deep), (False, None))
