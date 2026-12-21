@@ -1,0 +1,2040 @@
+{
+  "id": "agenda-to-minutes-diff",
+  "name": "agenda-to-minutes-diff",
+  "title": "Comms Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "comms-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "agenda-to-minutes-diff",
+    "announcement-channel-adapt",
+    "bug-report-format",
+    "email-triage",
+    "feedback-theme-cluster",
+    "follow-up-draft",
+    "handoff-shift-brief",
+    "incident-postmortem-timeline",
+    "meeting-actions",
+    "newsletter-link-check",
+    "ops-comms-allhands-slide-time",
+    "ops-comms-board-observer-redact",
+    "ops-comms-broadcast-pager-roster",
+    "ops-comms-customer-case-study-qa",
+    "ops-comms-discord-role-perm-diff",
+    "ops-comms-escalation-handoff-tz",
+    "ops-comms-executive-brief-caps",
+    "ops-comms-internal-rfc-voting",
+    "ops-comms-live-stream-chat-qa",
+    "ops-comms-localization-string-qa"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "comms-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nagenda-to-minutes-diff (Planned agenda vs meeting notes to covered/deferred topic ledger): needs planned covered added. err=bad_input|bad_shape. out={deferred_topics,coverage_bps,total_discussed,agenda_complete=boolean} dom:planned in [1..5000],covered in [0..5000],added in [0..5000] inv_if:(covered>planned) calc:{deferred_topics=(planned-covered),coverage_bps=div_he((10000*covered),planned),total_discussed=(covered+added),agenda_complete=(0==(planned-covered))}\nannouncement-channel-adapt (Core announcement fact-sheet to Slack, Email & X char-bounded copy): needs slack_len email_len x_len. err=bad_input|bad_shape. out={x_overflow,slack_overflow,email_overflow,x_util_bps,all_fit=boolean} dom:slack_len in [1..50000],email_len in [1..50000],x_len in [1..50000] calc:{x_overflow=max(0,(x_len minus 280)),slack_overflow=max(0,(slack_len minus 3000)),email_overflow=max(0,(email_len minus 12000)),x_util_bps=div_he((10000*x_len) by 280),all_fit=((0==max(0,(x_len minus 280))) and (0==max(0,(slack_len minus 3000))) and (0==max(0,(email_len minus 12000))))}\nbug-report-format (Messy user complaint to structured bug report): needs repro_steps log_lines sev_rank. err=bad_input|bad_shape. out={step_gap,triage_ready=boolean,urgent_bug=boolean} dom:repro_steps in [0..500],log_lines in [0..50000],sev_rank in [1..4] calc:{step_gap=max(0,(3-repro_steps)),triage_ready=((3<=repro_steps) and (1<=log_lines)),urgent_bug=(2>=sev_rank)}\nemail-triage (Inbox message triage, tagging & priority): needs inbox_msgs tagged p1_msgs. err=bad_input|bad_shape. out={untagged_msgs,tagged_bps,p1_bps,inbox_clean=boolean} dom:inbox_msgs in [1..100000],tagged in [0..100000],p1_msgs in [0..100000] inv_if:(tagged>inbox_msgs)|(p1_msgs>inbox_msgs) calc:{untagged_msgs=(inbox_msgs-tagged),tagged_bps=div_he((10000*tagged),inbox_msgs),p1_bps=div_he((10000*p1_msgs),inbox_msgs),inbox_clean=(0==(inbox_msgs-tagged))}\nfeedback-theme-cluster (Retrospective/feedback bullets to categorized Keep/Fix/Try register): needs keep_cnt change_cnt try_cnt. err=bad_input|bad_shape. out={total_notes,fix_bps,try_bps,actionable=boolean} dom:keep_cnt in [0..5000],change_cnt in [0..5000],try_cnt in [0..5000] inv_if:(0==((keep_cnt+change_cnt)+try_cnt)) calc:{total_notes=((keep_cnt+change_cnt)+try_cnt),fix_bps=div_he((10000*change_cnt),((keep_cnt+change_cnt)+try_cnt)),try_bps=div_he((10000*try_cnt),((keep_cnt+change_cnt)+try_cnt)),actionable=(1<=try_cnt)}\nfollow-up-draft (Templated follow-up email from call bullets): needs call_bullets owners_set dates_set. err=bad_input|bad_shape. out={unowned_bullets,undated_bullets,ready_bps,draft_ready=boolean} dom:call_bullets in [1..2000],owners_set in [0..2000],dates_set in [0..2000] inv_if:(owners_set>call_bullets)|(dates_set>call_bullets) calc:{unowned_bullets=(call_bullets-owners_set),undated_bullets=(call_bullets-dates_set),ready_bps=div_he((10000*min(owners_set,dates_set)),call_bullets),draft_ready=((0==(call_bullets-owners_set)) and (0==(call_bullets-dates_set)))}\nhandoff-shift-brief (On-call ticket & alert log to structured shift-handoff card): needs open_alerts acked escalated. err=bad_input|bad_shape. out={unacked_alerts,ack_bps,handoff_clean=boolean} dom:open_alerts in [1..10000],acked in [0..10000],escalated in [0..10000] inv_if:(acked>open_alerts)|(escalated>open_alerts) calc:{unacked_alerts=(open_alerts-acked),ack_bps=div_he((10000*acked),open_alerts),handoff_clean=((0==(open_alerts-acked)) and (0==escalated))}\nincident-postmortem-timeline (Chat + pager + deploy logs to UTC chronological postmortem table): needs events utc_parsed misordered. err=bad_input|bad_shape. out={bad_tz_events,chrono_bps,timeline_ok=boolean} dom:events in [1..50000],utc_parsed in [0..50000],misordered in [0..50000] inv_if:(utc_parsed>events)|(misordered>events) calc:{bad_tz_events=(events-utc_parsed),chrono_bps=div_he((10000*(events-misordered)),events),timeline_ok=((0==(events-utc_parsed)) and (0==misordered))}\nmeeting-actions (Meeting notes to structured action items): needs actions assigned due_set. err=bad_input|bad_shape. out={no_owner,no_due,complete_bps,all_tracked=boolean} dom:actions in [1..5000],assigned in [0..5000],due_set in [0..5000] inv_if:(assigned>actions)|(due_set>actions) calc:{no_owner=(actions-assigned),no_due=(actions-due_set),complete_bps=div_he((10000*min(assigned,due_set)),actions),all_tracked=((0==(actions-assigned)) and (0==(actions-due_set)))}\nnewsletter-link-check (Draft newsletter Markdown/HTML to URL, UTM & sponsor-disclosure audit): needs draft_md. err=bad_input|bad_shape. out={link_count,insecure_links=[string],missing_utm_links=[string],disclosure_ok=boolean,send_ready=boolean} dom:draft_md ';'-separated 'link|label|http(s)://url' (>=1) or 'text|body' ASCII [1..2000]. rules: insecure_links=sorted labels using http://; missing_utm_links=sorted labels lacking non-empty utm_source or utm_campaign query params; disclosure_ok=(no sponsor link or text mentions sponsored/disclosure); send_ready=(no insecure/missing_utm and disclosure_ok).\nops-comms-allhands-slide-time (All-hands segment list + transition seconds to clock-exact run sheet): needs segments talk_sec trans_sec budget_sec. err=bad_input|bad_shape. out={total_sec,slack_sec,avg_seg_sec,fits_budget=boolean} dom:segments in [1..200],talk_sec in [1..86400],trans_sec in [0..600],budget_sec in [1..86400] calc:{total_sec=(talk_sec+((segments minus 1)*trans_sec)),slack_sec=(budget_sec-(talk_sec+((segments minus 1)*trans_sec))),avg_seg_sec=div_he(talk_sec,segments),fits_budget=(0<=(budget_sec-(talk_sec+((segments minus 1)*trans_sec))))}\nops-comms-board-observer-redact (Executive brief draft + restricted-entity list to safe redaction checklist): needs mentions redacted leaked_terms. err=bad_input|bad_shape. out={pending_redacts,redacted_bps,safe_release=boolean} dom:mentions in [1..50000],redacted in [0..50000],leaked_terms in [0..50000] inv_if:((redacted+leaked_terms)>mentions) calc:{pending_redacts=(mentions-redacted),redacted_bps=div_he((10000*redacted),mentions),safe_release=((0==(mentions-redacted)) and (0==leaked_terms))}\nops-comms-broadcast-pager-roster (PagerDuty/Opsgenie override .ics export to uncovered-hour & fatigue audit): needs roster_ics window_hrs max_consec_hrs. err=bad_input|bad_shape. out={shift_count,uncovered_hrs,fatigued_engineers=[string],roster_ok=boolean} dom:window_hrs in [1..168], max_consec_hrs in [4..24], roster_ics ';'-separated 'VEVENT|eng|start-end' (0<=start<end<=window_hrs) ASCII [1..2000]. rules: uncovered_hrs=hours in [0..window_hrs-1] not covered by any shift; fatigued_engineers=sorted eng with longest contiguous covered run > max_consec_hrs; roster_ok=(uncovered_hrs==0 and no fatigued_engineers).\nops-comms-customer-case-study-qa (Customer case study draft + legal consent JSON to claim & metric audit): needs claims consented metric_ok. err=bad_input|bad_shape. out={unconsented,unverified,qa_bps,publish_ok=boolean} dom:claims in [1..5000],consented in [0..5000],metric_ok in [0..5000] inv_if:(consented>claims)|(metric_ok>claims) calc:{unconsented=(claims-consented),unverified=(claims-metric_ok),qa_bps=div_he((10000*min(consented,metric_ok)),claims),publish_ok=((0==(claims-consented)) and (0==(claims-metric_ok)))}\nops-comms-discord-role-perm-diff (Discord guild roles JSON to bitfield permission & risky-admin audit table): needs roles admin_roles changed_bits. err=bad_input|bad_shape. out={non_admin_roles,admin_bps,low_risk=boolean} dom:roles in [1..2000],admin_roles in [0..2000],changed_bits in [0..50000] inv_if:(admin_roles>roles) calc:{non_admin_roles=(roles-admin_roles),admin_bps=div_he((10000*admin_roles),roles),low_risk=((2>=admin_roles) and (0==changed_bits))}\nops-comms-escalation-handoff-tz (Follow-the-sun regional shift table to handoff coverage-gap & overlap QA): needs req_hrs covered_hrs overlap_hrs. err=bad_input|bad_shape. out={gap_hrs,coverage_bps,handoff_ok=boolean} dom:req_hrs in [1..744],covered_hrs in [0..744],overlap_hrs in [0..744] inv_if:(covered_hrs>req_hrs)|(overlap_hrs>covered_hrs) calc:{gap_hrs=(req_hrs-covered_hrs),coverage_bps=div_he((10000*covered_hrs),req_hrs),handoff_ok=((0==(req_hrs-covered_hrs)) and (1<=overlap_hrs))}\nops-comms-executive-brief-caps (Verbose weekly project update to 3-bullet <=60-word executive status card): needs bullets word_cnt cap_words. err=bad_input|bad_shape. out={excess_words,words_per_bullet,brief_ok=boolean} dom:bullets in [1..50],word_cnt in [1..10000],cap_words in [10..500] calc:{excess_words=max(0,(word_cnt-cap_words)),words_per_bullet=div_he(word_cnt,bullets),brief_ok=((3>=bullets) and (0==max(0,(word_cnt-cap_words))))}\nops-comms-internal-rfc-voting (Engineering RFC sign-off JSON to required-stakeholder quorum audit card): needs voters approvals quorum_need. err=bad_input|bad_shape. out={quorum_shortfall,approval_bps,quorum_met=boolean} dom:voters in [1..5000],approvals in [0..5000],quorum_need in [1..5000] inv_if:(approvals>voters)|(quorum_need>voters) calc:{quorum_shortfall=max(0,(quorum_need-approvals)),approval_bps=div_he((10000*approvals),voters),quorum_met=(0==max(0,(quorum_need-approvals)))}\nops-comms-live-stream-chat-qa (Livestream chat JSONL + question filters to host Q&A queue extraction): needs msgs questions filtered_out. err=bad_input|bad_shape. out={queued_questions,queue_bps,has_queue=boolean} dom:msgs in [1..500000],questions in [0..500000],filtered_out in [0..500000] inv_if:(questions>msgs)|(filtered_out>questions) calc:{queued_questions=(questions-filtered_out),queue_bps=div_he((10000*(questions-filtered_out)),msgs),has_queue=(0<(questions-filtered_out))}\nops-comms-localization-string-qa (Source EN i18n strings vs locale JSON/PO to placeholder & length-ratio QA): needs src_chars loc_chars bad_tokens. err=bad_input|bad_shape. out={delta_chars,length_ratio_bps,qa_pass=boolean} dom:src_chars in [1..500000],loc_chars in [1..500000],bad_tokens in [0..10000] calc:{delta_chars=(loc_chars-src_chars),length_ratio_bps=div_he((10000*loc_chars),src_chars),qa_pass=((0==bad_tokens) and (13500>=div_he((10000*loc_chars),src_chars)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "agenda-to-minutes-diff",
+          "announcement-channel-adapt",
+          "bug-report-format",
+          "email-triage",
+          "feedback-theme-cluster",
+          "follow-up-draft",
+          "handoff-shift-brief",
+          "incident-postmortem-timeline",
+          "meeting-actions",
+          "newsletter-link-check",
+          "ops-comms-allhands-slide-time",
+          "ops-comms-board-observer-redact",
+          "ops-comms-broadcast-pager-roster",
+          "ops-comms-customer-case-study-qa",
+          "ops-comms-discord-role-perm-diff",
+          "ops-comms-escalation-handoff-tz",
+          "ops-comms-executive-brief-caps",
+          "ops-comms-internal-rfc-voting",
+          "ops-comms-live-stream-chat-qa",
+          "ops-comms-localization-string-qa"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"agenda-to-minutes-diff\",\"fields\":{}}",
+    "{\"workflow\":\"ops-comms-localization-string-qa\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Planned agenda vs meeting notes to covered/deferred topic ledger\nReference parameters:\n- planned: 6\n- covered: 5\n- added: 1"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Templated follow-up email from call bullets\nReference parameters:\n- call_bullets: 10\n- owners_set: 9\n- dates_set: 8"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "agenda-to-minutes-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deferred_topics": {
+            "type": "integer"
+          },
+          "coverage_bps": {
+            "type": "integer"
+          },
+          "total_discussed": {
+            "type": "integer"
+          },
+          "agenda_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deferred_topics",
+          "coverage_bps",
+          "total_discussed",
+          "agenda_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "agenda-to-minutes-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "agenda-to-minutes-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "announcement-channel-adapt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "x_overflow": {
+            "type": "integer"
+          },
+          "slack_overflow": {
+            "type": "integer"
+          },
+          "email_overflow": {
+            "type": "integer"
+          },
+          "x_util_bps": {
+            "type": "integer"
+          },
+          "all_fit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "x_overflow",
+          "slack_overflow",
+          "email_overflow",
+          "x_util_bps",
+          "all_fit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "announcement-channel-adapt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "announcement-channel-adapt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bug-report-format"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "step_gap": {
+            "type": "integer"
+          },
+          "triage_ready": {
+            "type": "boolean"
+          },
+          "urgent_bug": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "step_gap",
+          "triage_ready",
+          "urgent_bug"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bug-report-format"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bug-report-format"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "email-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untagged_msgs": {
+            "type": "integer"
+          },
+          "tagged_bps": {
+            "type": "integer"
+          },
+          "p1_bps": {
+            "type": "integer"
+          },
+          "inbox_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untagged_msgs",
+          "tagged_bps",
+          "p1_bps",
+          "inbox_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "email-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "email-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "feedback-theme-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_notes": {
+            "type": "integer"
+          },
+          "fix_bps": {
+            "type": "integer"
+          },
+          "try_bps": {
+            "type": "integer"
+          },
+          "actionable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_notes",
+          "fix_bps",
+          "try_bps",
+          "actionable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "feedback-theme-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "feedback-theme-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "follow-up-draft"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unowned_bullets": {
+            "type": "integer"
+          },
+          "undated_bullets": {
+            "type": "integer"
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "draft_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unowned_bullets",
+          "undated_bullets",
+          "ready_bps",
+          "draft_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "follow-up-draft"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "follow-up-draft"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "handoff-shift-brief"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unacked_alerts": {
+            "type": "integer"
+          },
+          "ack_bps": {
+            "type": "integer"
+          },
+          "handoff_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unacked_alerts",
+          "ack_bps",
+          "handoff_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "handoff-shift-brief"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "handoff-shift-brief"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "incident-postmortem-timeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_tz_events": {
+            "type": "integer"
+          },
+          "chrono_bps": {
+            "type": "integer"
+          },
+          "timeline_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_tz_events",
+          "chrono_bps",
+          "timeline_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "incident-postmortem-timeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "incident-postmortem-timeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meeting-actions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "no_owner": {
+            "type": "integer"
+          },
+          "no_due": {
+            "type": "integer"
+          },
+          "complete_bps": {
+            "type": "integer"
+          },
+          "all_tracked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "no_owner",
+          "no_due",
+          "complete_bps",
+          "all_tracked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meeting-actions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meeting-actions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "newsletter-link-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "link_count": {
+            "type": "integer"
+          },
+          "insecure_links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_utm_links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disclosure_ok": {
+            "type": "boolean"
+          },
+          "send_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "link_count",
+          "insecure_links",
+          "missing_utm_links",
+          "disclosure_ok",
+          "send_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "newsletter-link-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "newsletter-link-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-allhands-slide-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_sec": {
+            "type": "integer"
+          },
+          "slack_sec": {
+            "type": "integer"
+          },
+          "avg_seg_sec": {
+            "type": "integer"
+          },
+          "fits_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_sec",
+          "slack_sec",
+          "avg_seg_sec",
+          "fits_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-allhands-slide-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-allhands-slide-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-board-observer-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_redacts": {
+            "type": "integer"
+          },
+          "redacted_bps": {
+            "type": "integer"
+          },
+          "safe_release": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_redacts",
+          "redacted_bps",
+          "safe_release"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-board-observer-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-board-observer-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-broadcast-pager-roster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shift_count": {
+            "type": "integer"
+          },
+          "uncovered_hrs": {
+            "type": "integer"
+          },
+          "fatigued_engineers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roster_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shift_count",
+          "uncovered_hrs",
+          "fatigued_engineers",
+          "roster_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-broadcast-pager-roster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-broadcast-pager-roster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-customer-case-study-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unconsented": {
+            "type": "integer"
+          },
+          "unverified": {
+            "type": "integer"
+          },
+          "qa_bps": {
+            "type": "integer"
+          },
+          "publish_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unconsented",
+          "unverified",
+          "qa_bps",
+          "publish_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-customer-case-study-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-customer-case-study-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-discord-role-perm-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "non_admin_roles": {
+            "type": "integer"
+          },
+          "admin_bps": {
+            "type": "integer"
+          },
+          "low_risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "non_admin_roles",
+          "admin_bps",
+          "low_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-discord-role-perm-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-discord-role-perm-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-escalation-handoff-tz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_hrs": {
+            "type": "integer"
+          },
+          "coverage_bps": {
+            "type": "integer"
+          },
+          "handoff_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_hrs",
+          "coverage_bps",
+          "handoff_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-escalation-handoff-tz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-escalation-handoff-tz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-executive-brief-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excess_words": {
+            "type": "integer"
+          },
+          "words_per_bullet": {
+            "type": "integer"
+          },
+          "brief_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excess_words",
+          "words_per_bullet",
+          "brief_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-executive-brief-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-executive-brief-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-internal-rfc-voting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quorum_shortfall": {
+            "type": "integer"
+          },
+          "approval_bps": {
+            "type": "integer"
+          },
+          "quorum_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quorum_shortfall",
+          "approval_bps",
+          "quorum_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-internal-rfc-voting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-internal-rfc-voting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-live-stream-chat-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "queued_questions": {
+            "type": "integer"
+          },
+          "queue_bps": {
+            "type": "integer"
+          },
+          "has_queue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "queued_questions",
+          "queue_bps",
+          "has_queue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-live-stream-chat-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-live-stream-chat-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-localization-string-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_chars": {
+            "type": "integer"
+          },
+          "length_ratio_bps": {
+            "type": "integer"
+          },
+          "qa_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_chars",
+          "length_ratio_bps",
+          "qa_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-localization-string-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-localization-string-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
