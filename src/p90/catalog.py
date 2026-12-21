@@ -1116,6 +1116,85 @@ def build_site(
     return catalog
 
 
+def _build_skill_catalog_record(
+    args: tuple[str, Path],
+) -> tuple[str, dict[str, Any], bool, int | None, int | None, str, list[str], int]:
+    sid, base = args
+    spec = load_skill(sid, base)
+    m = spec.manifest
+    cert = evaluate_certification(sid, base, official=True)
+    fulfills = cert.fulfills
+    dev_rows = load_jsonl(spec.dev_path)
+    heldout_rows = load_jsonl(spec.heldout_path)
+    tier = classify_skill_tier(spec, heldout_rows)
+    has_renderer = bool(m.get("renderer"))
+    bare_parity, fair_delta_pp, _delta_label = compute_fair_delta(
+        tier,
+        has_renderer=has_renderer,
+        bare_pass_rate=cert.bare_pass_rate,
+        bare_schema_pass_rate=cert.bare_schema_pass_rate,
+        distilled_pass_rate=cert.distilled_pass_rate,
+    )
+    ev = None
+    if cert.distilled_total is not None:
+        seeds_count = (
+            cert.distilled_total // len(heldout_rows)
+            if heldout_rows and cert.distilled_total % len(heldout_rows) == 0
+            else None
+        )
+        ev = {
+            "model": cert.model,
+            "short_model": (cert.model or "").split("/")[-1],
+            "parameter_count_b": cert.parameter_count_b,
+            "disk_size_gb": cert.disk_size_gb,
+            "unique_heldout_cases": len(heldout_rows),
+            "seeds": seeds_count,
+            "bare_has_schema_parity": bare_parity,
+            "bare_passed": cert.bare_passed,
+            "bare_total": cert.bare_total,
+            "bare_pass_rate": cert.bare_pass_rate,
+            "bare_schema_passed": cert.bare_schema_passed,
+            "bare_schema_total": cert.bare_schema_total,
+            "bare_schema_pass_rate": cert.bare_schema_pass_rate,
+            "distilled_passed": cert.distilled_passed,
+            "distilled_total": cert.distilled_total,
+            "distilled_failures": cert.distilled_failures,
+            "distilled_pass_rate": cert.distilled_pass_rate,
+            "delta_pp": fair_delta_pp,
+            "avg_attempts": cert.avg_attempts,
+            "avg_latency_ms": cert.avg_latency_ms,
+            "median_tok_per_sec": cert.median_tok_per_sec,
+            "bare_result_path": f"results/{sid}/heldout_bare.json",
+            "distilled_result_path": f"results/{sid}/heldout_distilled.json",
+            "cert_path": f"results/{sid}/p90-cert.json",
+        }
+        if cert.decision_model is not None:  # the site names both models, as in "LFM3-1.7B + d1-2B"
+            ev["decision_model"] = cert.decision_model
+    rec = {
+        "id": sid,
+        "title": m.get("title", sid),
+        "domain": m.get("domain", ""),
+        "tier": tier,
+        "bare_has_schema_parity": bare_parity,
+        "version": m.get("version", "0.1.0"),
+        "scope": m.get("scope", ""),
+        "tags": sorted(set(m.get("tags", []))),
+        "fulfills": fulfills,
+        "p90_certified": cert.certified,
+        "security_scanned": cert.security_passed,
+        "skill_path": f"skills/{sid}/SKILL.md",
+        "skill_url": f"{REPO_URL}/tree/main/skills/{sid}",
+        "skill_lines": len(spec.skill_md_path.read_text(encoding="utf-8").splitlines()),
+        "dev_cases": len(dev_rows),
+        "heldout_cases": len(heldout_rows),
+        "has_renderer": bool(m.get("renderer")),
+        "badge_markdown": cert.badge_markdown,
+        "safety_note": cert.safety_note,
+        "evidence": ev,
+    }
+    return sid, rec, cert.certified, cert.distilled_total, cert.distilled_failures, tier, fulfills, len(heldout_rows)
+
+
 def build_catalog(root: Path | None = None) -> dict[str, Any]:
     """Build the searchable P90 catalog JSON connecting all canonical tasks to monorepo skills."""
     base = root or repo_root()
@@ -1134,92 +1213,24 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         TIER_ROUTED: {"skills": 0, "workflows": 0, "unique_heldout_cases": 0, "gate_runs": 0, "failures": 0},
     }
 
-    for sid in built_ids:
-        spec = load_skill(sid, base)
-        m = spec.manifest
-        cert = evaluate_certification(sid, base, official=True)
-        fulfills = cert.fulfills
-        dev_rows = load_jsonl(spec.dev_path)
-        heldout_rows = load_jsonl(spec.heldout_path)
-        tier = classify_skill_tier(spec, heldout_rows)
-        has_renderer = bool(m.get("renderer"))
-        bare_parity, fair_delta_pp, _delta_label = compute_fair_delta(
-            tier,
-            has_renderer=has_renderer,
-            bare_pass_rate=cert.bare_pass_rate,
-            bare_schema_pass_rate=cert.bare_schema_pass_rate,
-            distilled_pass_rate=cert.distilled_pass_rate,
-        )
-        ev = None
-        if cert.distilled_total is not None:
-            seeds_count = (
-                cert.distilled_total // len(heldout_rows)
-                if heldout_rows and cert.distilled_total % len(heldout_rows) == 0
-                else None
-            )
-            ev = {
-                "model": cert.model,
-                "short_model": (cert.model or "").split("/")[-1],
-                "parameter_count_b": cert.parameter_count_b,
-                "disk_size_gb": cert.disk_size_gb,
-                "unique_heldout_cases": len(heldout_rows),
-                "seeds": seeds_count,
-                "bare_has_schema_parity": bare_parity,
-                "bare_passed": cert.bare_passed,
-                "bare_total": cert.bare_total,
-                "bare_pass_rate": cert.bare_pass_rate,
-                "bare_schema_passed": cert.bare_schema_passed,
-                "bare_schema_total": cert.bare_schema_total,
-                "bare_schema_pass_rate": cert.bare_schema_pass_rate,
-                "distilled_passed": cert.distilled_passed,
-                "distilled_total": cert.distilled_total,
-                "distilled_failures": cert.distilled_failures,
-                "distilled_pass_rate": cert.distilled_pass_rate,
-                "delta_pp": fair_delta_pp,
-                "avg_attempts": cert.avg_attempts,
-                "avg_latency_ms": cert.avg_latency_ms,
-                "median_tok_per_sec": cert.median_tok_per_sec,
-                "bare_result_path": f"results/{sid}/heldout_bare.json",
-                "distilled_result_path": f"results/{sid}/heldout_distilled.json",
-                "cert_path": f"results/{sid}/p90-cert.json",
-            }
-            if cert.decision_model is not None:  # the site names both models, as in "LFM3-1.7B + d1-2B"
-                ev["decision_model"] = cert.decision_model
-        rec = {
-            "id": sid,
-            "title": m.get("title", sid),
-            "domain": m.get("domain", ""),
-            "tier": tier,
-            "bare_has_schema_parity": bare_parity,
-            "version": m.get("version", "0.1.0"),
-            "scope": m.get("scope", ""),
-            "tags": sorted(set(m.get("tags", []))),
-            "fulfills": fulfills,
-            "p90_certified": cert.certified,
-            "security_scanned": cert.security_passed,
-            "skill_path": f"skills/{sid}/SKILL.md",
-            "skill_url": f"{REPO_URL}/tree/main/skills/{sid}",
-            "skill_lines": len(spec.skill_md_path.read_text(encoding="utf-8").splitlines()),
-            "dev_cases": len(dev_rows),
-            "heldout_cases": len(heldout_rows),
-            "has_renderer": bool(m.get("renderer")),
-            "badge_markdown": cert.badge_markdown,
-            "safety_note": cert.safety_note,
-            "evidence": ev,
-        }
+    from p90.security import parallel_skill_map
+
+    for sid, rec, is_cert, dist_total, dist_failures, tier, fulfills, heldout_count in parallel_skill_map(
+        [(sid, base) for sid in built_ids], _build_skill_catalog_record
+    ):
         skill_records[sid] = rec
-        if cert.certified:
+        if is_cert:
             certified_skills_count += 1
-            total_unique_heldout_cases += len(heldout_rows)
+            total_unique_heldout_cases += heldout_count
             t_bucket = tiers_summary[tier]
             t_bucket["skills"] += 1
             t_bucket["workflows"] += len(fulfills)
-            t_bucket["unique_heldout_cases"] += len(heldout_rows)
-            if cert.distilled_total:
-                total_blind_trials += cert.distilled_total
-                total_blind_failures += cert.distilled_failures or 0
-                t_bucket["gate_runs"] += cert.distilled_total
-                t_bucket["failures"] += cert.distilled_failures or 0
+            t_bucket["unique_heldout_cases"] += heldout_count
+            if dist_total:
+                total_blind_trials += dist_total
+                total_blind_failures += dist_failures or 0
+                t_bucket["gate_runs"] += dist_total
+                t_bucket["failures"] += dist_failures or 0
             for tid in fulfills:
                 task_to_skill[tid] = sid
 

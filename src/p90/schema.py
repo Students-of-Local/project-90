@@ -38,6 +38,8 @@ _JSON_TOK_RE = re.compile(
 
 def _check_json_depth_raw(text: str, max_depth: int = _MAX_CANON_DEPTH) -> None:
     """Validate structural JSON depth iteratively before json.loads without penalizing non-JSON strings."""
+    if text.count("{") + text.count("[") <= max_depth:
+        return
     stack: list[str] = []
     expect, pos, n = "VAL", 0, len(text)
     while pos < n:
@@ -541,6 +543,20 @@ def check_split_disjointness(
     return errors
 
 
+def _validate_repo_skill(args: tuple[str, Path]) -> tuple[str, list[str], list[Any]]:
+    skill_id, base = args
+    skill_errors = validate_skill(skill_id, base)
+    fulfills_list: list[Any] = []
+    try:
+        spec = load_skill(skill_id, base, require_files=False)
+        raw_fulfills = spec.manifest.get("fulfills", [])
+        if isinstance(raw_fulfills, list):
+            fulfills_list = raw_fulfills
+    except Exception:
+        pass
+    return skill_id, skill_errors, fulfills_list
+
+
 def validate_repo(root: Path | None = None) -> list[str]:
     base = root or repo_root()
     errors: list[str] = []
@@ -558,18 +574,18 @@ def validate_repo(root: Path | None = None) -> list[str]:
         errors.append("registry/tasks.json contains duplicate task ids")
     reg_id_set = set(reg_ids)
 
-    for skill_id in discover_skills(base):
-        errors.extend(validate_skill(skill_id, base))
-        fulfills_list: list[Any] = []
+    from p90.security import parallel_skill_map
+
+    skill_ids = discover_skills(base)
+    for skill_id, skill_errors, fulfills_list in parallel_skill_map(
+        [(sid, base) for sid in skill_ids], _validate_repo_skill
+    ):
+        errors.extend(skill_errors)
         try:
-            spec = load_skill(skill_id, base, require_files=False)
-            raw_fulfills = spec.manifest.get("fulfills", [])
-            if isinstance(raw_fulfills, list):
-                fulfills_list = raw_fulfills
             for tid in fulfills_list:
                 if tid not in reg_id_set:
                     errors.append(f"skills/{skill_id}: fulfills unknown task id '{tid}' not in registry/tasks.json")
-        except Exception:
+        except TypeError:
             pass
         if skill_id not in reg_id_set and not fulfills_list:
             errors.append(f"skills/{skill_id} is not registered in registry/tasks.json")

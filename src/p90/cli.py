@@ -31,7 +31,7 @@ from p90.mcp_server import register_mcp
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, resolve_bare_output_schema, validate_repo
 from p90.scoreboard import render_scoreboard
-from p90.security import scan_path, scan_skills_dir
+from p90.security import parallel_skill_map, scan_path, scan_skills_dir
 from p90.training import export_training_jsonl
 from p90.webhook import (
     DEFAULT_WEBHOOK_URL,
@@ -353,6 +353,11 @@ def _cmd_build_site(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_verify_skill(args: tuple[str, Path]) -> tuple[str, Any]:
+    skill, root = args
+    return skill, evaluate_certification(skill, root, official=True)
+
+
 def _cmd_verify(_args: argparse.Namespace) -> int:
     root = repo_root()
     # Stage 1: Hardened security scan runs BEFORE any validation passes
@@ -374,7 +379,7 @@ def _cmd_verify(_args: argparse.Namespace) -> int:
             print(f"  - {err}")
         return 1
     skills = discover_skills(root)
-    reports = {skill: evaluate_certification(skill, root, official=True) for skill in skills}
+    reports = dict(parallel_skill_map([(skill, root) for skill in skills], _eval_verify_skill))
     certified = [skill for skill in skills if reports[skill].certified]
     stale = [skill for skill in skills if not reports[skill].certified and (root / "results" / skill / "p90-cert.json").is_file()]
     if stale:

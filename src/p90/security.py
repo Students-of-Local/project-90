@@ -15,15 +15,18 @@ Design invariants (scanner self-defense):
 from __future__ import annotations
 
 import ast
+import concurrent.futures
+import hashlib
 import math
+import multiprocessing
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 # Hard resource caps (scanner self-defense)
 MAX_FILE_BYTES = 512 * 1024        # 512 KB per file
@@ -288,44 +291,69 @@ def _scan_invisible_unicode(text: str, rel_file: str, findings: list[Finding]) -
 
 
 def _scan_text_patterns(text: str, rel_file: str, findings: list[Finding]) -> None:
+    active_rules = [rule for rule in TEXT_RULES if rule[2].search(text)]
+    has_hex = bool(HEX_ESCAPE_RE.search(text))
+    has_b64 = any(
+        "http" not in (tok := m.group(0)).lower()
+        and "github" not in tok.lower()
+        and _shannon_entropy(tok) >= 4.7
+        for m in B64_CANDIDATE_RE.finditer(text)
+    )
+    if not (active_rules or has_hex or has_b64):
+        return
     for lineno, line in enumerate(text.splitlines(), start=1):
-        for sev, code, pat, desc in TEXT_RULES:
+        for sev, code, pat, desc in active_rules:
             if pat.search(line):
                 findings.append(Finding(sev, code, rel_file, lineno, desc))
-        if HEX_ESCAPE_RE.search(line):
+        if has_hex and HEX_ESCAPE_RE.search(line):
             findings.append(
                 Finding("HIGH", "OBFUSCATED-HEX", rel_file, lineno, "Long hex/unicode escape sequence (>=8 escapes) detected")
             )
-        for m in B64_CANDIDATE_RE.finditer(line):
-            token = m.group(0)
-            # Skip ordinary URLs and long markdown paths with slashes/hyphens unless high-entropy base64-like
-            if "http" in token.lower() or "github" in token.lower():
-                continue
-            if _shannon_entropy(token) >= 4.7:
-                findings.append(
-                    Finding(
-                        "HIGH",
-                        "OBFUSCATED-BLOB",
-                        rel_file,
-                        lineno,
-                        f"High-entropy encoded blob ({len(token)} chars, H={_shannon_entropy(token):.2f}) detected",
+        if has_b64:
+            for m in B64_CANDIDATE_RE.finditer(line):
+                token = m.group(0)
+                # Skip ordinary URLs and long markdown paths with slashes/hyphens unless high-entropy base64-like
+                if "http" in token.lower() or "github" in token.lower():
+                    continue
+                entropy = _shannon_entropy(token)
+                if entropy >= 4.7:
+                    findings.append(
+                        Finding(
+                            "HIGH",
+                            "OBFUSCATED-BLOB",
+                            rel_file,
+                            lineno,
+                            f"High-entropy encoded blob ({len(token)} chars, H={entropy:.2f}) detected",
+                        )
                     )
-                )
-                break
+                    break
 
 
 def _bounded_walk(tree: ast.AST, max_depth: int) -> list[ast.AST] | None:
     """Check depth one level at a time and retain ast.walk order for inspection."""
-    nodes = [tree]
+    nodes: list[ast.AST] = [tree]
     first = 0
+    ast_base = ast.AST
     for _ in range(max_depth):
         stop = len(nodes)
         for i in range(first, stop):
-            nodes.extend(ast.iter_child_nodes(nodes[i]))
+            node = nodes[i]
+            for field in node._fields:
+                value = getattr(node, field, None)
+                if isinstance(value, ast_base):
+                    nodes.append(value)
+                elif isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, ast_base):
+                            nodes.append(item)
         if len(nodes) == stop:
             return nodes
         first = stop
     return None
+
+
+_NAMED_DEF_TYPES = {ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef}
+_DECODE_OBF_ATTRS = {"fromhex", "b64decode", "b32decode", "b16decode", "a85decode", "b85decode", "decompress"}
 
 
 def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
@@ -346,18 +374,84 @@ def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
         return
 
     chr_calls = 0
+    ast_name = ast.Name
+    ast_constant = ast.Constant
+    ast_attribute = ast.Attribute
+    ast_call = ast.Call
+    ast_import = ast.Import
+    ast_import_from = ast.ImportFrom
+    named_defs = _NAMED_DEF_TYPES
+    blocked_dunders = BLOCKED_DUNDER_ATTRS
+    blocked_calls = BLOCKED_CALL_NAMES
+    blocked_writes = BLOCKED_WRITE_METHODS
+    decode_obf = _DECODE_OBF_ATTRS
 
     for node in nodes:
-        lineno = getattr(node, "lineno", None)
+        node_type = type(node)
 
-        # 1. Non-ASCII identifier spoofing (homoglyph evasion)
-        if isinstance(node, ast.Name) and not node.id.isascii():
-            findings.append(Finding("CRITICAL", "PY-HOMOGLYPH", rel_file, lineno, f"Non-ASCII identifier {node.id!r}"))
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not node.name.isascii():
-            findings.append(Finding("CRITICAL", "PY-HOMOGLYPH", rel_file, lineno, f"Non-ASCII symbol name {node.name!r}"))
+        if node_type is ast_name:
+            nid = node.id
+            if not nid.isascii():
+                findings.append(Finding("CRITICAL", "PY-HOMOGLYPH", rel_file, node.lineno, f"Non-ASCII identifier {nid!r}"))
+            if nid in blocked_dunders:
+                findings.append(
+                    Finding("CRITICAL", "PY-DUNDER-ESCAPE", rel_file, node.lineno, f"Blocked dunder reference `{nid}`")
+                )
 
-        # 2. Import inspection (strict allowlist + critical blocklist)
-        if isinstance(node, ast.Import):
+        elif node_type is ast_constant:
+            val = node.value
+            if isinstance(val, str) and val in blocked_dunders:
+                findings.append(
+                    Finding("CRITICAL", "PY-DUNDER-STRING", rel_file, node.lineno, f"Blocked dunder string literal {val!r} (possible getattr evasion)")
+                )
+
+        elif node_type is ast_attribute:
+            if node.attr in blocked_dunders:
+                findings.append(
+                    Finding("CRITICAL", "PY-DUNDER-ESCAPE", rel_file, node.lineno, f"Blocked dunder introspection `.{node.attr}`")
+                )
+
+        elif node_type is ast_call:
+            func = node.func
+            func_type = type(func)
+            if func_type is ast_name:
+                fname = func.id
+                if fname in blocked_calls:
+                    findings.append(
+                        Finding("CRITICAL", "PY-CALL-BLOCKED", rel_file, node.lineno, f"Blocked dynamic call `{fname}()`")
+                    )
+                elif fname == "chr":
+                    chr_calls += 1
+                elif fname == "open":
+                    # Check if mode indicates write/append/create/update; checkers should use Path.read_text()
+                    mode_val: str | None = None
+                    if len(node.args) >= 2 and type(node.args[1]) is ast_constant and isinstance(node.args[1].value, str):
+                        mode_val = node.args[1].value
+                    for kw in node.keywords:
+                        if kw.arg == "mode" and type(kw.value) is ast_constant and isinstance(kw.value.value, str):
+                            mode_val = kw.value.value
+                    if mode_val is None or any(ch in mode_val for ch in ("w", "a", "x", "+")):
+                        if mode_val is not None:
+                            findings.append(
+                                Finding("CRITICAL", "PY-FS-WRITE", rel_file, node.lineno, f"Write/modify `open(..., {mode_val!r})` disallowed in skill scripts")
+                            )
+            elif func_type is ast_attribute:
+                attr = func.attr
+                if attr in blocked_writes or (attr == "replace" and len(node.args) == 1 and not node.keywords):
+                    findings.append(
+                        Finding("CRITICAL", "PY-FS-WRITE", rel_file, node.lineno, f"Disallowed write/exec method `.{attr}()` in read-only skill script")
+                    )
+                if attr in decode_obf:
+                    findings.append(
+                        Finding("CRITICAL", "PY-DECODE-OBF", rel_file, node.lineno, f"Obfuscated payload decoder `.{attr}()` disallowed in skill scripts")
+                    )
+
+        elif node_type in named_defs:
+            if not node.name.isascii():
+                findings.append(Finding("CRITICAL", "PY-HOMOGLYPH", rel_file, node.lineno, f"Non-ASCII symbol name {node.name!r}"))
+
+        elif node_type is ast_import:
+            lineno = node.lineno
             for alias in node.names:
                 root_mod = alias.name.split(".")[0]
                 if root_mod in CRITICAL_PYTHON_IMPORTS:
@@ -369,7 +463,8 @@ def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
                         Finding("HIGH", "PY-IMPORT-UNLISTED", rel_file, lineno, f"Import `{alias.name}` is outside pure-stdlib skill allowlist")
                     )
 
-        elif isinstance(node, ast.ImportFrom):
+        elif node_type is ast_import_from:
+            lineno = node.lineno
             if node.level and node.level > 0:
                 findings.append(Finding("HIGH", "PY-REL-IMPORT", rel_file, lineno, "Relative import disallowed in standalone skill scripts"))
             elif node.module:
@@ -383,62 +478,13 @@ def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
                         Finding("HIGH", "PY-IMPORT-UNLISTED", rel_file, lineno, f"Import from `{node.module}` is outside pure-stdlib skill allowlist")
                     )
 
-        # 3. Dunder introspection / sandbox escape chains
-        if isinstance(node, ast.Attribute) and node.attr in BLOCKED_DUNDER_ATTRS:
-            findings.append(
-                Finding("CRITICAL", "PY-DUNDER-ESCAPE", rel_file, lineno, f"Blocked dunder introspection `.{node.attr}`")
-            )
-        if isinstance(node, ast.Name) and node.id in BLOCKED_DUNDER_ATTRS:
-            findings.append(
-                Finding("CRITICAL", "PY-DUNDER-ESCAPE", rel_file, lineno, f"Blocked dunder reference `{node.id}`")
-            )
-
-        # 4. Dangerous calls & write operations
-        if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name):
-                fname = node.func.id
-                if fname in BLOCKED_CALL_NAMES:
-                    findings.append(
-                        Finding("CRITICAL", "PY-CALL-BLOCKED", rel_file, lineno, f"Blocked dynamic call `{fname}()`")
-                    )
-                elif fname == "chr":
-                    chr_calls += 1
-                elif fname == "open":
-                    # Check if mode indicates write/append/create/update; checkers should use Path.read_text()
-                    mode_val: str | None = None
-                    if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
-                        mode_val = node.args[1].value
-                    for kw in node.keywords:
-                        if kw.arg == "mode" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                            mode_val = kw.value.value
-                    if mode_val is None or any(ch in mode_val for ch in ("w", "a", "x", "+")):
-                        if mode_val is not None:
-                            findings.append(
-                                Finding("CRITICAL", "PY-FS-WRITE", rel_file, lineno, f"Write/modify `open(..., {mode_val!r})` disallowed in skill scripts")
-                            )
-            elif isinstance(node.func, ast.Attribute):
-                attr = node.func.attr
-                if attr in BLOCKED_WRITE_METHODS or (attr == "replace" and len(node.args) == 1 and not node.keywords):
-                    findings.append(
-                        Finding("CRITICAL", "PY-FS-WRITE", rel_file, lineno, f"Disallowed write/exec method `.{attr}()` in read-only skill script")
-                    )
-                if attr in {"fromhex", "b64decode", "b32decode", "b16decode", "a85decode", "b85decode", "decompress"}:
-                    findings.append(
-                        Finding("CRITICAL", "PY-DECODE-OBF", rel_file, lineno, f"Obfuscated payload decoder `.{attr}()` disallowed in skill scripts")
-                    )
-
-        # 5. Suspicious constant strings (hidden dunders or encoded payloads)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            val = node.value
-            if val in BLOCKED_DUNDER_ATTRS:
-                findings.append(
-                    Finding("CRITICAL", "PY-DUNDER-STRING", rel_file, lineno, f"Blocked dunder string literal {val!r} (possible getattr evasion)")
-                )
-
     if chr_calls >= 4:
         findings.append(
             Finding("CRITICAL", "PY-CHR-OBF", rel_file, 1, f"Excessive `chr()` calls ({chr_calls}) indicating string-assembly obfuscation")
         )
+
+
+_MAX_SESSION_FILES = 65536
 
 
 @dataclass
@@ -490,7 +536,8 @@ def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int
     # Traversal, link rejection, extension and size checks always run. Only
     # the pure content checks below can be shared, after a fresh byte read.
     key = (path, rel_file)
-    if session is not None and session.files.get(key) == raw:
+    digest = hashlib.sha256(raw).digest() if session is not None else None
+    if session is not None and session.files.get(key) == digest:
         session.hits += 1
         return size
     before = len(findings)
@@ -522,10 +569,10 @@ def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int
                 if pat.search(line):
                     findings.append(Finding(sev, code, rel_file, lineno, desc))
 
-    if (session is not None and len(findings) == before and key not in session.files
-            and len(session.files) < 4096 and session.size + len(raw) <= 32 * 1024 * 1024):
-        session.files[key] = raw
-        session.size += len(raw)
+    if (session is not None and digest is not None and len(findings) == before
+            and key not in session.files and len(session.files) < _MAX_SESSION_FILES):
+        session.files[key] = digest
+        session.size += len(digest)
     return size
 
 
@@ -595,6 +642,81 @@ def scan_path(target: Path, *, strict: bool = True) -> ScanReport:
     )
 
 
+_T = TypeVar("_T")
+_R = TypeVar("_R")
+_WORKER_SESSION: _CleanFiles | None = None
+
+
+def _init_worker_session(clean_files: dict[tuple[Path, str], bytes] | None) -> None:
+    global _WORKER_SESSION
+    if clean_files is not None:
+        _WORKER_SESSION = _CleanFiles(dict(clean_files), size=sum(len(v) for v in clean_files.values()))
+        _clean_files.set(_WORKER_SESSION)
+    else:
+        _WORKER_SESSION = None
+
+
+def _run_worker_batch(args: tuple[Callable[[_T], _R], list[_T]]) -> tuple[list[_R], int, dict[tuple[Path, str], bytes]]:
+    fn, batch = args
+    sess = _WORKER_SESSION
+    before_hits = sess.hits if sess is not None else 0
+    before_keys = set(sess.files) if sess is not None else set()
+    out = [fn(item) for item in batch]
+    if sess is None:
+        return out, 0, {}
+    added = {k: v for k, v in sess.files.items() if k not in before_keys}
+    return out, sess.hits - before_hits, added
+
+
+def _worker_count(item_count: int, *, min_items: int = 32) -> int:
+    if item_count < min_items or multiprocessing.current_process().daemon:
+        return 1
+    raw = os.environ.get("P90_SCAN_WORKERS")
+    if raw is not None:
+        try:
+            return max(1, min(int(raw), 16))
+        except ValueError:
+            return 1
+    return max(1, min(os.cpu_count() or 1, 8))
+
+
+def parallel_skill_map(items: list[_T], fn: Callable[[_T], _R], *, min_items: int = 32) -> list[_R]:
+    """Map a top-level picklable callable over skill items, preserving exact input order and scan_session state."""
+    workers = _worker_count(len(items), min_items=min_items)
+    if workers <= 1:
+        return [fn(item) for item in items]
+    session = _clean_files.get()
+    clean_snapshot = dict(session.files) if session is not None else None
+    enumerated = list(enumerate(items))
+    indexed_batches = [group for i in range(workers) if (group := enumerated[i::workers])]
+    work_batches = [(fn, [item for _, item in group]) for group in indexed_batches]
+    results: list[Any] = [None] * len(items)
+    try:
+        pool = concurrent.futures.ProcessPoolExecutor(
+            max_workers=len(work_batches),
+            initializer=_init_worker_session,
+            initargs=(clean_snapshot,),
+        )
+    except (OSError, PermissionError):
+        return [fn(item) for item in items]
+    with pool:
+        for group, (batch_out, delta_hits, added) in zip(indexed_batches, pool.map(_run_worker_batch, work_batches)):
+            for (orig_idx, _), res in zip(group, batch_out):
+                results[orig_idx] = res
+            if session is not None:
+                session.hits += delta_hits
+                for key, digest in added.items():
+                    if key not in session.files and len(session.files) < _MAX_SESSION_FILES:
+                        session.files[key] = digest
+                        session.size += len(digest)
+    return results
+
+
+def _scan_child_dir(args: tuple[Path, bool]) -> tuple[str, ScanReport]:
+    child, strict = args
+    return child.name, scan_path(child, strict=strict)
+
+
 def scan_skills_dir(skills_dir: Path, *, strict: bool = True) -> ScanReport:
     """Scan a collection directory of skills, enforcing file and byte caps per skill folder."""
     findings: list[Finding] = []
@@ -609,12 +731,25 @@ def scan_skills_dir(skills_dir: Path, *, strict: bool = True) -> ScanReport:
     if resolved.is_file():
         return scan_path(resolved, strict=strict)
 
+    children = sorted(resolved.iterdir(), key=lambda p: p.name)
+    dir_children = [
+        child for child in children
+        if child.name != ".DS_Store" and child.name not in SKIP_DIR_NAMES
+        and not child.is_symlink() and child.is_dir()
+    ]
+    session = _clean_files.get()
+    # Skip worker startup when the active scan_session already holds cached digests for these skills.
+    if session is not None and len(session.files) >= len(dir_children):
+        precomputed: dict[str, ScanReport] = {}
+    else:
+        precomputed = dict(parallel_skill_map([(child, strict) for child in dir_children], _scan_child_dir))
+
     files_scanned = 0
     total_bytes = 0
     loose_files = 0
     loose_bytes = 0
 
-    for child in sorted(resolved.iterdir(), key=lambda p: p.name):
+    for child in children:
         if child.name == ".DS_Store" or child.name in SKIP_DIR_NAMES:
             continue
         if child.is_symlink():
@@ -622,7 +757,9 @@ def scan_skills_dir(skills_dir: Path, *, strict: bool = True) -> ScanReport:
             findings.append(Finding("CRITICAL", code, child.name, None, "Symlinks are forbidden inside P90 skills"))
             continue
         if child.is_dir():
-            sub_report = scan_path(child, strict=strict)
+            sub_report = precomputed.get(child.name)
+            if sub_report is None:
+                sub_report = scan_path(child, strict=strict)
             files_scanned += sub_report.files_scanned
             total_bytes += sub_report.total_bytes
             for f in sub_report.findings:
