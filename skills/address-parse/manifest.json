@@ -1,0 +1,2546 @@
+{
+  "id": "address-parse",
+  "name": "address-parse",
+  "title": "Data Extract Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "data-extract",
+  "version": "1.0.0",
+  "fulfills": [
+    "address-parse",
+    "bank-iban-bic-extract",
+    "contact-extract",
+    "currency-minor-units",
+    "email-addr-extract",
+    "flight-pnr-extract",
+    "freight-bol-extract",
+    "hts-code-format-lookup",
+    "icd10cm-code-validate",
+    "incoterms-code-extract",
+    "ini-conf-to-json",
+    "insurance-policy-card",
+    "isbn-book-metadata",
+    "job-posting-extract",
+    "log-timeline",
+    "payment-posting-remittance",
+    "product-spec-matrix",
+    "resume-to-json",
+    "std-1098-1099div-b-extract",
+    "std-aircraft-metar-taf-decode"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "data-extract",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\naddress-parse (Freeform mailing address to structured JSON): needs addr_text. err=bad_input|bad_shape. out={house_num=string,street_name=string,unit=string,city=string,state=string,postal=string,country=string,has_plus4=boolean} dom:addr_text single-line ASCII [1..220] of 3..5 comma-separated non-empty parts 'street, [unit, ]city, ST POSTAL[, CC]'. rules: if last part is 2 uppercase letters pop as country else country='US'; remaining 3 parts set unit='', 4 parts set unit=part[1]; street splits on first space into house_num (1..8 digits) and non-empty street_name; city uses ASCII letters/spaces/hyphens/periods; ST is 2 uppercase letters (valid 50 US states/DC/PR when country='US'); US postal is DDDDD or DDDDD-DDDD (has_plus4=('-' in postal)), non-US postal is 3..10 uppercase alnum/hyphen chars (has_plus4=false).\nbank-iban-bic-extract (Wire transfer instructions to checksum-verified IBAN/SWIFT JSON): needs wire_text. err=bad_input|bad_shape. out={iban=string,country=string,check_digits=string,iban_mod97_ok=boolean,bic=string,bank_code=string,bic_country=string,country_match=boolean,ccy=string,amt_minor,wire_ok=boolean} dom:wire_text single-line ASCII [1..220] of '|'-separated unique keys IBAN, BIC, CCY, AMT; amt_minor in [1..100000000]. rules: strip spaces and uppercase IBAN, validate country in ISO-13616 length table (AT:20,BE:16,CH:21,DE:22,DK:18,ES:24,FI:18,FR:27,GB:22,IE:22,IT:27,LU:20,NL:18,NO:15,PL:28,PT:25,SE:24) and 2-digit check_digits; compute ISO-7064 mod-97 on iban[4:]+iban[:4] (A=10..Z=35) -> iban_mod97_ok=(rem==1); BIC is 8 or 11 alnum uppercase with 4-letter bank_code and 2-letter bic_country; CCY is 3 uppercase letters; country_match=(country==bic_country), wire_ok=(iban_mod97_ok and country_match).\ncontact-extract (Email signature / text to vCard & JSON contact): needs sig_text. err=bad_input|bad_shape. out={full_name=string,title=string,org=string,email=string,phone=string,vcard=string,complete=boolean} dom:sig_text single-line ASCII [1..2000] of 1..10 '|'-separated non-empty segments (1..3 text fields plus optional email and phone). rules: classify email (single '@', no spaces, dotted domain, lowercased), phone (7..15 digits from '0-9+-(). ', normalized to optional '+' plus digits), and text as full_name/[title]/org (2 text parts -> full_name, org; 3 -> full_name, title, org); build ';'-joined vCard 3.0 BEGIN:VCARD;VERSION:3.0;FN:<full_name>;END:VCARD omitting empty optional tags; complete=(full_name, email, and phone all non-empty).\ncurrency-minor-units (ISO 4217 currency minor-unit lookup & exact integer-cent scaler): needs amt_text. err=bad_input|bad_shape. out={currency=string,exp_digits,minor_units,fee_bps,fee_minor,net_minor,canonical=string} dom:amt_text single-line ASCII [1..80] as 'CCY AMOUNT [fee=BPS]'; major in [0..100000000], minor_units>=1, fee_bps in [0..5000] (default 0). rules: uppercase CCY in ISO-4217 table (0d: JPY/KRW/VND/CLP/ISK/PYG/RWF/UGX/XAF/XOF; 2d: USD/EUR/GBP/CAD/AUD/CHF/CNY/INR/BRL/MXN/SGD/HKD/NZD/SEK/NOK/DKK/PLN/ZAR/TRY/AED/SAR; 3d: BHD/IQD/JOD/KWD/LYD/OMR/TND) -> exp_digits; reject decimals when exp_digits==0 or frac len>exp_digits; right-pad frac with zeros to exp_digits; minor_units=major*(10**exp_digits)+frac, fee_minor=div_he(minor_units*fee_bps,10000), net_minor=minor_units-fee_minor, canonical='CCY major[.frac_padded]'.\nemail-addr-extract (Unstructured text to deduplicated RFC 5322 email & display-name JSON): needs raw_text. err=bad_input|bad_shape. out={emails=[string],display_names=[string],domains=[string],unique_count,dup_count,all_unique=boolean} dom:raw_text single-line ASCII [1..220] of 1..20 non-empty entries split by ';' (else ','). rules: each entry is 'Display <addr>' or bare 'addr'; validate single '@', no spaces, local [1..64] without leading/trailing '.' or '..', domain [3..253] with valid labels [1..63] and alpha TLD>=2; lowercase and deduplicate keeping first display name and counting dup_count; return sorted emails, sorted 'email=display' display_names (non-empty only), sorted unique domains, unique_count=len(emails), all_unique=(dup_count==0).\nflight-pnr-extract (Airline confirmation text to IATA-validated leg JSON): needs pnr_text. err=bad_input|bad_shape. out={pnr=string,pax=string,leg_count,origin=string,final_dest=string,total_min,carriers=[string],legs=[string],connected=boolean,chrono_ok=boolean} dom:pnr_text single-line ASCII [1..220] of '|'-separated PNR (6 alnum), PAX [2..60], and 1..6 LEG='FLIGHT ORIG-DEST YYYY-MM-DD DUR'; flight num in [1..9999], dur in [15..1200]. rules: validate 2-char IATA carrier (alnum with >=1 letter)+1..4 digit flight, distinct 3-letter IATA airports ORIG!=DEST, valid ISO date, and integer dur; format each leg as 'FLIGHT|ORIG-DEST|DATE|DUR'; return sorted unique carriers, total_min=sum(dur), origin=first orig, final_dest=last dest, connected=(each leg orig==prev dest), chrono_ok=(each leg date>=prev date).\nfreight-bol-extract (Bill of Lading (BOL) text to weight-verified shipment JSON): needs bol_text. err=bad_input|bad_shape. out={bol_no=string,mode=string,item_count,total_pieces,tare_kg,calc_net_kg,stated_gross_kg,calc_gross_kg,wt_diff_kg,weight_ok=boolean} dom:bol_text single-line ASCII [1..220] of '|'-separated BOL [6..20], MODE in {OCEAN|AIR|TRUCK|RAIL}, GROSS in [1..1000000], TARE in [0..500000], and 1..10 ITEM='desc*qty@wtkg' (qty in [1..10000], wt in [1..100000]). rules: sum total_pieces=sum(qty), calc_net_kg=sum(qty*wt), calc_gross_kg=tare_kg+calc_net_kg, wt_diff_kg=stated_gross_kg-calc_gross_kg, weight_ok=(wt_diff_kg==0).\nhts-code-format-lookup (US HTS 10-digit tariff code dot-format & chapter duty extractor): needs hts_text. err=bad_input|bad_shape. out={hts_formatted=string,chapter,hs_section,heading=string,subheading=string,stat_suffix=string,duty_c,mpf_c,total_c} dom:hts_text single-line ASCII [1..120] of '|'-separated CODE (10 digits, 4.2.2.2, or 4.2.4; chapter in [1..99] excl 77), VAL in [100..100000000], DUTY_BPS in [0..5000], MPF_BPS in [0..1000]. rules: normalize 10 digits to hts_formatted='DDDD.DD.DD.DD', heading=d[:4], subheading=d[:6], stat_suffix=d[8:10], chapter=int(d[:2]); map chapter to WCO hs_section [1..21] (cutoffs 5,14,15,24,27,38,40,43,46,49,63,67,70,71,83,85,89,92,93,96,99); duty_c=div_he(VAL*DUTY_BPS,10000), mpf_c=div_he(VAL*MPF_BPS,10000), total_c=duty_c+mpf_c.\nicd10cm-code-validate (ICD-10-CM diagnosis code format, decimal dot & 7th-char audit): needs code_text. err=bad_input|bad_shape. out={canonical=string,category=string,subcode=string,code_len,dot_present=boolean,dot_ok=boolean,has_seventh=boolean,seventh_char=string,placeholder_x_count} dom:code_text single-line ASCII [3..8] token (no spaces) with optional single decimal dot only at index 3 when len>=5. rules: uppercase and strip valid dot at index 3 to compact length [3..7]; validate char0 in A-Z, char1 in 0-9, char2 in 0-9/A/B, remaining chars in 0-9/A-Z; category=compact[:3], subcode=compact[3:], canonical=category if len==3 else category+'.'+subcode, dot_ok=(not dot_present if len==3 else dot_present), has_seventh=(len==7), seventh_char=compact[6] if len==7 else '', placeholder_x_count=count('X' in compact[3:6]).\nincoterms-code-extract (Trade contract prose to ICC Incoterms 2020 code & risk point JSON): needs clause_text. err=bad_input|bad_shape. out={code=string,named_place=string,mode=string,mode_group=string,risk_point=string,seller_export=boolean,seller_import=boolean,seller_insures=boolean,mode_ok=boolean,has_2020=boolean} dom:clause_text single-line ASCII [1..220] as '<prose> | MODE=<SEA|AIR|ROAD|RAIL|MULTI>'; named_place [2..80]. rules: find exactly one ICC Incoterms 2020 code in prose (any: EXW/FCA/CPT/CIP/DAP/DPU/DDP; sea: FAS/FOB/CFR/CIF); extract named_place after code up to 'Incoterms'; map risk_point (EXW:premises, FCA/CPT/CIP:carrier, FAS:alongside, FOB/CFR/CIF:on_board, DAP/DDP:dest, DPU:unloaded); seller_export=(code!='EXW'), seller_import=(code=='DDP'), seller_insures=(code in CIF/CIP), mode_ok=(mode_group=='any' or mode=='SEA'), has_2020=('Incoterms 2020' in prose).\nini-conf-to-json (Unix .ini/.conf files to typed hierarchical JSON): needs ini_text. err=bad_input|bad_shape. out={sections=[string],key_count,typed_entries=[string],dup_keys=[string],ini_ok=boolean} dom:ini_text single-line ASCII [1..2000] of ';'-separated '#'-comments, [section] headers [1..40], and key=val pairs (int in [-1000000000..1000000000]). rules: track active section (default 'global'), type values as bool:/int:/str:, record duplicate section.key names in sorted dup_keys (last value wins in sorted typed_entries), return sorted sections, key_count=len(typed_entries), ini_ok=(dup_keys empty).\ninsurance-policy-card (Insurance declarations page text to coverage & deductible JSON): needs decl_text. err=bad_input|bad_shape. out={policy_no=string,insured=string,eff_date=string,exp_date=string,term_days,deductible,premium,coverage_count,total_limit,max_limit,ded_bps,coverages=[string]} dom:decl_text single-line ASCII [1..220] of '|'-separated POL [4..30], INSURED [2..60], EFF/EXP ISO dates (EXP>EFF), DED in [0..1000000], PREM in [1..1000000], and 1..8 unique COV='name@limit' (limit in [1..100000000]). rules: uppercase policy_no; term_days=(EXP-EFF).days, total_limit=sum(limits), max_limit=max(limits), ded_bps=div_he(deductible*10000,total_limit), coverages=sorted 'name=limit' list.\nisbn-book-metadata (Raw book list text to ISBN-10/13 check-digit verified JSON): needs book_text. err=bad_input|bad_shape. out={isbn_norm=string,isbn_type=string,prefix=string,checksum_ok=boolean,title=string,author=string,year} dom:book_text single-line ASCII [1..220] of '|'-separated ISBN, TITLE [1..80], AUTHOR [1..60], YEAR in [1450..2100]. rules: strip hyphens/spaces and uppercase ISBN; if len==10 (9 digits + digit/'X'): isbn_type='ISBN-10', prefix='', checksum_ok=(sum((10-i)*val_i)%11==0 with X=10); if len==13 (all digits, prefix 978/979): isbn_type='ISBN-13', prefix=isbn[:3], checksum_ok=(sum((1 if even else 3)*d_i)%10==0).\njob-posting-extract (Job listing text to structured role JSON): needs post_text. err=bad_input|bad_shape. out={role=string,company=string,location=string,work_mode=string,min_comp,max_comp,mid_comp,spread_comp,min_years,skill_count,skills=[string]} dom:post_text single-line ASCII [1..220] of '|'-separated ROLE/CO/LOC [1..60], WORK in {REMOTE|HYBRID|ONSITE}, COMP='lo-hi' in [20000..1000000] (hi>=lo), EXP='N[+]' in [0..40], SKILLS (1..12 comma-separated). rules: uppercase work_mode, compute mid_comp=div_he(min_comp+max_comp,2), spread_comp=max_comp-min_comp, lowercase/deduplicate/sort skills, skill_count=len(skills).\nlog-timeline (Error logs to chronological incident timeline): needs log_text. err=bad_input|bad_shape. out={event_count,error_count,out_of_order,in_order=boolean,first_ts=string,last_ts=string,span_sec,services=[string],timeline=[string]} dom:log_text single-line ASCII [1..220] of 1..12 ';'-separated lines 'YYYY-MM-DDTHH:MM:SSZ LEVEL SVC MSG' (LEVEL in {INFO|WARN|ERROR|CRIT}, SVC [1..24], MSG [1..60]). rules: uppercase timestamp (ISO-8601 UTC) and level, lowercase svc; count out_of_order adjacent inversions (sec[i]<sec[i-1]), in_order=(out_of_order==0), error_count=count(ERROR|CRIT); stable-sort chronologically into timeline 'TS|LEVEL|SVC|MSG', set first_ts, last_ts, span_sec=last-first, sorted unique services.\npayment-posting-remittance (Remittance advice text to invoice-applied cash posting & balance JSON): needs remit_text. err=bad_input|bad_shape. out={pmt_ref=string,invoice_count,closed_count,paid_c,total_billed_c,total_applied_c,total_disc_c,total_open_c,unapplied_c,reconciled=boolean} dom:remit_text single-line ASCII [1..220] of '|'-separated PMT [3..30], PAID in [1..100000000], and 1..10 unique INV='id@billed@applied@disc' (billed in [1..100000000], applied/disc in [0..100000000]). rules: uppercase pmt_ref; per invoice open=billed-applied-disc, closed_count=count(open==0); sum totals across invoices, unapplied_c=paid_c-total_applied_c, reconciled=(unapplied_c==0 and every invoice open>=0).\nproduct-spec-matrix (Datasheet prose to normalized spec comparison JSON): needs spec_text. err=bad_input|bad_shape. out={sku_count,min_pwr_w,max_pwr_w,min_wt_g,max_wt_g,min_len_mm,max_len_mm,lightest_sku=string,lowest_pwr_sku=string,normalized=[string]} dom:spec_text single-line ASCII [1..220] of 1..8 ';'-separated unique SKU records 'SKU=id PWR=.. WT=.. LEN=..'; normalized pwr in [1..1000000] W, wt in [1..10000000] g, len in [1..1000000] mm. rules: uppercase SKU; convert exact integer units (PWR: W or kW*1000; WT: g or kg*1000; LEN: mm, cm*10, or m*1000); compute min/max per metric, lightest_sku=argmin(wt_g,sku), lowest_pwr_sku=argmin(pwr_w,sku), normalized=sorted 'SKU|pwrW|wtg|lenmm' list.\nresume-to-json (Plain-text resume to JSON Resume schema): needs resume_text. err=bad_input|bad_shape. out={name=string,email=string,exp_count,total_exp_months,edu_count,latest_grad_year,skill_count,skills=[string],work_entries=[string],edu_entries=[string]} dom:resume_text single-line ASCII [1..220] of '|'-separated NAME [2..60], EMAIL, 1..6 EXP='co@role@YYYY-MM@YYYY-MM' (year in [1970..2030], end>=start), 1..4 EDU='school@deg@year' (year in [1950..2035]), SKILLS (1..15 comma-separated). rules: lowercase validated email; each EXP inclusive months=(ey-sy)*12+(em-sm)+1 formatted 'co|role|start..end|Mm'; total_exp_months=sum(months); each EDU formatted 'school|deg|year', latest_grad_year=max(years); lowercase/deduplicate/sort skills.\nstd-1098-1099div-b-extract (Brokerage 1099-B / 1099-DIV text to gain/loss & dividend JSON): needs tax_text. err=bad_input|bad_shape. out={tax_year,broker=string,lot_count,total_proceeds_c,total_basis_c,total_wash_c,st_gain_c,lt_gain_c,net_gain_c,div_ord_c,div_qual_c,div_nonqual_c} dom:tax_text single-line ASCII [1..220] of '|'-separated YEAR in [2000..2100], BROKER [2..40], DIV_ORD/DIV_QUAL in [0..100000000] (DIV_QUAL<=DIV_ORD), and 1..8 LOT='sym@acq@sell@proc@basis@wash' (cents in [0..100000000], sell>=acq, sell.year==YEAR). rules: per lot gl=proc-basis+wash, long-term if (sell-acq).days>365 else short-term; sum total_proceeds_c, total_basis_c, total_wash_c, st_gain_c, lt_gain_c, net_gain_c=st_gain_c+lt_gain_c, div_nonqual_c=div_ord_c-div_qual_c.\nstd-aircraft-metar-taf-decode (ICAO METAR & TAF aviation weather bulletins to decoded JSON): needs bulletin. err=bad_input|bad_shape. out={report_type=string,icao=string,issue_time=string,valid_period=string,wind_dir_deg,wind_kt,gust_kt,vis_m,ceiling_ft,clouds=[string],has_temp=boolean,temp_c,dew_c,altim_hpa,flight_cat=string} dom:bulletin single-line ASCII [1..220] of 4..20 tokens: METAR|TAF, 4-letter ICAO, DDHHMMZ, [TAF DDHH/DDHH], wind KT (dir [0..360] or VRB=-1, spd [0..199], gust [1..250]>spd), vis (1..15SM or 4-digit m or CAVOK), 0..6 clouds (SKC/CLR/FEW/SCT/BKN/OVC001..500), temp/dew [-80..60] (dew<=temp, req METAR), Q850..1100 or A2750..3200 (req METAR). rules: convert NSM->N*1609m, CAVOK->9999m, Adddd->div_he(dddd*338639,1000000) hPa; ceiling_ft=min(BKN/OVC alt*100) else -1; flight_cat=LIFR if ceil<500 or vis_m<1609, IFR if ceil<1000 or vis_m<4827, MVFR if ceil<=3000 or vis_m<=8045, else VFR.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "address-parse",
+          "bank-iban-bic-extract",
+          "contact-extract",
+          "currency-minor-units",
+          "email-addr-extract",
+          "flight-pnr-extract",
+          "freight-bol-extract",
+          "hts-code-format-lookup",
+          "icd10cm-code-validate",
+          "incoterms-code-extract",
+          "ini-conf-to-json",
+          "insurance-policy-card",
+          "isbn-book-metadata",
+          "job-posting-extract",
+          "log-timeline",
+          "payment-posting-remittance",
+          "product-spec-matrix",
+          "resume-to-json",
+          "std-1098-1099div-b-extract",
+          "std-aircraft-metar-taf-decode"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"address-parse\",\"fields\":{}}",
+    "{\"workflow\":\"std-aircraft-metar-taf-decode\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Freeform mailing address to structured JSON\nReference parameters:\n- addr_text: \"88 Market St, Apt 4B, San Francisco, CA 94105\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Airline confirmation text to IATA-validated leg JSON\nReference parameters:\n- pnr_text: \"PNR=CD55EF | PAX=LUKE HART | LEG=WN412 DEN-PHX 2026-11-05 110\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "address-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "house_num": {
+            "type": "string"
+          },
+          "street_name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "postal": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "has_plus4": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "house_num",
+          "street_name",
+          "unit",
+          "city",
+          "state",
+          "postal",
+          "country",
+          "has_plus4"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "address-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "address-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bank-iban-bic-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "iban": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "check_digits": {
+            "type": "string"
+          },
+          "iban_mod97_ok": {
+            "type": "boolean"
+          },
+          "bic": {
+            "type": "string"
+          },
+          "bank_code": {
+            "type": "string"
+          },
+          "bic_country": {
+            "type": "string"
+          },
+          "country_match": {
+            "type": "boolean"
+          },
+          "ccy": {
+            "type": "string"
+          },
+          "amt_minor": {
+            "type": "integer"
+          },
+          "wire_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "iban",
+          "country",
+          "check_digits",
+          "iban_mod97_ok",
+          "bic",
+          "bank_code",
+          "bic_country",
+          "country_match",
+          "ccy",
+          "amt_minor",
+          "wire_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bank-iban-bic-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bank-iban-bic-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "contact-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "org": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "vcard": {
+            "type": "string"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "full_name",
+          "title",
+          "org",
+          "email",
+          "phone",
+          "vcard",
+          "complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "contact-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "contact-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "currency-minor-units"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "exp_digits": {
+            "type": "integer"
+          },
+          "minor_units": {
+            "type": "integer"
+          },
+          "fee_bps": {
+            "type": "integer"
+          },
+          "fee_minor": {
+            "type": "integer"
+          },
+          "net_minor": {
+            "type": "integer"
+          },
+          "canonical": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "currency",
+          "exp_digits",
+          "minor_units",
+          "fee_bps",
+          "fee_minor",
+          "net_minor",
+          "canonical"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "currency-minor-units"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "currency-minor-units"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "email-addr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "display_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unique_count": {
+            "type": "integer"
+          },
+          "dup_count": {
+            "type": "integer"
+          },
+          "all_unique": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "emails",
+          "display_names",
+          "domains",
+          "unique_count",
+          "dup_count",
+          "all_unique"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "email-addr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "email-addr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flight-pnr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pnr": {
+            "type": "string"
+          },
+          "pax": {
+            "type": "string"
+          },
+          "leg_count": {
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "final_dest": {
+            "type": "string"
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "carriers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "chrono_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pnr",
+          "pax",
+          "leg_count",
+          "origin",
+          "final_dest",
+          "total_min",
+          "carriers",
+          "legs",
+          "connected",
+          "chrono_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flight-pnr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flight-pnr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "freight-bol-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bol_no": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "total_pieces": {
+            "type": "integer"
+          },
+          "tare_kg": {
+            "type": "integer"
+          },
+          "calc_net_kg": {
+            "type": "integer"
+          },
+          "stated_gross_kg": {
+            "type": "integer"
+          },
+          "calc_gross_kg": {
+            "type": "integer"
+          },
+          "wt_diff_kg": {
+            "type": "integer"
+          },
+          "weight_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bol_no",
+          "mode",
+          "item_count",
+          "total_pieces",
+          "tare_kg",
+          "calc_net_kg",
+          "stated_gross_kg",
+          "calc_gross_kg",
+          "wt_diff_kg",
+          "weight_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "freight-bol-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "freight-bol-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hts-code-format-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hts_formatted": {
+            "type": "string"
+          },
+          "chapter": {
+            "type": "integer"
+          },
+          "hs_section": {
+            "type": "integer"
+          },
+          "heading": {
+            "type": "string"
+          },
+          "subheading": {
+            "type": "string"
+          },
+          "stat_suffix": {
+            "type": "string"
+          },
+          "duty_c": {
+            "type": "integer"
+          },
+          "mpf_c": {
+            "type": "integer"
+          },
+          "total_c": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hts_formatted",
+          "chapter",
+          "hs_section",
+          "heading",
+          "subheading",
+          "stat_suffix",
+          "duty_c",
+          "mpf_c",
+          "total_c"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hts-code-format-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hts-code-format-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "icd10cm-code-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "canonical": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "subcode": {
+            "type": "string"
+          },
+          "code_len": {
+            "type": "integer"
+          },
+          "dot_present": {
+            "type": "boolean"
+          },
+          "dot_ok": {
+            "type": "boolean"
+          },
+          "has_seventh": {
+            "type": "boolean"
+          },
+          "seventh_char": {
+            "type": "string"
+          },
+          "placeholder_x_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "canonical",
+          "category",
+          "subcode",
+          "code_len",
+          "dot_present",
+          "dot_ok",
+          "has_seventh",
+          "seventh_char",
+          "placeholder_x_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "icd10cm-code-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "icd10cm-code-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "incoterms-code-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "named_place": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "mode_group": {
+            "type": "string"
+          },
+          "risk_point": {
+            "type": "string"
+          },
+          "seller_export": {
+            "type": "boolean"
+          },
+          "seller_import": {
+            "type": "boolean"
+          },
+          "seller_insures": {
+            "type": "boolean"
+          },
+          "mode_ok": {
+            "type": "boolean"
+          },
+          "has_2020": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "code",
+          "named_place",
+          "mode",
+          "mode_group",
+          "risk_point",
+          "seller_export",
+          "seller_import",
+          "seller_insures",
+          "mode_ok",
+          "has_2020"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "incoterms-code-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "incoterms-code-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ini-conf-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "key_count": {
+            "type": "integer"
+          },
+          "typed_entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dup_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ini_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sections",
+          "key_count",
+          "typed_entries",
+          "dup_keys",
+          "ini_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ini-conf-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ini-conf-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "insurance-policy-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "policy_no": {
+            "type": "string"
+          },
+          "insured": {
+            "type": "string"
+          },
+          "eff_date": {
+            "type": "string"
+          },
+          "exp_date": {
+            "type": "string"
+          },
+          "term_days": {
+            "type": "integer"
+          },
+          "deductible": {
+            "type": "integer"
+          },
+          "premium": {
+            "type": "integer"
+          },
+          "coverage_count": {
+            "type": "integer"
+          },
+          "total_limit": {
+            "type": "integer"
+          },
+          "max_limit": {
+            "type": "integer"
+          },
+          "ded_bps": {
+            "type": "integer"
+          },
+          "coverages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "policy_no",
+          "insured",
+          "eff_date",
+          "exp_date",
+          "term_days",
+          "deductible",
+          "premium",
+          "coverage_count",
+          "total_limit",
+          "max_limit",
+          "ded_bps",
+          "coverages"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "insurance-policy-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "insurance-policy-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "isbn-book-metadata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "isbn_norm": {
+            "type": "string"
+          },
+          "isbn_type": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "checksum_ok": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "isbn_norm",
+          "isbn_type",
+          "prefix",
+          "checksum_ok",
+          "title",
+          "author",
+          "year"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "isbn-book-metadata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "isbn-book-metadata"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "job-posting-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "work_mode": {
+            "type": "string"
+          },
+          "min_comp": {
+            "type": "integer"
+          },
+          "max_comp": {
+            "type": "integer"
+          },
+          "mid_comp": {
+            "type": "integer"
+          },
+          "spread_comp": {
+            "type": "integer"
+          },
+          "min_years": {
+            "type": "integer"
+          },
+          "skill_count": {
+            "type": "integer"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "role",
+          "company",
+          "location",
+          "work_mode",
+          "min_comp",
+          "max_comp",
+          "mid_comp",
+          "spread_comp",
+          "min_years",
+          "skill_count",
+          "skills"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "job-posting-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "job-posting-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "log-timeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "event_count": {
+            "type": "integer"
+          },
+          "error_count": {
+            "type": "integer"
+          },
+          "out_of_order": {
+            "type": "integer"
+          },
+          "in_order": {
+            "type": "boolean"
+          },
+          "first_ts": {
+            "type": "string"
+          },
+          "last_ts": {
+            "type": "string"
+          },
+          "span_sec": {
+            "type": "integer"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "event_count",
+          "error_count",
+          "out_of_order",
+          "in_order",
+          "first_ts",
+          "last_ts",
+          "span_sec",
+          "services",
+          "timeline"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "log-timeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "log-timeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "payment-posting-remittance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pmt_ref": {
+            "type": "string"
+          },
+          "invoice_count": {
+            "type": "integer"
+          },
+          "closed_count": {
+            "type": "integer"
+          },
+          "paid_c": {
+            "type": "integer"
+          },
+          "total_billed_c": {
+            "type": "integer"
+          },
+          "total_applied_c": {
+            "type": "integer"
+          },
+          "total_disc_c": {
+            "type": "integer"
+          },
+          "total_open_c": {
+            "type": "integer"
+          },
+          "unapplied_c": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pmt_ref",
+          "invoice_count",
+          "closed_count",
+          "paid_c",
+          "total_billed_c",
+          "total_applied_c",
+          "total_disc_c",
+          "total_open_c",
+          "unapplied_c",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "payment-posting-remittance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "payment-posting-remittance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "product-spec-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sku_count": {
+            "type": "integer"
+          },
+          "min_pwr_w": {
+            "type": "integer"
+          },
+          "max_pwr_w": {
+            "type": "integer"
+          },
+          "min_wt_g": {
+            "type": "integer"
+          },
+          "max_wt_g": {
+            "type": "integer"
+          },
+          "min_len_mm": {
+            "type": "integer"
+          },
+          "max_len_mm": {
+            "type": "integer"
+          },
+          "lightest_sku": {
+            "type": "string"
+          },
+          "lowest_pwr_sku": {
+            "type": "string"
+          },
+          "normalized": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sku_count",
+          "min_pwr_w",
+          "max_pwr_w",
+          "min_wt_g",
+          "max_wt_g",
+          "min_len_mm",
+          "max_len_mm",
+          "lightest_sku",
+          "lowest_pwr_sku",
+          "normalized"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "product-spec-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "product-spec-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "resume-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "exp_count": {
+            "type": "integer"
+          },
+          "total_exp_months": {
+            "type": "integer"
+          },
+          "edu_count": {
+            "type": "integer"
+          },
+          "latest_grad_year": {
+            "type": "integer"
+          },
+          "skill_count": {
+            "type": "integer"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "work_entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "edu_entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "name",
+          "email",
+          "exp_count",
+          "total_exp_months",
+          "edu_count",
+          "latest_grad_year",
+          "skill_count",
+          "skills",
+          "work_entries",
+          "edu_entries"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "resume-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "resume-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-1098-1099div-b-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_year": {
+            "type": "integer"
+          },
+          "broker": {
+            "type": "string"
+          },
+          "lot_count": {
+            "type": "integer"
+          },
+          "total_proceeds_c": {
+            "type": "integer"
+          },
+          "total_basis_c": {
+            "type": "integer"
+          },
+          "total_wash_c": {
+            "type": "integer"
+          },
+          "st_gain_c": {
+            "type": "integer"
+          },
+          "lt_gain_c": {
+            "type": "integer"
+          },
+          "net_gain_c": {
+            "type": "integer"
+          },
+          "div_ord_c": {
+            "type": "integer"
+          },
+          "div_qual_c": {
+            "type": "integer"
+          },
+          "div_nonqual_c": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_year",
+          "broker",
+          "lot_count",
+          "total_proceeds_c",
+          "total_basis_c",
+          "total_wash_c",
+          "st_gain_c",
+          "lt_gain_c",
+          "net_gain_c",
+          "div_ord_c",
+          "div_qual_c",
+          "div_nonqual_c"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-1098-1099div-b-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-1098-1099div-b-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-aircraft-metar-taf-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "report_type": {
+            "type": "string"
+          },
+          "icao": {
+            "type": "string"
+          },
+          "issue_time": {
+            "type": "string"
+          },
+          "valid_period": {
+            "type": "string"
+          },
+          "wind_dir_deg": {
+            "type": "integer"
+          },
+          "wind_kt": {
+            "type": "integer"
+          },
+          "gust_kt": {
+            "type": "integer"
+          },
+          "vis_m": {
+            "type": "integer"
+          },
+          "ceiling_ft": {
+            "type": "integer"
+          },
+          "clouds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "has_temp": {
+            "type": "boolean"
+          },
+          "temp_c": {
+            "type": "integer"
+          },
+          "dew_c": {
+            "type": "integer"
+          },
+          "altim_hpa": {
+            "type": "integer"
+          },
+          "flight_cat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "report_type",
+          "icao",
+          "issue_time",
+          "valid_period",
+          "wind_dir_deg",
+          "wind_kt",
+          "gust_kt",
+          "vis_m",
+          "ceiling_ft",
+          "clouds",
+          "has_temp",
+          "temp_c",
+          "dew_c",
+          "altim_hpa",
+          "flight_cat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-aircraft-metar-taf-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-aircraft-metar-taf-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,1999 @@
+{
+  "id": "sw-git-monorepo-pkg-changelog",
+  "name": "sw-git-monorepo-pkg-changelog",
+  "title": "Dev Git Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "dev-git",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-git-monorepo-pkg-changelog",
+    "sw-git-monorepo-tag-prefix",
+    "sw-git-notice-attribution-gen",
+    "sw-git-numstat-hotspot-matrix",
+    "sw-git-octopus-merge-audit",
+    "sw-git-patch-apply-offset-audit",
+    "sw-git-patch-pii-redact",
+    "sw-git-pr-auto-merge-gate",
+    "sw-git-pr-binary-lockfile-split",
+    "sw-git-pr-cherrypick-label-sync",
+    "sw-git-pr-revert-chain",
+    "sw-git-pr-review-comment-triage",
+    "sw-git-pr-reviewer-assign",
+    "sw-git-pr-risk-router",
+    "sw-git-pr-template-check",
+    "sw-git-prepush-branch-guard",
+    "sw-git-range-diff-map",
+    "sw-git-rebase-onto-range-calc",
+    "sw-git-reflog-recover-pick",
+    "sw-git-release-branch-diverged-check"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "dev-git",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-git-monorepo-pkg-changelog (Monorepo commit paths + package dirs to per-package changelog diff): needs pkgs_cnt touched_pkgs commits_cnt. err=bad_input|bad_shape. out={untouched,changelogs_due,has_updates=boolean} dom:pkgs_cnt in [1..500],touched_pkgs in [0..500],commits_cnt in [0..5000] inv_if:(touched_pkgs>pkgs_cnt) calc:{untouched=(pkgs_cnt-touched_pkgs),changelogs_due=touched_pkgs,has_updates=((0<touched_pkgs) and (0<commits_cnt))}\nsw-git-monorepo-tag-prefix (Multi-package monorepo tag list to per-package latest SemVer table): needs pkgs_cnt tagged_pkgs bad_pfx. err=bad_input|bad_shape. out={untagged,tags_clean=boolean} dom:pkgs_cnt in [1..500],tagged_pkgs in [0..500],bad_pfx in [0..500] inv_if:(tagged_pkgs>pkgs_cnt) calc:{untagged=(pkgs_cnt-tagged_pkgs),tags_clean=((tagged_pkgs==pkgs_cnt) and (0==bad_pfx))}\nsw-git-notice-attribution-gen (Lockfile dependency licenses + copyright strings to clean NOTICE file): needs deps. err=bad_input|bad_shape. out={deps_n,notice_entries,miss_copy_n,notice_complete=boolean,notice_text=string} dom:deps is printable single-line ASCII containing 1..30 ';'-separated rows formatted 'pkg|ver|lic|copy' (non-empty pkg, ver, lic; copy may be empty). rules:dedupe rows by (pkg,ver) keeping last (lic,copy); deps_n=len(seen); attribution licenses={Apache-2.0,MIT,BSD-2-Clause,BSD-3-Clause,MPL-2.0}; for sorted (pkg,ver) in seen with lic in attribution licenses emit '{pkg} {ver} ({lic}) - {copy or MISSING}' and increment miss_copy_n when copy==''; notice_entries=len(entries), notice_complete=(miss_copy_n==0), notice_text='\\n'.join(entries).\nsw-git-numstat-hotspot-matrix (git log --numstat history dump to file churn & coupling hotspot JSON): needs files_cnt hot_files max_churn. err=bad_input|bad_shape. out={hot_bps,refactor_alert=boolean} dom:files_cnt in [1..100000],hot_files in [0..100000],max_churn in [0..1000000] inv_if:(hot_files>files_cnt) calc:{hot_bps=div_he((10000*hot_files),files_cnt),refactor_alert=((5<=hot_files) or (2000<=max_churn))}\nsw-git-octopus-merge-audit (git rev-list --parents history to octopus & root-commit topology JSON): needs commits_cnt octopus_cnt roots_cnt. err=bad_input|bad_shape. out={has_octopus=boolean,multi_root=boolean,simple_dag=boolean} dom:commits_cnt in [1..100000],octopus_cnt in [0..100000],roots_cnt in [1..100] inv_if:((octopus_cnt+roots_cnt)>commits_cnt) calc:{has_octopus=(0<octopus_cnt),multi_root=(1<roots_cnt),simple_dag=((0==octopus_cnt) and (1==roots_cnt))}\nsw-git-patch-apply-offset-audit (Patch file + target source lines to hunk offset & fuzz-match table): needs target_lines hunks. err=bad_input|bad_shape. out={hunks_n,max_off,fuzz_n,unmatched_n,exact_apply=boolean,safe_apply=boolean} dom:target_lines (1..50 '|'-separated non-empty printable ASCII lines) and hunks (1..20 ';'-separated '<1-based_line>|<comma-sep seq>' printable ASCII records, exp_pos>=0, non-empty seq). rules:for each hunk find exact contiguous match indices in target_lines picking min (abs(idx-exp_pos),idx) and update max_off=max(max_off,abs(best-exp_pos)); else if len(seq)>=3 match inner=seq[1:-1] at target_lines[idx:idx+len(inner)] for idx in 1..len(target_lines)-len(inner)-1, pick closest best=idx-1, update max_off and fuzz_n+=1; else unmatched_n+=1; hunks_n=len(hunks), exact_apply=(max_off==0 and fuzz_n==0 and unmatched_n==0), safe_apply=(fuzz_n==0 and unmatched_n==0 and max_off<=50).\nsw-git-patch-pii-redact (Public git patch series to internal email/hostname scrubbing check): needs patch_lines. err=bad_input|bad_shape. out={lines_n,email_hits,host_hits,pii_hits,pub_safe=boolean,scrubbed_patch=string} dom:patch_lines is printable single-line ASCII containing 1..30 ';'-separated non-empty patch lines. rules:internal TLDs={.internal,.corp,.local,.lan,.intranet}; split each line on ' ' and strip <>()[]'\", lowercased; if '@' in tok and ends with an internal TLD replace with '<REDACTED_EMAIL>' and email_hits+=1; else if internal TLD ends tok or followed by '/' or ':', or any '/:='-split token is valid IPv4 in 10.x.x.x or 192.168.x.x replace with '<REDACTED_HOST>' and host_hits+=1; lines_n=len(lines), pii_hits=email_hits+host_hits, pub_safe=(pii_hits==0), scrubbed_patch='; '.join(scrubbed_lines).\nsw-git-pr-auto-merge-gate (PR check statuses, reviews & conflict flags to auto-merge verdict JSON): needs ci_green approvals min_app has_conflict. err=bad_input|bad_shape. out={auto_merge=boolean,need_approvals} dom:approvals in [0..20],min_app in [0..20] calc:{auto_merge=(ci_green and (approvals>=min_app) and (not has_conflict)),need_approvals=max(0,(min_app-approvals))}\nsw-git-pr-binary-lockfile-split (PR numstat diff to hand-authored code vs lockfile/binary churn breakdown): needs total_lines lock_lines bin_files. err=bad_input|bad_shape. out={code_lines,code_bps,has_binary=boolean} dom:total_lines in [1..1000000],lock_lines in [0..1000000],bin_files in [0..500] inv_if:(lock_lines>total_lines) calc:{code_lines=(total_lines-lock_lines),code_bps=div_he((10000*(total_lines-lock_lines)),total_lines),has_binary=(0<bin_files)}\nsw-git-pr-cherrypick-label-sync (Backport labels on merged PRs vs release branches to pending backport list): needs labeled_prs backported_prs. err=bad_input|bad_shape. out={pending_prs,synced=boolean} dom:labeled_prs in [1..2000],backported_prs in [0..2000] inv_if:(backported_prs>labeled_prs) calc:{pending_prs=(labeled_prs-backported_prs),synced=(0==(labeled_prs-backported_prs))}\nsw-git-pr-revert-chain (Merged PR commit list + target feature to safe reverse-order revert plan): needs commits_cnt dep_prs clean_rev. err=bad_input|bad_shape. out={revert_steps,safe_auto=boolean} dom:commits_cnt in [1..200],dep_prs in [0..50] calc:{revert_steps=(commits_cnt+dep_prs),safe_auto=(clean_rev and (0==dep_prs))}\nsw-git-pr-review-comment-triage (PR inline review threads JSON to unresolved blocker vs nit checklist): needs threads_cnt blockers nits resolved. err=bad_input|bad_shape. out={open_threads,merge_blocked=boolean} dom:threads_cnt in [0..500],blockers in [0..500],nits in [0..500],resolved in [0..500] inv_if:((blockers+nits)>threads_cnt)|(resolved>threads_cnt) calc:{open_threads=(threads_cnt-resolved),merge_blocked=(0<blockers)}\nsw-git-pr-reviewer-assign (Changed files + CODEOWNERS + OOO calendar to balanced reviewer pick): needs cand_cnt ooo_cnt req_revs. err=bad_input|bad_shape. out={avail_revs,assign_ok=boolean} dom:cand_cnt in [1..100],ooo_cnt in [0..100],req_revs in [1..10] inv_if:(ooo_cnt>cand_cnt) calc:{avail_revs=(cand_cnt-ooo_cnt),assign_ok=((cand_cnt-ooo_cnt)>=req_revs)}\nsw-git-pr-risk-router (PR diff stat & touched paths to automated review-tier routing JSON): needs diff_lines high_blast. err=bad_input|bad_shape. out={review_tier,auto_ok=boolean} dom:diff_lines in [1..50000] calc:{review_tier=(3 if (high_blast or (400<diff_lines)) else (2 if (100<diff_lines) else 1)),auto_ok=(1==(3 if (high_blast or (400<diff_lines)) else (2 if (100<diff_lines) else 1)))}\nsw-git-pr-template-check (PR body Markdown + required template headings to completion audit JSON): needs req_headings pr_body. err=bad_input|bad_shape. out={req_n,present_n,missing_headings=[any],empty_headings=[any],checked_boxes,unchecked_boxes,tpl_pass=boolean} dom:req_headings (1..15 unique '|'-separated printable ASCII headings) and pr_body (1..40 '|'-separated printable ASCII lines). rules:lines starting with '#' set current heading (strip leading '#' and spaces); non-heading lines starting with '- [x]'/'- [X]' increment checked_boxes, '- [ ]' increment unchecked_boxes, and append to current heading; placeholders={tbd,todo,n/a,none,...} (case-insensitive); preserving req_headings order, absent headings go to missing_headings and headings with no non-placeholder lines go to empty_headings; req_n=len(reqs), present_n=req_n-len(missing_headings), tpl_pass=(len(missing_headings)==0 and len(empty_headings)==0 and unchecked_boxes==0).\nsw-git-prepush-branch-guard (Pre-push hook stdin ref updates + protected rules to block/allow JSON): needs protected force_push del_ref. err=bad_input|bad_shape. out={block_push=boolean,allow_push=boolean} dom:valid non-empty strings/dates/records calc:{block_push=(protected and (force_push or del_ref)),allow_push=(not (protected and (force_push or del_ref)))}\nsw-git-range-diff-map (Two git branch patch series to matched commit range-diff JSON): needs old_series new_series. err=bad_input|bad_shape. out={old_n,new_n,exact_n,modified_n,dropped_n,added_n,parity=boolean} dom:old_series and new_series are printable single-line ASCII with 1..20 ';'-separated rows formatted 'sha|patch_id|subject' (all 3 non-empty, unique sha per series). rules:pass 1 matches each old row in order to the first unused new row with equal patch_id (exact_n+=1); pass 2 matches remaining old rows in order to the first unused new row with equal subject (modified_n+=1), else dropped_n+=1; old_n=len(old), new_n=len(new), added_n=new_n-len(used_new), parity=(modified_n==0 and dropped_n==0 and added_n==0).\nsw-git-rebase-onto-range-calc (Old base SHA, new base SHA & feature commits to rebase --onto script): needs feat_cnt drop_cnt conflict_est. err=bad_input|bad_shape. out={replay_cnt,clean_rebase=boolean} dom:feat_cnt in [1..500],drop_cnt in [0..500],conflict_est in [0..500] inv_if:(drop_cnt>feat_cnt) calc:{replay_cnt=(feat_cnt-drop_cnt),clean_rebase=(0==conflict_est)}\nsw-git-reflog-recover-pick (git reflog dump + lost file/message clues to candidate recovery SHA list): needs entries_cnt match_cnt dangling_ok. err=bad_input|bad_shape. out={recoverable=boolean,ambiguous=boolean} dom:entries_cnt in [1..5000],match_cnt in [0..5000] inv_if:(match_cnt>entries_cnt) calc:{recoverable=((1<=match_cnt) and dangling_ok),ambiguous=(1<match_cnt)}\nsw-git-release-branch-diverged-check (Release branch vs main commit lists to unmerged hotfix forward-port list): needs rel_only hotfix_cnt ported_cnt. err=bad_input|bad_shape. out={unported_hotfix,forward_synced=boolean} dom:rel_only in [0..500],hotfix_cnt in [0..500],ported_cnt in [0..500] inv_if:(hotfix_cnt>rel_only)|(ported_cnt>hotfix_cnt) calc:{unported_hotfix=(hotfix_cnt-ported_cnt),forward_synced=(0==(hotfix_cnt-ported_cnt))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-git-monorepo-pkg-changelog",
+          "sw-git-monorepo-tag-prefix",
+          "sw-git-notice-attribution-gen",
+          "sw-git-numstat-hotspot-matrix",
+          "sw-git-octopus-merge-audit",
+          "sw-git-patch-apply-offset-audit",
+          "sw-git-patch-pii-redact",
+          "sw-git-pr-auto-merge-gate",
+          "sw-git-pr-binary-lockfile-split",
+          "sw-git-pr-cherrypick-label-sync",
+          "sw-git-pr-revert-chain",
+          "sw-git-pr-review-comment-triage",
+          "sw-git-pr-reviewer-assign",
+          "sw-git-pr-risk-router",
+          "sw-git-pr-template-check",
+          "sw-git-prepush-branch-guard",
+          "sw-git-range-diff-map",
+          "sw-git-rebase-onto-range-calc",
+          "sw-git-reflog-recover-pick",
+          "sw-git-release-branch-diverged-check"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-git-monorepo-pkg-changelog\",\"fields\":{}}",
+    "{\"workflow\":\"sw-git-release-branch-diverged-check\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: git log --numstat history dump to file churn & coupling hotspot JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: PR numstat diff to hand-authored code vs lockfile/binary churn breakdown\nReference parameters:\n- total_lines: 1000\n- lock_lines: 600\n- bin_files: 1"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-monorepo-pkg-changelog"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untouched": {
+            "type": "integer"
+          },
+          "changelogs_due": {
+            "type": "integer"
+          },
+          "has_updates": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untouched",
+          "changelogs_due",
+          "has_updates"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-monorepo-pkg-changelog"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-monorepo-pkg-changelog"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-monorepo-tag-prefix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untagged": {
+            "type": "integer"
+          },
+          "tags_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untagged",
+          "tags_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-monorepo-tag-prefix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-monorepo-tag-prefix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-notice-attribution-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deps_n": {
+            "type": "integer"
+          },
+          "notice_entries": {
+            "type": "integer"
+          },
+          "miss_copy_n": {
+            "type": "integer"
+          },
+          "notice_complete": {
+            "type": "boolean"
+          },
+          "notice_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deps_n",
+          "notice_entries",
+          "miss_copy_n",
+          "notice_complete",
+          "notice_text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-notice-attribution-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-notice-attribution-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-numstat-hotspot-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hot_bps": {
+            "type": "integer"
+          },
+          "refactor_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hot_bps",
+          "refactor_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-numstat-hotspot-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-numstat-hotspot-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-octopus-merge-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "has_octopus": {
+            "type": "boolean"
+          },
+          "multi_root": {
+            "type": "boolean"
+          },
+          "simple_dag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "has_octopus",
+          "multi_root",
+          "simple_dag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-octopus-merge-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-octopus-merge-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-patch-apply-offset-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hunks_n": {
+            "type": "integer"
+          },
+          "max_off": {
+            "type": "integer"
+          },
+          "fuzz_n": {
+            "type": "integer"
+          },
+          "unmatched_n": {
+            "type": "integer"
+          },
+          "exact_apply": {
+            "type": "boolean"
+          },
+          "safe_apply": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hunks_n",
+          "max_off",
+          "fuzz_n",
+          "unmatched_n",
+          "exact_apply",
+          "safe_apply"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-patch-apply-offset-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-patch-apply-offset-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-patch-pii-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lines_n": {
+            "type": "integer"
+          },
+          "email_hits": {
+            "type": "integer"
+          },
+          "host_hits": {
+            "type": "integer"
+          },
+          "pii_hits": {
+            "type": "integer"
+          },
+          "pub_safe": {
+            "type": "boolean"
+          },
+          "scrubbed_patch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lines_n",
+          "email_hits",
+          "host_hits",
+          "pii_hits",
+          "pub_safe",
+          "scrubbed_patch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-patch-pii-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-patch-pii-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-auto-merge-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "auto_merge": {
+            "type": "boolean"
+          },
+          "need_approvals": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "auto_merge",
+          "need_approvals"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-auto-merge-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-auto-merge-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-binary-lockfile-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "code_lines": {
+            "type": "integer"
+          },
+          "code_bps": {
+            "type": "integer"
+          },
+          "has_binary": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "code_lines",
+          "code_bps",
+          "has_binary"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-binary-lockfile-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-binary-lockfile-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-cherrypick-label-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_prs": {
+            "type": "integer"
+          },
+          "synced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_prs",
+          "synced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-cherrypick-label-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-cherrypick-label-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-revert-chain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "revert_steps": {
+            "type": "integer"
+          },
+          "safe_auto": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "revert_steps",
+          "safe_auto"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-revert-chain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-revert-chain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-review-comment-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_threads": {
+            "type": "integer"
+          },
+          "merge_blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_threads",
+          "merge_blocked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-review-comment-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-review-comment-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-reviewer-assign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avail_revs": {
+            "type": "integer"
+          },
+          "assign_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avail_revs",
+          "assign_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-reviewer-assign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-reviewer-assign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-risk-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "review_tier": {
+            "type": "integer"
+          },
+          "auto_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "review_tier",
+          "auto_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-risk-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-risk-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-template-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_n": {
+            "type": "integer"
+          },
+          "present_n": {
+            "type": "integer"
+          },
+          "missing_headings": {
+            "type": "array"
+          },
+          "empty_headings": {
+            "type": "array"
+          },
+          "checked_boxes": {
+            "type": "integer"
+          },
+          "unchecked_boxes": {
+            "type": "integer"
+          },
+          "tpl_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_n",
+          "present_n",
+          "missing_headings",
+          "empty_headings",
+          "checked_boxes",
+          "unchecked_boxes",
+          "tpl_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-template-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-pr-template-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-prepush-branch-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "block_push": {
+            "type": "boolean"
+          },
+          "allow_push": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "block_push",
+          "allow_push"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-prepush-branch-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-prepush-branch-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-range-diff-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "old_n": {
+            "type": "integer"
+          },
+          "new_n": {
+            "type": "integer"
+          },
+          "exact_n": {
+            "type": "integer"
+          },
+          "modified_n": {
+            "type": "integer"
+          },
+          "dropped_n": {
+            "type": "integer"
+          },
+          "added_n": {
+            "type": "integer"
+          },
+          "parity": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "old_n",
+          "new_n",
+          "exact_n",
+          "modified_n",
+          "dropped_n",
+          "added_n",
+          "parity"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-range-diff-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-range-diff-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-rebase-onto-range-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "replay_cnt": {
+            "type": "integer"
+          },
+          "clean_rebase": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "replay_cnt",
+          "clean_rebase"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-rebase-onto-range-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-rebase-onto-range-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-reflog-recover-pick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "recoverable": {
+            "type": "boolean"
+          },
+          "ambiguous": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "recoverable",
+          "ambiguous"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-reflog-recover-pick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-reflog-recover-pick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-release-branch-diverged-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unported_hotfix": {
+            "type": "integer"
+          },
+          "forward_synced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unported_hotfix",
+          "forward_synced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-release-branch-diverged-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-release-branch-diverged-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

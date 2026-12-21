@@ -1,0 +1,1971 @@
+{
+  "id": "cx-renewal-ryg-audit-check",
+  "name": "cx-renewal-ryg-audit-check",
+  "title": "Sales Revops Crm Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "sales-revops-crm",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-renewal-ryg-audit-check",
+    "cx-rep-pipeline-coverage-calc",
+    "cx-rep-ramp-quota-prorate",
+    "cx-reseller-tier-net-remit",
+    "cx-rfp-answer-freshness-audit",
+    "cx-speed-to-lead-sla-audit",
+    "cx-spiff-eligibility-payout",
+    "cx-stage-skip-exit-criteria",
+    "cx-vendor-reg-packet-audit",
+    "discovery-call-meddic",
+    "onet-11241-maintain-customer-records-automated",
+    "onet-11252-complete-expense-reports-sales-reports",
+    "onet-11261-compute-customer-installation-production-costs",
+    "onet-17654-generate-solar-energy-customer-leads",
+    "onet-17657-assess-sites-suitability-solar-equipment",
+    "onet-17660-develop-marketing-strategic-plans-sales",
+    "onet-17662-prepare-review-detailed-design-drawings",
+    "onet-20267-prepare-sales-contracts-order-forms",
+    "onet-20608-prepare-submit-sales-contracts-orders",
+    "onet-20612-identify-prospective-customers-business-directori"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "sales-revops-crm",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncx-renewal-ryg-audit-check (Renewal forecast RYG health tags vs telemetry & open-Sev1 rules to override QA): needs usg_bps sev1_cnt tag_grn day_rnw. err=bad_input|bad_shape. out={at_risk=boolean,ovr_req=boolean,ryg_ok=boolean} dom:usg_bps in [0..10000],sev1_cnt in [0..100],tag_grn in [0..1],day_rnw in [1..365] calc:{at_risk=((1<=sev1_cnt) or (6000>usg_bps)),ovr_req=((1==tag_grn) and ((1<=sev1_cnt) or (6000>usg_bps))),ryg_ok=(not ((1==tag_grn) and ((1<=sev1_cnt) or (6000>usg_bps))))}\ncx-rep-pipeline-coverage-calc (Rep remaining quarterly quota + open stage-qualified pipeline to 3x/4x coverage): needs rem_cts pip_cts req_x10 stg_ok. err=bad_input|bad_shape. out={cov_x10,pip_gap,cov_ok=boolean} dom:rem_cts in [100..10**9],pip_cts in [0..10**10],req_x10 in [10..100],stg_ok in [0..1] calc:{cov_x10=div_he((10*pip_cts),rem_cts),pip_gap=max(0,(div_he((rem_cts*req_x10) by 10)-pip_cts)),cov_ok=((div_he((10*pip_cts),rem_cts)>=req_x10) and (1==stg_ok))}\ncx-rep-ramp-quota-prorate (New-hire AE start dates + 4-month ramp curve to monthly prorated quota table): needs full_cts ramp_mo pct_bps rpt_cts. err=bad_input|bad_shape. out={pror_cts,diff_cts,tie_ok=boolean} dom:full_cts in [100..10**9],ramp_mo in [1..12],pct_bps in [0..10000],rpt_cts in [0..10**9] calc:{pror_cts=div_he((full_cts*pct_bps) by 10000),diff_cts=(rpt_cts-div_he((full_cts*pct_bps) by 10000)),tie_ok=(rpt_cts==div_he((full_cts*pct_bps) by 10000))}\ncx-reseller-tier-net-remit (Channel reseller CPQ quote + partner tier % to MSRP discount & net-remit tie): needs msrp_cts tier_bps fee_cts rem_rpt. err=bad_input|bad_shape. out={disc_cts,net_cts,tie_ok=boolean} dom:msrp_cts in [100..10**9],tier_bps in [0..5000],fee_cts in [0..10**7],rem_rpt in [0..10**9] calc:{disc_cts=div_he((msrp_cts*tier_bps) by 10000),net_cts=max(0,((msrp_cts-div_he((msrp_cts*tier_bps) by 10000))-fee_cts)),tie_ok=(max(0,((msrp_cts-div_he((msrp_cts*tier_bps) by 10000))-fee_cts))==rem_rpt)}\ncx-rfp-answer-freshness-audit (Sales RFP/security-questionnaire answer bank JSON to >180d unverified QA): needs ans_tot frh_cnt max_day ver_cnt. err=bad_input|bad_shape. out={stl_cnt,unv_cnt,rfp_ok=boolean} dom:ans_tot in [1..5000],frh_cnt in [0..5000],max_day in [0..2000],ver_cnt in [0..5000] inv_if:(frh_cnt>ans_tot)|(ver_cnt>ans_tot) calc:{stl_cnt=(ans_tot-frh_cnt),unv_cnt=(ans_tot-ver_cnt),rfp_ok=((0==(ans_tot-frh_cnt)) and (0==(ans_tot-ver_cnt)) and (180>=max_day))}\ncx-speed-to-lead-sla-audit (MQL timestamps vs first SDR call/email activity log to speed-to-lead SLA QA): needs mql_tot met_cnt p95_min sla_min. err=bad_input|bad_shape. out={brch_cnt,sla_bps,sla_ok=boolean} dom:mql_tot in [1..50000],met_cnt in [0..50000],p95_min in [0..10000],sla_min in [1..1440] inv_if:(met_cnt>mql_tot) calc:{brch_cnt=(mql_tot-met_cnt),sla_bps=div_he((10000*met_cnt),mql_tot),sla_ok=((9000<=div_he((10000*met_cnt),mql_tot)) and (p95_min<=sla_min))}\ncx-spiff-eligibility-payout (Quarterly closed-won deals + SPIFF campaign rules to verified SPIFF bonus list): needs deal_cts min_cts bon_cts clw_ok. err=bad_input|bad_shape. out={pay_cts,elig_ok=boolean} dom:deal_cts in [1..10**9],min_cts in [1..10**9],bon_cts in [1..10**7],clw_ok in [0..1] calc:{pay_cts=(bon_cts if ((deal_cts>=min_cts) and (1==clw_ok)) else 0),elig_ok=((deal_cts>=min_cts) and (1==clw_ok))}\ncx-stage-skip-exit-criteria (CRM opportunity stage-history log to skipped stages & missing exit-gate QA): needs opp_tot skp_cnt gate_ok gate_tot. err=bad_input|bad_shape. out={gate_gap,gate_bps,hyg_ok=boolean} dom:opp_tot in [1..10000],skp_cnt in [0..10000],gate_ok in [0..50000],gate_tot in [1..50000] inv_if:(skp_cnt>opp_tot)|(gate_ok>gate_tot) calc:{gate_gap=(gate_tot-gate_ok),gate_bps=div_he((10000*gate_ok),gate_tot),hyg_ok=((0==skp_cnt) and (0==(gate_tot-gate_ok)))}\ncx-vendor-reg-packet-audit (Enterprise buyer vendor-onboarding checklist JSON to W9/SOC2/COI/ACH check): needs w9_ok soc2_ok coi_ok ach_ok. err=bad_input|bad_shape. out={doc_cnt,gap_cnt,pkt_ok=boolean} dom:w9_ok in [0..1],soc2_ok in [0..1],coi_ok in [0..1],ach_ok in [0..1] calc:{doc_cnt=(((w9_ok+soc2_ok)+coi_ok)+ach_ok),gap_cnt=(4-(((w9_ok+soc2_ok)+coi_ok)+ach_ok)),pkt_ok=(4==(((w9_ok+soc2_ok)+coi_ok)+ach_ok))}\ndiscovery-call-meddic (Sales call transcript to quote-grounded MEDDIC/BANT qualification card): needs elem_tot elem_ok qte_cnt ban_ok. err=bad_input|bad_shape. out={elem_gap,cov_bps,qual_ok=boolean} dom:elem_tot in [1..10],elem_ok in [0..10],qte_cnt in [0..50],ban_ok in [0..1] inv_if:(elem_ok>elem_tot) calc:{elem_gap=(elem_tot-elem_ok),cov_bps=div_he((10000*elem_ok),elem_tot),qual_ok=((0==(elem_tot-elem_ok)) and (qte_cnt>=elem_ok) and (1==ban_ok))}\nonet-11241-maintain-customer-records-automated (Maintain customer records, using automated systems): needs acc_tot syn_ok dup_cnt bnc_cnt. err=bad_input|bad_shape. out={unsyn,syn_bps,crm_ok=boolean} dom:acc_tot in [1..100000],syn_ok in [0..100000],dup_cnt in [0..100000],bnc_cnt in [0..100000] inv_if:(syn_ok>acc_tot) calc:{unsyn=(acc_tot-syn_ok),syn_bps=div_he((10000*syn_ok),acc_tot),crm_ok=((0==(acc_tot-syn_ok)) and (0==dup_cnt) and (0==bnc_cnt))}\nonet-11252-complete-expense-reports-sales-reports (Complete expense reports, sales reports, or other paperwork): needs sls_cts exp_cts cap_bps rcp_ok. err=bad_input|bad_shape. out={exp_bps,net_cts,pol_ok=boolean} dom:sls_cts in [100..10**9],exp_cts in [0..10**8],cap_bps in [100..5000],rcp_ok in [0..1] calc:{exp_bps=div_he((10000*exp_cts),sls_cts),net_cts=(sls_cts-exp_cts),pol_ok=((div_he((10000*exp_cts),sls_cts)<=cap_bps) and (1==rcp_ok))}\nonet-11261-compute-customer-installation-production-costs (Compute customer's installation or production costs and estimate savings from new services, products, or equipment): needs cap_cts yr_sav mnt_cts max_yr. err=bad_input|bad_shape. out={net_yr,pb_mo,roi_ok=boolean} dom:cap_cts in [100..10**9],yr_sav in [100..10**8],mnt_cts in [0..10**8],max_yr in [1..30] inv_if:(mnt_cts>=yr_sav) calc:{net_yr=(yr_sav-mnt_cts),pb_mo=div_he((12*cap_cts),(yr_sav-mnt_cts)),roi_ok=(div_he((12*cap_cts),(yr_sav-mnt_cts))<=(12*max_yr))}\nonet-17654-generate-solar-energy-customer-leads (Generate solar energy customer leads to develop new accounts): needs out_cnt qul_cnt apt_cnt tgt_cnt. err=bad_input|bad_shape. out={qul_bps,tgt_gap,goal_ok=boolean} dom:out_cnt in [1..50000],qul_cnt in [0..50000],apt_cnt in [0..50000],tgt_cnt in [1..50000] inv_if:(qul_cnt>out_cnt)|(apt_cnt>qul_cnt) calc:{qul_bps=div_he((10000*qul_cnt),out_cnt),tgt_gap=max(0,(tgt_cnt-apt_cnt)),goal_ok=(0==max(0,(tgt_cnt-apt_cnt)))}\nonet-17657-assess-sites-suitability-solar-equipment (Assess sites to determine suitability for solar equipment): needs sun_hrs shd_bps rf_yrs azm_ok. err=bad_input|bad_shape. out={eff_hrs,sit_ok=boolean} dom:sun_hrs in [100..4000],shd_bps in [0..10000],rf_yrs in [0..60],azm_ok in [0..1] calc:{eff_hrs=div_he((sun_hrs*(10000-shd_bps)) by 10000),sit_ok=((1400<=div_he((sun_hrs*(10000-shd_bps)) by 10000)) and (15>=rf_yrs) and (1==azm_ok))}\nonet-17660-develop-marketing-strategic-plans-sales (Develop marketing or strategic plans for sales territories): needs bgt_cts exp_cts tgt_cts pip_cts. err=bad_input|bad_shape. out={bgt_rem,cov_bps,pln_ok=boolean} dom:bgt_cts in [100..10**9],exp_cts in [0..10**9],tgt_cts in [100..10**9],pip_cts in [0..10**10] calc:{bgt_rem=(bgt_cts-exp_cts),cov_bps=div_he((10000*pip_cts),tgt_cts),pln_ok=((0<=(bgt_cts-exp_cts)) and (30000<=div_he((10000*pip_cts),tgt_cts)))}\nonet-17662-prepare-review-detailed-design-drawings (Prepare or review detailed design drawings, specifications, or lists related to solar installations): needs pan_cnt wat_ea inv_wat stmp_ok. err=bad_input|bad_shape. out={dc_wat,dc_ac100,drw_ok=boolean} dom:pan_cnt in [1..2000],wat_ea in [100..1000],inv_wat in [500..2000000],stmp_ok in [0..1] calc:{dc_wat=(pan_cnt*wat_ea),dc_ac100=div_he((100*(pan_cnt*wat_ea)),inv_wat),drw_ok=((100<=div_he((100*(pan_cnt*wat_ea)),inv_wat)<=135) and (1==stmp_ok))}\nonet-20267-prepare-sales-contracts-order-forms (Prepare sales contracts and order forms): needs qty_cnt prc_cts dsc_cts tot_rpt. err=bad_input|bad_shape. out={grs_cts,net_cts,tie_ok=boolean} dom:qty_cnt in [1..100000],prc_cts in [1..10**6],dsc_cts in [0..10**9],tot_rpt in [0..10**11] inv_if:(dsc_cts>(qty_cnt*prc_cts)) calc:{grs_cts=(qty_cnt*prc_cts),net_cts=((qty_cnt*prc_cts)-dsc_cts),tie_ok=(((qty_cnt*prc_cts)-dsc_cts)==tot_rpt)}\nonet-20608-prepare-submit-sales-contracts-orders (Prepare and submit sales contracts for orders): needs cnt_tot sig_ok cr_ok sub_ok. err=bad_input|bad_shape. out={gap_sum,sub_pass=boolean} dom:cnt_tot in [1..5000],sig_ok in [0..5000],cr_ok in [0..5000],sub_ok in [0..5000] inv_if:(sig_ok>cnt_tot)|(cr_ok>cnt_tot)|(sub_ok>cnt_tot) calc:{gap_sum=(((cnt_tot-sig_ok)+(cnt_tot-cr_ok))+(cnt_tot-sub_ok)),sub_pass=(0==(((cnt_tot-sig_ok)+(cnt_tot-cr_ok))+(cnt_tot-sub_ok)))}\nonet-20612-identify-prospective-customers-business-directori (Identify prospective customers): needs dir_cnt fit_cnt dup_cnt vld_cnt. err=bad_input|bad_shape. out={uniq_fit,vld_bps,lst_ok=boolean} dom:dir_cnt in [1..50000],fit_cnt in [0..50000],dup_cnt in [0..50000],vld_cnt in [0..50000] inv_if:(fit_cnt>dir_cnt)|(dup_cnt>fit_cnt)|(vld_cnt>(fit_cnt-dup_cnt)) calc:{uniq_fit=(fit_cnt-dup_cnt),vld_bps=div_he((10000*vld_cnt),dir_cnt),lst_ok=((1<=vld_cnt) and (vld_cnt==(fit_cnt-dup_cnt)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-renewal-ryg-audit-check",
+          "cx-rep-pipeline-coverage-calc",
+          "cx-rep-ramp-quota-prorate",
+          "cx-reseller-tier-net-remit",
+          "cx-rfp-answer-freshness-audit",
+          "cx-speed-to-lead-sla-audit",
+          "cx-spiff-eligibility-payout",
+          "cx-stage-skip-exit-criteria",
+          "cx-vendor-reg-packet-audit",
+          "discovery-call-meddic",
+          "onet-11241-maintain-customer-records-automated",
+          "onet-11252-complete-expense-reports-sales-reports",
+          "onet-11261-compute-customer-installation-production-costs",
+          "onet-17654-generate-solar-energy-customer-leads",
+          "onet-17657-assess-sites-suitability-solar-equipment",
+          "onet-17660-develop-marketing-strategic-plans-sales",
+          "onet-17662-prepare-review-detailed-design-drawings",
+          "onet-20267-prepare-sales-contracts-order-forms",
+          "onet-20608-prepare-submit-sales-contracts-orders",
+          "onet-20612-identify-prospective-customers-business-directori"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-renewal-ryg-audit-check\",\"fields\":{}}",
+    "{\"workflow\":\"onet-20612-identify-prospective-customers-business-directori\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Channel reseller CPQ quote + partner tier % to MSRP discount & net-remit tie\nReference parameters:\n- msrp_cts: 400000\n- tier_bps: 1500\n- fee_cts: 2000\n- rem_rpt: 338000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: MQL timestamps vs first SDR call/email activity log to speed-to-lead SLA QA\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-renewal-ryg-audit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "at_risk": {
+            "type": "boolean"
+          },
+          "ovr_req": {
+            "type": "boolean"
+          },
+          "ryg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "at_risk",
+          "ovr_req",
+          "ryg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-renewal-ryg-audit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-renewal-ryg-audit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rep-pipeline-coverage-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_x10": {
+            "type": "integer"
+          },
+          "pip_gap": {
+            "type": "integer"
+          },
+          "cov_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_x10",
+          "pip_gap",
+          "cov_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rep-pipeline-coverage-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rep-pipeline-coverage-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rep-ramp-quota-prorate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pror_cts": {
+            "type": "integer"
+          },
+          "diff_cts": {
+            "type": "integer"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pror_cts",
+          "diff_cts",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rep-ramp-quota-prorate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rep-ramp-quota-prorate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-reseller-tier-net-remit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "disc_cts": {
+            "type": "integer"
+          },
+          "net_cts": {
+            "type": "integer"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "disc_cts",
+          "net_cts",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-reseller-tier-net-remit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-reseller-tier-net-remit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rfp-answer-freshness-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stl_cnt": {
+            "type": "integer"
+          },
+          "unv_cnt": {
+            "type": "integer"
+          },
+          "rfp_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stl_cnt",
+          "unv_cnt",
+          "rfp_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rfp-answer-freshness-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rfp-answer-freshness-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-speed-to-lead-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "brch_cnt": {
+            "type": "integer"
+          },
+          "sla_bps": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "brch_cnt",
+          "sla_bps",
+          "sla_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-speed-to-lead-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-speed-to-lead-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-spiff-eligibility-payout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pay_cts": {
+            "type": "integer"
+          },
+          "elig_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pay_cts",
+          "elig_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-spiff-eligibility-payout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-spiff-eligibility-payout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-stage-skip-exit-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gate_gap": {
+            "type": "integer"
+          },
+          "gate_bps": {
+            "type": "integer"
+          },
+          "hyg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gate_gap",
+          "gate_bps",
+          "hyg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-stage-skip-exit-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-stage-skip-exit-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-reg-packet-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_cnt": {
+            "type": "integer"
+          },
+          "gap_cnt": {
+            "type": "integer"
+          },
+          "pkt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_cnt",
+          "gap_cnt",
+          "pkt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-reg-packet-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-reg-packet-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "discovery-call-meddic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elem_gap": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "qual_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elem_gap",
+          "cov_bps",
+          "qual_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "discovery-call-meddic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "discovery-call-meddic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11241-maintain-customer-records-automated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsyn": {
+            "type": "integer"
+          },
+          "syn_bps": {
+            "type": "integer"
+          },
+          "crm_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsyn",
+          "syn_bps",
+          "crm_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11241-maintain-customer-records-automated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11241-maintain-customer-records-automated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11252-complete-expense-reports-sales-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_bps": {
+            "type": "integer"
+          },
+          "net_cts": {
+            "type": "integer"
+          },
+          "pol_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_bps",
+          "net_cts",
+          "pol_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11252-complete-expense-reports-sales-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11252-complete-expense-reports-sales-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11261-compute-customer-installation-production-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_yr": {
+            "type": "integer"
+          },
+          "pb_mo": {
+            "type": "integer"
+          },
+          "roi_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_yr",
+          "pb_mo",
+          "roi_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11261-compute-customer-installation-production-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11261-compute-customer-installation-production-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17654-generate-solar-energy-customer-leads"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qul_bps": {
+            "type": "integer"
+          },
+          "tgt_gap": {
+            "type": "integer"
+          },
+          "goal_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qul_bps",
+          "tgt_gap",
+          "goal_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17654-generate-solar-energy-customer-leads"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17654-generate-solar-energy-customer-leads"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17657-assess-sites-suitability-solar-equipment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_hrs": {
+            "type": "integer"
+          },
+          "sit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_hrs",
+          "sit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17657-assess-sites-suitability-solar-equipment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17657-assess-sites-suitability-solar-equipment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17660-develop-marketing-strategic-plans-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bgt_rem": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "pln_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bgt_rem",
+          "cov_bps",
+          "pln_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17660-develop-marketing-strategic-plans-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17660-develop-marketing-strategic-plans-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17662-prepare-review-detailed-design-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dc_wat": {
+            "type": "integer"
+          },
+          "dc_ac100": {
+            "type": "integer"
+          },
+          "drw_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dc_wat",
+          "dc_ac100",
+          "drw_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17662-prepare-review-detailed-design-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17662-prepare-review-detailed-design-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20267-prepare-sales-contracts-order-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grs_cts": {
+            "type": "integer"
+          },
+          "net_cts": {
+            "type": "integer"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grs_cts",
+          "net_cts",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20267-prepare-sales-contracts-order-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20267-prepare-sales-contracts-order-forms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20608-prepare-submit-sales-contracts-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "sub_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "sub_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20608-prepare-submit-sales-contracts-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20608-prepare-submit-sales-contracts-orders"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20612-identify-prospective-customers-business-directori"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uniq_fit": {
+            "type": "integer"
+          },
+          "vld_bps": {
+            "type": "integer"
+          },
+          "lst_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uniq_fit",
+          "vld_bps",
+          "lst_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20612-identify-prospective-customers-business-directori"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20612-identify-prospective-customers-business-directori"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

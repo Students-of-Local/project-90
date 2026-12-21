@@ -1,0 +1,1971 @@
+{
+  "id": "sec-tokenizer-json-special-tok",
+  "name": "sec-tokenizer-json-special-tok",
+  "title": "Ml Ai Local Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "ml-ai-local-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "gov-np-church-facility-rental-tie",
+    "gov-np-civic-orchestra-rehearsal",
+    "gov-np-rent-utility-assist-gate",
+    "gov-np-roberts-rules-agenda-plan",
+    "gov-np-vita-legal-clinic-matcher",
+    "gov-np-vol-fire-ems-losap-points",
+    "grant-budget-indirect-tie",
+    "grant-reporting-milestone",
+    "sec-tokenizer-json-special-tok",
+    "sec-tool-trace-sft-validate",
+    "sec-triton-model-config-pbtxt",
+    "sec-tts-kokoro-piper-bench",
+    "sec-vector-db-qdrant-schema",
+    "sec-vllm-kv-block-budget",
+    "sec-vllm-prometheus-slo",
+    "sec-vram-multi-gpu-split",
+    "sec-yolo-coco-bbox-validate",
+    "skill-frontmatter-lint",
+    "synthetic-seed-dedupe",
+    "tool-call-schema-validate"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "ml-ai-local-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ngov-np-church-facility-rental-tie (Parish hall / wedding rental calendar + fee schedule to custodial & COI check): needs hours_n rate_usd cust_usd. err=bad_input|bad_shape. out={rent_usd,total_usd,coi_req=boolean} dom:hours_n in [1..48],rate_usd in [10..5000],cust_usd in [0..5000] calc:{rent_usd=(hours_n*rate_usd),total_usd=((hours_n*rate_usd)+cust_usd),coi_req=(500<=((hours_n*rate_usd)+cust_usd))}\ngov-np-civic-orchestra-rehearsal (Community ensemble rehearsal attendance & instrument roster to seating/part audit): needs seats_n present_n parts_ok. err=bad_input|bad_shape. out={empty_seats,att_bps,quorum_met=boolean} dom:seats_n in [1..200],present_n in [0..200],parts_ok in [0..200] inv_if:(present_n>seats_n)|(parts_ok>present_n) calc:{empty_seats=(seats_n-present_n),att_bps=div_he((10000*present_n),seats_n),quorum_met=((8000<=div_he((10000*present_n),seats_n)) and (parts_ok==present_n))}\ngov-np-rent-utility-assist-gate (Client emergency rent/utility aid request + landlord W-9/ledger to payout gate): needs req_usd cap_usd docs_ok. err=bad_input|bad_shape. out={payout_usd,over_cap=boolean,gate_pass=boolean} dom:req_usd in [1..50000],cap_usd in [100..50000],docs_ok in [0..20] calc:{payout_usd=(req_usd if (req_usd<=cap_usd) else cap_usd),over_cap=(req_usd>cap_usd),gate_pass=((3<=docs_ok) and (req_usd<=cap_usd))}\ngov-np-roberts-rules-agenda-plan (Civic board agenda items & committee time-allotments to Robert's Rules run-sheet): needs items_n alloc_min limit_min. err=bad_input|bad_shape. out={slack_min,avg_min,fits_time=boolean} dom:items_n in [1..100],alloc_min in [5..1440],limit_min in [15..1440] calc:{slack_min=(limit_min-alloc_min),avg_min=div_he(alloc_min,items_n),fits_time=(alloc_min<=limit_min)}\ngov-np-vita-legal-clinic-matcher (Free VITA tax / legal-aid client bookings + certified volunteer slots to grid): needs clients_n vol_slots cert_vols. err=bad_input|bad_shape. out={unmatched_n,all_served=boolean} dom:clients_n in [1..5000],vol_slots in [0..5000],cert_vols in [0..500] calc:{unmatched_n=((clients_n-vol_slots) if (clients_n>vol_slots) else 0),all_served=((0==((clients_n-vol_slots) if (clients_n>vol_slots) else 0)) and (1<=cert_vols))}\ngov-np-vol-fire-ems-losap-points (Volunteer fire/EMS call-response, drill & duty logs to annual LOSAP points): needs call_pts drill_pts duty_pts. err=bad_input|bad_shape. out={total_pts,short_pts,losap_met=boolean} dom:call_pts in [0..100],drill_pts in [0..100],duty_pts in [0..100] calc:{total_pts=((call_pts+drill_pts)+duty_pts),short_pts=((50-((call_pts+drill_pts)+duty_pts)) if (50>((call_pts+drill_pts)+duty_pts)) else 0),losap_met=(50<=((call_pts+drill_pts)+duty_pts))}\ngrant-budget-indirect-tie (Grant line-item budget to direct/indirect cap & match-ratio tie-out): needs direct_usd ind_bps match_usd. err=bad_input|bad_shape. out={ind_usd,total_usd,cap_ok=boolean} dom:direct_usd in [100..10000000],ind_bps in [0..5000],match_usd in [0..10000000] calc:{ind_usd=div_he((direct_usd*ind_bps) by 10000),total_usd=(direct_usd+div_he((direct_usd*ind_bps) by 10000)),cap_ok=((1500>=ind_bps) and (match_usd>=div_he((direct_usd+div_he((direct_usd*ind_bps) by 10000)) by 10)))}\ngrant-reporting-milestone (Grant award deliverable dates to compliance & narrative-report .ics pack): needs grant_id award_date milestones. err=bad_input|bad_shape. out={event_count,first_due=string,last_due=string,compliance_cnt,ics_pack=string} dom:grant_id ASCII [A-Za-z0-9_-] [1..40], award_date ISO YYYY-MM-DD, milestones ';'-separated 1..20 unique 'code|type|offset_days' ASCII [1..2000] (type in narrative|financial|compliance, offset_days in [1..1825]). rules: compute due=award_date+offset_days, sort by (due, code), count event_count and compliance_cnt, set first_due/last_due ISO dates, and emit ics_pack='BEGIN:VCALENDAR;VERSION:2.0;'+';'-joined 'VEVENT/{grant_id}-{code}/{YYYYMMDD}/{type}'+';END:VCALENDAR'.\nsec-tokenizer-json-special-tok (tokenizer.json & tokenizer_config.json to special-token audit): needs vocab_sz special_n dup_ids. err=bad_input|bad_shape. out={base_vocab,tok_clean=boolean} dom:vocab_sz in [100..500000],special_n in [0..5000],dup_ids in [0..5000] inv_if:(special_n>=vocab_sz)|(dup_ids>special_n) calc:{base_vocab=(vocab_sz-special_n),tok_clean=((0==dup_ids) and (2<=special_n))}\nsec-tool-trace-sft-validate (Multi-turn tool-calling SFT JSONL to tool_call_id & JSON lint): needs turns_n calls_n matched_n. err=bad_input|bad_shape. out={orphan_calls,match_bps,trace_valid=boolean} dom:turns_n in [1..500],calls_n in [1..2000],matched_n in [0..2000] inv_if:(matched_n>calls_n) calc:{orphan_calls=(calls_n-matched_n),match_bps=div_he((10000*matched_n),calls_n),trace_valid=(0==(calls_n-matched_n))}\nsec-triton-model-config-pbtxt (NVIDIA Triton config.pbtxt to batch, tensor & dynamic batcher): needs max_batch pref_batch delay_us. err=bad_input|bad_shape. out={batch_ok=boolean,low_lat=boolean,config_ok=boolean} dom:max_batch in [1..1024],pref_batch in [1..1024],delay_us in [0..1000000] calc:{batch_ok=(pref_batch<=max_batch),low_lat=(5000>=delay_us),config_ok=((pref_batch<=max_batch) and (5000>=delay_us))}\nsec-tts-kokoro-piper-bench (Local TTS benchmark logs (Kokoro/Piper/Qwen3) to RTF & clip QA): needs audio_ms synth_ms clip_cnt. err=bad_input|bad_shape. out={rtf_milli,realtime_ok=boolean} dom:audio_ms in [100..600000],synth_ms in [1..600000],clip_cnt in [0..10000] calc:{rtf_milli=div_he((1000*synth_ms),audio_ms),realtime_ok=((1000>div_he((1000*synth_ms),audio_ms)) and (0==clip_cnt))}\nsec-vector-db-qdrant-schema (Vector DB collection spec (Qdrant/pgvector) to dim & HNSW lint): needs vec_dim hnsw_m ef_cons. err=bad_input|bad_shape. out={ef_ratio,schema_ok=boolean} dom:vec_dim in [16..8192],hnsw_m in [4..128],ef_cons in [16..2048] calc:{ef_ratio=div_he(ef_cons,hnsw_m),schema_ok=((0==mod(vec_dim by 8)) and (ef_cons>=(4*hnsw_m)))}\nsec-vllm-kv-block-budget (vLLM GPU specs + model config to KV block & max-seqs budget): needs kv_mb blk_kb seq_blks. err=bad_input|bad_shape. out={total_blks,max_seqs,fits_batch=boolean} dom:kv_mb in [64..524288],blk_kb in [16..16384],seq_blks in [1..8192] calc:{total_blks=((1024*kv_mb)//blk_kb),max_seqs=(((1024*kv_mb)//blk_kb)//seq_blks),fits_batch=(8<=(((1024*kv_mb)//blk_kb)//seq_blks))}\nsec-vllm-prometheus-slo (vLLM /metrics Prometheus dump to TTFT, TPOT & KV sat card): needs ttft_ms tpot_ms kv_pct. err=bad_input|bad_shape. out={kv_headroom,slo_ok=boolean} dom:ttft_ms in [1..60000],tpot_ms in [1..5000],kv_pct in [0..100] calc:{kv_headroom=(100-kv_pct),slo_ok=((500>=ttft_ms) and (50>=tpot_ms) and (85>=kv_pct))}\nsec-vram-multi-gpu-split (Multi-GPU VRAM array + GGUF layer sizes to --tensor-split): needs gpu_cnt vram_mb model_mb. err=bad_input|bad_shape. out={margin_mb,per_gpu_mb,fits_vram=boolean} dom:gpu_cnt in [1..64],vram_mb in [1024..196608],model_mb in [256..4000000] calc:{margin_mb=((gpu_cnt*vram_mb)-model_mb),per_gpu_mb=div_he(model_mb,gpu_cnt),fits_vram=((gpu_cnt*vram_mb)>=model_mb)}\nsec-yolo-coco-bbox-validate (YOLO TXT / COCO JSON labels to bbox bounds & category audit): needs boxes_n in_bounds cat_ok. err=bad_input|bad_shape. out={oob_cnt,valid_bps,labels_ok=boolean} dom:boxes_n in [1..100000],in_bounds in [0..100000],cat_ok in [0..100000] inv_if:(in_bounds>boxes_n)|(cat_ok>boxes_n) calc:{oob_cnt=(boxes_n-in_bounds),valid_bps=div_he((10000*in_bounds),boxes_n),labels_ok=((0==(boxes_n-in_bounds)) and (cat_ok==boxes_n))}\nskill-frontmatter-lint (Agent SKILL.md directory to line-cap, frontmatter & trigger-budget audit): needs lines_n desc_chr keys_ok. err=bad_input|bad_shape. out={within_cap=boolean,compact=boolean,lint_pass=boolean} dom:lines_n in [1..2000],desc_chr in [1..2000],keys_ok in [0..20] calc:{within_cap=(250>=lines_n),compact=(150>=lines_n),lint_pass=((250>=lines_n) and (300>=desc_chr) and (2<=keys_ok))}\nsynthetic-seed-dedupe (Generated eval cases JSONL to near-duplicate & template-collapse audit): needs cases_n near_dups tpl_hits. err=bad_input|bad_shape. out={unique_n,dup_bps,diverse_ok=boolean} dom:cases_n in [1..100000],near_dups in [0..100000],tpl_hits in [0..100000] inv_if:(near_dups>=cases_n)|(tpl_hits>cases_n) calc:{unique_n=(cases_n-near_dups),dup_bps=div_he((10000*near_dups),cases_n),diverse_ok=((500>=div_he((10000*near_dups),cases_n)) and (0==tpl_hits))}\ntool-call-schema-validate (MCP/OpenAI function-calling JSON tool defs to strict schema lint): needs tools_n strict_n bad_props. err=bad_input|bad_shape. out={non_strict,strict_bps,all_strict=boolean} dom:tools_n in [1..5000],strict_n in [0..5000],bad_props in [0..50000] inv_if:(strict_n>tools_n) calc:{non_strict=(tools_n-strict_n),strict_bps=div_he((10000*strict_n),tools_n),all_strict=((0==(tools_n-strict_n)) and (0==bad_props))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "gov-np-church-facility-rental-tie",
+          "gov-np-civic-orchestra-rehearsal",
+          "gov-np-rent-utility-assist-gate",
+          "gov-np-roberts-rules-agenda-plan",
+          "gov-np-vita-legal-clinic-matcher",
+          "gov-np-vol-fire-ems-losap-points",
+          "grant-budget-indirect-tie",
+          "grant-reporting-milestone",
+          "sec-tokenizer-json-special-tok",
+          "sec-tool-trace-sft-validate",
+          "sec-triton-model-config-pbtxt",
+          "sec-tts-kokoro-piper-bench",
+          "sec-vector-db-qdrant-schema",
+          "sec-vllm-kv-block-budget",
+          "sec-vllm-prometheus-slo",
+          "sec-vram-multi-gpu-split",
+          "sec-yolo-coco-bbox-validate",
+          "skill-frontmatter-lint",
+          "synthetic-seed-dedupe",
+          "tool-call-schema-validate"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"gov-np-church-facility-rental-tie\",\"fields\":{}}",
+    "{\"workflow\":\"tool-call-schema-validate\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Local TTS benchmark logs (Kokoro/Piper/Qwen3) to RTF & clip QA\nReference parameters:\n- audio_ms: 4000\n- synth_ms: 800\n- clip_cnt: 0"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Multi-GPU VRAM array + GGUF layer sizes to --tensor-split\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-church-facility-rental-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rent_usd": {
+            "type": "integer"
+          },
+          "total_usd": {
+            "type": "integer"
+          },
+          "coi_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rent_usd",
+          "total_usd",
+          "coi_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-church-facility-rental-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-church-facility-rental-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-civic-orchestra-rehearsal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "empty_seats": {
+            "type": "integer"
+          },
+          "att_bps": {
+            "type": "integer"
+          },
+          "quorum_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "empty_seats",
+          "att_bps",
+          "quorum_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-civic-orchestra-rehearsal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-civic-orchestra-rehearsal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-rent-utility-assist-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payout_usd": {
+            "type": "integer"
+          },
+          "over_cap": {
+            "type": "boolean"
+          },
+          "gate_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payout_usd",
+          "over_cap",
+          "gate_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-rent-utility-assist-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-rent-utility-assist-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-roberts-rules-agenda-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "slack_min": {
+            "type": "integer"
+          },
+          "avg_min": {
+            "type": "integer"
+          },
+          "fits_time": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "slack_min",
+          "avg_min",
+          "fits_time"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-roberts-rules-agenda-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-roberts-rules-agenda-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-vita-legal-clinic-matcher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmatched_n": {
+            "type": "integer"
+          },
+          "all_served": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmatched_n",
+          "all_served"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-vita-legal-clinic-matcher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-vita-legal-clinic-matcher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-vol-fire-ems-losap-points"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_pts": {
+            "type": "integer"
+          },
+          "short_pts": {
+            "type": "integer"
+          },
+          "losap_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_pts",
+          "short_pts",
+          "losap_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-vol-fire-ems-losap-points"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-np-vol-fire-ems-losap-points"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grant-budget-indirect-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ind_usd": {
+            "type": "integer"
+          },
+          "total_usd": {
+            "type": "integer"
+          },
+          "cap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ind_usd",
+          "total_usd",
+          "cap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grant-budget-indirect-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grant-budget-indirect-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grant-reporting-milestone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "event_count": {
+            "type": "integer"
+          },
+          "first_due": {
+            "type": "string"
+          },
+          "last_due": {
+            "type": "string"
+          },
+          "compliance_cnt": {
+            "type": "integer"
+          },
+          "ics_pack": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "event_count",
+          "first_due",
+          "last_due",
+          "compliance_cnt",
+          "ics_pack"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grant-reporting-milestone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grant-reporting-milestone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tokenizer-json-special-tok"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_vocab": {
+            "type": "integer"
+          },
+          "tok_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_vocab",
+          "tok_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tokenizer-json-special-tok"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tokenizer-json-special-tok"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tool-trace-sft-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orphan_calls": {
+            "type": "integer"
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "trace_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "orphan_calls",
+          "match_bps",
+          "trace_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tool-trace-sft-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tool-trace-sft-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-triton-model-config-pbtxt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "batch_ok": {
+            "type": "boolean"
+          },
+          "low_lat": {
+            "type": "boolean"
+          },
+          "config_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "batch_ok",
+          "low_lat",
+          "config_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-triton-model-config-pbtxt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-triton-model-config-pbtxt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tts-kokoro-piper-bench"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rtf_milli": {
+            "type": "integer"
+          },
+          "realtime_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rtf_milli",
+          "realtime_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tts-kokoro-piper-bench"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tts-kokoro-piper-bench"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vector-db-qdrant-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ef_ratio": {
+            "type": "integer"
+          },
+          "schema_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ef_ratio",
+          "schema_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vector-db-qdrant-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vector-db-qdrant-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vllm-kv-block-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_blks": {
+            "type": "integer"
+          },
+          "max_seqs": {
+            "type": "integer"
+          },
+          "fits_batch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_blks",
+          "max_seqs",
+          "fits_batch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vllm-kv-block-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vllm-kv-block-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vllm-prometheus-slo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kv_headroom": {
+            "type": "integer"
+          },
+          "slo_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kv_headroom",
+          "slo_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vllm-prometheus-slo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vllm-prometheus-slo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vram-multi-gpu-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "margin_mb": {
+            "type": "integer"
+          },
+          "per_gpu_mb": {
+            "type": "integer"
+          },
+          "fits_vram": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "margin_mb",
+          "per_gpu_mb",
+          "fits_vram"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vram-multi-gpu-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vram-multi-gpu-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-yolo-coco-bbox-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "oob_cnt": {
+            "type": "integer"
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "labels_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "oob_cnt",
+          "valid_bps",
+          "labels_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-yolo-coco-bbox-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-yolo-coco-bbox-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "skill-frontmatter-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "within_cap": {
+            "type": "boolean"
+          },
+          "compact": {
+            "type": "boolean"
+          },
+          "lint_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "within_cap",
+          "compact",
+          "lint_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "skill-frontmatter-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "skill-frontmatter-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "synthetic-seed-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unique_n": {
+            "type": "integer"
+          },
+          "dup_bps": {
+            "type": "integer"
+          },
+          "diverse_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unique_n",
+          "dup_bps",
+          "diverse_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "synthetic-seed-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "synthetic-seed-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tool-call-schema-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "non_strict": {
+            "type": "integer"
+          },
+          "strict_bps": {
+            "type": "integer"
+          },
+          "all_strict": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "non_strict",
+          "strict_bps",
+          "all_strict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tool-call-schema-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tool-call-schema-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

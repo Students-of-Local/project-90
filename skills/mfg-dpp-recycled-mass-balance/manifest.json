@@ -1,0 +1,2004 @@
+{
+  "id": "mfg-dpp-recycled-mass-balance",
+  "name": "mfg-dpp-recycled-mass-balance",
+  "title": "Manufacturing Qa Cad Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "manufacturing-qa-cad",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-dpp-recycled-mass-balance",
+    "mfg-drill-peck-rigid-tap-calc",
+    "mfg-dxf-laser-contour-lint",
+    "mfg-eco-ecn-bom-effectivity",
+    "mfg-gas-cylinder-20ft-segregate",
+    "mfg-gdt-mmc-bonus-tolerance",
+    "mfg-gerber-rs274x-layer-audit",
+    "mfg-outside-processing-osp-tie",
+    "mfg-pcb-impedance-stackup-calc",
+    "mfg-pcb-panel-vscore-fiducial",
+    "mfg-pcn-eol-affected-sku-map",
+    "mfg-pkg-hierarchy-uom-audit",
+    "mfg-robot-tcp-dh-kinematics",
+    "mfg-shaft-keyway-din6885-calc",
+    "mfg-sheetmetal-dfm-feature-qa",
+    "mfg-shop-dispatch-edd-spt-seq",
+    "mfg-weibull-b10-life-fit",
+    "mfg-weld-heat-input-wps-audit",
+    "mfg-wip-yield-scrap-variance",
+    "mfg-wire-edm-skim-offset-calc"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "manufacturing-qa-cad",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-dpp-recycled-mass-balance (Multi-level BOM + supplier PCR/PIR % certs to Product Passport mass balance): needs tot_g pcr_g pir_g min_bps. err=bad_input|bad_shape. out={recycled_g,rec_bps,dpp_pass=boolean} dom:tot_g in [1..10**8],pcr_g in [0..10**8],pir_g in [0..10**8],min_bps in [1..10000] inv_if:((pcr_g+pir_g)>tot_g) calc:{recycled_g=(pcr_g+pir_g),rec_bps=div_he((10000*(pcr_g+pir_g)),tot_g),dpp_pass=(div_he((10000*(pcr_g+pir_g)),tot_g)>=min_bps)}\nmfg-drill-peck-rigid-tap-calc (Hole depth, drill point angle & thread pitch to breakthrough & G84 tap feed): needs depth_um dia_um pitch_um rpm_val. err=bad_input|bad_shape. out={tip_um,total_z_um,feed_mm_min} dom:depth_um in [1000..500000],dia_um in [500..100000],pitch_um in [200..20000],rpm_val in [50..20000] calc:{tip_um=div_he((300*dia_um) by 1000),total_z_um=(depth_um+div_he((300*dia_um) by 1000)),feed_mm_min=div_he((rpm_val*pitch_um) by 1000)}\nmfg-dxf-laser-contour-lint (2D CAD DXF entity dump to open contour, zero-length & duplicate-line lint): needs ents open_c zero_l dup_l. err=bad_input|bad_shape. out={bad_ents,clean_bps,cut_ready=boolean} dom:ents in [1..500000],open_c in [0..50000],zero_l in [0..50000],dup_l in [0..50000] inv_if:(((open_c+zero_l)+dup_l)>ents) calc:{bad_ents=((open_c+zero_l)+dup_l),clean_bps=div_he((10000*(ents-((open_c+zero_l)+dup_l))),ents),cut_ready=(0==((open_c+zero_l)+dup_l))}\nmfg-eco-ecn-bom-effectivity (ECO redline BOM delta + serial cut-in ranges to effective assembly config): needs items eff_in rev_ok overlap. err=bad_input|bad_shape. out={rev_bps,eff_bps,bom_clean=boolean} dom:items in [1..50000],eff_in in [0..50000],rev_ok in [0..50000],overlap in [0..50000] inv_if:(eff_in>items)|(rev_ok>items)|(overlap>items) calc:{rev_bps=div_he((10000*rev_ok),items),eff_bps=div_he((10000*eff_in),items),bom_clean=((rev_ok==items) and (0==overlap))}\nmfg-gas-cylinder-20ft-segregate (Shop compressed-gas rack inventory coordinates to OSHA 20-ft oxygen-fuel QA): needs pairs dist_ft min_ft wall_cnt. err=bad_input|bad_shape. out={ft_short,wall_bps,osha_pass=boolean} dom:pairs in [1..5000],dist_ft in [0..1000],min_ft in [1..100],wall_cnt in [0..5000] inv_if:(wall_cnt>pairs) calc:{ft_short=max(0,(min_ft-dist_ft)),wall_bps=div_he((10000*wall_cnt),pairs),osha_pass=((0==max(0,(min_ft-dist_ft))) or (wall_cnt==pairs))}\nmfg-gdt-mmc-bonus-tolerance (ASME Y14.5 true-position & MMC hole/pin measurements to bonus-tol pass/fail): needs base_um act_um mmc_um pos_um. err=bad_input|bad_shape. out={bonus_um,allow_um,gdt_pass=boolean} dom:base_um in [1..50000],act_um in [100..500000],mmc_um in [100..500000],pos_um in [0..50000] inv_if:(act_um<mmc_um) calc:{bonus_um=(act_um-mmc_um),allow_um=(base_um+(act_um-mmc_um)),gdt_pass=(pos_um<=(base_um+(act_um-mmc_um)))}\nmfg-gerber-rs274x-layer-audit (PCB Gerber RS-274X/X2 archive file list & headers to layer-stack completeness): needs archive_spec layer_count. err=bad_input|bad_shape. out={file_count,copper_present,layer_bps,missing_layers=[string],fab_ready=boolean} dom:archive_spec single-line ASCII [1..2000] '|'-separated file=<name>;tf=<tag> (unique filenames; tf in Cu_L1..Cu_L16, SM_Top, SM_Bot, SS_Top, SS_Bot, Paste_Top, Paste_Bot, Drill, Edge), layer_count even int in [2..16]. rules: require Cu_L1..Cu_L<layer_count>, SM_Top, SM_Bot, Drill, and Edge; emit sorted missing_layers, copper_present, layer_bps=div_he(copper_present*10000,layer_count), and fab_ready=(missing_layers empty).\nmfg-outside-processing-osp-tie (Subcontract plating/anodize POs + lot slips to OSP yield & billing tie-out): needs sent_u good_u scrap_u rate_cts. err=bad_input|bad_shape. out={yield_bps,bill_cts,lot_tied=boolean} dom:sent_u in [1..500000],good_u in [0..500000],scrap_u in [0..500000],rate_cts in [1..100000] inv_if:((good_u+scrap_u)>sent_u) calc:{yield_bps=div_he((10000*good_u),sent_u),bill_cts=(good_u*rate_cts),lot_tied=(0==((sent_u-good_u)-scrap_u))}\nmfg-pcb-impedance-stackup-calc (PCB layer dielectric Er/H, trace W/S & copper oz to target Z0/Zdiff check): needs tgt_ohm calc_ohm tol_bps layers_n. err=bad_input|bad_shape. out={ohm_diff,err_bps,z0_pass=boolean} dom:tgt_ohm in [10..500],calc_ohm in [10..500],tol_bps in [100..3000],layers_n in [2..64] calc:{ohm_diff=abs((calc_ohm-tgt_ohm)),err_bps=div_he((10000*abs((calc_ohm-tgt_ohm))),tgt_ohm),z0_pass=(div_he((10000*abs((calc_ohm-tgt_ohm))),tgt_ohm)<=tol_bps)}\nmfg-pcb-panel-vscore-fiducial (PCB panelization array dims + mouse-bite/V-score specs to SMT line DFM QA): needs cols_n rows_n fid_cnt rail_mm. err=bad_input|bad_shape. out={boards_up,rail_gap,smt_pass=boolean} dom:cols_n in [1..100],rows_n in [1..100],fid_cnt in [0..20],rail_mm in [0..50] calc:{boards_up=(cols_n*rows_n),rail_gap=max(0,(5-rail_mm)),smt_pass=((3<=fid_cnt) and (5<=rail_mm))}\nmfg-pcn-eol-affected-sku-map (Distributor PCN/PDN XML alerts + where-used BOM to impacted finished SKUs): needs pcn_alerts bom_where_used. err=bad_input|bad_shape. out={sku_count,impacted_skus=[string],exposed_skus=[string],impact_bps,mitigated=boolean} dom:pcn_alerts single-line ASCII [1..2000] '|'-separated mpn=<id>;stat=<EOL|NRND|ACTIVE>;ltb=<0..1800>;alt=<id|none>, bom_where_used single-line ASCII [1..2000] '|'-separated sku=<id>;mpns=<csv>. rules: a SKU is impacted if any MPN has stat EOL or NRND, and exposed if any impacted MPN has alt=none and ltb<90; compute impact_bps=div_he(len(impacted_skus)*10000,sku_count) and mitigated=(exposed_skus empty).\nmfg-pkg-hierarchy-uom-audit (Finished-goods packaging BOM to inner-pack, master-case & label UOM check): needs inner_u case_in pal_cs lbl_ok. err=bad_input|bad_shape. out={units_case,units_pallet,uom_ok=boolean} dom:inner_u in [1..500],case_in in [1..200],pal_cs in [1..500],lbl_ok in [0..10] calc:{units_case=(inner_u*case_in),units_pallet=((inner_u*case_in)*pal_cs),uom_ok=(3<=lbl_ok)}\nmfg-robot-tcp-dh-kinematics (6-axis robot joint angles + DH link table to TCP pose & workspace reach QA): needs reach_mm tgt_mm jnt_ok axes_n. err=bad_input|bad_shape. out={reach_margin,jnt_bps,pose_valid=boolean} dom:reach_mm in [100..10000],tgt_mm in [1..15000],jnt_ok in [0..12],axes_n in [1..12] inv_if:(jnt_ok>axes_n) calc:{reach_margin=(reach_mm-tgt_mm),jnt_bps=div_he((10000*jnt_ok),axes_n),pose_valid=((0<=(reach_mm-tgt_mm)) and (jnt_ok==axes_n))}\nmfg-shaft-keyway-din6885-calc (Shaft torque, RPM & diameter to DIN 6885/ANSI B17.1 key shear & crush check): needs trq_nm dia_mm key_len max_n_mm. err=bad_input|bad_shape. out={tang_force_n,load_n_mm,key_pass=boolean} dom:trq_nm in [1..100000],dia_mm in [6..1000],key_len in [5..1000],max_n_mm in [1..100000] calc:{tang_force_n=div_he((2000*trq_nm),dia_mm),load_n_mm=div_he(div_he((2000*trq_nm),dia_mm),key_len),key_pass=(div_he(div_he((2000*trq_nm),dia_mm),key_len)<=max_n_mm)}\nmfg-sheetmetal-dfm-feature-qa (Sheet-metal CAD feature list (thickness, holes, flanges) to DFM bend rules): needs thk_um bend_um hole_um flg_um. err=bad_input|bad_shape. out={min_flange_um,bend_ok=boolean,dfm_pass=boolean} dom:thk_um in [200..25000],bend_um in [100..100000],hole_um in [100..100000],flg_um in [500..500000] calc:{min_flange_um=(4*thk_um),bend_ok=(bend_um>=thk_um),dfm_pass=((bend_um>=thk_um) and (hole_um>=thk_um) and (flg_um>=(4*thk_um)))}\nmfg-shop-dispatch-edd-spt-seq (Job-shop queue (process time, due date) to EDD/SPT/CR dispatch & lateness): needs jobs late_j proc_h due_h. err=bad_input|bad_shape. out={on_time_bps,cr_x100,sched_ok=boolean} dom:jobs in [1..5000],late_j in [0..5000],proc_h in [1..100000],due_h in [1..100000] inv_if:(late_j>jobs) calc:{on_time_bps=div_he((10000*(jobs-late_j)),jobs),cr_x100=div_he((100*due_h),proc_h),sched_ok=((0==late_j) and (100<=div_he((100*due_h),proc_h)))}\nmfg-weibull-b10-life-fit (Field failure & right-censored suspension hours to Weibull beta, eta & B10): needs units_t fail_n b10_hrs req_hrs. err=bad_input|bad_shape. out={fail_bps,b10_margin,rel_pass=boolean} dom:units_t in [1..100000],fail_n in [0..100000],b10_hrs in [1..10**7],req_hrs in [1..10**7] inv_if:(fail_n>units_t) calc:{fail_bps=div_he((10000*fail_n),units_t),b10_margin=(b10_hrs-req_hrs),rel_pass=((0<=(b10_hrs-req_hrs)) and (1000>=div_he((10000*fail_n),units_t)))}\nmfg-weld-heat-input-wps-audit (Weld pass logs (amps, volts, travel ipm, preheat) to kJ/in & AWS WPS audit): needs amps volts ipm_x10 max_kj. err=bad_input|bad_shape. out={kj_in_x10,wps_pass=boolean} dom:amps in [10..2000],volts in [5..100],ipm_x10 in [10..2000],max_kj in [1..500] calc:{kj_in_x10=div_he((6*(amps*volts)),ipm_x10),wps_pass=(div_he((6*(amps*volts)),ipm_x10)<=(10*max_kj))}\nmfg-wip-yield-scrap-variance (Shop-order operation move/scrap tickets to WIP yield & rework cost variance): needs start_u good_u scrap_u std_cts. err=bad_input|bad_shape. out={yield_bps,scrap_cts,wip_rem} dom:start_u in [1..500000],good_u in [0..500000],scrap_u in [0..500000],std_cts in [1..1000000] inv_if:((good_u+scrap_u)>start_u) calc:{yield_bps=div_he((10000*good_u),start_u),scrap_cts=(scrap_u*std_cts),wip_rem=((start_u-good_u)-scrap_u)}\nmfg-wire-edm-skim-offset-calc (Wire-EDM die thickness, wire dia & skim passes to spark-gap offset & wire kg): needs wire_um gap_um skims_n thk_mm. err=bad_input|bad_shape. out={offset_um,total_passes,fine_finish=boolean} dom:wire_um in [50..500],gap_um in [5..200],skims_n in [0..10],thk_mm in [1..500] calc:{offset_um=(div_he(wire_um by 2)+gap_um),total_passes=(skims_n plus 1),fine_finish=(2<=skims_n)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-dpp-recycled-mass-balance",
+          "mfg-drill-peck-rigid-tap-calc",
+          "mfg-dxf-laser-contour-lint",
+          "mfg-eco-ecn-bom-effectivity",
+          "mfg-gas-cylinder-20ft-segregate",
+          "mfg-gdt-mmc-bonus-tolerance",
+          "mfg-gerber-rs274x-layer-audit",
+          "mfg-outside-processing-osp-tie",
+          "mfg-pcb-impedance-stackup-calc",
+          "mfg-pcb-panel-vscore-fiducial",
+          "mfg-pcn-eol-affected-sku-map",
+          "mfg-pkg-hierarchy-uom-audit",
+          "mfg-robot-tcp-dh-kinematics",
+          "mfg-shaft-keyway-din6885-calc",
+          "mfg-sheetmetal-dfm-feature-qa",
+          "mfg-shop-dispatch-edd-spt-seq",
+          "mfg-weibull-b10-life-fit",
+          "mfg-weld-heat-input-wps-audit",
+          "mfg-wip-yield-scrap-variance",
+          "mfg-wire-edm-skim-offset-calc"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-dpp-recycled-mass-balance\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-wire-edm-skim-offset-calc\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Hole depth, drill point angle & thread pitch to breakthrough & G84 tap feed\nReference parameters:\n- depth_um: 18000\n- dia_um: 5000\n- pitch_um: 800\n- rpm_val: 1000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: ASME Y14.5 true-position & MMC hole/pin measurements to bonus-tol pass/fail\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dpp-recycled-mass-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "recycled_g": {
+            "type": "integer"
+          },
+          "rec_bps": {
+            "type": "integer"
+          },
+          "dpp_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "recycled_g",
+          "rec_bps",
+          "dpp_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dpp-recycled-mass-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dpp-recycled-mass-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drill-peck-rigid-tap-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tip_um": {
+            "type": "integer"
+          },
+          "total_z_um": {
+            "type": "integer"
+          },
+          "feed_mm_min": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tip_um",
+          "total_z_um",
+          "feed_mm_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drill-peck-rigid-tap-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drill-peck-rigid-tap-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dxf-laser-contour-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_ents": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "cut_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_ents",
+          "clean_bps",
+          "cut_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dxf-laser-contour-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dxf-laser-contour-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-eco-ecn-bom-effectivity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rev_bps": {
+            "type": "integer"
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "bom_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rev_bps",
+          "eff_bps",
+          "bom_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-eco-ecn-bom-effectivity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-eco-ecn-bom-effectivity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gas-cylinder-20ft-segregate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ft_short": {
+            "type": "integer"
+          },
+          "wall_bps": {
+            "type": "integer"
+          },
+          "osha_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ft_short",
+          "wall_bps",
+          "osha_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gas-cylinder-20ft-segregate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gas-cylinder-20ft-segregate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gdt-mmc-bonus-tolerance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bonus_um": {
+            "type": "integer"
+          },
+          "allow_um": {
+            "type": "integer"
+          },
+          "gdt_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bonus_um",
+          "allow_um",
+          "gdt_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gdt-mmc-bonus-tolerance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gdt-mmc-bonus-tolerance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gerber-rs274x-layer-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "copper_present": {
+            "type": "integer"
+          },
+          "layer_bps": {
+            "type": "integer"
+          },
+          "missing_layers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fab_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "file_count",
+          "copper_present",
+          "layer_bps",
+          "missing_layers",
+          "fab_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gerber-rs274x-layer-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gerber-rs274x-layer-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-outside-processing-osp-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yield_bps": {
+            "type": "integer"
+          },
+          "bill_cts": {
+            "type": "integer"
+          },
+          "lot_tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yield_bps",
+          "bill_cts",
+          "lot_tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-outside-processing-osp-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-outside-processing-osp-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcb-impedance-stackup-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ohm_diff": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "z0_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ohm_diff",
+          "err_bps",
+          "z0_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcb-impedance-stackup-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcb-impedance-stackup-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcb-panel-vscore-fiducial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "boards_up": {
+            "type": "integer"
+          },
+          "rail_gap": {
+            "type": "integer"
+          },
+          "smt_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "boards_up",
+          "rail_gap",
+          "smt_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcb-panel-vscore-fiducial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcb-panel-vscore-fiducial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcn-eol-affected-sku-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sku_count": {
+            "type": "integer"
+          },
+          "impacted_skus": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exposed_skus": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "impact_bps": {
+            "type": "integer"
+          },
+          "mitigated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sku_count",
+          "impacted_skus",
+          "exposed_skus",
+          "impact_bps",
+          "mitigated"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcn-eol-affected-sku-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pcn-eol-affected-sku-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pkg-hierarchy-uom-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "units_case": {
+            "type": "integer"
+          },
+          "units_pallet": {
+            "type": "integer"
+          },
+          "uom_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "units_case",
+          "units_pallet",
+          "uom_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pkg-hierarchy-uom-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pkg-hierarchy-uom-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-robot-tcp-dh-kinematics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reach_margin": {
+            "type": "integer"
+          },
+          "jnt_bps": {
+            "type": "integer"
+          },
+          "pose_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reach_margin",
+          "jnt_bps",
+          "pose_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-robot-tcp-dh-kinematics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-robot-tcp-dh-kinematics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-shaft-keyway-din6885-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tang_force_n": {
+            "type": "integer"
+          },
+          "load_n_mm": {
+            "type": "integer"
+          },
+          "key_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tang_force_n",
+          "load_n_mm",
+          "key_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-shaft-keyway-din6885-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-shaft-keyway-din6885-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sheetmetal-dfm-feature-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_flange_um": {
+            "type": "integer"
+          },
+          "bend_ok": {
+            "type": "boolean"
+          },
+          "dfm_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_flange_um",
+          "bend_ok",
+          "dfm_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sheetmetal-dfm-feature-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sheetmetal-dfm-feature-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-shop-dispatch-edd-spt-seq"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "on_time_bps": {
+            "type": "integer"
+          },
+          "cr_x100": {
+            "type": "integer"
+          },
+          "sched_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "on_time_bps",
+          "cr_x100",
+          "sched_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-shop-dispatch-edd-spt-seq"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-shop-dispatch-edd-spt-seq"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-weibull-b10-life-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fail_bps": {
+            "type": "integer"
+          },
+          "b10_margin": {
+            "type": "integer"
+          },
+          "rel_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fail_bps",
+          "b10_margin",
+          "rel_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-weibull-b10-life-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-weibull-b10-life-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-weld-heat-input-wps-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kj_in_x10": {
+            "type": "integer"
+          },
+          "wps_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kj_in_x10",
+          "wps_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-weld-heat-input-wps-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-weld-heat-input-wps-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wip-yield-scrap-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yield_bps": {
+            "type": "integer"
+          },
+          "scrap_cts": {
+            "type": "integer"
+          },
+          "wip_rem": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yield_bps",
+          "scrap_cts",
+          "wip_rem"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wip-yield-scrap-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wip-yield-scrap-variance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wire-edm-skim-offset-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "offset_um": {
+            "type": "integer"
+          },
+          "total_passes": {
+            "type": "integer"
+          },
+          "fine_finish": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "offset_um",
+          "total_passes",
+          "fine_finish"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wire-edm-skim-offset-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wire-edm-skim-offset-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
