@@ -16,6 +16,7 @@ from p90.honesty import audit_skill_honesty
 from p90.catalog import (
     CERTIFICATION_DISCLAIMER,
     DEFAULT_REMOTE_CATALOG_URL,
+    CertificationReport,
     build_catalog,
     build_site,
     evaluate_certification,
@@ -353,7 +354,7 @@ def _cmd_build_site(args: argparse.Namespace) -> int:
     return 0
 
 
-def _eval_verify_skill(args: tuple[str, Path]) -> tuple[str, Any]:
+def _eval_verify_skill(args: tuple[str, Path]) -> tuple[str, CertificationReport]:
     skill, root = args
     return skill, evaluate_certification(skill, root, official=True)
 

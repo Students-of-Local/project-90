@@ -117,7 +117,7 @@ class ScanSessionTests(unittest.TestCase):
             sdir.mkdir()
             (sdir / "check.py").write_text(f"value = {idx}\n", encoding="utf-8")
             dirs.append(sdir)
-        with security.scan_session() as session:
+        with patch.dict(os.environ, {"P90_SCAN_WORKERS": "2"}), security.scan_session() as session:
             first = security.parallel_skill_map(dirs, _scan_dir_for_parallel_test, min_items=2)
             self.assertEqual([name for name, _, _ in first], [d.name for d in dirs])
             self.assertTrue(all(passed and count == 1 for _, passed, count in first))

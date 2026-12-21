@@ -333,19 +333,11 @@ def _bounded_walk(tree: ast.AST, max_depth: int) -> list[ast.AST] | None:
     """Check depth one level at a time and retain ast.walk order for inspection."""
     nodes: list[ast.AST] = [tree]
     first = 0
-    ast_base = ast.AST
+    iter_children = ast.iter_child_nodes
     for _ in range(max_depth):
         stop = len(nodes)
         for i in range(first, stop):
-            node = nodes[i]
-            for field in node._fields:
-                value = getattr(node, field, None)
-                if isinstance(value, ast_base):
-                    nodes.append(value)
-                elif isinstance(value, list):
-                    for item in value:
-                        if isinstance(item, ast_base):
-                            nodes.append(item)
+            nodes.extend(iter_children(nodes[i]))
         if len(nodes) == stop:
             return nodes
         first = stop
@@ -645,10 +637,12 @@ def scan_path(target: Path, *, strict: bool = True) -> ScanReport:
 _T = TypeVar("_T")
 _R = TypeVar("_R")
 _WORKER_SESSION: _CleanFiles | None = None
+_IN_WORKER = False
 
 
 def _init_worker_session(clean_files: dict[tuple[Path, str], bytes] | None) -> None:
-    global _WORKER_SESSION
+    global _WORKER_SESSION, _IN_WORKER
+    _IN_WORKER = True
     if clean_files is not None:
         _WORKER_SESSION = _CleanFiles(dict(clean_files), size=sum(len(v) for v in clean_files.values()))
         _clean_files.set(_WORKER_SESSION)
@@ -656,20 +650,25 @@ def _init_worker_session(clean_files: dict[tuple[Path, str], bytes] | None) -> N
         _WORKER_SESSION = None
 
 
-def _run_worker_batch(args: tuple[Callable[[_T], _R], list[_T]]) -> tuple[list[_R], int, dict[tuple[Path, str], bytes]]:
+def _run_worker_batch(
+    args: tuple[Callable[[_T], _R], list[_T]],
+) -> tuple[bool, list[_R] | BaseException, int, dict[tuple[Path, str], bytes]]:
     fn, batch = args
     sess = _WORKER_SESSION
     before_hits = sess.hits if sess is not None else 0
     before_keys = set(sess.files) if sess is not None else set()
-    out = [fn(item) for item in batch]
+    try:
+        out = [fn(item) for item in batch]
+    except Exception as exc:
+        return False, exc, 0, {}
     if sess is None:
-        return out, 0, {}
+        return True, out, 0, {}
     added = {k: v for k, v in sess.files.items() if k not in before_keys}
-    return out, sess.hits - before_hits, added
+    return True, out, sess.hits - before_hits, added
 
 
 def _worker_count(item_count: int, *, min_items: int = 32) -> int:
-    if item_count < min_items or multiprocessing.current_process().daemon:
+    if item_count <= 1 or item_count < min_items or _IN_WORKER or multiprocessing.current_process().daemon:
         return 1
     raw = os.environ.get("P90_SCAN_WORKERS")
     if raw is not None:
@@ -692,23 +691,27 @@ def parallel_skill_map(items: list[_T], fn: Callable[[_T], _R], *, min_items: in
     work_batches = [(fn, [item for _, item in group]) for group in indexed_batches]
     results: list[Any] = [None] * len(items)
     try:
-        pool = concurrent.futures.ProcessPoolExecutor(
+        with concurrent.futures.ProcessPoolExecutor(
             max_workers=len(work_batches),
             initializer=_init_worker_session,
             initargs=(clean_snapshot,),
-        )
+        ) as pool:
+            batch_results = list(pool.map(_run_worker_batch, work_batches))
     except (OSError, PermissionError):
         return [fn(item) for item in items]
-    with pool:
-        for group, (batch_out, delta_hits, added) in zip(indexed_batches, pool.map(_run_worker_batch, work_batches)):
-            for (orig_idx, _), res in zip(group, batch_out):
-                results[orig_idx] = res
-            if session is not None:
-                session.hits += delta_hits
-                for key, digest in added.items():
-                    if key not in session.files and len(session.files) < _MAX_SESSION_FILES:
-                        session.files[key] = digest
-                        session.size += len(digest)
+    for group, (ok, payload, delta_hits, added) in zip(indexed_batches, batch_results):
+        if not ok:
+            assert isinstance(payload, BaseException)
+            raise payload
+        assert isinstance(payload, list)
+        for (orig_idx, _), res in zip(group, payload):
+            results[orig_idx] = res
+        if session is not None:
+            session.hits += delta_hits
+            for key, digest in added.items():
+                if key not in session.files and len(session.files) < _MAX_SESSION_FILES:
+                    session.files[key] = digest
+                    session.size += len(digest)
     return results
 
 
