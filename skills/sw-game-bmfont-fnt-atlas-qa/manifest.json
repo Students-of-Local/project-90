@@ -1,0 +1,2142 @@
+{
+  "id": "sw-game-bmfont-fnt-atlas-qa",
+  "name": "sw-game-bmfont-fnt-atlas-qa",
+  "title": "Gamedev Asset Pipeline Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "gamedev-asset-pipeline",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-game-bmfont-fnt-atlas-qa",
+    "sw-game-buff-stacking-matrix",
+    "sw-game-camera-spline-curvature",
+    "sw-game-cardgame-mana-curve-qa",
+    "sw-game-collider-convex-hull-qa",
+    "sw-game-gacha-pity-prob-proof",
+    "sw-game-gltf-skin-accessor-qa",
+    "sw-game-godot-tscn-signal-audit",
+    "sw-game-heightmap-pow2plus1-qa",
+    "sw-game-hitbox-hurtbox-layer-qa",
+    "sw-game-hitstop-frames-60hz-sync",
+    "sw-game-ik-foot-raycast-bounds",
+    "sw-game-input-glyph-prompt-sync",
+    "sw-game-inventory-grid-item-qa",
+    "sw-game-isometric-zsort-depth-qa",
+    "sw-game-scene-guid-broken-ref",
+    "sw-game-server-bandwidth-mtu-calc",
+    "sw-game-settings-ini-clamp-qa",
+    "sw-game-shader-std140-align-calc",
+    "sw-game-shader-variant-explosion"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "gamedev-asset-pipeline",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-game-bmfont-fnt-atlas-qa (BMFont .fnt descriptor + texture WxH + string corpus to glyph QA JSON): needs atlas_w atlas_h glyphs kernings required. err=bad_input|bad_shape. out={glyphs,kernings,covered,max_right,max_bottom} dom:atlas_w in [1..16384],atlas_h in [1..16384],g['id'] in [0..1114111],g['x'] in [0..aw],g['y'] in [0..ah],g['w'] in [1..aw],g['h'] in [1..ah],kp['first'] in [0..1114111],kp['second'] in [0..1114111],each required in [0..1114111] rules: glyphs is 1..200 dicts {id in [0..1114111] unique, x in [0..atlas_w], y in [0..atlas_h], w in [1..atlas_w], h in [1..atlas_h]} with x+w<=atlas_w and y+h<=atlas_h; kernings is list<=500 of {first,second} both in glyph ids; required is 1..500 glyph ids all present in glyphs; return glyphs=len(glyphs), kernings=len(kernings), covered=unique required count, max_right=max(x+w), max_bottom=max(y+h).\nsw-game-buff-stacking-matrix (Status-effect / buff specs to stacking rule, cap & zero-divide math): needs max_stacks refresh_policy armor_cap resist_cap base_hp. err=bad_input|bad_shape. out={max_stacks,cap_max,eff_hp} dom:max_stacks in [1..999],armor_cap in [0..95],resist_cap in [0..95],base_hp in [1..1000000],refresh_policy in {refresh,extend,stack,ignore} rules: cap_max=max(armor_cap,resist_cap); eff_hp=div_he(100*base_hp,100-cap_max); return max_stacks, cap_max, eff_hp.\nsw-game-camera-spline-curvature (Cutscene camera spline control points to velocity jerk & floor clip QA): needs points floor_y min_clearance min_radius max_yaw_deg. err=bad_input|bad_shape. out={points,clearance=integer|null,triples} dom:floor_y in [-100000..100000],min_clearance in [0..10000],min_radius in [1..100000],max_yaw_deg in [1..90],x,y,z in [-100000..100000] rules: points is 3..50 dicts {x,y,z}; every point must satisfy y-floor_y>=min_clearance (clearance=min(y-floor_y)); for every consecutive triple in XZ plane: require nonzero segments, circumradius>=min_radius (a2*b2*c2 >= (2*min_radius*|cross|)^2 when cross!=0), and yaw turn within max_yaw_deg (dot>0 and |cross|<=dot if max_yaw_deg<=45 else dot>=0); return points, clearance, triples=points-2.\nsw-game-cardgame-mana-curve-qa (Deckbuilder/TCG card catalog JSON to ID uniqueness, keyword & curve QA): needs cards keywords. err=bad_input|bad_shape. out={cards,rarity_hist={k:integer},cost_hist=[{cost,n}]} dom:len(keywords) in [1..50],len(cards) in [1..100],cost in [0..20],len(tags) in [0..20] rules: keywords is list of str_id<=20; each card dict has exact keys {id,cost,rarity,tags} with unique id (str_id<=20), cost int [0..20], rarity in {common,uncommon,rare,mythic}, tags list of unique str_id<=20 all in keywords; count cards=len(cards), rarity_hist with counts per {common,uncommon,rare,mythic} (0 if absent), cost_hist sorted ascending by cost of {cost,n} for costs present.\nsw-game-collider-convex-hull-qa (Physics collider manifest to dynamic non-convex mesh & 255-vert audit): needs colliders. err=bad_input|bad_shape. out={colliders,hulls,max_hull_verts,dynamic} dom:c['id'] in [0..999999],c['verts'] in [3..100000],c['scale'] in [1..10] rules: colliders is 1..100 dicts {id in [0..999999], shape in {convex_hull,triangle_mesh}, verts in [3..100000], dynamic bool, scale in [1..10]}; reject triangle_mesh with dynamic==true and convex_hull with verts>255; return colliders=len(colliders), hulls=count(convex_hull), max_hull_verts=max verts over convex_hull (0 if none), dynamic=count(dynamic).\nsw-game-gacha-pity-prob-proof (Banner drop rates + soft/hard pity rules to exact expected pulls & cap): needs base_bps soft_start soft_inc_bps hard_pity. err=BAD_FIELD|BAD_RANGE|bad_shape. out={expected_num,expected_den,effective_rate_ppm,hard_pity_guaranteed=boolean} dom:base_bps in [1..10000],soft_start in [1..200],soft_inc_bps in [0..10000],hard_pity in [1..200] rules: invalid type or out-of-range field -> BAD_FIELD; require soft_start<=hard_pity (else BAD_RANGE); for pull n=1..hard_pity, rate_bps=10000 if n>=hard_pity else (base_bps if n<soft_start else min(10000, base_bps+(n-soft_start+1)*soft_inc_bps)); exact rational expected pulls E=sum(reach_n) where reach_1=1 and reach_{n+1}=reach_n*(10000-rate_bps)/10000; return reduced numerator/denominator, effective_rate_ppm=div_he(1000000*den, num), hard_pity_guaranteed=(final reach==0).\nsw-game-gltf-skin-accessor-qa (glTF 2.0 JSON chunk metadata to node DAG, accessor bounds & weight QA): needs edges buf_bytes bv_off bv_len acc_off acc_count comp_bytes wsums. err=BAD_FIELD|BAD_WEIGHTS|CYCLE|OUT_OF_BOUNDS|bad_shape. out={acyclic=boolean,node_count,buffer_ok=boolean,accessor_ok=boolean,weights_ok=boolean} dom:buf_bytes in [1..10**9],bv_off in [0..10**9],bv_len in [1..10**9],acc_off in [0..10**9],acc_count in [1..10**6],comp_bytes in [1..64],len(edges) in [0..500],len(wsums) in [1..10000],each wsums in [-10**9..10**9] rules: invalid types/ranges/lengths -> BAD_FIELD; edges of {p,c} (str_id<=80) must have p!=c and form a DAG (else CYCLE); require bv_off+bv_len<=buf_bytes and acc_off+acc_count*comp_bytes<=bv_len (else OUT_OF_BOUNDS); require every wsums entry==10000 (else BAD_WEIGHTS); return acyclic=true, node_count=unique nodes in edges, buffer_ok=true, accessor_ok=true, weights_ok=true.\nsw-game-godot-tscn-signal-audit (Godot .tscn scene connections + GDScript AST to broken signal report): needs nodes conns cbs. err=BAD_FIELD|BROKEN_SIGNAL|bad_shape. out={connection_count,all_resolved=boolean} dom:len(nodes),len(conns),len(cbs) in [0..500],node/from/to/method len [1..120],cb len [1..200] rules: nodes and cbs are string lists and conns is list of dicts {from,to,method}; every string must be printable non-space ASCII (ord 33..126) within length caps (else BAD_FIELD); if any conn has from not in nodes, to not in nodes, or (to+'|'+method) not in cbs return invalid BROKEN_SIGNAL; otherwise return valid connection_count=len(conns), all_resolved=true.\nsw-game-heightmap-pow2plus1-qa (Terrain heightmap specs & world size to (2^N)+1 dim & slope audit): needs hm_w hm_h world_m bit_depth. err=BAD_BITDEPTH|BAD_DIM|BAD_FIELD|BAD_TEXEL|bad_shape. out={pow2_w,pow2_h,texel_mm,texel_mm_h} dom:hm_w in [3..20000],hm_h in [3..20000],world_m in [1..10**7],bit_depth in [1..64] rules: invalid type or out-of-range field -> BAD_FIELD; require hm_w-1 and hm_h-1 are powers of 2 (else BAD_DIM), bit_depth==16 (else BAD_BITDEPTH), and 1000*world_m divisible by both hm_w-1 and hm_h-1 (else BAD_TEXEL); pow2_w=log2(hm_w-1), pow2_h=log2(hm_h-1), texel_mm=(1000*world_m)//(hm_w-1), texel_mm_h=(1000*world_m)//(hm_h-1).\nsw-game-hitbox-hurtbox-layer-qa (Combat hitbox/hurtbox capsule specs + team flags to self-hit & leak QA): needs hit_mask hurt_mask ff life_ms kx ky kz. err=BAD_FIELD|BAD_LIFETIME|SELF_HIT|ZERO_KNOCKBACK|bad_shape. out={self_hit_ok=boolean,lifetime_ok=boolean,norm_ok=boolean,norm_sq} dom:hit_mask,hurt_mask in [0..65535],ff boolean,life_ms in [0..100000],kx,ky,kz in [-100000..100000] rules: invalid type or out-of-range field -> BAD_FIELD; if (hit_mask & hurt_mask)!=0 and not ff -> SELF_HIT; if life_ms<=0 -> BAD_LIFETIME; norm_sq=kx*kx+ky*ky+kz*kz and if norm_sq==0 -> ZERO_KNOCKBACK; otherwise return valid self_hit_ok=true, lifetime_ok=true, norm_ok=true, norm_sq.\nsw-game-hitstop-frames-60hz-sync (Action-combat attack frame data (startup/active/recovery) to 60Hz check): needs startup active recovery clip_frames hitbox_start hitbox_end block_stun block_adv. err=bad_input|bad_shape|check_failed. out={total_frames,block_adv} dom:startup in [0..1000],active in [1..1000],recovery in [0..1000],clip_frames in [1..3000],hitbox_start in [0..3000],hitbox_end in [0..3000],block_stun in [0..2000],block_adv in [-1000..1000] rules: out-of-range/bad type -> bad_input; require startup+active+recovery==clip_frames, startup<=hitbox_start<=hitbox_end<=startup+active-1, block_stun-recovery==block_adv (else check_failed); return total_frames=clip_frames, block_adv.\nsw-game-ik-foot-raycast-bounds (Character rig leg lengths + IK step-up/pelvis bounds to slope QA JSON): needs thigh_len shin_len max_step_height pelvis_offset_margin. err=bad_input|bad_shape|check_failed. out={max_reach,required_reach} dom:thigh_len in [1..10000],shin_len in [1..10000],max_step_height in [0..5000],pelvis_offset_margin in [0..1000] rules: out-of-range/bad type -> bad_input; max_reach=thigh_len+shin_len, required_reach=max_step_height+pelvis_offset_margin; require max_reach>required_reach (else check_failed); return max_reach, required_reach.\nsw-game-input-glyph-prompt-sync (UI prompt tokens + Xbox/PS5/Switch/KB glyph atlases to parity audit): needs tokens kb xbox ps switch. err=bad_input|bad_shape|check_failed. out={resolved,platforms} dom:tokens,kb,xbox,ps,switch lists of str_id<=80 rules: bad type/id -> bad_input; require non-empty unique tokens, unique entries in each platform list, and tokens subset of each platform list (else check_failed); return resolved=len(tokens), platforms=4.\nsw-game-inventory-grid-item-qa (Item catalog (WxH grid, stack, equip slot) + starter kits to fit proof): needs bw bh slots items starter. err=bad_input|bad_shape|check_failed. out={stacks,used_area,capacity} dom:bw,bh in [1..100],len(slots) in [1..100],len(items) in [0..200],len(starter) in [0..200],it['w'],it['h'] in [1..100],it['ms'],st['n'] in [1..9999] rules: slots is non-empty unique str_ids; items have unique id, w<=bw, h<=bh, ms in [1..9999], slot in slots; starter items expand to k=ceil(n/ms) stacks of (w,h); total area=sum(k*w*h)<=bw*bh; pack stacks greedily top-left first sorted by (-h,-w,id) into bw x bh grid (else check_failed); return stacks, used_area, capacity=bw*bh.\nsw-game-isometric-zsort-depth-qa (Isometric tile/prop footprints & pivot Y JSON to topological Z-sort QA): needs mw mh props. err=bad_input|bad_shape|check_failed. out={count,order=[string]} dom:mw,mh in [1..1000],len(props) in [1..500],x,y in [0..1000],w,h in [1..100],py in [0..2000] rules: props is non-empty list of unique id {id,x,y,w,h,py} with x+w<=mw, y+h<=mh, py==y+h-1; reject any pair of overlapping rectangles with equal py (check_failed); order=ids sorted by (py, id); count=len(props).\nsw-game-scene-guid-broken-ref (Unity/Godot scene & asset GUID registry to dangling-ref & missing-script): needs refs assets opt=note. err=bad_asset|bad_container|bad_field|bad_payload|bad_ref|bad_shape. out={dangling=[string],broken_scripts=[string],missing_textures=[string],orphan_assets=[string]} dom:guid str_id<=64,kind in {script,texture,other} rules: refs is list of {guid,kind}; assets is list of guid; return sorted lists: dangling=referenced-assets, broken_scripts=script_refs-assets, missing_textures=texture_refs-assets, orphan_assets=assets-referenced.\nsw-game-server-bandwidth-mtu-calc (Tick Hz, max players, entity snapshot bits & MTU to server kbps math): needs tick_hz max_players entity_count bits_per_entity header_bytes opt=note. err=bad_field|bad_payload|bad_shape|bad_value. out={payload_bytes,mtu_ok=boolean,client_kbps,aggregate_kbps,aggregate_mbps,aggregate_bps} dom:tick_hz in [1..240],max_players in [1..4096],entity_count in [0..100000],bits_per_entity in [1..8192],header_bytes in [0..128] rules: payload_bytes=header_bytes+(entity_count*bits_per_entity+7)//8; mtu_ok=(payload_bytes<=1200); client_bps=payload_bytes*8*tick_hz; aggregate_bps=client_bps*max_players; client_kbps=div_he(client_bps,1000); aggregate_kbps=div_he(aggregate_bps,1000); aggregate_mbps=div_he(aggregate_bps,1000000).\nsw-game-settings-ini-clamp-qa (Game user_settings.ini / config JSON schema to FOV, audio & vsync QA): needs fov volume width height vsync aspects opt=note. err=bad_aspects|bad_field|bad_payload|bad_shape. out={fov,volume_permille,width,height,vsync=boolean,aspects=[string],fallback_used=boolean} dom:fov clamped [60..120],volume_permille in [0..1000],width,height clamped [1..16384],vsync boolean,aspects list rules: clamp/fallback invalid values (setting fallback_used=true on invalid type or <=0 width/height): fov int clamped [60..120] (default 90); volume int 0->0/1->1000 or decimal string to permille clamped <=1000 (default 800); width clamped [1..16384] (default 1280); height clamped [1..16384] (default 720); vsync bool (default true); aspects=sorted unique trimmed values in {16:9,16:10,4:3,21:9,5:4,32:9}.\nsw-game-shader-std140-align-calc (WGSL/GLSL/HLSL uniform struct fields to std140/std430 byte-offset map): needs layout fields opt=note. err=bad_count|bad_field|bad_fields|bad_layout|bad_payload|bad_shape|bad_type. out={layout=string,offsets=[{name=string,offset,size,align}],total_size} dom:layout in {std140,std430},name str_id<=64,count in [1..64] rules: base (size,align): float/int (4,4), vec2/ivec2 (8,8), vec3/ivec3 (12,16), vec4/ivec4 (16,16), mat4 (64,16); optional count in [1..64] (default 1); if count>1 align rounds up to multiple of 16 in std140 and size=ceil_align(bsize,aalign)*count; place each field at next multiple of align; struct_align=16 for std140 else max_align; total_size=ceil_align(cursor, struct_align).\nsw-game-shader-variant-explosion (Shader #pragma multi_compile / #ifdef keywords to variant count audit): needs shader passes opt=note. err=bad_field|bad_group|bad_groups|bad_pass|bad_passes|bad_payload|bad_shader|bad_shape. out={pass_variants=[{name=string,variants}],total_variants,exploded=boolean} dom:shader,name str_id<=64,len(passes) in [0..64],len(groups) in [0..16],each g in [1..64] rules: passes is list<=64 of {name<=64, groups list<=16 of ints in [1..64]}; per pass variants=product(groups); total_variants=product of pass variants; exploded=(total_variants>256).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-game-bmfont-fnt-atlas-qa",
+          "sw-game-buff-stacking-matrix",
+          "sw-game-camera-spline-curvature",
+          "sw-game-cardgame-mana-curve-qa",
+          "sw-game-collider-convex-hull-qa",
+          "sw-game-gacha-pity-prob-proof",
+          "sw-game-gltf-skin-accessor-qa",
+          "sw-game-godot-tscn-signal-audit",
+          "sw-game-heightmap-pow2plus1-qa",
+          "sw-game-hitbox-hurtbox-layer-qa",
+          "sw-game-hitstop-frames-60hz-sync",
+          "sw-game-ik-foot-raycast-bounds",
+          "sw-game-input-glyph-prompt-sync",
+          "sw-game-inventory-grid-item-qa",
+          "sw-game-isometric-zsort-depth-qa",
+          "sw-game-scene-guid-broken-ref",
+          "sw-game-server-bandwidth-mtu-calc",
+          "sw-game-settings-ini-clamp-qa",
+          "sw-game-shader-std140-align-calc",
+          "sw-game-shader-variant-explosion"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-game-bmfont-fnt-atlas-qa\",\"fields\":{}}",
+    "{\"workflow\":\"sw-game-shader-variant-explosion\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Status-effect / buff specs to stacking rule, cap & zero-divide math\nReference parameters:\n- max_stacks: 2\n- refresh_policy: extend\n- armor_cap: 10\n- resist_cap: 5\n- base_hp: 500"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Banner drop rates + soft/hard pity rules to exact expected pulls & cap\nReference parameters:\n- base_bps: 25\n- soft_start: 60\n- soft_inc_bps: 750\n- hard_pity: 100"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-bmfont-fnt-atlas-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "glyphs": {
+            "type": "integer"
+          },
+          "kernings": {
+            "type": "integer"
+          },
+          "covered": {
+            "type": "integer"
+          },
+          "max_right": {
+            "type": "integer"
+          },
+          "max_bottom": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "glyphs",
+          "kernings",
+          "covered",
+          "max_right",
+          "max_bottom"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-bmfont-fnt-atlas-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-bmfont-fnt-atlas-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-buff-stacking-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_stacks": {
+            "type": "integer"
+          },
+          "cap_max": {
+            "type": "integer"
+          },
+          "eff_hp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_stacks",
+          "cap_max",
+          "eff_hp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-buff-stacking-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-buff-stacking-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-camera-spline-curvature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "points": {
+            "type": "integer"
+          },
+          "clearance": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "triples": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "points",
+          "clearance",
+          "triples"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-camera-spline-curvature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-camera-spline-curvature"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-cardgame-mana-curve-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cards": {
+            "type": "integer"
+          },
+          "rarity_hist": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "cost_hist": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cost": {
+                  "type": "integer"
+                },
+                "n": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "cost",
+                "n"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cards",
+          "rarity_hist",
+          "cost_hist"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-cardgame-mana-curve-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-cardgame-mana-curve-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-collider-convex-hull-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "colliders": {
+            "type": "integer"
+          },
+          "hulls": {
+            "type": "integer"
+          },
+          "max_hull_verts": {
+            "type": "integer"
+          },
+          "dynamic": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "colliders",
+          "hulls",
+          "max_hull_verts",
+          "dynamic"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-collider-convex-hull-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-collider-convex-hull-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-gacha-pity-prob-proof"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expected_num": {
+            "type": "integer"
+          },
+          "expected_den": {
+            "type": "integer"
+          },
+          "effective_rate_ppm": {
+            "type": "integer"
+          },
+          "hard_pity_guaranteed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expected_num",
+          "expected_den",
+          "effective_rate_ppm",
+          "hard_pity_guaranteed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-gacha-pity-prob-proof"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FIELD",
+              "BAD_RANGE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-gacha-pity-prob-proof"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-gltf-skin-accessor-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acyclic": {
+            "type": "boolean"
+          },
+          "node_count": {
+            "type": "integer"
+          },
+          "buffer_ok": {
+            "type": "boolean"
+          },
+          "accessor_ok": {
+            "type": "boolean"
+          },
+          "weights_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "acyclic",
+          "node_count",
+          "buffer_ok",
+          "accessor_ok",
+          "weights_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-gltf-skin-accessor-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FIELD",
+              "BAD_WEIGHTS",
+              "CYCLE",
+              "OUT_OF_BOUNDS",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-gltf-skin-accessor-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-godot-tscn-signal-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "connection_count": {
+            "type": "integer"
+          },
+          "all_resolved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "connection_count",
+          "all_resolved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-godot-tscn-signal-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FIELD",
+              "BROKEN_SIGNAL",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-godot-tscn-signal-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-heightmap-pow2plus1-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pow2_w": {
+            "type": "integer"
+          },
+          "pow2_h": {
+            "type": "integer"
+          },
+          "texel_mm": {
+            "type": "integer"
+          },
+          "texel_mm_h": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pow2_w",
+          "pow2_h",
+          "texel_mm",
+          "texel_mm_h"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-heightmap-pow2plus1-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BITDEPTH",
+              "BAD_DIM",
+              "BAD_FIELD",
+              "BAD_TEXEL",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-heightmap-pow2plus1-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-hitbox-hurtbox-layer-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "self_hit_ok": {
+            "type": "boolean"
+          },
+          "lifetime_ok": {
+            "type": "boolean"
+          },
+          "norm_ok": {
+            "type": "boolean"
+          },
+          "norm_sq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "self_hit_ok",
+          "lifetime_ok",
+          "norm_ok",
+          "norm_sq"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-hitbox-hurtbox-layer-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FIELD",
+              "BAD_LIFETIME",
+              "SELF_HIT",
+              "ZERO_KNOCKBACK",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-hitbox-hurtbox-layer-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-hitstop-frames-60hz-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_frames": {
+            "type": "integer"
+          },
+          "block_adv": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_frames",
+          "block_adv"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-hitstop-frames-60hz-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "check_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-hitstop-frames-60hz-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-ik-foot-raycast-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_reach": {
+            "type": "integer"
+          },
+          "required_reach": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_reach",
+          "required_reach"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-ik-foot-raycast-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "check_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-ik-foot-raycast-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-input-glyph-prompt-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved": {
+            "type": "integer"
+          },
+          "platforms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved",
+          "platforms"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-input-glyph-prompt-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "check_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-input-glyph-prompt-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-inventory-grid-item-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stacks": {
+            "type": "integer"
+          },
+          "used_area": {
+            "type": "integer"
+          },
+          "capacity": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stacks",
+          "used_area",
+          "capacity"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-inventory-grid-item-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "check_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-inventory-grid-item-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-isometric-zsort-depth-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "order"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-isometric-zsort-depth-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "check_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-isometric-zsort-depth-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-scene-guid-broken-ref"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dangling": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "broken_scripts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_textures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orphan_assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dangling",
+          "broken_scripts",
+          "missing_textures",
+          "orphan_assets"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-scene-guid-broken-ref"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_asset",
+              "bad_container",
+              "bad_field",
+              "bad_payload",
+              "bad_ref",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-scene-guid-broken-ref"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-server-bandwidth-mtu-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payload_bytes": {
+            "type": "integer"
+          },
+          "mtu_ok": {
+            "type": "boolean"
+          },
+          "client_kbps": {
+            "type": "integer"
+          },
+          "aggregate_kbps": {
+            "type": "integer"
+          },
+          "aggregate_mbps": {
+            "type": "integer"
+          },
+          "aggregate_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payload_bytes",
+          "mtu_ok",
+          "client_kbps",
+          "aggregate_kbps",
+          "aggregate_mbps",
+          "aggregate_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-server-bandwidth-mtu-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-server-bandwidth-mtu-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-settings-ini-clamp-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fov": {
+            "type": "integer"
+          },
+          "volume_permille": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "vsync": {
+            "type": "boolean"
+          },
+          "aspects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fallback_used": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fov",
+          "volume_permille",
+          "width",
+          "height",
+          "vsync",
+          "aspects",
+          "fallback_used"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-settings-ini-clamp-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_aspects",
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-settings-ini-clamp-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-shader-std140-align-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "layout": {
+            "type": "string"
+          },
+          "offsets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "offset": {
+                  "type": "integer"
+                },
+                "size": {
+                  "type": "integer"
+                },
+                "align": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "offset",
+                "size",
+                "align"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "layout",
+          "offsets",
+          "total_size"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-shader-std140-align-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_count",
+              "bad_field",
+              "bad_fields",
+              "bad_layout",
+              "bad_payload",
+              "bad_shape",
+              "bad_type"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-shader-std140-align-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-shader-variant-explosion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "variants": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "variants"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_variants": {
+            "type": "integer"
+          },
+          "exploded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_variants",
+          "total_variants",
+          "exploded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-shader-variant-explosion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_group",
+              "bad_groups",
+              "bad_pass",
+              "bad_passes",
+              "bad_payload",
+              "bad_shader",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-shader-variant-explosion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

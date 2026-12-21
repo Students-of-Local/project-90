@@ -1,0 +1,1410 @@
+{
+  "id": "mfg-smacna-duct-gauge-hanger-bom",
+  "name": "mfg-smacna-duct-gauge-hanger-bom",
+  "title": "Construction Trades Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "construction-trades",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-smacna-duct-gauge-hanger-bom",
+    "mfg-solar-carport-row-pitch-bom",
+    "mfg-sprayfoam-boardfoot-barrier",
+    "mfg-standing-seam-metal-roof",
+    "mfg-steam-condensate-drip-trap",
+    "mfg-steel-joist-metal-deck-qty",
+    "mfg-steel-piece-erection-biject",
+    "mfg-structural-steel-wshape-bom",
+    "mfg-stucco-eifs-3coat-takeoff",
+    "mfg-submittal-leadtime-nos-audit",
+    "mfg-swppp-rain-event-log-audit",
+    "mfg-tapered-polyiso-cricket-qty",
+    "mfg-terrazzo-divider-epoxy-qty",
+    "mfg-tile-thinset-grout-schluter",
+    "mfg-tiltup-panel-rigging-brace",
+    "mfg-tm-force-account-markup-qa",
+    "mfg-tpo-epdm-roof-membrane-qty",
+    "mfg-trench-bedding-backfill-tons",
+    "mfg-uniformat-assembly-gsf-calc",
+    "mfg-unit-price-overrun-15pct"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "construction-trades",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-smacna-duct-gauge-hanger-bom (Ductwork takeoff schedule + pressure class to SMACNA metal gauge & hanger BOM): needs width_in height_in pressure_class_inwg duct_lf. err=bad_shape|bad_value. out={sheet_gauge,steel_lbs,hanger_spacing_ft,hanger_count} dom:width_in/height_in in [1..240],pressure_class_inwg in [1..10],duct_lf in [1..10000] rules: md=max(width,height); gauge by (p,md): p<=2 (<=12:26,<=24:24,<=36:22,<=48:20,<=60:18,else 16), p<=4 (<=12:24,<=24:22,<=36:20,<=48:18,else 16), p>4 (<=12:22,<=24:20,<=36:18,else 16); wt map {26:906,24:1156,22:1356,20:1656,18:2156,16:2656}; steel_lbs=div_he(2*(w+h)*duct_lf*wt,12000); hanger_spacing_ft is 8 if md<=30, 6 if md<=54, else 4; hanger_count=ceil(duct_lf/sp)+1.\nmfg-solar-carport-row-pitch-bom (Solar ground/carport array layout + winter solstice sun angle to pitch & piles): needs module_len_in module_width_in tilt_deg latitude_deg rows modules_per_row. err=bad_shape|bad_value. out={pitch_in,modules_total,rail_lf,clamps,ballast_blocks} dom:module_len_in/module_width_in in [10..120],tilt_deg in [0..60],latitude_deg in [0..70],rows in [1..200],modules_per_row in [1..500] rules: lookup 5-deg tables ti=tilt//5 for cos_p=(1000,996,985,966,940,906,866,819,766,707,643,574,500) and sin_p=(0,87,174,259,342,423,500,574,643,707,766,819,866); footprint=div_he(ml*cos_p[ti],1000), rise=div_he(ml*sin_p[ti],1000); clamp e=59-lat to [10..80], tv=max(1,tan_p[e//5]) using tan_p=(0,87,176,268,364,466,577,700,839,1000,1192,1428,1732,2145,2747,3732,5671); pitch_in=footprint+div_he(1000*rise,tv); modules_total=rows*mpr; rail_lf=div_he(2*modules_total*mw,12); clamps=4*modules_total; ballast_blocks=2*modules_total.\nmfg-sprayfoam-boardfoot-barrier (Framing cavity area x target inches to open/closed-cell spray-foam board-ft): needs area_sf depth_in foam_type r_target. err=bad_shape|bad_value. out={board_ft,board_ft_ordered,yield_loss_pct,r_value_x10,meets_r_target=boolean,ibc_barrier=string} dom:area_sf in [1..200000],depth_in in [1..24],foam_type in {open|closed},r_target in [1..80] rules: board_ft=area*depth; board_ft_ordered=ceil(110*board_ft/100); yield_loss_pct=10; r_value_x10=depth*(37 if open else 65); meets_r_target iff r_value_x10>=10*r_target; ibc_barrier='ignition' if open else 'thermal_15min'.\nmfg-standing-seam-metal-roof (Roof slope lengths + panel width (16/18 in) to standing-seam panels & clips): needs eave_to_ridge_ft roof_length_ft panel_width_in slope_count. err=bad_shape|bad_value. out={cut_length_in,panels_per_slope,total_panels,total_clips,ridge_cap_lf,z_closure_lf} dom:eave_to_ridge_ft in [1..300],roof_length_ft in [1..2000],panel_width_in in {16|18},slope_count in [1..4] rules: cut_length_in=12*eave; panels_per_slope=ceil(12*roof_length/panel_width); total_panels=pps*slope_count; total_clips=(cut//24+1)*total_panels; ridge_cap_lf=roof_length if slope_count>=2 else 0; z_closure_lf=slope_count*roof_length+2*slope_count*eave.\nmfg-steam-condensate-drip-trap (Steam main pressure, warm-up load & pipe run LF to drip-leg & trap sizing): needs pressure_psig pipe_diameter_in pipe_length_ft warmup_lb_hr. err=bad_shape|bad_value. out={radiation_lb_hr,total_condensate_lb_hr,trap_capacity_lb_hr,trap_size_lb_hr,drip_pockets,drip_spacing_max_ft,flash_steam_pct} dom:pressure_psig in [1..400],pipe_diameter_in in [1..36],pipe_length_ft in [1..5000],warmup_lb_hr in [1..200000] rules: radiation_lb_hr=div_he(pipe_length*dia*(psig+15),1000); total=warmup+rad; trap_capacity=2*total; trap_size_lb_hr=ceil(cap/500)*500; drip_pockets=ceil(pipe_length/150)+1; drip_spacing_max_ft=150; flash_steam_pct=div_he(14*psig,100).\nmfg-steel-joist-metal-deck-qty (Roof/floor bay spans + K/LH-series joist schedule to joists, bridging & deck): needs bay_length_ft clear_span_ft joist_spacing_in joist_series deck_sheet_sqft. err=bad_bay_length_ft|bad_clear_span_ft|bad_deck_sheet_sqft|bad_joist_series|bad_joist_spacing_in|bad_shape. out={joist_count,horizontal_bridging_rows,diagonal_bridging_rows,total_bridging_rows,deck_sheets} dom:bay_length_ft in [1..500],clear_span_ft in [1..200],joist_spacing_in in [6..96],joist_series in {K|LH},deck_sheet_sqft in [8..200] rules: joist_count=ceil(12*bay_length/joist_spacing)+1; bridging (horiz,diag): K (<=20:(1,0),<=30:(2,0),<=40:(3,1),>40:(4,1)), LH (<=30:(2,0),<=45:(3,0),<=60:(4,1),>60:(5,1)); total_bridging_rows=h+dg; deck_sheets=ceil(bay_length*clear_span/deck_sheet_sqft).\nmfg-steel-piece-erection-biject (Steel shop-drawing piece marks vs erection sequence & delivery manifests): needs shop_marks paint_marks load_marks crane_marks. err=bad_crane_marks|bad_load_marks|bad_paint_marks|bad_shape|bad_shop_marks. out={piece_count,shop_count,paint_count,load_count,crane_count,bijection_ok=boolean,sequence_unique=boolean,all_ok=boolean} dom:4 comma-separated non-empty lists of str_id tokens max len 40 rules: parse shop/paint/load/crane_marks; sequence_unique iff crane_marks has no duplicates; bijection_ok iff all 4 lists have no internal duplicates and identical token sets; piece_count=|set(shop_marks)|; all_ok iff bijection_ok and sequence_unique.\nmfg-structural-steel-wshape-bom (Steel framing piece list (W-shapes, shear studs, bolts) to mill weight tons): needs shape length_ft quantity shear_studs_per_piece a325_bolts_per_piece a490_bolts_per_piece. err=bad_a325_bolts_per_piece|bad_a490_bolts_per_piece|bad_length_ft|bad_quantity|bad_shape|bad_shear_studs_per_piece. out={lb_per_ft,total_lb,gross_tons,total_shear_studs,total_a325_bolts,total_a490_bolts} dom:shape 'W<depth 4..60>X<wt 4..400>' (case-insensitive),length_ft in [1..200],quantity in [1..1000],shear_studs in [0..200],bolts in [0..500] rules: lb_per_ft=wt; total_lb=wt*length_ft*quantity; gross_tons=div_he(total_lb,2000); multiply studs and bolts by quantity.\nmfg-stucco-eifs-3coat-takeoff (Exterior stucco/EIFS net wall sqft to lath sheets, scratch/brown bags & finish): needs net_wall_sqft lath_type. err=bad_lath_type|bad_net_wall_sqft|bad_shape. out={lath_sheets,lath_total_lb,scratch_bags,brown_bags,total_base_bags,finish_pails} dom:net_wall_sqft in [1..10**6],lath_type in {lath_2_5|lath_3_4} rules: tenths is 25 for lath_2_5 else 34; lath_sheets=ceil(144*area/2350); lath_total_lb=div_he(sheets*tenths,10); scratch_bags=brown_bags=ceil(area/27); total_base_bags=2*scratch; finish_pails=ceil(area/100).\nmfg-submittal-leadtime-nos-audit (Submittal register + fab lead weeks + schedule NOS date to late-release alerts): needs nos_date review_sla_days fab_weeks ship_weeks submitted_date. err=bad_fab_weeks|bad_nos_date|bad_review_sla_days|bad_shape|bad_ship_weeks|bad_submitted_date. out={latest_release_date=string,slack_days,overdue=boolean,overdue_days} dom:ISO nos_date/submitted_date,review_sla_days in [0..365],fab_weeks in [0..104],ship_weeks in [0..52] rules: latest_release_date=nos_date-(review_sla_days+7*(fab_weeks+ship_weeks)) days; slack_days=(latest-submitted).days; overdue iff submitted>latest; overdue_days=-slack_days if overdue else 0.\nmfg-swppp-rain-event-log-audit (Site rain-gauge log + SWPPP BMP inspection CSV to >0.5-in 24hr audit): needs project_id rain_events inspections opt=inspections_csv alt=inspections/inspections_csv. err=bad_csv|bad_id|bad_shape|bad_vals. out={project_id=string,storms,post_missing,overdue,open_corrective,compliant=boolean} dom:len(rain_events/inspections) in [0..100],hundredths in [0..10000],open_items in [0..999],kind in {weekly|biweekly|post_storm|corrective},ISO dates rules: accept inspections or inspections_csv; storms counts rain_events with hundredths>=50; post_missing counts storms lacking a post_storm inspection within 0..1 days; overdue counts gaps >7d between consecutive sorted weekly or >14d between biweekly inspections; open_corrective counts non-corrective inspections with open_items>0 lacking a corrective inspection with open_items==0 within 0..7 days; compliant iff all 3 counts are 0.\nmfg-tapered-polyiso-cricket-qty (Roof drain layout + 1/4-in/ft tapered slope to polyiso cricket & avg R-value): needs roof_id run_ft width_ft base_e r_per_in min_r. err=bad_id|bad_shape|bad_vals. out={roof_id=string,courses,panels={k:integer},total_panels,top_e,avg_r,min_r,r_ok=boolean} dom:run_ft/width_ft in [1..96],base_e in [0..64],r_per_in in [1..20],min_r in [0..200] rules: courses=ceil(run_ft/4), cols=ceil(width_ft/4); panels maps 'A'.. to cols; total_panels=courses*cols; top_e=base_e+8*(courses-1); weight each course i thickness (base_e+8*i) by 4 except last by rem=run_ft-4*(courses-1); avg_r=div_he(div_he(total_e,run_ft)*r_per_in,8); min_r_out=div_he(base_e*r_per_in,8); r_ok iff both >= min_r.\nmfg-terrazzo-divider-epoxy-qty (Terrazzo floor zones, pattern LF & chip sizes to divider strips & resin kits): needs room_id zones. err=bad_id|bad_shape|bad_vals. out={room_id=string,strip_lf={k:integer},total_lf,area_sqft,epoxy_gal,chips_lb={marble,glass}} dom:len(zones) in [0..50],len_ft/wid_ft in [1..2000],gauge in [1..100],space_ft in [1..20],metal in {zinc|brass},chip in {marble|glass} rules: per zone lf=(len//sp+1)*wid+(wid//sp+1)*len, accumulate into strip_lf['<metal>:<gauge>'], total_lf, and area_sqft=sum(len*wid); epoxy_gal=div_he(54*area_sqft,231); chips_lb={marble:div_he(3*area_sqft,4), glass:div_he(area_sqft,2)}.\nmfg-tile-thinset-grout-schluter (Wet-area tile specs (size, joint width, trowel notch) to thinset & grout bags): needs job_id area_sqft len_thou wid_thou thk_thou joint_thou notch_thou roll_sqft. err=bad_id|bad_shape|bad_vals. out={job_id=string,grout_lbs,grout_bags,thinset_sqft_bag,thinset_bags,wproof_rolls} dom:area_sqft in [1..10**6],len_thou/wid_thou in [1000..100000],thk_thou in [100..50000],joint_thou in [10..5000],notch_thou in [100..2000],roll_sqft in [1..10000] rules: grout_lbs=div_he(54*area*(len+wid)*joint*thk, 5000*len*wid); grout_bags=ceil(grout_lbs/25); thinset_sqft_bag=max(1,div_he(7500,notch_thou)); thinset_bags=ceil(area/cov); wproof_rolls=ceil(area/roll_sqft).\nmfg-tiltup-panel-rigging-brace (Tilt-up/precast wall panel geometry & openings to panel tons, slings & braces): needs panel_id len_ft hgt_ft thk_in pcf openings angle cap_lb. err=bad_id|bad_shape|bad_vals. out={panel_id=string,net_sqft,weight_lb,tons_centi,tension_lb,sling_ok=boolean,braces} dom:len_ft/hgt_ft in [1..200],thk_in in [1..36],pcf in [50..250],angle in {30|45|60|90},cap_lb in [100..10**6],len(openings) in [0..50] rules: each opening has kind in {window|door}, wid_ft<=len_ft, hgt_ft<=hgt_ft; net_sqft=gross-sum(w*h) (>=0); weight_lb=div_he(net*thk*pcf,12); tons_centi=div_he(weight,20); sin_milli (30:500,45:707,60:866,90:1000); tension_lb=div_he(1000*weight,2*sin_milli); sling_ok iff tension<=cap_lb; braces=max(2, 2*ceil(len_ft/10)).\nmfg-tm-force-account-markup-qa (Daily Time-and-Materials tickets vs contract OH&P caps to force-account audit): needs ticket_hours timecard_hours rate_cents equipment_cents material_cents ohp_bps ohp_cap_bps. err=BAD_FIELD|bad_shape. out={base_cents,ohp_bps_effective,ohp_cents,total_cents,cap_applied=boolean} dom:ticket_hours in [1..100000],timecard_hours in [0..100000],rate_cents in [0..10**7],equip/material in [0..10**9],ohp_bps/ohp_cap_bps in [0..10000] rules: invalid unless ticket_hours==timecard_hours; base_cents=ticket_hours*rate+equip+material; eff=min(ohp_bps,ohp_cap_bps); ohp_cents=div_he(base*eff,10000); total_cents=base+ohp; cap_applied iff ohp_bps>ohp_cap_bps.\nmfg-tpo-epdm-roof-membrane-qty (Low-slope commercial roof polygons + perimeter zones to TPO rolls & fasteners): needs roof_area_sqft perimeter_lf roll_code lap_in corner_ct field_per_sq perim_per_lf. err=BAD_FIELD|bad_shape. out={rolls,boards,field_fasteners,perimeter_fasteners,corner_fasteners,total_fasteners,glue_tubes} dom:roof_area_sqft in [1..10**6],perimeter_lf in [0..100000],roll_code in {10|12},lap_in in [0..12],corner_ct in [0..10000],field_per_sq in [0..1000],perim_per_lf in [0..100] rules: w=120 if roll_code=='10' else 144; rolls=ceil(144*area / (1200*(w-lap_in))); boards=ceil(area/32); field_fasteners=ceil(area/100)*field_per_sq; perimeter_fasteners=perimeter_lf*perim_per_lf; corner_fasteners=2*corner_ct*perim_per_lf; total=sum; glue_tubes=ceil(area/100).\nmfg-trench-bedding-backfill-tons (Utility trench LF, pipe OD, depth & OSHA soil-type slope to bedding & backfill): needs trench_lf pipe_od_in depth_ft bottom_width_in soil_type bedding_depth_in stone_lb_per_cy. err=BAD_FIELD|bad_shape. out={excavation_cy,pipe_deduct_cy,backfill_cy,bedding_cy,bedding_tons} dom:trench_lf in [1..100000],pipe_od_in in [1..240],depth_ft in [1..100],bottom_width_in in [12..600],soil_type in {A|B|C},bedding_depth_in in [0..60],stone_lb_per_cy in [1000..6000] rules: slope (sn,sd): A(3,4), B(1,1), C(3,2); li=12*trench_lf, di=12*depth_ft, enorm=li*di*(bw*sd+di*sn), pnum=355*li*od*od (invalid if 452*enorm<sd*pnum); excavation_cy=div_he(enorm,46656*sd), pipe_deduct_cy=div_he(pnum,452*46656), backfill_cy=ex-pd (invalid if <0); bcu=li*bw*bedding_depth_in; bedding_cy=div_he(bcu,46656); bedding_tons=div_he(bcu*stone_lb_per_cy, 46656*2000).\nmfg-uniformat-assembly-gsf-calc (Schematic scope takeoff to ASTM UniFormat II elemental assembly $/GSF table): needs gsf a10_cents b20_cents c10_cents d10_cents e10_cents f10_cents g40_cents budget_cents. err=BAD_FIELD|bad_shape. out={level2_sum_cents_per_gsf,computed_budget_cents,budget_cents,reconciles=boolean} dom:gsf in [1..10**7],7 element cents in [0..10**6],budget_cents in [0..10**18] rules: level2_sum_cents_per_gsf=sum of 7 element cents; computed_budget_cents=sum*gsf (BAD_FIELD unless equal to budget_cents); reconciles=true.\nmfg-unit-price-overrun-15pct (DOT/civil bid schedule vs final field quantities to >15%/25% overrun audit): needs item_id bid_qty final_qty unit_price_cents fixed_overhead_cents. err=BAD_FIELD|bad_shape. out={delta_qty,variance_bps,over_15pct=boolean,over_25pct=boolean,extended_bid_cents,extended_final_cents,change_value_cents,adjustment_base_cents,overhead_isolated_cents} dom:item_id<=80,bid_qty/unit_price_cents in [1..10**9],final_qty in [0..2*10**9],fixed_overhead_cents in [0..10**15] rules: delta_qty=final-bid, ad=abs(delta); variance_bps=div_he(10000*ad,bid); over_15pct iff 10000*ad>1500*bid; over_25pct iff 10000*ad>2500*bid; extended_bid=bid*up, extended_final=final*up, change_value=ad*up; adjustment_base=cv if over_15pct else 0; overhead_isolated=fixed_overhead if over_25pct else 0.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-smacna-duct-gauge-hanger-bom",
+          "mfg-solar-carport-row-pitch-bom",
+          "mfg-sprayfoam-boardfoot-barrier",
+          "mfg-standing-seam-metal-roof",
+          "mfg-steam-condensate-drip-trap",
+          "mfg-steel-joist-metal-deck-qty",
+          "mfg-steel-piece-erection-biject",
+          "mfg-structural-steel-wshape-bom",
+          "mfg-stucco-eifs-3coat-takeoff",
+          "mfg-submittal-leadtime-nos-audit",
+          "mfg-swppp-rain-event-log-audit",
+          "mfg-tapered-polyiso-cricket-qty",
+          "mfg-terrazzo-divider-epoxy-qty",
+          "mfg-tile-thinset-grout-schluter",
+          "mfg-tiltup-panel-rigging-brace",
+          "mfg-tm-force-account-markup-qa",
+          "mfg-tpo-epdm-roof-membrane-qty",
+          "mfg-trench-bedding-backfill-tons",
+          "mfg-uniformat-assembly-gsf-calc",
+          "mfg-unit-price-overrun-15pct"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-smacna-duct-gauge-hanger-bom\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-unit-price-overrun-15pct\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Steam main pressure, warm-up load & pipe run LF to drip-leg & trap sizing\nReference parameters:\n- pressure_psig: 125\n- pipe_diameter_in: 4\n- pipe_length_ft: 180\n- warmup_lb_hr: 40"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Roof/floor bay spans + K/LH-series joist schedule to joists, bridging & deck\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smacna-duct-gauge-hanger-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sheet_gauge": {
+            "type": "integer"
+          },
+          "steel_lbs": {
+            "type": "integer"
+          },
+          "hanger_spacing_ft": {
+            "type": "integer"
+          },
+          "hanger_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sheet_gauge",
+          "steel_lbs",
+          "hanger_spacing_ft",
+          "hanger_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-solar-carport-row-pitch-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pitch_in": {
+            "type": "integer"
+          },
+          "modules_total": {
+            "type": "integer"
+          },
+          "rail_lf": {
+            "type": "integer"
+          },
+          "clamps": {
+            "type": "integer"
+          },
+          "ballast_blocks": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pitch_in",
+          "modules_total",
+          "rail_lf",
+          "clamps",
+          "ballast_blocks"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sprayfoam-boardfoot-barrier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "board_ft": {
+            "type": "integer"
+          },
+          "board_ft_ordered": {
+            "type": "integer"
+          },
+          "yield_loss_pct": {
+            "type": "integer"
+          },
+          "r_value_x10": {
+            "type": "integer"
+          },
+          "meets_r_target": {
+            "type": "boolean"
+          },
+          "ibc_barrier": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "board_ft",
+          "board_ft_ordered",
+          "yield_loss_pct",
+          "r_value_x10",
+          "meets_r_target",
+          "ibc_barrier"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-standing-seam-metal-roof"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cut_length_in": {
+            "type": "integer"
+          },
+          "panels_per_slope": {
+            "type": "integer"
+          },
+          "total_panels": {
+            "type": "integer"
+          },
+          "total_clips": {
+            "type": "integer"
+          },
+          "ridge_cap_lf": {
+            "type": "integer"
+          },
+          "z_closure_lf": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cut_length_in",
+          "panels_per_slope",
+          "total_panels",
+          "total_clips",
+          "ridge_cap_lf",
+          "z_closure_lf"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-steam-condensate-drip-trap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "radiation_lb_hr": {
+            "type": "integer"
+          },
+          "total_condensate_lb_hr": {
+            "type": "integer"
+          },
+          "trap_capacity_lb_hr": {
+            "type": "integer"
+          },
+          "trap_size_lb_hr": {
+            "type": "integer"
+          },
+          "drip_pockets": {
+            "type": "integer"
+          },
+          "drip_spacing_max_ft": {
+            "type": "integer"
+          },
+          "flash_steam_pct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "radiation_lb_hr",
+          "total_condensate_lb_hr",
+          "trap_capacity_lb_hr",
+          "trap_size_lb_hr",
+          "drip_pockets",
+          "drip_spacing_max_ft",
+          "flash_steam_pct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-steel-joist-metal-deck-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "joist_count": {
+            "type": "integer"
+          },
+          "horizontal_bridging_rows": {
+            "type": "integer"
+          },
+          "diagonal_bridging_rows": {
+            "type": "integer"
+          },
+          "total_bridging_rows": {
+            "type": "integer"
+          },
+          "deck_sheets": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "joist_count",
+          "horizontal_bridging_rows",
+          "diagonal_bridging_rows",
+          "total_bridging_rows",
+          "deck_sheets"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-steel-piece-erection-biject"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "piece_count": {
+            "type": "integer"
+          },
+          "shop_count": {
+            "type": "integer"
+          },
+          "paint_count": {
+            "type": "integer"
+          },
+          "load_count": {
+            "type": "integer"
+          },
+          "crane_count": {
+            "type": "integer"
+          },
+          "bijection_ok": {
+            "type": "boolean"
+          },
+          "sequence_unique": {
+            "type": "boolean"
+          },
+          "all_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "piece_count",
+          "shop_count",
+          "paint_count",
+          "load_count",
+          "crane_count",
+          "bijection_ok",
+          "sequence_unique",
+          "all_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-structural-steel-wshape-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lb_per_ft": {
+            "type": "integer"
+          },
+          "total_lb": {
+            "type": "integer"
+          },
+          "gross_tons": {
+            "type": "integer"
+          },
+          "total_shear_studs": {
+            "type": "integer"
+          },
+          "total_a325_bolts": {
+            "type": "integer"
+          },
+          "total_a490_bolts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lb_per_ft",
+          "total_lb",
+          "gross_tons",
+          "total_shear_studs",
+          "total_a325_bolts",
+          "total_a490_bolts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stucco-eifs-3coat-takeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lath_sheets": {
+            "type": "integer"
+          },
+          "lath_total_lb": {
+            "type": "integer"
+          },
+          "scratch_bags": {
+            "type": "integer"
+          },
+          "brown_bags": {
+            "type": "integer"
+          },
+          "total_base_bags": {
+            "type": "integer"
+          },
+          "finish_pails": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lath_sheets",
+          "lath_total_lb",
+          "scratch_bags",
+          "brown_bags",
+          "total_base_bags",
+          "finish_pails"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-submittal-leadtime-nos-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "latest_release_date": {
+            "type": "string"
+          },
+          "slack_days": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "overdue_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "latest_release_date",
+          "slack_days",
+          "overdue",
+          "overdue_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-swppp-rain-event-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "storms": {
+            "type": "integer"
+          },
+          "post_missing": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "integer"
+          },
+          "open_corrective": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "project_id",
+          "storms",
+          "post_missing",
+          "overdue",
+          "open_corrective",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tapered-polyiso-cricket-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "roof_id": {
+            "type": "string"
+          },
+          "courses": {
+            "type": "integer"
+          },
+          "panels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "total_panels": {
+            "type": "integer"
+          },
+          "top_e": {
+            "type": "integer"
+          },
+          "avg_r": {
+            "type": "integer"
+          },
+          "min_r": {
+            "type": "integer"
+          },
+          "r_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "roof_id",
+          "courses",
+          "panels",
+          "total_panels",
+          "top_e",
+          "avg_r",
+          "min_r",
+          "r_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-terrazzo-divider-epoxy-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "room_id": {
+            "type": "string"
+          },
+          "strip_lf": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "total_lf": {
+            "type": "integer"
+          },
+          "area_sqft": {
+            "type": "integer"
+          },
+          "epoxy_gal": {
+            "type": "integer"
+          },
+          "chips_lb": {
+            "type": "object",
+            "properties": {
+              "marble": {
+                "type": "integer"
+              },
+              "glass": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "marble",
+              "glass"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "room_id",
+          "strip_lf",
+          "total_lf",
+          "area_sqft",
+          "epoxy_gal",
+          "chips_lb"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tile-thinset-grout-schluter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "grout_lbs": {
+            "type": "integer"
+          },
+          "grout_bags": {
+            "type": "integer"
+          },
+          "thinset_sqft_bag": {
+            "type": "integer"
+          },
+          "thinset_bags": {
+            "type": "integer"
+          },
+          "wproof_rolls": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "job_id",
+          "grout_lbs",
+          "grout_bags",
+          "thinset_sqft_bag",
+          "thinset_bags",
+          "wproof_rolls"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tiltup-panel-rigging-brace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "panel_id": {
+            "type": "string"
+          },
+          "net_sqft": {
+            "type": "integer"
+          },
+          "weight_lb": {
+            "type": "integer"
+          },
+          "tons_centi": {
+            "type": "integer"
+          },
+          "tension_lb": {
+            "type": "integer"
+          },
+          "sling_ok": {
+            "type": "boolean"
+          },
+          "braces": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "panel_id",
+          "net_sqft",
+          "weight_lb",
+          "tons_centi",
+          "tension_lb",
+          "sling_ok",
+          "braces"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tm-force-account-markup-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_cents": {
+            "type": "integer"
+          },
+          "ohp_bps_effective": {
+            "type": "integer"
+          },
+          "ohp_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "cap_applied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_cents",
+          "ohp_bps_effective",
+          "ohp_cents",
+          "total_cents",
+          "cap_applied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tpo-epdm-roof-membrane-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rolls": {
+            "type": "integer"
+          },
+          "boards": {
+            "type": "integer"
+          },
+          "field_fasteners": {
+            "type": "integer"
+          },
+          "perimeter_fasteners": {
+            "type": "integer"
+          },
+          "corner_fasteners": {
+            "type": "integer"
+          },
+          "total_fasteners": {
+            "type": "integer"
+          },
+          "glue_tubes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rolls",
+          "boards",
+          "field_fasteners",
+          "perimeter_fasteners",
+          "corner_fasteners",
+          "total_fasteners",
+          "glue_tubes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-trench-bedding-backfill-tons"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excavation_cy": {
+            "type": "integer"
+          },
+          "pipe_deduct_cy": {
+            "type": "integer"
+          },
+          "backfill_cy": {
+            "type": "integer"
+          },
+          "bedding_cy": {
+            "type": "integer"
+          },
+          "bedding_tons": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excavation_cy",
+          "pipe_deduct_cy",
+          "backfill_cy",
+          "bedding_cy",
+          "bedding_tons"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uniformat-assembly-gsf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "level2_sum_cents_per_gsf": {
+            "type": "integer"
+          },
+          "computed_budget_cents": {
+            "type": "integer"
+          },
+          "budget_cents": {
+            "type": "integer"
+          },
+          "reconciles": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "level2_sum_cents_per_gsf",
+          "computed_budget_cents",
+          "budget_cents",
+          "reconciles"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-unit-price-overrun-15pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_qty": {
+            "type": "integer"
+          },
+          "variance_bps": {
+            "type": "integer"
+          },
+          "over_15pct": {
+            "type": "boolean"
+          },
+          "over_25pct": {
+            "type": "boolean"
+          },
+          "extended_bid_cents": {
+            "type": "integer"
+          },
+          "extended_final_cents": {
+            "type": "integer"
+          },
+          "change_value_cents": {
+            "type": "integer"
+          },
+          "adjustment_base_cents": {
+            "type": "integer"
+          },
+          "overhead_isolated_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_qty",
+          "variance_bps",
+          "over_15pct",
+          "over_25pct",
+          "extended_bid_cents",
+          "extended_final_cents",
+          "change_value_cents",
+          "adjustment_base_cents",
+          "overhead_isolated_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smacna-duct-gauge-hanger-bom",
+              "mfg-solar-carport-row-pitch-bom",
+              "mfg-sprayfoam-boardfoot-barrier",
+              "mfg-standing-seam-metal-roof",
+              "mfg-steam-condensate-drip-trap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-steel-joist-metal-deck-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bay_length_ft",
+              "bad_clear_span_ft",
+              "bad_deck_sheet_sqft",
+              "bad_joist_series",
+              "bad_joist_spacing_in",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-steel-piece-erection-biject"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_crane_marks",
+              "bad_load_marks",
+              "bad_paint_marks",
+              "bad_shape",
+              "bad_shop_marks"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-structural-steel-wshape-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_a325_bolts_per_piece",
+              "bad_a490_bolts_per_piece",
+              "bad_length_ft",
+              "bad_quantity",
+              "bad_shape",
+              "bad_shear_studs_per_piece"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stucco-eifs-3coat-takeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_lath_type",
+              "bad_net_wall_sqft",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-submittal-leadtime-nos-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_fab_weeks",
+              "bad_nos_date",
+              "bad_review_sla_days",
+              "bad_shape",
+              "bad_ship_weeks",
+              "bad_submitted_date"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-swppp-rain-event-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_id",
+              "bad_shape",
+              "bad_vals"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tapered-polyiso-cricket-qty",
+              "mfg-terrazzo-divider-epoxy-qty",
+              "mfg-tile-thinset-grout-schluter",
+              "mfg-tiltup-panel-rigging-brace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_id",
+              "bad_shape",
+              "bad_vals"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tm-force-account-markup-qa",
+              "mfg-tpo-epdm-roof-membrane-qty",
+              "mfg-trench-bedding-backfill-tons",
+              "mfg-uniformat-assembly-gsf-calc",
+              "mfg-unit-price-overrun-15pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FIELD",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smacna-duct-gauge-hanger-bom",
+              "mfg-solar-carport-row-pitch-bom",
+              "mfg-sprayfoam-boardfoot-barrier",
+              "mfg-standing-seam-metal-roof",
+              "mfg-steam-condensate-drip-trap",
+              "mfg-steel-joist-metal-deck-qty",
+              "mfg-steel-piece-erection-biject",
+              "mfg-structural-steel-wshape-bom",
+              "mfg-stucco-eifs-3coat-takeoff",
+              "mfg-submittal-leadtime-nos-audit",
+              "mfg-swppp-rain-event-log-audit",
+              "mfg-tapered-polyiso-cricket-qty",
+              "mfg-terrazzo-divider-epoxy-qty",
+              "mfg-tile-thinset-grout-schluter",
+              "mfg-tiltup-panel-rigging-brace",
+              "mfg-tm-force-account-markup-qa",
+              "mfg-tpo-epdm-roof-membrane-qty",
+              "mfg-trench-bedding-backfill-tons",
+              "mfg-uniformat-assembly-gsf-calc",
+              "mfg-unit-price-overrun-15pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
