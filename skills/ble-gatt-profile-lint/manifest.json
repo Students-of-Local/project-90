@@ -1,0 +1,1655 @@
+{
+  "id": "ble-gatt-profile-lint",
+  "name": "ble-gatt-profile-lint",
+  "title": "Embedded Firmware Hw Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "embedded-firmware-hw",
+  "version": "1.0.0",
+  "fulfills": [
+    "ble-gatt-profile-lint",
+    "can-dbc-bitpack-audit",
+    "i2c-bus-address-audit",
+    "iot-battery-life-budget",
+    "linker-flash-ram-budget",
+    "mcu-pinmux-conflict-check",
+    "modbus-register-map-lint",
+    "pcb-trace-width-ipc2221",
+    "pwm-timer-prescaler-calc",
+    "stepper-steps-per-mm",
+    "sw-fw-adc-antialias-rc-calc",
+    "sw-fw-at-modem-parser-vectors",
+    "sw-fw-bacnet-dnp3-point-lint",
+    "sw-fw-ble-adv-interval-power-calc",
+    "sw-fw-bms-cell-cutoff-lut",
+    "sw-fw-bom-consolidation-attrition",
+    "sw-fw-boot-fault-injection-vecs",
+    "sw-fw-brownout-flash-voltage-qa",
+    "sw-fw-buck-inductor-ripple-calc",
+    "sw-fw-c-bitfield-portability-lint"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "embedded-firmware-hw",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nble-gatt-profile-lint (BLE service & characteristic spec to valid 16/128-bit UUID GATT JSON): needs uuid char_handles char_props. err=bad_handle|bad_input|bad_length|bad_lists|bad_prop_combo|bad_props|bad_shape|bad_uuid|duplicate_handle|no_props|unknown_field. out={uuid=string,count,handles=[integer],props=[integer],mtu_ok=boolean} dom:uuid RFC4122 v1..5<=40,len(char_handles)==len(char_props) in [1..16],unique handles in [1..65535],props in [1..7] rules: bad_prop_combo if (prop&5)==5, no_props if (prop&7)==0; return lowercase uuid, count, sorted handles, props in input order, mtu_ok=true.\ncan-dbc-bitpack-audit (CAN-bus DBC message/signal definitions to bit-overlap & bounds audit): needs msg_id dlc signals. err=bad_dlc|bad_input|bad_msg_id|bad_shape|bad_signal|bad_signal_name|bad_signals|out_of_bounds|overlap|unknown_field. out={msg_id,dlc,bitmap_hex=string,bits_used,signal_count,free_bits} dom:msg_id in [0..536870911],dlc in [0..8],len(signals) in [1..64] unique name<=32,start in [0..63],length in [1..64],motorola bool rules: out_of_bounds if start+length>8*dlc; build 64-bit bitmask used |= ((1<<length)-1)<<start (overlap if bits collide); bitmap_hex=16-char lowercase hex of used, bits_used=popcount, free_bits=8*dlc-bits_used.\ni2c-bus-address-audit (Board I2C sensor list + ADDR straps to collision-free 7-bit address map): needs sensors bus_uv r_total_ohm bus_farad. err=bad_addr|bad_elec|bad_input|bad_sensor|bad_sensor_name|bad_sensors|bad_shape|collision|unknown_field. out={addrs=[integer],count,r_min_ohm,r_max_ohm,rise_ns,rc_us} dom:len(sensors) in [1..32] (name<=32,unique addr in [8..119]),bus_uv in [10**6..5500000],r_total_ohm in [100..100000],bus_farad (pF) in [1..10**9] rules: return sorted addrs, count, r_min_ohm=div_he(bus_uv,3000), r_max_ohm=div_he(bus_uv,300), rise_ns=div_he(8473*r_total*bus_farad,10**7), rc_us=div_he(r_total*bus_farad,10**6).\niot-battery-life-budget (Sleep uA, active mA, duty cycle & battery mAh to exact field-life days): needs sleep_ua active_ma_x1000 duty_permille battery_mah. err=bad_input|bad_nums|bad_shape|unknown_field. out={avg_ua,usable_mah,hours,days,years} dom:sleep_ua in [0..10**7],active_ma_x1000 in [0..10**9],duty_permille in [1..999],battery_mah in [1..10**6] rules: avg_ua=div_he(sleep*(1000-duty)+active*duty,1000) (bad_nums if avg_ua<=0); usable_mah=div_he(85*battery_mah,100); usable_uah=div_he(85000*battery_mah,100); hours=div_he(usable_uah,avg_ua); days=div_he(hours,24); years=div_he(days,365).\nlinker-flash-ram-budget (arm-none-eabi-size / .map summary + MCU limits to Flash/RAM headroom JSON): needs text_bytes rodata_bytes data_bytes bss_bytes flash_bytes ram_bytes. err=bad_caps|bad_input|bad_section|bad_shape|flash_overflow|ram_overflow|unknown_field. out={flash_used,ram_used,flash_pct,ram_pct,flash_free,ram_free} dom:4 section bytes in [0..10**8],flash_bytes/ram_bytes in [1024..10**9] rules: flash_used=text+rodata+data (flash_overflow if >flash_bytes), ram_used=data+bss (ram_overflow if >ram_bytes); flash_pct/ram_pct=div_he(10000*used,cap); free=cap-used.\nmcu-pinmux-conflict-check (STM32/ESP32/RP2040 peripheral spec to zero-collision GPIO pinmux JSON): needs mcu assignments. err=BAD_ASSIGNMENT|BAD_ASSIGNMENTS|BAD_INPUT|BAD_MCU|BAD_PIN|BAD_SIGNAL|PIN_CONFLICT|UNKNOWN_FIELD|bad_shape. out={mcu=string,assignments=[{pin=string,signal=string,af}],pin_count} dom:mcu in {stm32|esp32|rp2040},len(assignments) in [1..64],af in [0..15] rules: valid pin per MCU: stm32 P[A-G][0..15], esp32 GPIO[0..39], rp2040 GP[0..29] (BAD_PIN); signal starts with SPI|I2C|UART|PWM|ADC (BAD_SIGNAL); reject duplicate pin (PIN_CONFLICT); return mcu, assignments, pin_count.\nmodbus-register-map-lint (Modbus RTU/TCP holding-register CSV to address-overlap & CRC-16 check): needs unit opt=register_csv registers alt=registers/register_csv. err=ADDR_OVERLAP|ADDR_RANGE|BAD_CSV|BAD_CSV_ROW|BAD_INPUT|BAD_REGISTER|BAD_REGISTERS|BAD_TYPE|BAD_UNIT|UNKNOWN_FIELD|bad_shape. out={unit,register_count,total_regs,registers=[{addr,type=string,count,scale,ro=boolean}],crc16_test=[string]} dom:unit in [0..255],len(registers) in [1..50],addr in [0..65535],type in {u16|s16|u32|s32},count in [1..16],scale in [1..10000],ro bool rules: accept registers or register_csv; span=count*(1 if u16/s16 else 2), end=addr+span<=65536 (ADDR_RANGE), reject overlapping spans (ADDR_OVERLAP); sort registers by (addr,type,count,scale,ro); crc16_test appends Modbus CRC-16 (poly 0xA001, init 0xFFFF, low-byte then high-byte hex) to frames 010300000001 and 010600010003.\npcb-trace-width-ipc2221 (Trace amps, copper oz (1/2 oz) & temp rise C to IPC-2221 trace width): needs current_ma temp_rise_c copper_half_oz layer. err=BAD_FIELD|BAD_INPUT|UNKNOWN_FIELD|bad_shape. out={layer=string,area_mil2_milli,width_mil_milli,width_mm_micro} dom:current_ma in [1..200000],temp_rise_c in [1..1000],copper_half_oz in [1..16],layer in {external|internal} rules: S=10**6, k=48000 (external) else 24000; integer floor roots dt=iroot(tr^11*S^25,25), q=(cur*S^2*1000)//(k*dt), area_scl=iroot(q^40//S^11,29), thick=(689*hz*S)//1000, w_scl=(area_scl*S)//thick; area_mil2_milli=div_he(area_scl,1000), width_mil_milli=div_he(w_scl,1000), width_mm_micro=div_he(25400*w_scl,S).\npwm-timer-prescaler-calc (MCU clock Hz + target PWM freq/resolution to exact PSC & ARR registers): needs clock_hz target_hz timer_bits resolution_bits. err=BAD_FIELD|BAD_INPUT|NO_SOLUTION|UNKNOWN_FIELD|bad_shape. out={psc,arr,timer_bits,resolution_bits,total_div,actual_hz_milli,error_ppm} dom:clock_hz in [1000..5*10**8],target_hz in [1..10**8],timer_bits in {16|32},resolution_bits in [1..timer_bits] with target_hz<=clock_hz rules: search n in 1..min(65536, clk//(tgt*2^res)+2) and ap clamped to [2^res..2^bits] near clk//(tgt*n) minimizing exact fractional freq error |clk-tgt*n*ap|/(n*ap), tie-break smaller n*ap then smaller n; return psc=n-1, arr=ap-1, total_div=n*ap, actual_hz_milli=div_he(1000*clk,d), error_ppm=div_he(10**6*diff,tgt*d).\nstepper-steps-per-mm (Motor step angle, microstepping, pulley teeth/leadscrew to steps/mm JSON): needs full_steps_per_rev microsteps transmission pulley_teeth lead_mm max_feed_mm_min. err=BAD_FIELD|BAD_INPUT|UNKNOWN_FIELD|bad_shape. out={transmission=string,steps_per_mm_milli,rotation_distance_milli,max_step_hz_milli} dom:full_steps_per_rev in [1..2000],microsteps power-of-2 in [1..256],transmission in {gt2|tr8},pulley_teeth in [0..500],lead_mm in [0..100],max_feed_mm_min in [1..100000] rules: mm_rev=2*pulley_teeth (gt2, require teeth>=1) else lead_mm (tr8, require lead>=1); spr=full*microsteps; steps_per_mm_milli=div_he(1000*spr,mm_rev), rotation_distance_milli=1000*mm_rev, max_step_hz_milli=div_he(1000*spr*feed,60*mm_rev).\nsw-fw-adc-antialias-rc-calc (Sensor bandwidth Hz, ADC sample rate & impedance to RC filter & DMA math): needs sensor_bw_hz adc_rate_hz r_ohm c_pf bits acq_ns dma_block_samples. err=bad_input|bad_shape|range. out={rc_cutoff_hz,nyquist_hz,nyquist_atten_db_x10,required_settle_ns,settle_ok=boolean,dma_irq_rate_hz} dom:sensor_bw_hz in [1..5*10**6],adc_rate_hz in [1000..10**7],r_ohm in [100..100000],c_pf in [1..10000],bits in [6..24],acq_ns in [1..10**6],dma_block_samples in [1..65536] rules: rc_cutoff_hz=max(1,div_he(10**15,6283*r*c)); nyquist_hz=adc_rate//2; nyquist_atten_db_x10=round_even(100*log10(1+(nyq/fc)^2)) via exact integer powers; required_settle_ns=ceil(693147*r*c*(bits+1)/10**9); settle_ok=(acq_ns>=req); dma_irq_rate_hz=div_he(adc_rate,dma_block).\nsw-fw-at-modem-parser-vectors (Cellular/BLE AT-command grammar to URC interleave & overflow test suite): needs cmd urc_count payload_len crlf_split_at max_line. err=bad_input|bad_shape|range. out={header_bytes,payload_frame_bytes,frame_count,total_wire_bytes,max_line_bytes,overflow=boolean,crlf_split_crossing=boolean} dom:cmd<=40,urc_count in [0..32],payload_len/crlf_split_at in [0..4096],max_line in [8..65536] rules: header_bytes=len(cmd)+2; payload_frame_bytes=payload_len+4; frame_count=urc_count+2; total_wire_bytes=header+frame*(urc+1); overflow=(frame>max_line); crlf_split_crossing=(split<=total and split%3==1).\nsw-fw-bacnet-dnp3-point-lint (Building-automation BACnet/DNP3 point-list CSV to object-ID & scale QA): needs points opt=points_csv alt=points/points_csv. err=bad_cov|bad_csv|bad_input|bad_instance|bad_object_type|bad_points|bad_scale|bad_shape|bad_unit|duplicate_object_id|zero_scale_den. out={point_count,unique_ids,max_cov_deadband,min_scale_den} dom:len(points) in [1..50],object_type in {AI|AO|AV|BI|BO|BV},instance in [0..4194303],unit in {degC|degF|percent|Pa|kPa|m3/h|V|A|kW|kWh|ppm},cov_deadband in [0..10000],scale_den in [-100000..100000] nonzero rules: accept points or points_csv; reject duplicate (object_type,instance) (duplicate_object_id); return point_count, unique_ids, max_cov_deadband, min_scale_den.\nsw-fw-ble-adv-interval-power-calc (BLE advertising interval ms, TX dBm & payload bytes to uA & scan lag): needs adv_interval_ms tx_dbm payload_bytes tx_current_ma tx_time_us sleep_ua scan_interval_ms. err=bad_input|bad_shape|bad_slot_units|range. out={slot_units,tx_event_charge_uc,avg_total_ua,adv_cap_ok=boolean,worst_scan_lag_ms} dom:adv_interval_ms in [20..10240] (8*iv divisible by 5),tx_dbm in [-40..10],payload_bytes in [0..255],tx_current_ma in [1..80],tx_time_us in [1..5000],sleep_ua in [0..100],scan_interval_ms in [10..10240] rules: slot_units=div_he(8*iv,5); tx_event_charge_uc=div_he(3*ma*tu,1000); avg_total_ua=div_he(1000*charge,iv)+sleep_ua; adv_cap_ok=(payload_bytes<=31); worst_scan_lag_ms=iv+scan.\nsw-fw-bms-cell-cutoff-lut (Li-Ion/LiFePO4 cell specs + series count + shunt mOhm to BMS LUT JSON): needs chemistry series_count cell_ov_mv cell_uv_mv balance_delta_mv shunt_mohm adc_lsb_uv jeita_temp_c. err=bad_chemistry|bad_input|bad_shape|bad_voltage_order|range. out={pack_ov_mv,pack_uv_mv,balance_delta_mv,ma_per_lsb_x1000,jeita_charge_pct,jeita_ok=boolean} dom:chemistry in {li-ion|lifepo4|nmc|lfp},series_count in [1..32],cell_ov_mv in [3000..4500]>cell_uv_mv in [2000..3500],balance_delta_mv/shunt_mohm in [1..100],adc_lsb_uv in [10..1000],jeita_temp_c in [-20..60] rules: pack_ov/uv=series*cell_ov/uv; ma_per_lsb_x1000=div_he(1000*adc_lsb_uv,shunt_mohm); jeita_charge_pct is 0(<0 or >50), 20(0..4), 50(5..9 or 46..50), 100(10..45); jeita_ok=(pct>0).\nsw-fw-bom-consolidation-attrition (KiCad/Altium raw BOM CSV + build qty to consolidated MPN order sheet): needs bom_csv build_qty attrition_pct opt=bom alt=bom/bom_csv. err=bad_input|bad_shape. out={groups=[{mpn=string,value=string,package=string,qty,order_qty,dnp=boolean,nrnd=boolean}],total_designators,total_order_qty} dom:build_qty in [1..10**6],attrition_pct in [0..100],rows (csv<=50) qty in [1..1000],dnp/nrnd bools rules: accept bom_csv or bom; '/' tokens in ref must count to qty and be globally unique; group by sorted (mpn,value,package) summing qty and ORing dnp/nrnd; order_qty=0 if dnp else div_he(qty*build_qty*(100+attrition_pct),100); sum total_designators and total_order_qty.\nsw-fw-boot-fault-injection-vecs (Firmware binary image + header spec to corrupted-OTA test vector pack): needs image_hex magic_hex version min_version. err=bad_input|bad_shape. out={version,min_version,vectors=[{class=string,image_hex=string,bytes,crc32}],classes=[string]} dom:image_hex even hex len in [32..80] starting with 8-hex magic_hex,version>=min_version in [1..65535] (version in [0..65535]) rules: build 5 mutated images and CRC32 (poly 0xEDB88320): bad_crc(ba[6]^=0x80), bad_ecdsa(ba[-1]^=1), bitflip_magic(ba[0]^=1), truncated_payload(ba[:-1]), version_rollback(ba[4:6]=(min_version-1) big-endian u16).\nsw-fw-brownout-flash-voltage-qa (MCU BOR threshold option bytes + Flash V_prog_min to brownout proof): needs bor_falling_mv bor_tol_mv vprog_min_mv ripple_mv. err=bad_input|bad_shape. out={bor_worst_mv,required_vdd_mv,margin_mv,passed=boolean} dom:bor_falling_mv in [500..6000],bor_tol_mv in [0..2000],vprog_min_mv in [500..6000],ripple_mv in [0..2000] inv_if:(0>(bor_falling_mv-bor_tol_mv)) calc:{bor_worst_mv=(bor_falling_mv-bor_tol_mv),required_vdd_mv=(vprog_min_mv+ripple_mv),margin_mv=((bor_falling_mv-bor_tol_mv)-(vprog_min_mv+ripple_mv)),passed=(0<((bor_falling_mv-bor_tol_mv)-(vprog_min_mv+ripple_mv)))}\nsw-fw-buck-inductor-ripple-calc (Buck V_in, V_out, I_load, f_sw & L_uH to ripple current & Isat margin): needs vin_mv vout_mv iload_ma fsw_khz l_uh isat_ma. err=bad_input|bad_shape. out={delta_i_ma,peak_i_ma,rms_i_ma,isat_ma,required_isat_ma,headroom_ok=boolean} dom:vin_mv in [1000..60000]>vout_mv in [100..60000],iload_ma in [1..20000],fsw_khz in [10..5000],l_uh in [1..10000],isat_ma in [1..50000] rules: delta_i_ma=div_he(1000*vout*(vin-vout), vin*l_uh*fsw_khz); peak_i_ma=iload+div_he(di,2); rms_i_ma=round_even(sqrt(iload^2+di^2/12)); required_isat_ma=ceil(130*peak/100); headroom_ok=(isat>=req).\nsw-fw-c-bitfield-portability-lint (Embedded C struct bitfields (int a:3;) to endianness & ABI hazard audit): needs source opt=wire_protocol. err=bad_input|bad_shape. out={bitfield_count,findings=[{line,field=string,rule=string,bits}],signed_count,straddle_count,wire_count} def:wire_protocol=False dom:non-empty source<=1000,opt wire_protocol bool,bitfield width in [1..128] rules: scan lines matching C bitfield decl '<type> <name> : <bits>;' tracking cumulative bit offset off; flag signed_bitfield (type doesn't start with unsigned/uint), storage_straddle (bits>8 or (off%8)+bits>8), wire_mask_required (wire_protocol true); sort findings by (line,rule,field) and return counts.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ble-gatt-profile-lint",
+          "can-dbc-bitpack-audit",
+          "i2c-bus-address-audit",
+          "iot-battery-life-budget",
+          "linker-flash-ram-budget",
+          "mcu-pinmux-conflict-check",
+          "modbus-register-map-lint",
+          "pcb-trace-width-ipc2221",
+          "pwm-timer-prescaler-calc",
+          "stepper-steps-per-mm",
+          "sw-fw-adc-antialias-rc-calc",
+          "sw-fw-at-modem-parser-vectors",
+          "sw-fw-bacnet-dnp3-point-lint",
+          "sw-fw-ble-adv-interval-power-calc",
+          "sw-fw-bms-cell-cutoff-lut",
+          "sw-fw-bom-consolidation-attrition",
+          "sw-fw-boot-fault-injection-vecs",
+          "sw-fw-brownout-flash-voltage-qa",
+          "sw-fw-buck-inductor-ripple-calc",
+          "sw-fw-c-bitfield-portability-lint"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ble-gatt-profile-lint\",\"fields\":{}}",
+    "{\"workflow\":\"sw-fw-c-bitfield-portability-lint\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: BLE service & characteristic spec to valid 16/128-bit UUID GATT JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: MCU clock Hz + target PWM freq/resolution to exact PSC & ARR registers\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ble-gatt-profile-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uuid": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "handles": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "props": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "mtu_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uuid",
+          "count",
+          "handles",
+          "props",
+          "mtu_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "can-dbc-bitpack-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "msg_id": {
+            "type": "integer"
+          },
+          "dlc": {
+            "type": "integer"
+          },
+          "bitmap_hex": {
+            "type": "string"
+          },
+          "bits_used": {
+            "type": "integer"
+          },
+          "signal_count": {
+            "type": "integer"
+          },
+          "free_bits": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "msg_id",
+          "dlc",
+          "bitmap_hex",
+          "bits_used",
+          "signal_count",
+          "free_bits"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "i2c-bus-address-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "addrs": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "r_min_ohm": {
+            "type": "integer"
+          },
+          "r_max_ohm": {
+            "type": "integer"
+          },
+          "rise_ns": {
+            "type": "integer"
+          },
+          "rc_us": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "addrs",
+          "count",
+          "r_min_ohm",
+          "r_max_ohm",
+          "rise_ns",
+          "rc_us"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "iot-battery-life-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_ua": {
+            "type": "integer"
+          },
+          "usable_mah": {
+            "type": "integer"
+          },
+          "hours": {
+            "type": "integer"
+          },
+          "days": {
+            "type": "integer"
+          },
+          "years": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_ua",
+          "usable_mah",
+          "hours",
+          "days",
+          "years"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "linker-flash-ram-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flash_used": {
+            "type": "integer"
+          },
+          "ram_used": {
+            "type": "integer"
+          },
+          "flash_pct": {
+            "type": "integer"
+          },
+          "ram_pct": {
+            "type": "integer"
+          },
+          "flash_free": {
+            "type": "integer"
+          },
+          "ram_free": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flash_used",
+          "ram_used",
+          "flash_pct",
+          "ram_pct",
+          "flash_free",
+          "ram_free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mcu-pinmux-conflict-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mcu": {
+            "type": "string"
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pin": {
+                  "type": "string"
+                },
+                "signal": {
+                  "type": "string"
+                },
+                "af": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "pin",
+                "signal",
+                "af"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pin_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mcu",
+          "assignments",
+          "pin_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "modbus-register-map-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unit": {
+            "type": "integer"
+          },
+          "register_count": {
+            "type": "integer"
+          },
+          "total_regs": {
+            "type": "integer"
+          },
+          "registers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "addr": {
+                  "type": "integer"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "scale": {
+                  "type": "integer"
+                },
+                "ro": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "addr",
+                "type",
+                "count",
+                "scale",
+                "ro"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "crc16_test": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unit",
+          "register_count",
+          "total_regs",
+          "registers",
+          "crc16_test"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pcb-trace-width-ipc2221"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "layer": {
+            "type": "string"
+          },
+          "area_mil2_milli": {
+            "type": "integer"
+          },
+          "width_mil_milli": {
+            "type": "integer"
+          },
+          "width_mm_micro": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "layer",
+          "area_mil2_milli",
+          "width_mil_milli",
+          "width_mm_micro"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pwm-timer-prescaler-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "psc": {
+            "type": "integer"
+          },
+          "arr": {
+            "type": "integer"
+          },
+          "timer_bits": {
+            "type": "integer"
+          },
+          "resolution_bits": {
+            "type": "integer"
+          },
+          "total_div": {
+            "type": "integer"
+          },
+          "actual_hz_milli": {
+            "type": "integer"
+          },
+          "error_ppm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "psc",
+          "arr",
+          "timer_bits",
+          "resolution_bits",
+          "total_div",
+          "actual_hz_milli",
+          "error_ppm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "stepper-steps-per-mm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "transmission": {
+            "type": "string"
+          },
+          "steps_per_mm_milli": {
+            "type": "integer"
+          },
+          "rotation_distance_milli": {
+            "type": "integer"
+          },
+          "max_step_hz_milli": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "transmission",
+          "steps_per_mm_milli",
+          "rotation_distance_milli",
+          "max_step_hz_milli"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-adc-antialias-rc-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rc_cutoff_hz": {
+            "type": "integer"
+          },
+          "nyquist_hz": {
+            "type": "integer"
+          },
+          "nyquist_atten_db_x10": {
+            "type": "integer"
+          },
+          "required_settle_ns": {
+            "type": "integer"
+          },
+          "settle_ok": {
+            "type": "boolean"
+          },
+          "dma_irq_rate_hz": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rc_cutoff_hz",
+          "nyquist_hz",
+          "nyquist_atten_db_x10",
+          "required_settle_ns",
+          "settle_ok",
+          "dma_irq_rate_hz"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-at-modem-parser-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "header_bytes": {
+            "type": "integer"
+          },
+          "payload_frame_bytes": {
+            "type": "integer"
+          },
+          "frame_count": {
+            "type": "integer"
+          },
+          "total_wire_bytes": {
+            "type": "integer"
+          },
+          "max_line_bytes": {
+            "type": "integer"
+          },
+          "overflow": {
+            "type": "boolean"
+          },
+          "crlf_split_crossing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "header_bytes",
+          "payload_frame_bytes",
+          "frame_count",
+          "total_wire_bytes",
+          "max_line_bytes",
+          "overflow",
+          "crlf_split_crossing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-bacnet-dnp3-point-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "point_count": {
+            "type": "integer"
+          },
+          "unique_ids": {
+            "type": "integer"
+          },
+          "max_cov_deadband": {
+            "type": "integer"
+          },
+          "min_scale_den": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "point_count",
+          "unique_ids",
+          "max_cov_deadband",
+          "min_scale_den"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ble-adv-interval-power-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "slot_units": {
+            "type": "integer"
+          },
+          "tx_event_charge_uc": {
+            "type": "integer"
+          },
+          "avg_total_ua": {
+            "type": "integer"
+          },
+          "adv_cap_ok": {
+            "type": "boolean"
+          },
+          "worst_scan_lag_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "slot_units",
+          "tx_event_charge_uc",
+          "avg_total_ua",
+          "adv_cap_ok",
+          "worst_scan_lag_ms"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-bms-cell-cutoff-lut"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pack_ov_mv": {
+            "type": "integer"
+          },
+          "pack_uv_mv": {
+            "type": "integer"
+          },
+          "balance_delta_mv": {
+            "type": "integer"
+          },
+          "ma_per_lsb_x1000": {
+            "type": "integer"
+          },
+          "jeita_charge_pct": {
+            "type": "integer"
+          },
+          "jeita_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pack_ov_mv",
+          "pack_uv_mv",
+          "balance_delta_mv",
+          "ma_per_lsb_x1000",
+          "jeita_charge_pct",
+          "jeita_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-bom-consolidation-attrition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mpn": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "package": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                },
+                "order_qty": {
+                  "type": "integer"
+                },
+                "dnp": {
+                  "type": "boolean"
+                },
+                "nrnd": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "mpn",
+                "value",
+                "package",
+                "qty",
+                "order_qty",
+                "dnp",
+                "nrnd"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_designators": {
+            "type": "integer"
+          },
+          "total_order_qty": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "groups",
+          "total_designators",
+          "total_order_qty"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-boot-fault-injection-vecs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "min_version": {
+            "type": "integer"
+          },
+          "vectors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "class": {
+                  "type": "string"
+                },
+                "image_hex": {
+                  "type": "string"
+                },
+                "bytes": {
+                  "type": "integer"
+                },
+                "crc32": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "class",
+                "image_hex",
+                "bytes",
+                "crc32"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "version",
+          "min_version",
+          "vectors",
+          "classes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-brownout-flash-voltage-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bor_worst_mv": {
+            "type": "integer"
+          },
+          "required_vdd_mv": {
+            "type": "integer"
+          },
+          "margin_mv": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bor_worst_mv",
+          "required_vdd_mv",
+          "margin_mv",
+          "passed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-buck-inductor-ripple-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_i_ma": {
+            "type": "integer"
+          },
+          "peak_i_ma": {
+            "type": "integer"
+          },
+          "rms_i_ma": {
+            "type": "integer"
+          },
+          "isat_ma": {
+            "type": "integer"
+          },
+          "required_isat_ma": {
+            "type": "integer"
+          },
+          "headroom_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_i_ma",
+          "peak_i_ma",
+          "rms_i_ma",
+          "isat_ma",
+          "required_isat_ma",
+          "headroom_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-c-bitfield-portability-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bitfield_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "field": {
+                  "type": "string"
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "bits": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "field",
+                "rule",
+                "bits"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "signed_count": {
+            "type": "integer"
+          },
+          "straddle_count": {
+            "type": "integer"
+          },
+          "wire_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bitfield_count",
+          "findings",
+          "signed_count",
+          "straddle_count",
+          "wire_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ble-gatt-profile-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_handle",
+              "bad_input",
+              "bad_length",
+              "bad_lists",
+              "bad_prop_combo",
+              "bad_props",
+              "bad_shape",
+              "bad_uuid",
+              "duplicate_handle",
+              "no_props",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "can-dbc-bitpack-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dlc",
+              "bad_input",
+              "bad_msg_id",
+              "bad_shape",
+              "bad_signal",
+              "bad_signal_name",
+              "bad_signals",
+              "out_of_bounds",
+              "overlap",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "i2c-bus-address-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_addr",
+              "bad_elec",
+              "bad_input",
+              "bad_sensor",
+              "bad_sensor_name",
+              "bad_sensors",
+              "bad_shape",
+              "collision",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "iot-battery-life-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_nums",
+              "bad_shape",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "linker-flash-ram-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_caps",
+              "bad_input",
+              "bad_section",
+              "bad_shape",
+              "flash_overflow",
+              "ram_overflow",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mcu-pinmux-conflict-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_ASSIGNMENT",
+              "BAD_ASSIGNMENTS",
+              "BAD_INPUT",
+              "BAD_MCU",
+              "BAD_PIN",
+              "BAD_SIGNAL",
+              "PIN_CONFLICT",
+              "UNKNOWN_FIELD",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "modbus-register-map-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ADDR_OVERLAP",
+              "ADDR_RANGE",
+              "BAD_CSV",
+              "BAD_CSV_ROW",
+              "BAD_INPUT",
+              "BAD_REGISTER",
+              "BAD_REGISTERS",
+              "BAD_TYPE",
+              "BAD_UNIT",
+              "UNKNOWN_FIELD",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pcb-trace-width-ipc2221",
+              "stepper-steps-per-mm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FIELD",
+              "BAD_INPUT",
+              "UNKNOWN_FIELD",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pwm-timer-prescaler-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FIELD",
+              "BAD_INPUT",
+              "NO_SOLUTION",
+              "UNKNOWN_FIELD",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-adc-antialias-rc-calc",
+              "sw-fw-at-modem-parser-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "range"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-bacnet-dnp3-point-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cov",
+              "bad_csv",
+              "bad_input",
+              "bad_instance",
+              "bad_object_type",
+              "bad_points",
+              "bad_scale",
+              "bad_shape",
+              "bad_unit",
+              "duplicate_object_id",
+              "zero_scale_den"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ble-adv-interval-power-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_slot_units",
+              "range"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-bms-cell-cutoff-lut"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_chemistry",
+              "bad_input",
+              "bad_shape",
+              "bad_voltage_order",
+              "range"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-bom-consolidation-attrition",
+              "sw-fw-boot-fault-injection-vecs",
+              "sw-fw-brownout-flash-voltage-qa",
+              "sw-fw-buck-inductor-ripple-calc",
+              "sw-fw-c-bitfield-portability-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ble-gatt-profile-lint",
+              "can-dbc-bitpack-audit",
+              "i2c-bus-address-audit",
+              "iot-battery-life-budget",
+              "linker-flash-ram-budget",
+              "mcu-pinmux-conflict-check",
+              "modbus-register-map-lint",
+              "pcb-trace-width-ipc2221",
+              "pwm-timer-prescaler-calc",
+              "stepper-steps-per-mm",
+              "sw-fw-adc-antialias-rc-calc",
+              "sw-fw-at-modem-parser-vectors",
+              "sw-fw-bacnet-dnp3-point-lint",
+              "sw-fw-ble-adv-interval-power-calc",
+              "sw-fw-bms-cell-cutoff-lut",
+              "sw-fw-bom-consolidation-attrition",
+              "sw-fw-boot-fault-injection-vecs",
+              "sw-fw-brownout-flash-voltage-qa",
+              "sw-fw-buck-inductor-ripple-calc",
+              "sw-fw-c-bitfield-portability-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
