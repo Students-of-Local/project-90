@@ -1,0 +1,88 @@
+---
+name: med-ccda-schematron-error-triage
+description: Route unstructured operational memos to 1 of 20 deterministic workflows and extract exact typed fields into JSON.
+---
+
+# Unstructured Memo Router & Field Extractor
+
+Read the incoming text memo and output ONLY one compact JSON object with exact keys `workflow` and `fields`:
+`{"workflow":"<workflow_slug>","fields":{...}}`
+
+Do NOT solve the calculation yourself. An audited deterministic script computes and verifies the final answer from your extracted JSON.
+
+## Subject to `workflow` Mapping
+
+| Memo Subject / Request Title | `workflow` |
+| --- | --- |
+| ONC SITE / C-CDA validator XML/JSON error report to grouped fix summary | `med-ccda-schematron-error-triage` |
+| C-CDA Social History smoking-status SNOMED & birth-sex observation audit | `med-ccda-social-history-smoking-ext` |
+| C-CDA XML clinical document vs converted FHIR R4 Bundle count parity | `med-ccda-to-fhir-uscore-parity` |
+| Patient demographic race/ethnicity strings to OMB & CDC CDCREC OID table | `med-cdc-cdcrec-race-ethnicity-norm` |
+| CDISC ADaM ADSL/ADAE/ADLB dataset traceability (SRCDOM/SRCSEQ/ABLFL) | `med-cdisc-adam-adsl-trace-audit` |
+| 10-char CLIA certificate ID ([0-9]{2}D[0-9]{7}) state & cert-type check | `med-clia-10char-cert-type-check` |
+| Clinical data warehouse nightly EHR-to-analytics ETL reconciliation audit | `med-clinical-dw-etl-row-checksum` |
+| Clinical/research photography JPEG/TIFF metadata EXIF/GPS/XMP scrub audit | `med-clinical-image-exif-strip-audit` |
+| De-identification annotation spans (start, end, PHI_type) vs note text QA | `med-clinical-nlp-phi-offset-span-qa` |
+| ClinicalTrials.gov PRS protocol XML/JSON completeness & NCT date check | `med-clinicaltrials-gov-prs-xml-lint` |
+| CONSORT / PRISMA / STROBE participant flow-diagram box numbers balance | `med-consort-strobe-flow-conserve` |
+| Pharmacogenomics (PGx) star-allele diplotype TSV to CPIC activity score | `med-cpic-pgx-diplotype-activity` |
+| Clinical Quality Language (CQL) header library/using/valueset reference lint | `med-cql-library-elm-dependency-lint` |
+| Clinical trial subject CRF export to visit-window (+/- days) & missingness | `med-crf-visit-window-missingness` |
+| CRISPR gRNA spacer table to PAM motif (NGG/TTTV), GC% & BED exon overlap | `med-crispr-grna-pam-bed-offtarget` |
+| Portable media DICOMDIR directory-record tree & referenced file audit | `med-dicom-dicomdir-offset-lint` |
+| DICOM JSON export vs research-repository public-tag allowlist filter | `med-dicom-modality-tag-whitelist` |
+| DICOM Modality Worklist (MWL) queue vs RIS scheduled radiology orders | `med-dicom-mwl-ris-order-align` |
+| DICOM Radiation Dose Structured Report (RDSR) CTDIvol/DLP DRL flagger | `med-dicom-rdsr-dose-drl-threshold` |
+| DICOM PS3.15 / Supp 142 de-identified header dump PHI & private-tag audit | `med-dicom-sup142-deid-tag-audit` |
+
+## Extraction Rules
+
+1. Match the memo's opening `Subject:` / `Ticket:` / `Memo -` / `Work Request:` title line to the single matching row in the table above and copy the EXACT `workflow` slug from column 2 (jump straight to the matching row; never list non-matching rows; NEVER invent or kebab-case the subject title into a slug!). NEVER turn words from the title line into fields!
+2. Ignore the lead-in phrase line (`Please review...`, `Incoming operational details below:`, `Recorded parameters from intake:`, `Submitted values for verification:`) and extract ONLY the explicit `- key: value` bullets below it into `"fields"`, keeping exact key names and JSON types:
+   - Unquoted integers become JSON numbers (`2` -> `2`, `-5` -> `-5`).
+   - Unquoted `true`/`false`/`null` become JSON booleans/null.
+   - Quoted strings (including dates, quoted numeric strings like `"10"`, strings with `;`, `|`, `=`, `:`, and CSV strings with `\n`), `[...]` arrays (including 1-element arrays like `[1250]`), and `{...}` objects are valid JSON values: copy their exact JSON value and type unchanged. Never unquote `"10"` to `10`, never unwrap `[1250]` to `"1250"`, and never split or parse quoted strings into objects/arrays even when a key ends in `_yaml`, `_spec`, `_csv`, or `_cfg`. Keep one single pair of JSON quotes around each string value (never add extra outer quotes) and keep every inner character unchanged (including every single quote `'`, `^`, `~`, trailing `=` or `?`, and spaces).
+   - `(empty submission)` -> `"fields":{}`; `(no details provided)` -> `"fields":null`; `Raw payload note: <json>` -> `"fields":<json>`.
+3. Never invent extra keys (or `null` fields) from words in the title line, never drop or filter ANY `- key: value` bullet (even keys literally named `fields`, `fields_n`, `workflow`, or `__bad__`), never rename keys, never convert a JSON array bullet into CSV (or vice versa), and never compute answers. Output minified JSON only, no prose or markdown fences.
+
+## Examples
+
+Input:
+Subject: Sample Quota Check
+Please review and process the following request details:
+- __flag__: 1
+- fields: 16
+- req: ^1.2.0
+- tag: d4
+
+Output:
+{"workflow":"<exact-column-2-slug>","fields":{"__flag__":1,"fields":16,"req":"^1.2.0","tag":"d4"}}
+
+Input:
+Ticket: Sample Table Import
+Incoming operational details below:
+- items: [{"code":"A1","qty":2,"active":true}]
+- table_csv: "id,val\n1,10\n2,20"
+
+Output:
+{"workflow":"<exact-column-2-slug>","fields":{"items":[{"code":"A1","qty":2,"active":true}],"table_csv":"id,val\n1,10\n2,20"}}
+
+Input:
+Memo - Sample Spec Audit
+Recorded parameters from intake:
+- site: s1
+- code: "24"
+- cfg_yaml: "k='a'|v=x; k='b'|v=y?="
+- nums: [1250]
+- win: 90
+
+Output:
+{"workflow":"<exact-column-2-slug>","fields":{"site":"s1","code":"24","cfg_yaml":"k='a'|v=x; k='b'|v=y?=","nums":[1250],"win":90}}
+
+Input:
+Work Request: Pressure + Temp/Flow/Valve Calibration Table
+Submitted values for verification:
+- psi_in: 45
+
+Output:
+{"workflow":"<exact-column-2-slug>","fields":{"psi_in":45}}

@@ -1,0 +1,2102 @@
+{
+  "id": "k8s-networkpolicy-gen",
+  "name": "k8s-networkpolicy-gen",
+  "title": "Cloud Infra Net Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "cloud-infra-net",
+  "version": "1.0.0",
+  "fulfills": [
+    "k8s-networkpolicy-gen",
+    "k8s-resource-quota-calc",
+    "mfg-om-warranty-closeout-audit",
+    "mfg-p6-schedule-dcma14-audit",
+    "mfg-panelboard-phase-balance-qa",
+    "mfg-pool-gunite-turnover-nec680",
+    "mfg-post-tension-tendon-elongate",
+    "s3-bucket-public-audit",
+    "s3-lifecycle-policy-json",
+    "sec-ansible-playbook-lint",
+    "sec-argocd-app-sync-policy",
+    "sec-aws-alb-listener-rules",
+    "sec-aws-backup-vault-lock",
+    "sec-aws-cdk-nag-suppression",
+    "sec-aws-cloudfront-oac-lint",
+    "sec-aws-rds-backup-window",
+    "sec-aws-route-table-audit",
+    "sec-azure-aks-subnet-ips",
+    "sec-bgp-aspath-community-lint",
+    "sec-bgp-rpki-roa-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "cloud-infra-net",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nk8s-networkpolicy-gen: needs namespace edges. err=bad_shape|invalid_input. out={namespace=string,policy_count,yaml=string} dom:len(edges)<=100,edge.port in [1..65535] rules: namespace strict DNS-1123 label (^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$); each edge dict has (from,to,port) with strict k8s label values (^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$) and with unique (from,to,port) tuples. Sort edges lexicographically by (from,to,port); policy_count=len(edges). For 1-based index i and (src,dst,port) build doc: 'apiVersion: networking.k8s.io/v1\\nkind: NetworkPolicy\\nmetadata:\\n  name: allow-{i}\\n  namespace: {namespace}\\nspec:\\n  podSelector:\\n    matchLabels:\\n      app: {dst}\\n  policyTypes: [Ingress]\\n  ingress:\\n  - from:\\n    - podSelector:\\n        matchLabels:\\n          app: {src}\\n    ports:\\n    - port: {port}'; join docs with '\\n---\\n'.\nk8s-resource-quota-calc: needs namespace deployments headroom_pct. err=bad_shape|invalid_input. out={namespace=string,cpu_request_m,cpu_limit_m,mem_request_mib,mem_limit_mib,storage_request_gib,storage_limit_gib,yaml=string} dom:headroom_pct in [0..100],len(deployments)<=100,replicas in [0..10000],cpu_m in [0..10^7],mem_mib in [0..10^9],storage_gib in [0..10^9] rules: namespace strict DNS-1123 label (^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$); deployment names unique non-empty ids. cpu_request_m=sum(replicas*cpu_m), mem_request_mib=sum(replicas*mem_mib), storage_request_gib=sum(replicas*storage_gib); each limit=div_he(req*(100+headroom_pct),100). yaml='apiVersion: v1\\nkind: ResourceQuota\\nmetadata:\\n  name: {ns}-quota\\n  namespace: {ns}\\nspec:\\n  hard:\\n    requests.cpu: {cpu_req}m\\n    limits.cpu: {cpu_lim}m\\n    requests.memory: {mem_req}Mi\\n    limits.memory: {mem_lim}Mi\\n    requests.storage: {sto_req}Gi\\n    limits.storage: {sto_lim}Gi'.\nmfg-om-warranty-closeout-audit: needs project opt=items items_csv alt=items/items_csv. err=bad_input|bad_shape. out={total,gaps,missing_om,missing_war,missing_asb,ok=boolean} dom:rows in [1..50],req_years in {1,2,5,10,20} rules: project non-empty id; items_csv header=(code,req_years,om,war,asb) or items list of dicts (om,war,asb bool). total=len(rows); missing_om=count(not om); missing_war=count(not war); missing_asb=count(not asb); gaps=count(not (om and war and asb)); ok=(gaps==0).\nmfg-p6-schedule-dcma14-audit: needs project tasks. err=bad_input|bad_shape. out={activities,open_start,open_finish,negative_lag,lag_over_5pct,sf_relations,hard_constraints,float_over_44,ok=boolean} dom:len(tasks) in [1..50],dur in [0..100000],float in [0..100000],lag in [-100000..100000] rules: each task dict has id (non-empty string), dur,float,lag (ints), pred,succ,hard (bools), rel in {FS,SS,FF,SF}. activities=len(tasks); open_start=count(not pred); open_finish=count(not succ); negative_lag=count(lag<0); lag_over_5pct=count(lag>0 and lag*100>dur*5); sf_relations=count(rel=='SF'); hard_constraints=count(hard); float_over_44=count(float>44); ok=(all 7 defect counts == 0).\nmfg-panelboard-phase-balance-qa: needs project spaces main_amps opt=loads loads_csv alt=loads/loads_csv. err=bad_input|bad_shape. out={phase_a,phase_b,phase_c,max_imbal_bp,balanced=boolean,spaces_ok=boolean,cont_cap_ok=boolean,ok=boolean} dom:spaces in [1..200],main_amps in [1..4000],rows in [1..50],va in [1..1000000] rules: loads_csv header=(phase,va,continuous) or loads list of dicts; phase in {A,B,C}, continuous bool. Sum va per phase -> phase_a,phase_b,phase_c and continuous va -> ca,cb,cc; total=phase_a+phase_b+phase_c (>0). max_imbal_bp=div_he(abs(3*max(phase_a,phase_b,phase_c)-total)*10000,total); balanced=(max_imbal_bp<=1000); spaces_ok=(len(rows)<=spaces); cap=main_amps*120; cont_cap_ok=(ca*5<=cap*4 and cb*5<=cap*4 and cc*5<=cap*4); ok=(balanced and spaces_ok and cont_cap_ok).\nmfg-pool-gunite-turnover-nec680: needs project length_ft width_ft depth_in bathers drains drain_rating_gpm bond_awg. err=bad_input|bad_shape. out={volume_gal,required_gpm,per_drain_gpm,vgb_ok=boolean,bather_load_ok=boolean,nec680_ok=boolean,ok=boolean} dom:length_ft in [1..200],width_ft in [1..100],depth_in in [1..240],bathers in [1..500],drains in [1..8],drain_rating_gpm in [1..5000],bond_awg in [1..20] rules: volume_gal=div_he(length_ft*width_ft*depth_in*748052,1200000); required_gpm=div_he(volume_gal,360); per_drain_gpm=div_he(required_gpm,drains); vgb_ok=(drains>=2 and per_drain_gpm<=drain_rating_gpm); bather_load_ok=(bathers*20<=length_ft*width_ft); nec680_ok=(bond_awg<=8); ok=(vgb_ok and bather_load_ok and nec680_ok).\nmfg-post-tension-tendon-elongate: needs project length_ft force_lb area_mils2 e_ksi wobble_pct field_elong_mil. err=bad_input|bad_shape. out={theoretical_mil,deviation_bp,within_7pct=boolean,ok=boolean} dom:length_ft in [1..1000],force_lb in [1..1000000],area_mils2 in [1..100000],e_ksi in [1..100000],wobble_pct in [0..50],field_elong_mil in [1..1000000] rules: theoretical_mil=div_he(force_lb*length_ft*12000*(100+wobble_pct),area_mils2*e_ksi*100) (invalid bad_input if <=0); diff=abs(field_elong_mil-theoretical_mil); deviation_bp=div_he(diff*10000,theoretical_mil); within_7pct=(diff*100<=theoretical_mil*7); ok=within_7pct.\ns3-bucket-public-audit: needs bucket acl block_public_access statements. err=bad_shape|invalid_input. out={bucket=string,acl=string,risk_count,findings=[string]} dom:acl in {private,private-read,public-read,public-read-write},len(statements)<=100 rules: block_public_access bool; each stmt dict has (principal,action,secure_transport,cross_account) with two strings and two bools. Collect sorted unique findings: 'principal_wildcard' if any principal=='*'; 'missing_block_public_access' if not block_public_access; 'unencrypted_transport_allowed' if any secure_transport is False; 'cross_account_wildcard_grant' if any cross_account is True; 'public_acl' if acl in {public-read,public-read-write}. risk_count=len(findings).\ns3-lifecycle-policy-json: needs bucket prefix rules. err=bad_shape|invalid_input. out={bucket=string,prefix=string,rule_count,json=string} dom:len(rules)<=100,ia_days,glacier_days,abort_days in [1..3650] rules: each rule dict has unique non-empty name, ia_days<glacier_days, abort_days. Build list preserving order of {'ID':name,'Filter':{'Prefix':prefix},'Status':'Enabled','AbortIncompleteMultipartUpload':{'DaysAfterInitiation':abort_days},'Transitions':[{'Days':ia_days,'StorageClass':'STANDARD_IA'},{'Days':glacier_days,'StorageClass':'GLACIER'}]}. rule_count=len(rules); json=compact sorted-keys JSON of {'Rules':out_rules}.\nsec-ansible-playbook-lint: needs playbook tasks. err=bad_shape|invalid_input. out={playbook=string,error_count,findings=[string]} dom:len(tasks)<=100 rules: each task dict has non-empty name, module; optional bools secret,no_log,changed_when default False. Append (duplicates allowed, then sort): 'non_fqcn' if not module.startswith('ansible.builtin.'); 'missing_no_log' if secret and not no_log; 'missing_changed_when' if module in {'ansible.builtin.shell','ansible.builtin.command','shell','command'} and not changed_when. error_count=len(findings).\nsec-argocd-app-sync-policy: needs env target_revision retry_limit app_namespace dest_cluster allowed_namespaces allowed_clusters. err=bad_argocd_policy|bad_shape. out={pinned=boolean,prod_safe=boolean,retry_limit,allowlisted=boolean} dom:env in {prod,staging},retry_limit in [0..5] rules: target_revision non-empty with no leading/trailing whitespace; pinned=(target_revision.upper()!='HEAD'); invalid bad_argocd_policy if (env=='prod' and not pinned) or app_namespace not in allowed_namespaces or dest_cluster not in allowed_clusters or any string/list empty. prod_safe=(env!='prod' or pinned); allowlisted=true.\nsec-aws-alb-listener-rules: needs listener_port redirect_port redirect_permanent rule_priorities hc_interval hc_timeout dereg_delay. err=bad_alb_listener|bad_shape. out={priority_count,unique_priorities=boolean,hc_ok=boolean,dereg_delay} dom:listener_port=80,redirect_port=443,hc_interval in [5..300],hc_timeout in [2..120],dereg_delay in [0..3600],each rule_priorities in [1..50000] rules: invalid bad_alb_listener unless listener_port==80, redirect_port==443, redirect_permanent is True, hc_interval>hc_timeout, and rule_priorities is a non-empty list of unique ints in [1..50000]. priority_count=len(rule_priorities); unique_priorities=true; hc_ok=true.\nsec-aws-backup-vault-lock: needs lock_mode min_retention max_retention lifecycle_days copy_targets source_region. err=bad_backup_lock|bad_shape. out={lock_mode_ok=boolean,lifecycle_covered=boolean,copy_count,immutable=boolean} dom:min_retention,max_retention,lifecycle_days in [1..36500] rules: invalid bad_backup_lock unless lock_mode.lower() in {governance,compliance}, min_retention<=lifecycle_days<=max_retention, source_region non-blank, copy_targets non-empty list of non-blank strings with at least one target != source_region. copy_count=count(c!=source_region for c in copy_targets); lock_mode_ok=lifecycle_covered=immutable=true.\nsec-aws-cdk-nag-suppression: needs rule applies_to reason stack_wide. err=bad_shape|bad_suppression. out={scoped=boolean,reason_len,applies_count} dom:len(applies_to)>=1,len(reason.strip())>=20 rules: invalid bad_suppression unless rule non-blank, stack_wide is False, applies_to non-empty list of non-blank strings, and rs=reason.strip() has len>=20, >=3 whitespace-separated words, and rs.lower() not in {'n/a','na','none','temporary','todo','accepted risk'}. scoped=true; reason_len=len(rs); applies_count=len(applies_to).\nsec-aws-cloudfront-oac-lint: needs origin_access viewer_protocol min_protocol. err=bad_cloudfront|bad_shape. out={oac=boolean,viewer_https=boolean,min_protocol_ok=boolean} dom:non-empty rules: invalid bad_cloudfront unless origin_access=='oac', viewer_protocol in {'https-only','redirect-to-https'}, and min_protocol=='TLSv1.2_2021'. If valid return oac=true, viewer_https=true, min_protocol_ok=true.\nsec-aws-rds-backup-window: needs instances. err=bad_payload|bad_shape. out={instance_count,findings=[string]} dom:len(instances) in [1..100],inst.ret in [0..35] rules: each inst dict has ret (0..35), bw ('HH:MM-HH:MM' nonzero wrap-mod-1440m), mw ('ddd:HH:MM-ddd:HH:MM' ddd in mon..sun nonzero wrap-mod-10080m), optional bools prod,maz,dp (default False). Collect sorted unique findings across instances: 'backup_retention_lt_7' if ret<7; 'prod_multi_az_disabled' if prod and not maz; 'deletion_protection_missing' if not dp; 'window_overlap' if daily bw overlaps weekly mw on any of the 7 days. instance_count=len(instances).\nsec-aws-route-table-audit: needs rt sn. err=bad_payload|bad_shape. out={findings=[string],route_table_count,subnet_count} dom:len(rt)<=200,len(sn)<=500 rules: each rt dict has unique id i<=40, az z<=40, routes r (<=200 strings 'CIDR:target' with valid IPv4/0..32 CIDR and no-space target<=60). Each sn dict has id i<=40, bool u (public), route-table id r<=40. Collect sorted unique findings: 'blackhole_route' if any target=='blackhole'; 'public_subnet_missing_igw' if any public subnet's route table lacks a '0.0.0.0/0' route with target starting with 'igw'; 'nat_single_az_shared' if any '0.0.0.0/0' nat* target appears in >1 distinct az. route_table_count=len(rt); subnet_count=len(sn).\nsec-azure-aks-subnet-ips: needs nodes max_pods surge subnet_cidr. err=bad_payload|bad_shape. out={required_ips,usable_ips,fits=boolean} dom:nodes in [1..10000],max_pods in [1..250],surge in [0..10000] rules: subnet_cidr must be valid IPv4/p with p in [0..32]; required_ips=(nodes+surge+1)*(max_pods+1); usable_ips=2^(32-p)-5; fits=(required_ips<=usable_ips).\nsec-bgp-aspath-community-lint: needs communities as_path_regex local_pref med. err=bad_payload|bad_shape. out={ok=boolean,errors=[any]} dom:len(communities)<=100 rules: local_pref,med ints (not bool); as_path_regex str. Collect sorted unique errors: 'bad_community' if any community fails len<=33 and either A:B (digits<=5, 0..65535) or A:B:C (digits<=10, 0..4294967295); 'bad_aspath_regex' if as_path_regex fails len 2..200, starts '^', ends '$', non-empty body using only 0-9_\\()[]{}|+*?.-, and compiles as regex; 'local_pref_out_of_range' if not 0<=local_pref<=4294967295; 'med_out_of_range' if not 0<=med<=4294967295. ok=(len(errors)==0).\nsec-bgp-rpki-roa-audit: needs ann roas. err=bad_payload|bad_shape. out={results=[string],total} dom:len(ann)<=500,len(roas)<=500 rules: each roa is 'IPv4/p:asn:maxlen' (p in 0..32, asn in 0..4294967295, p<=maxlen<=32); each ann is 'IPv4/p:asn'. For each announcement in input order, let cover=ROAs whose prefix covers ann (roa_p<=ann_p and (ann_net & roa_mask)==roa_net): append 'valid' if any cover has roa_asn==ann_asn and ann_p<=maxlen; else 'invalid_length' if any cover has roa_asn==ann_asn; else 'invalid_asn' if cover non-empty; else 'not_found'. total=len(results).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "k8s-networkpolicy-gen",
+          "k8s-resource-quota-calc",
+          "mfg-om-warranty-closeout-audit",
+          "mfg-p6-schedule-dcma14-audit",
+          "mfg-panelboard-phase-balance-qa",
+          "mfg-pool-gunite-turnover-nec680",
+          "mfg-post-tension-tendon-elongate",
+          "s3-bucket-public-audit",
+          "s3-lifecycle-policy-json",
+          "sec-ansible-playbook-lint",
+          "sec-argocd-app-sync-policy",
+          "sec-aws-alb-listener-rules",
+          "sec-aws-backup-vault-lock",
+          "sec-aws-cdk-nag-suppression",
+          "sec-aws-cloudfront-oac-lint",
+          "sec-aws-rds-backup-window",
+          "sec-aws-route-table-audit",
+          "sec-azure-aks-subnet-ips",
+          "sec-bgp-aspath-community-lint",
+          "sec-bgp-rpki-roa-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"k8s-networkpolicy-gen\",\"fields\":{}}",
+    "{\"workflow\":\"sec-bgp-rpki-roa-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Service-to-service traffic matrix to default-deny NetworkPolicy YAML\nReference parameters:\n- namespace: probe\n- edges: [{\"from\":\"p\",\"to\":\"q\",\"port\":8080}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Argo CD Application & AppProject YAML to sync & pin audit\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "k8s-networkpolicy-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "policy_count": {
+            "type": "integer"
+          },
+          "yaml": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "namespace",
+          "policy_count",
+          "yaml"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "k8s-networkpolicy-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "k8s-networkpolicy-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "k8s-resource-quota-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "cpu_request_m": {
+            "type": "integer"
+          },
+          "cpu_limit_m": {
+            "type": "integer"
+          },
+          "mem_request_mib": {
+            "type": "integer"
+          },
+          "mem_limit_mib": {
+            "type": "integer"
+          },
+          "storage_request_gib": {
+            "type": "integer"
+          },
+          "storage_limit_gib": {
+            "type": "integer"
+          },
+          "yaml": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "namespace",
+          "cpu_request_m",
+          "cpu_limit_m",
+          "mem_request_mib",
+          "mem_limit_mib",
+          "storage_request_gib",
+          "storage_limit_gib",
+          "yaml"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "k8s-resource-quota-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "k8s-resource-quota-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-om-warranty-closeout-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "gaps": {
+            "type": "integer"
+          },
+          "missing_om": {
+            "type": "integer"
+          },
+          "missing_war": {
+            "type": "integer"
+          },
+          "missing_asb": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "gaps",
+          "missing_om",
+          "missing_war",
+          "missing_asb",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-om-warranty-closeout-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-om-warranty-closeout-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-p6-schedule-dcma14-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "activities": {
+            "type": "integer"
+          },
+          "open_start": {
+            "type": "integer"
+          },
+          "open_finish": {
+            "type": "integer"
+          },
+          "negative_lag": {
+            "type": "integer"
+          },
+          "lag_over_5pct": {
+            "type": "integer"
+          },
+          "sf_relations": {
+            "type": "integer"
+          },
+          "hard_constraints": {
+            "type": "integer"
+          },
+          "float_over_44": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "activities",
+          "open_start",
+          "open_finish",
+          "negative_lag",
+          "lag_over_5pct",
+          "sf_relations",
+          "hard_constraints",
+          "float_over_44",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-p6-schedule-dcma14-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-p6-schedule-dcma14-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-panelboard-phase-balance-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "phase_a": {
+            "type": "integer"
+          },
+          "phase_b": {
+            "type": "integer"
+          },
+          "phase_c": {
+            "type": "integer"
+          },
+          "max_imbal_bp": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "spaces_ok": {
+            "type": "boolean"
+          },
+          "cont_cap_ok": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "phase_a",
+          "phase_b",
+          "phase_c",
+          "max_imbal_bp",
+          "balanced",
+          "spaces_ok",
+          "cont_cap_ok",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-panelboard-phase-balance-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-panelboard-phase-balance-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pool-gunite-turnover-nec680"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "volume_gal": {
+            "type": "integer"
+          },
+          "required_gpm": {
+            "type": "integer"
+          },
+          "per_drain_gpm": {
+            "type": "integer"
+          },
+          "vgb_ok": {
+            "type": "boolean"
+          },
+          "bather_load_ok": {
+            "type": "boolean"
+          },
+          "nec680_ok": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "volume_gal",
+          "required_gpm",
+          "per_drain_gpm",
+          "vgb_ok",
+          "bather_load_ok",
+          "nec680_ok",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pool-gunite-turnover-nec680"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pool-gunite-turnover-nec680"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-post-tension-tendon-elongate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "theoretical_mil": {
+            "type": "integer"
+          },
+          "deviation_bp": {
+            "type": "integer"
+          },
+          "within_7pct": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "theoretical_mil",
+          "deviation_bp",
+          "within_7pct",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-post-tension-tendon-elongate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-post-tension-tendon-elongate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "s3-bucket-public-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "acl": {
+            "type": "string"
+          },
+          "risk_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bucket",
+          "acl",
+          "risk_count",
+          "findings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "s3-bucket-public-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "s3-bucket-public-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "s3-lifecycle-policy-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "json": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bucket",
+          "prefix",
+          "rule_count",
+          "json"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "s3-lifecycle-policy-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "s3-lifecycle-policy-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ansible-playbook-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "playbook": {
+            "type": "string"
+          },
+          "error_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "playbook",
+          "error_count",
+          "findings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ansible-playbook-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ansible-playbook-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-argocd-app-sync-policy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "prod_safe": {
+            "type": "boolean"
+          },
+          "retry_limit": {
+            "type": "integer"
+          },
+          "allowlisted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pinned",
+          "prod_safe",
+          "retry_limit",
+          "allowlisted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-argocd-app-sync-policy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_argocd_policy",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-argocd-app-sync-policy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-alb-listener-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "priority_count": {
+            "type": "integer"
+          },
+          "unique_priorities": {
+            "type": "boolean"
+          },
+          "hc_ok": {
+            "type": "boolean"
+          },
+          "dereg_delay": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "priority_count",
+          "unique_priorities",
+          "hc_ok",
+          "dereg_delay"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-alb-listener-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_alb_listener",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-alb-listener-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-backup-vault-lock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lock_mode_ok": {
+            "type": "boolean"
+          },
+          "lifecycle_covered": {
+            "type": "boolean"
+          },
+          "copy_count": {
+            "type": "integer"
+          },
+          "immutable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lock_mode_ok",
+          "lifecycle_covered",
+          "copy_count",
+          "immutable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-backup-vault-lock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_backup_lock",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-backup-vault-lock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-cdk-nag-suppression"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scoped": {
+            "type": "boolean"
+          },
+          "reason_len": {
+            "type": "integer"
+          },
+          "applies_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "scoped",
+          "reason_len",
+          "applies_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-cdk-nag-suppression"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_suppression",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-cdk-nag-suppression"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-cloudfront-oac-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "oac": {
+            "type": "boolean"
+          },
+          "viewer_https": {
+            "type": "boolean"
+          },
+          "min_protocol_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "oac",
+          "viewer_https",
+          "min_protocol_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-cloudfront-oac-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cloudfront",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-cloudfront-oac-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-rds-backup-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "instance_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "instance_count",
+          "findings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-rds-backup-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-rds-backup-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-route-table-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "route_table_count": {
+            "type": "integer"
+          },
+          "subnet_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "findings",
+          "route_table_count",
+          "subnet_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-route-table-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aws-route-table-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-azure-aks-subnet-ips"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_ips": {
+            "type": "integer"
+          },
+          "usable_ips": {
+            "type": "integer"
+          },
+          "fits": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_ips",
+          "usable_ips",
+          "fits"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-azure-aks-subnet-ips"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-azure-aks-subnet-ips"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-bgp-aspath-community-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok",
+          "errors"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-bgp-aspath-community-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-bgp-aspath-community-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-bgp-rpki-roa-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "results",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-bgp-rpki-roa-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-bgp-rpki-roa-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,1596 @@
+{
+  "id": "calibration-due-schedule",
+  "name": "calibration-due-schedule",
+  "title": "Manufacturing Qa Cad Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "manufacturing-qa-cad",
+  "version": "1.0.0",
+  "fulfills": [
+    "calibration-due-schedule",
+    "cnc-feeds-speeds-check",
+    "fastener-torque-table",
+    "gdt-tolerance-stackup",
+    "iso-thread-tap-drill-table",
+    "mfg-anodize-bath-titration-log",
+    "mfg-as568-oring-gland-calc",
+    "mfg-as9102-fai-balloon-tieout",
+    "mfg-autoclave-composite-cure-qa",
+    "mfg-avl-aml-single-source-qa",
+    "mfg-backflush-floor-stock-audit",
+    "mfg-bearing-l10h-fatigue-life",
+    "mfg-boiler-cooling-lsi-cycles",
+    "mfg-bom-cpl-dnp-bijection-qa",
+    "mfg-bom-std-cost-absorption",
+    "mfg-c0-zero-accept-sampling",
+    "mfg-cable-hipot-continuity-qa",
+    "mfg-casting-chvorinov-riser-calc",
+    "mfg-chiller-kwton-approach-qa",
+    "mfg-circlip-groove-thrust-qa"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "manufacturing-qa-cad",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncalibration-due-schedule (Gage/instrument inventory CSV to out-of-cal & 30-day due schedule): needs as_of opt=gages inventory_csv alt=gages/inventory_csv. err=bad_csv|bad_shape|bad_value. out={as_of=string,gages=[{gage_id=string,next_due=string,days_to_due,overdue=boolean,due_30d=boolean}],worklist=[string],overdue_count,worklist_count} dom:ISO as_of/last_cal,len(gages) in [1..50] unique gage_id<=40,interval_days in [1..3650],active bool rules: accept gages or inventory_csv (gage_id,last_cal,interval_days,active); next_due=last_cal+interval_days; days_to_due=(next_due-as_of).days; overdue iff active and days_to_due<0; due_30d iff active and 0<=days_to_due<=30; worklist collects overdue or due_30d gage_ids sorted by (next_due,gage_id).\ncnc-feeds-speeds-check (Tool diameter, flutes, SFM & chipload to verified RPM & feedrate JSON): needs sfm dia_mil flutes chip_1e4 axial_mil max_rpm max_hp_milli. err=bad_shape|bad_value. out={rpm,feed_ipm,hp_milli,rpm_ok=boolean,hp_ok=boolean,within_caps=boolean} dom:sfm in [10..2000],dia_mil in [10..4000],flutes in [1..12],chip_1e4 in [1..500],axial_mil in [10..5000],max_rpm in [100..40000],max_hp_milli in [10..200000] calc:{rpm=div_he((3820*sfm),dia_mil),feed_ipm=div_he(((div_he((3820*sfm),dia_mil)*flutes)*chip_1e4) by 10000),hp_milli=div_he((3*((div_he(((div_he((3820*sfm),dia_mil)*flutes)*chip_1e4) by 10000)*dia_mil)*axial_mil)) by 10000),rpm_ok=(div_he((3820*sfm),dia_mil)<=max_rpm),hp_ok=(div_he((3*((div_he(((div_he((3820*sfm),dia_mil)*flutes)*chip_1e4) by 10000)*dia_mil)*axial_mil)) by 10000)<=max_hp_milli),within_caps=bool(((div_he((3820*sfm),dia_mil)<=max_rpm) and (div_he((3*((div_he(((div_he((3820*sfm),dia_mil)*flutes)*chip_1e4) by 10000)*dia_mil)*axial_mil)) by 10000)<=max_hp_milli)))}\nfastener-torque-table (Bolt size, grade & lubrication spec to clamp-load & torque table JSON): needs bolt grade lubed. err=bad_shape|bad_value. out={bolt=string,grade,lubed=boolean|null,proof_load_lb,clamp_load_lb,torque_dry_ftlb_milli,torque_lub_ftlb_milli,torque_dry_nm_milli,torque_lub_nm_milli,selected_ftlb_milli,selected_nm_milli,k_used_1000} dom:grade in {2|5|8},lubed bool,bolt in {1/4-20|5/16-18|3/8-16|1/2-13} rules: lookup (dia_1e4,proof_lb): 1/4-20:(2500, 1750/2700/3800), 5/16-18:(3125, 2900/4450/6350), 3/8-16:(3750, 4250/6550/9350), 1/2-13:(5000, 7850/12050/17150) for grades 2/5/8; clamp=div_he(3*proof,4); dry_ftlb_m=div_he(200*dia*clamp,120000); lub_ftlb_m=div_he(160*dia*clamp,120000); nm_m=div_he(ftlb_m*1355818,10**6); select lubed (k_used_1000=160) else dry (200).\ngdt-tolerance-stackup (Part dimension chain CSV to worst-case & RSS tolerance stack-up JSON): needs part opt=dims dims_csv alt=dims/dims_csv. err=bad_csv|bad_shape|bad_value. out={part=string,nominal_gap_mil,wc_min_mil,wc_max_mil,wc_total_tol_mil,rss_sum_sq_mil2,rss_tol_mil,rss_min_mil,rss_max_mil,wc_min_positive=boolean,rss_min_positive=boolean} dom:part<=40,len(dims) in [1..50] unique feature<=40,nominal_mil/tol_mil in [0..10**6],sign in {-1|1} rules: accept dims or dims_csv (feature,nominal_mil,tol_mil,sign); nominal_gap_mil=sum(sign*nominal); wc_total_tol_mil=sum(tol); wc_min/max=gap-/+tot; rss_sum_sq_mil2=sum(tol^2); rss_tol_mil=isqrt(rss_sum_sq); rss_min/max=gap-/+rss; min_positive flags iff >=0.\niso-thread-tap-drill-table (Metric/UNC/UNF tapped-hole list to 75% thread tap-drill & clearance table): needs callouts. err=bad_shape|bad_value. out={rows=[{callout=string,tap_drill_um,tap_drill_mm_milli,tap_drill_in_1e4,close_um,close_mm_milli,close_in_1e4,free_um,free_mm_milli,free_in_1e4,csk_um,csk_mm_milli,csk_in_1e4}],count} dom:len(callouts) in [1..20] unique callout in 18-item table rules: lookup (nom,tap,close,free) um: M3(3000,2500,3200,3400) M4(4000,3300,4300,4500) M5(5000,4200,5300,5500) M6(6000,5000,6400,6600) M8(8000,6750,8400,9000) M10(10000,8500,10500,11000) M12(12000,10250,13000,13500) M16(16000,14000,17000,17500) #4-40(2845,2261,3048,3251) #6-32(3505,2705,3658,3912) #8-32(4166,3454,4293,4496) #10-24(4826,3797,4978,5207) #10-32(4826,4039,4978,5207) 1/4-20(6350,5105,6528,6756) 1/4-28(6350,5410,6528,6756) 5/16-18(7938,6528,8204,8433) 3/8-16(9525,7938,9804,10084) 1/2-13(12700,10716,13081,13487); csk=2*nom; each mm_milli=um and in_1e4=div_he(50*um,127).\nmfg-anodize-bath-titration-log (Anodize/etch/passivate tank titration CSV to acid g/L & amp-hr dose plan): needs spec_id opt=rows rows_csv alt=rows/rows_csv. err=bad_row|bad_shape. out={added_l,added_kg,violations,rows=[{add_l,add_kg,al_excess_kg,al_ok=boolean}]} dom:spec_id<=80,non-empty rows (csv max 50),tank<=40,vol/target/maxal/strength in [1..10**7],acid/al in [0..10**7] rules: accept rows or rows_csv; per row deficit=max(0,target-acid), add_l=div_he(vol*deficit,strength), add_kg=div_he(vol*deficit,1000), al_excess_kg=div_he(vol*max(0,al-maxal),1000), al_ok=(al<=maxal); sum added_l, added_kg, and count violations (not al_ok).\nmfg-as568-oring-gland-calc (AS568 O-ring dash size + static/dynamic groove dims to squeeze & gland-fill %): needs spec_id dash service cs depth width swell. err=bad_row|bad_shape. out={squeeze_bp,fill_bp,squeeze_ok=boolean,fill_ok=boolean,ok=boolean} dom:spec_id<=80,dash<=20,service in {static|dynamic},cs/depth/width in [1..10**6],swell in [0..1000] rules: sq=cs-depth; squeeze_bp=div_he(10000*sq,cs) (symmetric sign); squeeze_ok iff in [1500..3000] (static) or [1000..2000] (dynamic); swollen=cs+div_he(cs*swell,100); fill_bp=div_he(10000*355*swollen^2, 4*113*depth*width); fill_ok iff fill_bp<=8500; ok iff both.\nmfg-as9102-fai-balloon-tieout (AS9102 First Article Form 3 characteristics vs drawing balloons to FAI QA): needs spec_id balloons rows. err=bad_row|bad_shape. out={coverage_ok=boolean,oot_count,uncal_count,missing_count,ok=boolean} dom:spec_id<=80,non-empty unique balloons in [1..10**9],non-empty rows with unique b in [1..10**9],lo<=hi in [-10**9..10**9],gage<=40,cal bool,act null or int rules: coverage_ok iff set(balloons)==set(row.b); missing_count counts act is None; oot_count counts act outside [lo..hi]; uncal_count counts not cal; ok iff coverage_ok and all 3 counts are 0.\nmfg-autoclave-composite-cure-qa (Composite autoclave vacuum-bag & thermocouple CSV to cure-spec audit): needs spec_id opt=rows rows_csv alt=rows/rows_csv. err=bad_row|bad_shape. out={ok_count,fail_count,ok=boolean,rows=[boolean]} dom:spec_id<=80,non-empty rows (csv max 50),run<=40,11 ints in [0..10**7] rules: accept rows or rows_csv (run,leak,lag,ramp,dwell,p,lo,hi,rmin,rmax,dmin,dmax); per row ok iff leak<=500, rmin<=ramp-lag<=rmax, dmin<=dwell-lag<=dmax, lo<=p<=hi; return ok_count, fail_count, ok (all true), and boolean rows list.\nmfg-avl-aml-single-source-qa (BOM + Approved Manufacturer List CSV to single-source & lifecycle risk log): needs spec_id opt=rows rows_csv alt=rows/rows_csv. err=bad_row|bad_shape. out={line_count,ipn_count,nrnd_count,eol_count,zero_alt_count,single_source_count,risk=boolean} dom:spec_id<=80,non-empty rows (csv max 50),ipn/mpn<=40,status in {ACTIVE|NRND|EOL},qual bool rules: accept rows or rows_csv; group by ipn counting distinct qualified mpns, plus NRND/EOL row counts; zero_alt_count counts ipns with 0 qual mpns, single_source_count counts <=1 qual mpn; risk iff nrnd_count>0 or eol_count>0 or zero_alt_count>0.\nmfg-backflush-floor-stock-audit (Finished production completions vs floor-stock counts to backflush variance): needs bom_qty made issued. err=bad_int|bad_payload|bad_shape|malformed. out={expected,issued,delta,unrecorded_scrap} dom:bom_qty/made in [0..10**9],issued in [0..10**12] rules: expected=bom_qty*made; delta=issued-expected; unrecorded_scrap=max(0,delta).\nmfg-bearing-l10h-fatigue-life (Radial/axial bearing loads, RPM & dynamic C to ISO 281 L10h fatigue hours): needs fr_n fa_n x_milli y_milli c_n rpm kind. err=bad_int|bad_kind|bad_payload|bad_shape|malformed|zero_load. out={p_milli,l10_rev,l10h} dom:fr_n/fa_n in [0..10**9],x_milli/y_milli in [0..10**6],c_n in [1..10**12],rpm in [1..10**7],kind in {ball|roller} rules: p_milli=x_milli*fr_n+y_milli*fa_n (zero_load if <=0); ball (ISO 281 p=3): l10_rev=div_he(10**15*c_n^3,p_milli^3), l10h=div_he(10**15*c_n^3,60*rpm*p_milli^3); roller (p=10/3): l10_rev=round_even((10**48*c_n^10/p_milli^10)^(1/3)), l10h=round_even((10**48*c_n^10/((60*rpm)^3*p_milli^10))^(1/3)).\nmfg-boiler-cooling-lsi-cycles (Cooling-tower/boiler makeup vs blowdown chemistry CSV to CoC & Langelier LSI): needs readings readings_csv opt=alk ca cl_b cl_m ev_m ph_m t_c target_coc tds alt=readings/readings_csv. err=bad_coc|bad_csv|bad_csv_int|bad_int|bad_payload|bad_readings|bad_shape|malformed. out={coc_milli,lsi_milli,phs_milli,blowdown_milli,target_blowdown_milli,savings_milli} dom:cl_b/cl_m/alk/ca/tds in [1..10**9],ph_m in [0..14000],t_c in [-50..200],ev_m in [0..10**12],target_coc in [1001..10**9] rules: accept readings (dict or 1-row list), 1-row readings_csv (cl_b,cl_m,ph_m,t_c,alk,ca,tds,ev_m,target_coc), or all 9 flat fields (mutually exclusive; mixing->bad_shape; partial flat->needs_more_data readings/readings_csv); cl_b<=cl_m->bad_coc; coc_milli=div_he(1000*cl_b,cl_m) (<=1000->bad_coc); blowdown_milli=div_he(1000*ev_m,coc_milli-1000); target_blowdown_milli=div_he(1000*ev_m,target_coc-1000); savings_milli=blowdown_milli-target_blowdown_milli; pHs=9.3+(log10(tds)-1)/10+(-13.12*log10(t_c+273.15)+34.55)-(log10(ca)-0.4)-log10(alk); phs_milli=round_even(1000*pHs), lsi_milli=round_even(1000*(ph_m/1000-pHs)).\nmfg-bom-cpl-dnp-bijection-qa (PCB BOM CSV vs Pick-and-Place CPL CSV to DNP & designator bijection audit): needs items items_csv alt=items/items_csv. err=bad_csv|bad_items|bad_payload|bad_shape|malformed. out={bijection=boolean,bom_active,cpl_placed,missing_in_cpl=[any],extra_in_cpl=[any],duplicates=[any]} dom:len(items) in [1..200],ref<=80,bom/dnp/cpl bool rules: accept items or items_csv (ref,bom,dnp,cpl); active={ref: bom and not dnp}, placed={ref: cpl}, duplicates=sorted refs seen >1x; missing_in_cpl=sorted(active-placed), extra_in_cpl=sorted(placed-active), bom_active=len(active), cpl_placed=len(placed), bijection=(not missing_in_cpl and not extra_in_cpl and not duplicates).\nmfg-bom-std-cost-absorption (Multi-level BOM + routing labor/overhead rates to rolled-up SKU unit cost): needs mat qty scrap_bp setup batch lmin lrate mmin mrate. err=bad_int|bad_payload|bad_shape|malformed. out={material_cents,setup_cents,labor_cents,machine_cents,total_cents} dom:mat/lmin/lrate/mmin/mrate in [0..10**12],qty in [0..10**9],scrap_bp in [0..100000],setup in [0..10**15],batch in [1..10**9] rules: material_cents=div_he(mat*qty*(10000+scrap_bp),10000); setup_cents=div_he(setup,batch); labor_cents=div_he(lmin*lrate,60); machine_cents=div_he(mmin*mrate,60); total_cents=material_cents+setup_cents+labor_cents+machine_cents.\nmfg-c0-zero-accept-sampling (Incoming lot sizes + AQL specs to Squeglia C=0 zero-acceptance sample size): needs lot_size aql. err=bad_aql|bad_field_type|bad_payload|bad_shape. out={sample_size,accept,reject_defects,verdict=string} dom:lot_size in [2..10**8],aql<=16 in {0.065|0.10|0.15|0.25|0.40|0.65|1.0|1.5|2.5|4.0|6.5} (else bad_aql) rules: bracket index 0..8 by first upper bound >=lot_size in (90,150,280,500,1200,3200,10000,35000,10**8); table 0.065:(55,70,85,95,110,125,140,155,170) 0.10:(48,60,72,82,95,108,120,132,145) 0.15:(40,50,60,70,80,90,100,110,120) 0.25:(32,40,48,55,65,72,80,88,96) 0.40:(25,32,38,45,52,58,64,70,78) 0.65:(20,25,30,35,42,47,52,57,62) 1.0:(16,20,24,28,33,37,41,45,50) 1.5:(13,16,19,22,26,29,32,35,38) 2.5:(10,12,15,17,20,22,25,27,30) 4.0:(8,10,12,14,16,18,20,22,24) 6.5:(6,8,9,10,12,13,15,16,18); accept=0, reject_defects=1, verdict='zero_defects_required'.\nmfg-cable-hipot-continuity-qa (Cable tester continuity & Hi-Pot leakage CSV to pass/fail & serial log): needs leakage_ceiling_ua rows opt=rows_csv alt=rows/rows_csv. err=bad_ceiling|bad_csv|bad_csv_row|bad_payload|bad_row|bad_rows|bad_shape|duplicate_serial. out={serial_count,overall=string,failed_serials=[any],serial_log=[string]} dom:leakage_ceiling_ua in [1..10**8],len(rows) in [1..50],unique serial<=80,opens/shorts/leakage_ua/ir_mohm in [0..10**8] rules: accept rows or rows_csv; good iff opens==0, shorts==0, leakage_ua<=ceiling, ir_mohm>=100; serial_log appends '<serial>:pass' or ':fail' in input order; failed_serials sorted; overall='pass' if none failed else 'fail'.\nmfg-casting-chvorinov-riser-calc (Casting geometry V/A modulus + shrinkage % to Chvorinov riser sizing math): needs casting_volume_cm3 casting_area_cm2 shrinkage_pct riser_volume_cm3 riser_area_cm2. err=bad_field|bad_payload|bad_shape. out={modulus_ok=boolean,feed_ok=boolean,required_feed_cm3,verdict=string} dom:volumes/areas in [1..10**9],shrinkage_pct in [0..100] rules: modulus_ok iff 5*riser_volume*casting_area >= 6*casting_volume*riser_area; required_feed_cm3=ceil(casting_volume*shrinkage_pct/100); feed_ok iff riser_volume>=required_feed; verdict='pass' if both ok else 'fail'.\nmfg-chiller-kwton-approach-qa (Plant chiller log CSV (tonnage, kW, evap/cond temps) to kW/ton & fouling trend): needs clean_approach_f rows opt=rows_csv alt=rows/rows_csv. err=bad_baseline|bad_csv|bad_csv_row|bad_payload|bad_row|bad_rows|bad_shape. out={row_count,cop_x100_avg,kwton_x100_avg,max_approach_f,fouling_count,rows=[{timestamp=string,approach_f,cop_x100,kwton_x100,fouling=boolean}],verdict=string} dom:clean_approach_f in [0..1000],len(rows) in [1..50],tons/kw in [1..10**6],evap_f in [-100..300],cond_f in [-100..500] with cond_f>evap_f rules: accept rows or rows_csv (timestamp<=80,tons,kw,evap_f,cond_f); per row approach_f=cond_f-evap_f, cop_x100=div_he(1200000*tons,3412*kw), kwton_x100=div_he(100*kw,tons), fouling=(approach_f>clean_approach_f+3); return row averages via div_he, max_approach_f, fouling_count, rows, verdict='evaluated'.\nmfg-circlip-groove-thrust-qa (Shaft/bore diameters + axial thrust load to DIN 471/472 retaining-ring check): needs ring_type shaft_dia_mm groove_dia_um groove_width_um chamfer_um thrust_n. err=bad_field|bad_payload|bad_ring_type|bad_shape|unknown_catalog_size. out={dims_ok=boolean,shear_sf_x100,shear_ok=boolean,verdict=string} dom:ring_type<=16 in {din471|din472} (else bad_ring_type),shaft_dia_mm in [1..1000] (bad_field outside; unknown_catalog_size if not in {10|12|15|20|25|30|40|50}),groove_dia_um in [1..10**6],groove_width_um in [1..100000],chamfer_um in [0..100000],thrust_n in [1..10**9] rules: catalog (gd_min,gd_max,gw_min,gw_max,ch_max) din471 10:(9300,9600,1000,1200,300) 12:(11000,11300,1000,1200,300) 15:(13800,14200,1000,1300,400) 20:(18600,19000,1100,1400,500) 25:(23300,23800,1200,1500,500) 30:(28000,28600,1500,1800,600) 40:(37500,38200,1500,1900,600) 50:(47200,48000,2000,2400,700), din472 10:(10400,10800,1000,1300,300) 12:(12500,12900,1000,1300,300) 15:(15500,16000,1100,1400,400) 20:(20800,21400,1200,1500,500) 25:(26000,26600,1300,1600,500) 30:(31000,31800,1500,1800,600) 40:(41800,42600,1600,2000,600) 50:(52000,53000,1900,2300,700); dims_ok iff gd_min<=gd<=gd_max, gw_min<=gw<=gw_max, chamfer<=ch_max; area=div_he(355*gd*gw,113*10**6); shear_sf_x100=div_he(20000*area,thrust_n); shear_ok iff >=150; verdict='pass' if dims_ok and shear_ok else 'fail'.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "calibration-due-schedule",
+          "cnc-feeds-speeds-check",
+          "fastener-torque-table",
+          "gdt-tolerance-stackup",
+          "iso-thread-tap-drill-table",
+          "mfg-anodize-bath-titration-log",
+          "mfg-as568-oring-gland-calc",
+          "mfg-as9102-fai-balloon-tieout",
+          "mfg-autoclave-composite-cure-qa",
+          "mfg-avl-aml-single-source-qa",
+          "mfg-backflush-floor-stock-audit",
+          "mfg-bearing-l10h-fatigue-life",
+          "mfg-boiler-cooling-lsi-cycles",
+          "mfg-bom-cpl-dnp-bijection-qa",
+          "mfg-bom-std-cost-absorption",
+          "mfg-c0-zero-accept-sampling",
+          "mfg-cable-hipot-continuity-qa",
+          "mfg-casting-chvorinov-riser-calc",
+          "mfg-chiller-kwton-approach-qa",
+          "mfg-circlip-groove-thrust-qa"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"calibration-due-schedule\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-circlip-groove-thrust-qa\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Tool diameter, flutes, SFM & chipload to verified RPM & feedrate JSON\nReference parameters:\n- sfm: 300\n- dia_mil: 250\n- flutes: 2\n- chip_1e4: 30\n- axial_mil: 600\n- max_rpm: 15000\n- max_hp_milli: 5000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: AS568 O-ring dash size + static/dynamic groove dims to squeeze & gland-fill %\nReference parameters:\n- spec_id: S2\n- dash: \"-216\"\n- service: static\n- cs: 139\n- depth: 110\n- width: 280\n- swell: 0"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "calibration-due-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "as_of": {
+            "type": "string"
+          },
+          "gages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "gage_id": {
+                  "type": "string"
+                },
+                "next_due": {
+                  "type": "string"
+                },
+                "days_to_due": {
+                  "type": "integer"
+                },
+                "overdue": {
+                  "type": "boolean"
+                },
+                "due_30d": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "gage_id",
+                "next_due",
+                "days_to_due",
+                "overdue",
+                "due_30d"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "worklist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "overdue_count": {
+            "type": "integer"
+          },
+          "worklist_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "as_of",
+          "gages",
+          "worklist",
+          "overdue_count",
+          "worklist_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cnc-feeds-speeds-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rpm": {
+            "type": "integer"
+          },
+          "feed_ipm": {
+            "type": "integer"
+          },
+          "hp_milli": {
+            "type": "integer"
+          },
+          "rpm_ok": {
+            "type": "boolean"
+          },
+          "hp_ok": {
+            "type": "boolean"
+          },
+          "within_caps": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rpm",
+          "feed_ipm",
+          "hp_milli",
+          "rpm_ok",
+          "hp_ok",
+          "within_caps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fastener-torque-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bolt": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "lubed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "proof_load_lb": {
+            "type": "integer"
+          },
+          "clamp_load_lb": {
+            "type": "integer"
+          },
+          "torque_dry_ftlb_milli": {
+            "type": "integer"
+          },
+          "torque_lub_ftlb_milli": {
+            "type": "integer"
+          },
+          "torque_dry_nm_milli": {
+            "type": "integer"
+          },
+          "torque_lub_nm_milli": {
+            "type": "integer"
+          },
+          "selected_ftlb_milli": {
+            "type": "integer"
+          },
+          "selected_nm_milli": {
+            "type": "integer"
+          },
+          "k_used_1000": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bolt",
+          "grade",
+          "lubed",
+          "proof_load_lb",
+          "clamp_load_lb",
+          "torque_dry_ftlb_milli",
+          "torque_lub_ftlb_milli",
+          "torque_dry_nm_milli",
+          "torque_lub_nm_milli",
+          "selected_ftlb_milli",
+          "selected_nm_milli",
+          "k_used_1000"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gdt-tolerance-stackup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "part": {
+            "type": "string"
+          },
+          "nominal_gap_mil": {
+            "type": "integer"
+          },
+          "wc_min_mil": {
+            "type": "integer"
+          },
+          "wc_max_mil": {
+            "type": "integer"
+          },
+          "wc_total_tol_mil": {
+            "type": "integer"
+          },
+          "rss_sum_sq_mil2": {
+            "type": "integer"
+          },
+          "rss_tol_mil": {
+            "type": "integer"
+          },
+          "rss_min_mil": {
+            "type": "integer"
+          },
+          "rss_max_mil": {
+            "type": "integer"
+          },
+          "wc_min_positive": {
+            "type": "boolean"
+          },
+          "rss_min_positive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "part",
+          "nominal_gap_mil",
+          "wc_min_mil",
+          "wc_max_mil",
+          "wc_total_tol_mil",
+          "rss_sum_sq_mil2",
+          "rss_tol_mil",
+          "rss_min_mil",
+          "rss_max_mil",
+          "wc_min_positive",
+          "rss_min_positive"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "iso-thread-tap-drill-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "callout": {
+                  "type": "string"
+                },
+                "tap_drill_um": {
+                  "type": "integer"
+                },
+                "tap_drill_mm_milli": {
+                  "type": "integer"
+                },
+                "tap_drill_in_1e4": {
+                  "type": "integer"
+                },
+                "close_um": {
+                  "type": "integer"
+                },
+                "close_mm_milli": {
+                  "type": "integer"
+                },
+                "close_in_1e4": {
+                  "type": "integer"
+                },
+                "free_um": {
+                  "type": "integer"
+                },
+                "free_mm_milli": {
+                  "type": "integer"
+                },
+                "free_in_1e4": {
+                  "type": "integer"
+                },
+                "csk_um": {
+                  "type": "integer"
+                },
+                "csk_mm_milli": {
+                  "type": "integer"
+                },
+                "csk_in_1e4": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "callout",
+                "tap_drill_um",
+                "tap_drill_mm_milli",
+                "tap_drill_in_1e4",
+                "close_um",
+                "close_mm_milli",
+                "close_in_1e4",
+                "free_um",
+                "free_mm_milli",
+                "free_in_1e4",
+                "csk_um",
+                "csk_mm_milli",
+                "csk_in_1e4"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-anodize-bath-titration-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "added_l": {
+            "type": "integer"
+          },
+          "added_kg": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "add_l": {
+                  "type": "integer"
+                },
+                "add_kg": {
+                  "type": "integer"
+                },
+                "al_excess_kg": {
+                  "type": "integer"
+                },
+                "al_ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "add_l",
+                "add_kg",
+                "al_excess_kg",
+                "al_ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "added_l",
+          "added_kg",
+          "violations",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-as568-oring-gland-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "squeeze_bp": {
+            "type": "integer"
+          },
+          "fill_bp": {
+            "type": "integer"
+          },
+          "squeeze_ok": {
+            "type": "boolean"
+          },
+          "fill_ok": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "squeeze_bp",
+          "fill_bp",
+          "squeeze_ok",
+          "fill_ok",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-as9102-fai-balloon-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "coverage_ok": {
+            "type": "boolean"
+          },
+          "oot_count": {
+            "type": "integer"
+          },
+          "uncal_count": {
+            "type": "integer"
+          },
+          "missing_count": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "coverage_ok",
+          "oot_count",
+          "uncal_count",
+          "missing_count",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-autoclave-composite-cure-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok_count": {
+            "type": "integer"
+          },
+          "fail_count": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok_count",
+          "fail_count",
+          "ok",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-avl-aml-single-source-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "ipn_count": {
+            "type": "integer"
+          },
+          "nrnd_count": {
+            "type": "integer"
+          },
+          "eol_count": {
+            "type": "integer"
+          },
+          "zero_alt_count": {
+            "type": "integer"
+          },
+          "single_source_count": {
+            "type": "integer"
+          },
+          "risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "ipn_count",
+          "nrnd_count",
+          "eol_count",
+          "zero_alt_count",
+          "single_source_count",
+          "risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-backflush-floor-stock-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expected": {
+            "type": "integer"
+          },
+          "issued": {
+            "type": "integer"
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "unrecorded_scrap": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expected",
+          "issued",
+          "delta",
+          "unrecorded_scrap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bearing-l10h-fatigue-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "p_milli": {
+            "type": "integer"
+          },
+          "l10_rev": {
+            "type": "integer"
+          },
+          "l10h": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "p_milli",
+          "l10_rev",
+          "l10h"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-boiler-cooling-lsi-cycles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "coc_milli": {
+            "type": "integer"
+          },
+          "lsi_milli": {
+            "type": "integer"
+          },
+          "phs_milli": {
+            "type": "integer"
+          },
+          "blowdown_milli": {
+            "type": "integer"
+          },
+          "target_blowdown_milli": {
+            "type": "integer"
+          },
+          "savings_milli": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "coc_milli",
+          "lsi_milli",
+          "phs_milli",
+          "blowdown_milli",
+          "target_blowdown_milli",
+          "savings_milli"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bom-cpl-dnp-bijection-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bijection": {
+            "type": "boolean"
+          },
+          "bom_active": {
+            "type": "integer"
+          },
+          "cpl_placed": {
+            "type": "integer"
+          },
+          "missing_in_cpl": {
+            "type": "array"
+          },
+          "extra_in_cpl": {
+            "type": "array"
+          },
+          "duplicates": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bijection",
+          "bom_active",
+          "cpl_placed",
+          "missing_in_cpl",
+          "extra_in_cpl",
+          "duplicates"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bom-std-cost-absorption"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "material_cents": {
+            "type": "integer"
+          },
+          "setup_cents": {
+            "type": "integer"
+          },
+          "labor_cents": {
+            "type": "integer"
+          },
+          "machine_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "material_cents",
+          "setup_cents",
+          "labor_cents",
+          "machine_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-c0-zero-accept-sampling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_size": {
+            "type": "integer"
+          },
+          "accept": {
+            "type": "integer"
+          },
+          "reject_defects": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_size",
+          "accept",
+          "reject_defects",
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cable-hipot-continuity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "serial_count": {
+            "type": "integer"
+          },
+          "overall": {
+            "type": "string"
+          },
+          "failed_serials": {
+            "type": "array"
+          },
+          "serial_log": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "serial_count",
+          "overall",
+          "failed_serials",
+          "serial_log"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-casting-chvorinov-riser-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "modulus_ok": {
+            "type": "boolean"
+          },
+          "feed_ok": {
+            "type": "boolean"
+          },
+          "required_feed_cm3": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "modulus_ok",
+          "feed_ok",
+          "required_feed_cm3",
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-chiller-kwton-approach-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "cop_x100_avg": {
+            "type": "integer"
+          },
+          "kwton_x100_avg": {
+            "type": "integer"
+          },
+          "max_approach_f": {
+            "type": "integer"
+          },
+          "fouling_count": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "timestamp": {
+                  "type": "string"
+                },
+                "approach_f": {
+                  "type": "integer"
+                },
+                "cop_x100": {
+                  "type": "integer"
+                },
+                "kwton_x100": {
+                  "type": "integer"
+                },
+                "fouling": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "timestamp",
+                "approach_f",
+                "cop_x100",
+                "kwton_x100",
+                "fouling"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "cop_x100_avg",
+          "kwton_x100_avg",
+          "max_approach_f",
+          "fouling_count",
+          "rows",
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-circlip-groove-thrust-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dims_ok": {
+            "type": "boolean"
+          },
+          "shear_sf_x100": {
+            "type": "integer"
+          },
+          "shear_ok": {
+            "type": "boolean"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dims_ok",
+          "shear_sf_x100",
+          "shear_ok",
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "calibration-due-schedule",
+              "gdt-tolerance-stackup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cnc-feeds-speeds-check",
+              "fastener-torque-table",
+              "iso-thread-tap-drill-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-anodize-bath-titration-log",
+              "mfg-as568-oring-gland-calc",
+              "mfg-as9102-fai-balloon-tieout",
+              "mfg-autoclave-composite-cure-qa",
+              "mfg-avl-aml-single-source-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-backflush-floor-stock-audit",
+              "mfg-bom-std-cost-absorption"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_payload",
+              "bad_shape",
+              "malformed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bearing-l10h-fatigue-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_kind",
+              "bad_payload",
+              "bad_shape",
+              "malformed",
+              "zero_load"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-boiler-cooling-lsi-cycles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_coc",
+              "bad_csv",
+              "bad_csv_int",
+              "bad_int",
+              "bad_payload",
+              "bad_readings",
+              "bad_shape",
+              "malformed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bom-cpl-dnp-bijection-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_items",
+              "bad_payload",
+              "bad_shape",
+              "malformed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-c0-zero-accept-sampling"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_aql",
+              "bad_field_type",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cable-hipot-continuity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_ceiling",
+              "bad_csv",
+              "bad_csv_row",
+              "bad_payload",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "duplicate_serial"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-casting-chvorinov-riser-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-chiller-kwton-approach-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_baseline",
+              "bad_csv",
+              "bad_csv_row",
+              "bad_payload",
+              "bad_row",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-circlip-groove-thrust-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_ring_type",
+              "bad_shape",
+              "unknown_catalog_size"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "calibration-due-schedule",
+              "cnc-feeds-speeds-check",
+              "fastener-torque-table",
+              "gdt-tolerance-stackup",
+              "iso-thread-tap-drill-table",
+              "mfg-anodize-bath-titration-log",
+              "mfg-as568-oring-gland-calc",
+              "mfg-as9102-fai-balloon-tieout",
+              "mfg-autoclave-composite-cure-qa",
+              "mfg-avl-aml-single-source-qa",
+              "mfg-backflush-floor-stock-audit",
+              "mfg-bearing-l10h-fatigue-life",
+              "mfg-boiler-cooling-lsi-cycles",
+              "mfg-bom-cpl-dnp-bijection-qa",
+              "mfg-bom-std-cost-absorption",
+              "mfg-c0-zero-accept-sampling",
+              "mfg-cable-hipot-continuity-qa",
+              "mfg-casting-chvorinov-riser-calc",
+              "mfg-chiller-kwton-approach-qa",
+              "mfg-circlip-groove-thrust-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

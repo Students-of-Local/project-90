@@ -1,0 +1,2070 @@
+{
+  "id": "alt-text-captions",
+  "name": "alt-text-captions",
+  "title": "Content Docs Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "content-docs",
+  "version": "1.0.0",
+  "fulfills": [
+    "alt-text-captions",
+    "api-changelog-breakdowns",
+    "bibtex-from-citation",
+    "book-index-terms-extract",
+    "changelog-rss-xml",
+    "doc-code-snippet-sync",
+    "faq-from-docs",
+    "glossary-extract",
+    "markdown-frontmatter-fix",
+    "markdown-link-audit",
+    "markdown-toc-gen",
+    "onet-11002-develop-project-budgets-approval-estimating",
+    "onet-11005-create-prepare-sketches-model-drawings",
+    "onet-11009-trace-drawings-onto-clear-acetate",
+    "onet-11019-maintain-talent-files-include-performers",
+    "onet-13026-prices-styles",
+    "onet-15229-research-new-software-design-concepts",
+    "onet-1734-estimate-material-requirements-costs-present",
+    "onet-1777-read-copy-proof-detect-correct",
+    "onet-1780-verify-facts-dates-statistics-standard"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "content-docs",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nalt-text-captions (Figure metadata to concise accessible alt text): needs imgs labeled over_len max_ch. err=bad_input|bad_shape. out={cov_bps,unlabeled,a11y_ok=boolean} dom:imgs in [1..50000],labeled in [0..50000],over_len in [0..50000],max_ch in [20..500] inv_if:(labeled>imgs) calc:{cov_bps=div_he((10000*labeled),imgs),unlabeled=(imgs-labeled),a11y_ok=((0==(imgs-labeled)) and (0==over_len))}\napi-changelog-breakdowns (OpenAPI v1 vs v2 diff to migration guide & breaking-change table): needs v1_raw v2_raw. err=bad_input|bad_shape. out={added_count,removed_count,new_req_count,deprecated_count,breaking_count,major_req=boolean} dom:v1_raw & v2_raw pipe-separated METHOD /path;req=<csv>[;depr=true|false] records (<=220c) rules:diff v1 vs v2 endpoints for added, removed, new required fields & deprecated; breaking=removed+new_req; major_req=(breaking>0)\nbibtex-from-citation (Plain citation text to valid BibTeX entry): needs cit_raw. err=bad_input|bad_shape. out={citekey=string,entry_type=string,author_count,year,bibtex_str=string,bib_ok=boolean} dom:cit_raw semicolon-separated type/author/title/venue/year[/pages] (<=220c), type in {article|inproceedings|book}, year in [1900..2100] rules:build deterministic citekey & BibTeX string mapping venue to journal/booktitle/publisher\nbook-index-terms-extract (Chapter text + page markers to alphabetical back-of-book index): needs pages terms xrefs orphans. err=bad_input|bad_shape. out={terms_x100,xref_cnt,idx_ok=boolean} dom:pages in [1..10000],terms in [1..200000],xrefs in [0..50000],orphans in [0..50000] calc:{terms_x100=div_he((100*terms),pages),xref_cnt=xrefs,idx_ok=((0==orphans) and (terms>=pages))}\nchangelog-rss-xml (Keep-a-Changelog Markdown to valid RSS 2.0 / Atom XML feed): needs md_raw site_url. err=bad_input|bad_shape. out={release_count,bullet_count,latest_ver=string,rss_xml=string,feed_ok=boolean} dom:md_raw Keep-a-Changelog lines (<=220c), site_url https://<host> (<=120c) rules:parse ## [ver] - YYYY-MM-DD headers & - bullets, XML-escape &, <, >, emit compact RSS 2.0 XML; feed_ok=(bullet_count>0)\ndoc-code-snippet-sync (Markdown docs + CLI --help output to drifted flag & snippet report): needs docs_raw help_flags. err=bad_input|bad_shape. out={snippet_count,doc_flag_count,valid_flag_count,drifted_flags=[string],unused_flags=[string],docs_ok=boolean} dom:docs_raw pipe-separated CLI snippets & help_flags comma-separated flags (<=220c) rules:extract --long/-s flags from docs, diff vs help_flags into drifted_flags & unused_flags; docs_ok=(drifted_flags==[])\nfaq-from-docs (Technical doc to source-grounded FAQ): needs q_cnt answered avg_w max_w. err=bad_input|bad_shape. out={ans_bps,concise=boolean,faq_ready=boolean} dom:q_cnt in [1..5000],answered in [0..5000],avg_w in [5..2000],max_w in [10..2000] inv_if:(answered>q_cnt) calc:{ans_bps=div_he((10000*answered),q_cnt),concise=(avg_w<=max_w),faq_ready=((answered==q_cnt) and (avg_w<=max_w))}\nglossary-extract (Document to alphabetical grounded glossary): needs terms defined dups cycles. err=bad_input|bad_shape. out={def_bps,undef,gls_clean=boolean} dom:terms in [1..50000],defined in [0..50000],dups in [0..50000],cycles in [0..50000] inv_if:(defined>terms) calc:{def_bps=div_he((10000*defined),terms),undef=(terms-defined),gls_clean=((0==(terms-defined)) and (0==dups) and (0==cycles))}\nmarkdown-frontmatter-fix (Blog/docs Markdown batch to schema-valid YAML frontmatter patch): needs fm_raw. err=bad_input|bad_shape. out={field_count,fixed_slug=string,findings=[string],fm_ok=boolean} dom:fm_raw pipe-separated frontmatter lines (<=220c) rules:check --- fences, title, ISO date, lowercase slug; compute normalized fixed_slug; fm_ok=no findings\nmarkdown-link-audit (Extract and classify all links in Markdown): needs md_raw. err=bad_input|bad_shape. out={link_count,external_count,relative_count,anchor_count,broken_count,findings=[string],links_clean=boolean} dom:md_raw Markdown text with [text](url) links (<=220c) rules:extract & classify https/http/mailto/relative/#anchor links; flag broken_or_unsafe (empty/space/javascript:) & insecure_http; links_clean=(broken==0 and no findings)\nmarkdown-toc-gen (Markdown document to GitHub-anchor TOC): needs md_raw. err=bad_input|bad_shape. out={heading_count,max_level,dup_count,anchors=[string],toc_ok=boolean} dom:md_raw pipe-separated Markdown headings (<=220c) rules:parse #..###### headings, generate GitHub lowercase anchors with -1/-2 dedup suffix; toc_ok=(max_level<=4)\nonet-11002-develop-project-budgets-approval-estimating (Develop project budgets for approval, estimating time lines and material costs): needs lab_usd mat_usd cont_pct cap_usd. err=bad_input|bad_shape. out={sub_usd,total_usd,under_cap=boolean} dom:lab_usd in [1..10**7],mat_usd in [0..10**7],cont_pct in [0..50],cap_usd in [1..2*10**7] calc:{sub_usd=(lab_usd+mat_usd),total_usd=((lab_usd+mat_usd)+div_he(((lab_usd+mat_usd)*cont_pct) by 100)),under_cap=(((lab_usd+mat_usd)+div_he(((lab_usd+mat_usd)*cont_pct) by 100))<=cap_usd)}\nonet-11005-create-prepare-sketches-model-drawings (Create and prepare sketches and model drawings of cartoon characters, providing details from memory, live models): needs sketches approved rev_cnt hrs_used. err=bad_input|bad_shape. out={app_bps,hrs_x10,all_ok=boolean} dom:sketches in [1..5000],approved in [0..5000],rev_cnt in [0..50000],hrs_used in [1..100000] inv_if:(approved>sketches) calc:{app_bps=div_he((10000*approved),sketches),hrs_x10=div_he((10*hrs_used),sketches),all_ok=(approved==sketches)}\nonet-11009-trace-drawings-onto-clear-acetate (Trace drawings onto clear acetate for painting or coloring, or trace them with ink to make final copies): needs sheets traced smudges align_um. err=bad_input|bad_shape. out={trace_bps,rem_sheets,ace_clean=boolean} dom:sheets in [1..5000],traced in [0..5000],smudges in [0..5000],align_um in [0..5000] inv_if:(traced>sheets) calc:{trace_bps=div_he((10000*traced),sheets),rem_sheets=(sheets-traced),ace_clean=((0==smudges) and (250>=align_um))}\nonet-11019-maintain-talent-files-include-performers (Maintain talent files that include information such as performers' specialties, past performances, and availability): needs profiles active expired upd_days. err=bad_input|bad_shape. out={active_bps,expired_cnt,roster_fresh=boolean} dom:profiles in [1..50000],active in [0..50000],expired in [0..50000],upd_days in [0..3650] inv_if:((active+expired)>profiles) calc:{active_bps=div_he((10000*active),profiles),expired_cnt=expired,roster_fresh=((0==expired) and (30>=upd_days))}\nonet-13026-prices-styles (Determine prices for styles): needs styles priced avg_usd cap_usd. err=bad_input|bad_shape. out={price_bps,cap_margin,catalog_ok=boolean} dom:styles in [1..10000],priced in [0..10000],avg_usd in [1..100000],cap_usd in [1..100000] inv_if:(priced>styles) calc:{price_bps=div_he((10000*priced),styles),cap_margin=(cap_usd-avg_usd),catalog_ok=((priced==styles) and (0<=(cap_usd-avg_usd)))}\nonet-15229-research-new-software-design-concepts (Research new software or design concepts): needs papers protos passed hrs_rnd. err=bad_input|bad_shape. out={pass_bps,hrs_proto,viable=boolean} dom:papers in [1..5000],protos in [1..5000],passed in [0..5000],hrs_rnd in [1..100000] inv_if:(passed>protos) calc:{pass_bps=div_he((10000*passed),protos),hrs_proto=div_he(hrs_rnd,protos),viable=(5000<=div_he((10000*passed),protos))}\nonet-1734-estimate-material-requirements-costs-present (Estimate material requirements and costs, and present design to client for approval): needs qty unit_c waste_pct bud_usd. err=bad_input|bad_shape. out={net_usd,gross_usd,in_budget=boolean} dom:qty in [1..100000],unit_c in [1..10000],waste_pct in [0..50],bud_usd in [1..10**8] calc:{net_usd=(qty*unit_c),gross_usd=((qty*unit_c)+div_he(((qty*unit_c)*waste_pct) by 100)),in_budget=(((qty*unit_c)+div_he(((qty*unit_c)*waste_pct) by 100))<=bud_usd)}\nonet-1777-read-copy-proof-detect-correct (Read copy or proof to detect and correct errors in spelling, punctuation, and syntax): needs words errs fixed pages. err=bad_input|bad_shape. out={open_errs,errs_per_k,copy_clean=boolean} dom:words in [100..10**6],errs in [0..50000],fixed in [0..50000],pages in [1..5000] inv_if:(fixed>errs) calc:{open_errs=(errs-fixed),errs_per_k=div_he((1000*errs),words),copy_clean=(0==(errs-fixed))}\nonet-1780-verify-facts-dates-statistics-standard (Verify facts, dates, and statistics, using standard reference sources): needs claims verified disputed sources. err=bad_input|bad_shape. out={ver_bps,unver_cnt,pub_ok=boolean} dom:claims in [1..50000],verified in [0..50000],disputed in [0..50000],sources in [1..50000] inv_if:((verified+disputed)>claims) calc:{ver_bps=div_he((10000*verified),claims),unver_cnt=(claims-verified),pub_ok=((0==disputed) and (verified==claims))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "alt-text-captions",
+          "api-changelog-breakdowns",
+          "bibtex-from-citation",
+          "book-index-terms-extract",
+          "changelog-rss-xml",
+          "doc-code-snippet-sync",
+          "faq-from-docs",
+          "glossary-extract",
+          "markdown-frontmatter-fix",
+          "markdown-link-audit",
+          "markdown-toc-gen",
+          "onet-11002-develop-project-budgets-approval-estimating",
+          "onet-11005-create-prepare-sketches-model-drawings",
+          "onet-11009-trace-drawings-onto-clear-acetate",
+          "onet-11019-maintain-talent-files-include-performers",
+          "onet-13026-prices-styles",
+          "onet-15229-research-new-software-design-concepts",
+          "onet-1734-estimate-material-requirements-costs-present",
+          "onet-1777-read-copy-proof-detect-correct",
+          "onet-1780-verify-facts-dates-statistics-standard"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"alt-text-captions\",\"fields\":{}}",
+    "{\"workflow\":\"onet-1780-verify-facts-dates-statistics-standard\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Figure metadata to concise accessible alt text\nReference parameters:\n- imgs: 32\n- labeled: 32\n- over_len: 0\n- max_ch: 140"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Technical doc to source-grounded FAQ\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "alt-text-captions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "unlabeled": {
+            "type": "integer"
+          },
+          "a11y_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "unlabeled",
+          "a11y_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "alt-text-captions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "alt-text-captions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "api-changelog-breakdowns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "added_count": {
+            "type": "integer"
+          },
+          "removed_count": {
+            "type": "integer"
+          },
+          "new_req_count": {
+            "type": "integer"
+          },
+          "deprecated_count": {
+            "type": "integer"
+          },
+          "breaking_count": {
+            "type": "integer"
+          },
+          "major_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "added_count",
+          "removed_count",
+          "new_req_count",
+          "deprecated_count",
+          "breaking_count",
+          "major_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "api-changelog-breakdowns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "api-changelog-breakdowns"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bibtex-from-citation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "citekey": {
+            "type": "string"
+          },
+          "entry_type": {
+            "type": "string"
+          },
+          "author_count": {
+            "type": "integer"
+          },
+          "year": {
+            "type": "integer"
+          },
+          "bibtex_str": {
+            "type": "string"
+          },
+          "bib_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "citekey",
+          "entry_type",
+          "author_count",
+          "year",
+          "bibtex_str",
+          "bib_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bibtex-from-citation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bibtex-from-citation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "book-index-terms-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "terms_x100": {
+            "type": "integer"
+          },
+          "xref_cnt": {
+            "type": "integer"
+          },
+          "idx_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "terms_x100",
+          "xref_cnt",
+          "idx_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "book-index-terms-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "book-index-terms-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "changelog-rss-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "release_count": {
+            "type": "integer"
+          },
+          "bullet_count": {
+            "type": "integer"
+          },
+          "latest_ver": {
+            "type": "string"
+          },
+          "rss_xml": {
+            "type": "string"
+          },
+          "feed_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "release_count",
+          "bullet_count",
+          "latest_ver",
+          "rss_xml",
+          "feed_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "changelog-rss-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "changelog-rss-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "doc-code-snippet-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "snippet_count": {
+            "type": "integer"
+          },
+          "doc_flag_count": {
+            "type": "integer"
+          },
+          "valid_flag_count": {
+            "type": "integer"
+          },
+          "drifted_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unused_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "docs_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "snippet_count",
+          "doc_flag_count",
+          "valid_flag_count",
+          "drifted_flags",
+          "unused_flags",
+          "docs_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "doc-code-snippet-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "doc-code-snippet-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "faq-from-docs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ans_bps": {
+            "type": "integer"
+          },
+          "concise": {
+            "type": "boolean"
+          },
+          "faq_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ans_bps",
+          "concise",
+          "faq_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "faq-from-docs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "faq-from-docs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "glossary-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "def_bps": {
+            "type": "integer"
+          },
+          "undef": {
+            "type": "integer"
+          },
+          "gls_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "def_bps",
+          "undef",
+          "gls_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "glossary-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "glossary-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-frontmatter-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "fixed_slug": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fm_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "field_count",
+          "fixed_slug",
+          "findings",
+          "fm_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-frontmatter-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-frontmatter-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-link-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "link_count": {
+            "type": "integer"
+          },
+          "external_count": {
+            "type": "integer"
+          },
+          "relative_count": {
+            "type": "integer"
+          },
+          "anchor_count": {
+            "type": "integer"
+          },
+          "broken_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "links_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "link_count",
+          "external_count",
+          "relative_count",
+          "anchor_count",
+          "broken_count",
+          "findings",
+          "links_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-link-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-link-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-toc-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "heading_count": {
+            "type": "integer"
+          },
+          "max_level": {
+            "type": "integer"
+          },
+          "dup_count": {
+            "type": "integer"
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "toc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "heading_count",
+          "max_level",
+          "dup_count",
+          "anchors",
+          "toc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-toc-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "markdown-toc-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11002-develop-project-budgets-approval-estimating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sub_usd": {
+            "type": "integer"
+          },
+          "total_usd": {
+            "type": "integer"
+          },
+          "under_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sub_usd",
+          "total_usd",
+          "under_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11002-develop-project-budgets-approval-estimating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11002-develop-project-budgets-approval-estimating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11005-create-prepare-sketches-model-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "app_bps": {
+            "type": "integer"
+          },
+          "hrs_x10": {
+            "type": "integer"
+          },
+          "all_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "app_bps",
+          "hrs_x10",
+          "all_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11005-create-prepare-sketches-model-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11005-create-prepare-sketches-model-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11009-trace-drawings-onto-clear-acetate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trace_bps": {
+            "type": "integer"
+          },
+          "rem_sheets": {
+            "type": "integer"
+          },
+          "ace_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trace_bps",
+          "rem_sheets",
+          "ace_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11009-trace-drawings-onto-clear-acetate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11009-trace-drawings-onto-clear-acetate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11019-maintain-talent-files-include-performers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_bps": {
+            "type": "integer"
+          },
+          "expired_cnt": {
+            "type": "integer"
+          },
+          "roster_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_bps",
+          "expired_cnt",
+          "roster_fresh"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11019-maintain-talent-files-include-performers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11019-maintain-talent-files-include-performers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13026-prices-styles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "price_bps": {
+            "type": "integer"
+          },
+          "cap_margin": {
+            "type": "integer"
+          },
+          "catalog_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "price_bps",
+          "cap_margin",
+          "catalog_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13026-prices-styles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13026-prices-styles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15229-research-new-software-design-concepts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "hrs_proto": {
+            "type": "integer"
+          },
+          "viable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "hrs_proto",
+          "viable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15229-research-new-software-design-concepts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15229-research-new-software-design-concepts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1734-estimate-material-requirements-costs-present"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_usd": {
+            "type": "integer"
+          },
+          "gross_usd": {
+            "type": "integer"
+          },
+          "in_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_usd",
+          "gross_usd",
+          "in_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1734-estimate-material-requirements-costs-present"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1734-estimate-material-requirements-costs-present"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1777-read-copy-proof-detect-correct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_errs": {
+            "type": "integer"
+          },
+          "errs_per_k": {
+            "type": "integer"
+          },
+          "copy_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_errs",
+          "errs_per_k",
+          "copy_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1777-read-copy-proof-detect-correct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1777-read-copy-proof-detect-correct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1780-verify-facts-dates-statistics-standard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "unver_cnt": {
+            "type": "integer"
+          },
+          "pub_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "unver_cnt",
+          "pub_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1780-verify-facts-dates-statistics-standard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1780-verify-facts-dates-statistics-standard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
