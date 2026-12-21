@@ -1,0 +1,2063 @@
+{
+  "id": "citation-normalize",
+  "name": "citation-normalize",
+  "title": "Education Study Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "education-study",
+  "version": "1.0.0",
+  "fulfills": [
+    "citation-normalize",
+    "flashcards-from-notes",
+    "gov-edu-aiken-gift-to-qti-xml",
+    "gov-edu-anki-deck-integrity-lint",
+    "gov-edu-apa-mla-intext-bijection",
+    "gov-edu-autograder-manifest-lint",
+    "gov-edu-bayh-dole-iedison-audit",
+    "gov-edu-bibtex-ris-syntax-lint",
+    "gov-edu-bursar-student-bill-tie",
+    "gov-edu-canvas-qti-manifest-audit",
+    "gov-edu-core-facility-rate-calc",
+    "gov-edu-cornell-notes-review-pack",
+    "gov-edu-direct-loan-grade-caps",
+    "gov-edu-endowment-spend-recipient",
+    "gov-edu-enrollment-verify-status",
+    "gov-edu-gened-doublecount-check",
+    "gov-edu-hipaa-18-safeharbor-scan",
+    "gov-edu-pell-enrollment-intensity",
+    "gov-edu-sub-teacher-cert-dispatch",
+    "gov-edu-zotero-doi-dedupe-map"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "education-study",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncitation-normalize (Mixed reference list to consistent APA/IEEE JSON): needs refs_n doi_ok yr_ok dup_n. err=bad_input|bad_shape. out={uniq_refs,doi_bps,clean_bib=boolean} dom:refs_n in [1..5000],doi_ok in [0..5000],yr_ok in [0..5000],dup_n in [0..5000] inv_if:(doi_ok>refs_n)|(yr_ok>refs_n)|(dup_n>=refs_n) calc:{uniq_refs=(refs_n-dup_n),doi_bps=div_he((10000*doi_ok),refs_n),clean_bib=((0==dup_n) and (yr_ok==refs_n))}\nflashcards-from-notes (Lecture notes to Anki-ready TSV flashcards): needs secs_n cards_n clz_n min_crd. err=bad_input|bad_shape. out={cards_x10,cloze_bps,deck_ready=boolean} dom:secs_n in [1..500],cards_n in [1..10000],clz_n in [0..10000],min_crd in [1..10000] inv_if:(clz_n>cards_n) calc:{cards_x10=div_he((10*cards_n),secs_n),cloze_bps=div_he((10000*clz_n),cards_n),deck_ready=(cards_n>=min_crd)}\ngov-edu-aiken-gift-to-qti-xml (Plain-text Aiken/GIFT MCQ bank to validated IMS QTI XML quiz package): needs aiken_txt pts_per_q min_pts. err=bad_input|bad_shape. out={q_count,choice_total,valid_key_count,bad_key_count,total_pts,qti_items,pkg_ok=boolean} dom:pts_per_q in [1..100],min_pts in [1..200000], aiken_txt '|'-delimited 1..10 Aiken MCQs ('Q:stem|A. opt|B. opt|ANSWER=X', 2..6 sequential choices). rules: valid_key_count counts questions whose ANSWER letter is in defined choices; bad_key_count=q_count-valid_key_count; total_pts=valid_key_count*pts_per_q; qti_items=valid_key_count; pkg_ok=(bad_key_count==0 and total_pts>=min_pts).\ngov-edu-anki-deck-integrity-lint (Anki TSV/JSON deck export to duplicate-front, empty-field & orphan-media lint): needs deck_tsv media_files. err=bad_input|bad_shape. out={note_count,dup_front_count,empty_field_notes,missing_media,orphan_media,lint_ok=boolean} dom:deck_tsv '|'-delimited 1..20 notes 'front~back~tags'; media_files comma-separated filenames or 'none'. rules: count empty front/back, case-insensitive duplicate fronts, [sound:f]/<img src='f'> refs absent from media_files (missing_media), and unreferenced media_files (orphan_media); lint_ok=(all 4 counts==0).\ngov-edu-apa-mla-intext-bijection (Academic essay draft to in-text citation vs References list 1-to-1 bijection QA): needs intxt_n refs_n match_n max_gap. err=bad_input|bad_shape. out={unmatch_n,bij_bps,bij_ok=boolean} dom:intxt_n in [1..5000],refs_n in [1..5000],match_n in [0..5000],max_gap in [0..5000] inv_if:(match_n>intxt_n)|(match_n>refs_n) calc:{unmatch_n=((intxt_n-match_n)+(refs_n-match_n)),bij_bps=div_he((10000*match_n),max(intxt_n,refs_n)),bij_ok=(((intxt_n-match_n)+(refs_n-match_n))<=max_gap)}\ngov-edu-autograder-manifest-lint (Coding lab autograder YAML/JSON suite to point-weight sum & timeout-cap lint): needs suite_yaml cap_sec. err=bad_input|bad_shape. out={test_count,hidden_count,weight_sum,weight_diff,total_sec,max_test_sec,sec_buf,suite_ok=boolean} dom:cap_sec in [1..3600], suite_yaml '|'-delimited 1..20 unique tests 'id=t,pts=1..1000,sec=1..3600,vis=pub|hid'. rules: weight_sum=sum(pts), weight_diff=weight_sum-100, total_sec=sum(sec), sec_buf=cap_sec-total_sec; suite_ok=(weight_sum==100 and total_sec<=cap_sec and hidden_count>=1).\ngov-edu-bayh-dole-iedison-audit (University invention disclosure + grant metadata to Bayh-Dole iEdison deadline): needs age_d rpt_d ext_d pat_ok. err=bad_input|bad_shape. out={lim_days,days_left,overdue=boolean} dom:age_d in [0..5000],rpt_d in [1..365],ext_d in [0..365],pat_ok in [0..500] calc:{lim_days=(rpt_d+ext_d),days_left=((rpt_d+ext_d)-age_d),overdue=(0>((rpt_d+ext_d)-age_d))}\ngov-edu-bibtex-ris-syntax-lint (Academic BibTeX / RIS bibliography file to brace-balance, DOI & dup-key lint): needs bib_txt. err=bad_input|bad_shape. out={entry_count,unbalanced_count,dup_key_count,doi_valid_count,doi_bad_count,year_ok_count,bib_pass=boolean} dom:bib_txt '|'-delimited 1..15 BibTeX entries '@article|book|inproceedings|misc|techreport{key,...}'. rules: verify brace balance, duplicate cite keys, doi={10.xxxx/...} format, and year in [1900..2100]; bib_pass=(unbalanced_count==0 and dup_key_count==0 and doi_bad_count==0).\ngov-edu-bursar-student-bill-tie (Student tuition, lab-fee, meal-plan, housing & aid lines to bursar balance due): needs tuit_c fees_c aid_c paid_c. err=bad_input|bad_shape. out={gross_c,bal_due_c,settled=boolean} dom:tuit_c in [0..10**8],fees_c in [0..10**8],aid_c in [0..10**8],paid_c in [0..10**8] calc:{gross_c=(tuit_c+fees_c),bal_due_c=(((tuit_c+fees_c)-aid_c)-paid_c),settled=(0>=(((tuit_c+fees_c)-aid_c)-paid_c))}\ngov-edu-canvas-qti-manifest-audit (Canvas quiz export imsmanifest.xml + HTML items to broken-asset & ref audit): needs manifest_xml files_csv max_broken. err=bad_input|bad_shape. out={item_count,ref_total,refs_ok,broken_count,unused_files,imp_ok=boolean} dom:max_broken in [0..100], files_csv 1..40 filenames, manifest_xml '<im><res id=\\'id\\' href=\\'f\\' [img=\\'f\\']/>...</im>' (1..20 unique ids). rules: check every href/img against files_csv; count refs_ok, broken_count, unused_files; imp_ok=(broken_count<=max_broken).\ngov-edu-core-facility-rate-calc (University core-lab equipment cost, service contract & usage hrs to hourly rate): needs eqp_c svc_c hrs_yr cap_hr. err=bad_input|bad_shape. out={ann_cost,hr_rate,rate_ok=boolean} dom:eqp_c in [100..10**9],svc_c in [0..10**8],hrs_yr in [1..20000],cap_hr in [1..10**7] calc:{ann_cost=(eqp_c+svc_c),hr_rate=div_he((eqp_c+svc_c),hrs_yr),rate_ok=(div_he((eqp_c+svc_c),hrs_yr)<=cap_hr)}\ngov-edu-cornell-notes-review-pack (Raw lecture transcript/notes to structured Cornell cue-questions & summary JSON): needs words_n cues_n sum_w min_cues. err=bad_input|bad_shape. out={sum_bps,cue_gap,pack_ok=boolean} dom:words_n in [10..200000],cues_n in [0..5000],sum_w in [1..20000],min_cues in [1..5000] inv_if:(sum_w>words_n) calc:{sum_bps=div_he((10000*sum_w),words_n),cue_gap=max(0,(min_cues-cues_n)),pack_ok=((cues_n>=min_cues) and (2000>=div_he((10000*sum_w),words_n)))}\ngov-edu-direct-loan-grade-caps (Student grade level, dependency status & prior NSLDS balance to loan limit JSON): needs yr_cap agg_cap prior_d req_d. err=bad_input|bad_shape. out={elig_max,appr_d,full_req=boolean} dom:yr_cap in [100..100000],agg_cap in [100..300000],prior_d in [0..300000],req_d in [1..100000] inv_if:(yr_cap>agg_cap) calc:{elig_max=min(yr_cap,max(0,(agg_cap-prior_d))),appr_d=min(req_d,min(yr_cap,max(0,(agg_cap-prior_d)))),full_req=(min(req_d,min(yr_cap,max(0,(agg_cap-prior_d))))==req_d)}\ngov-edu-endowment-spend-recipient (Endowed scholarship payout balances + restricted donor rules to recipient match): needs pool_c awd_c elig_n rec_n. err=bad_input|bad_shape. out={spent_c,left_c,funded_ok=boolean} dom:pool_c in [100..10**9],awd_c in [100..10**8],elig_n in [0..10000],rec_n in [0..10000] inv_if:(rec_n>elig_n) calc:{spent_c=(rec_n*awd_c),left_c=(pool_c-(rec_n*awd_c)),funded_ok=(0<=(pool_c-(rec_n*awd_c)))}\ngov-edu-enrollment-verify-status (Student enrolled credit hours + career level to full/half-time status table): needs cred_n ft_min ht_min max_cr. err=bad_input|bad_shape. out={load_bps,full_time=boolean,half_time=boolean,over_max=boolean} dom:cred_n in [0..40],ft_min in [6..30],ht_min in [3..20],max_cr in [12..40] inv_if:(ht_min>=ft_min)|(ft_min>max_cr) calc:{load_bps=div_he((10000*cred_n),ft_min),full_time=(cred_n>=ft_min),half_time=((cred_n>=ht_min) and (cred_n<ft_min)),over_max=(cred_n>max_cr)}\ngov-edu-gened-doublecount-check (Student completed courses + Gen-Ed distribution rules to no-double-count audit): needs req_cr earn_cr dbl_cr max_dbl. err=bad_input|bad_shape. out={excess_cr,net_cr,gened_ok=boolean} dom:req_cr in [3..120],earn_cr in [0..150],dbl_cr in [0..60],max_dbl in [0..60] inv_if:(dbl_cr>earn_cr) calc:{excess_cr=max(0,(dbl_cr-max_dbl)),net_cr=(earn_cr-max(0,(dbl_cr-max_dbl))),gened_ok=(((earn_cr-max(0,(dbl_cr-max_dbl)))>=req_cr) and (0==max(0,(dbl_cr-max_dbl))))}\ngov-edu-hipaa-18-safeharbor-scan (Research dataset schema & sample rows to HIPAA Safe Harbor 18-identifier scan): needs cols_n phi_n rows_n flag_r. err=bad_input|bad_shape. out={flag_bps,clean_cols,safe_harbor=boolean} dom:cols_n in [1..2000],phi_n in [0..18],rows_n in [1..10**6],flag_r in [0..10**6] inv_if:(phi_n>cols_n)|(flag_r>rows_n) calc:{flag_bps=div_he((10000*flag_r),rows_n),clean_cols=(cols_n-phi_n),safe_harbor=((0==phi_n) and (0==flag_r))}\ngov-edu-pell-enrollment-intensity (Pell scheduled award + enrolled credits (1-12+) to exact enrollment intensity %): needs sched_c cred_n ft_cr min_cr. err=bad_input|bad_shape. out={int_bps,award_c,pell_elig=boolean} dom:sched_c in [100..10**7],cred_n in [0..30],ft_cr in [6..24],min_cr in [1..12] inv_if:(min_cr>ft_cr) calc:{int_bps=div_he((10000*min(cred_n,ft_cr)),ft_cr),award_c=(div_he((sched_c*min(cred_n,ft_cr)),ft_cr) if (cred_n>=min_cr) else 0),pell_elig=(cred_n>=min_cr)}\ngov-edu-sub-teacher-cert-dispatch (K-12 teacher absence log + substitute roster to credential-matched daily plan): needs abs_n fill_n cert_n min_bps. err=bad_input|bad_shape. out={fill_bps,cert_bps,plan_ok=boolean} dom:abs_n in [1..5000],fill_n in [0..5000],cert_n in [0..5000],min_bps in [100..10000] inv_if:(fill_n>abs_n)|(cert_n>fill_n) calc:{fill_bps=div_he((10000*fill_n),abs_n),cert_bps=div_he((10000*cert_n),abs_n),plan_ok=((div_he((10000*fill_n),abs_n)>=min_bps) and (abs_n==fill_n))}\ngov-edu-zotero-doi-dedupe-map (Zotero/Mendeley CSL-JSON library export to DOI/ISBN/title duplicate merge map): needs items_n doi_d ttl_d keep_n. err=bad_input|bad_shape. out={dup_tot,dup_bps,has_dups=boolean} dom:items_n in [1..50000],doi_d in [0..50000],ttl_d in [0..50000],keep_n in [1..50000] inv_if:(((doi_d+ttl_d)+keep_n)!=items_n) calc:{dup_tot=(doi_d+ttl_d),dup_bps=div_he((10000*(doi_d+ttl_d)),items_n),has_dups=(0<(doi_d+ttl_d))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "citation-normalize",
+          "flashcards-from-notes",
+          "gov-edu-aiken-gift-to-qti-xml",
+          "gov-edu-anki-deck-integrity-lint",
+          "gov-edu-apa-mla-intext-bijection",
+          "gov-edu-autograder-manifest-lint",
+          "gov-edu-bayh-dole-iedison-audit",
+          "gov-edu-bibtex-ris-syntax-lint",
+          "gov-edu-bursar-student-bill-tie",
+          "gov-edu-canvas-qti-manifest-audit",
+          "gov-edu-core-facility-rate-calc",
+          "gov-edu-cornell-notes-review-pack",
+          "gov-edu-direct-loan-grade-caps",
+          "gov-edu-endowment-spend-recipient",
+          "gov-edu-enrollment-verify-status",
+          "gov-edu-gened-doublecount-check",
+          "gov-edu-hipaa-18-safeharbor-scan",
+          "gov-edu-pell-enrollment-intensity",
+          "gov-edu-sub-teacher-cert-dispatch",
+          "gov-edu-zotero-doi-dedupe-map"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"citation-normalize\",\"fields\":{}}",
+    "{\"workflow\":\"gov-edu-zotero-doi-dedupe-map\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Mixed reference list to consistent APA/IEEE JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Coding lab autograder YAML/JSON suite to point-weight sum & timeout-cap lint\nReference parameters:\n- suite_yaml: \"id=u1,pts=30,sec=10,vis=pub|id=u2,pts=70,sec=20,vis=hid\"\n- cap_sec: 90"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "citation-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uniq_refs": {
+            "type": "integer"
+          },
+          "doi_bps": {
+            "type": "integer"
+          },
+          "clean_bib": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uniq_refs",
+          "doi_bps",
+          "clean_bib"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "citation-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "citation-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flashcards-from-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cards_x10": {
+            "type": "integer"
+          },
+          "cloze_bps": {
+            "type": "integer"
+          },
+          "deck_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cards_x10",
+          "cloze_bps",
+          "deck_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flashcards-from-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flashcards-from-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-aiken-gift-to-qti-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "q_count": {
+            "type": "integer"
+          },
+          "choice_total": {
+            "type": "integer"
+          },
+          "valid_key_count": {
+            "type": "integer"
+          },
+          "bad_key_count": {
+            "type": "integer"
+          },
+          "total_pts": {
+            "type": "integer"
+          },
+          "qti_items": {
+            "type": "integer"
+          },
+          "pkg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "q_count",
+          "choice_total",
+          "valid_key_count",
+          "bad_key_count",
+          "total_pts",
+          "qti_items",
+          "pkg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-aiken-gift-to-qti-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-aiken-gift-to-qti-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-anki-deck-integrity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "note_count": {
+            "type": "integer"
+          },
+          "dup_front_count": {
+            "type": "integer"
+          },
+          "empty_field_notes": {
+            "type": "integer"
+          },
+          "missing_media": {
+            "type": "integer"
+          },
+          "orphan_media": {
+            "type": "integer"
+          },
+          "lint_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "note_count",
+          "dup_front_count",
+          "empty_field_notes",
+          "missing_media",
+          "orphan_media",
+          "lint_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-anki-deck-integrity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-anki-deck-integrity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-apa-mla-intext-bijection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmatch_n": {
+            "type": "integer"
+          },
+          "bij_bps": {
+            "type": "integer"
+          },
+          "bij_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmatch_n",
+          "bij_bps",
+          "bij_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-apa-mla-intext-bijection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-apa-mla-intext-bijection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-autograder-manifest-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "test_count": {
+            "type": "integer"
+          },
+          "hidden_count": {
+            "type": "integer"
+          },
+          "weight_sum": {
+            "type": "integer"
+          },
+          "weight_diff": {
+            "type": "integer"
+          },
+          "total_sec": {
+            "type": "integer"
+          },
+          "max_test_sec": {
+            "type": "integer"
+          },
+          "sec_buf": {
+            "type": "integer"
+          },
+          "suite_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "test_count",
+          "hidden_count",
+          "weight_sum",
+          "weight_diff",
+          "total_sec",
+          "max_test_sec",
+          "sec_buf",
+          "suite_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-autograder-manifest-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-autograder-manifest-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bayh-dole-iedison-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lim_days": {
+            "type": "integer"
+          },
+          "days_left": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lim_days",
+          "days_left",
+          "overdue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bayh-dole-iedison-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bayh-dole-iedison-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bibtex-ris-syntax-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "unbalanced_count": {
+            "type": "integer"
+          },
+          "dup_key_count": {
+            "type": "integer"
+          },
+          "doi_valid_count": {
+            "type": "integer"
+          },
+          "doi_bad_count": {
+            "type": "integer"
+          },
+          "year_ok_count": {
+            "type": "integer"
+          },
+          "bib_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "unbalanced_count",
+          "dup_key_count",
+          "doi_valid_count",
+          "doi_bad_count",
+          "year_ok_count",
+          "bib_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bibtex-ris-syntax-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bibtex-ris-syntax-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bursar-student-bill-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_c": {
+            "type": "integer"
+          },
+          "bal_due_c": {
+            "type": "integer"
+          },
+          "settled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_c",
+          "bal_due_c",
+          "settled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bursar-student-bill-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-bursar-student-bill-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-canvas-qti-manifest-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "ref_total": {
+            "type": "integer"
+          },
+          "refs_ok": {
+            "type": "integer"
+          },
+          "broken_count": {
+            "type": "integer"
+          },
+          "unused_files": {
+            "type": "integer"
+          },
+          "imp_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "item_count",
+          "ref_total",
+          "refs_ok",
+          "broken_count",
+          "unused_files",
+          "imp_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-canvas-qti-manifest-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-canvas-qti-manifest-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-core-facility-rate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ann_cost": {
+            "type": "integer"
+          },
+          "hr_rate": {
+            "type": "integer"
+          },
+          "rate_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ann_cost",
+          "hr_rate",
+          "rate_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-core-facility-rate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-core-facility-rate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-cornell-notes-review-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sum_bps": {
+            "type": "integer"
+          },
+          "cue_gap": {
+            "type": "integer"
+          },
+          "pack_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sum_bps",
+          "cue_gap",
+          "pack_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-cornell-notes-review-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-cornell-notes-review-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-direct-loan-grade-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elig_max": {
+            "type": "integer"
+          },
+          "appr_d": {
+            "type": "integer"
+          },
+          "full_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elig_max",
+          "appr_d",
+          "full_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-direct-loan-grade-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-direct-loan-grade-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-endowment-spend-recipient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spent_c": {
+            "type": "integer"
+          },
+          "left_c": {
+            "type": "integer"
+          },
+          "funded_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spent_c",
+          "left_c",
+          "funded_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-endowment-spend-recipient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-endowment-spend-recipient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-enrollment-verify-status"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "load_bps": {
+            "type": "integer"
+          },
+          "full_time": {
+            "type": "boolean"
+          },
+          "half_time": {
+            "type": "boolean"
+          },
+          "over_max": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "load_bps",
+          "full_time",
+          "half_time",
+          "over_max"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-enrollment-verify-status"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-enrollment-verify-status"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-gened-doublecount-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excess_cr": {
+            "type": "integer"
+          },
+          "net_cr": {
+            "type": "integer"
+          },
+          "gened_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excess_cr",
+          "net_cr",
+          "gened_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-gened-doublecount-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-gened-doublecount-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-hipaa-18-safeharbor-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flag_bps": {
+            "type": "integer"
+          },
+          "clean_cols": {
+            "type": "integer"
+          },
+          "safe_harbor": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flag_bps",
+          "clean_cols",
+          "safe_harbor"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-hipaa-18-safeharbor-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-hipaa-18-safeharbor-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-pell-enrollment-intensity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "int_bps": {
+            "type": "integer"
+          },
+          "award_c": {
+            "type": "integer"
+          },
+          "pell_elig": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "int_bps",
+          "award_c",
+          "pell_elig"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-pell-enrollment-intensity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-pell-enrollment-intensity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-sub-teacher-cert-dispatch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "cert_bps": {
+            "type": "integer"
+          },
+          "plan_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fill_bps",
+          "cert_bps",
+          "plan_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-sub-teacher-cert-dispatch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-sub-teacher-cert-dispatch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-zotero-doi-dedupe-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dup_tot": {
+            "type": "integer"
+          },
+          "dup_bps": {
+            "type": "integer"
+          },
+          "has_dups": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dup_tot",
+          "dup_bps",
+          "has_dups"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-zotero-doi-dedupe-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-zotero-doi-dedupe-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

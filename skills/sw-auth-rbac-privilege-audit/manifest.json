@@ -1,0 +1,2138 @@
+{
+  "id": "sw-auth-rbac-privilege-audit",
+  "name": "sw-auth-rbac-privilege-audit",
+  "title": "Backend Api Db Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "backend-api-db",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-auth-rbac-privilege-audit",
+    "sw-auth-scim-patch-schema",
+    "sw-auth-session-cookie-lint",
+    "sw-auth-tenant-filter-ast-check",
+    "sw-auth-totp-otpauth-verify",
+    "sw-auth-webhook-ssrf-cidr-guard",
+    "sw-db-advisory-lock-namespace",
+    "sw-db-avro-schema-compat-check",
+    "sw-db-cascade-blast-radius",
+    "sw-db-clickhouse-order-key-audit",
+    "sw-db-conn-uri-tls-audit",
+    "sw-db-destructive-ddl-guard",
+    "sw-db-duckdb-parquet-evolution",
+    "sw-db-enum-to-lookup-table",
+    "sw-db-fk-missing-index-audit",
+    "sw-db-keyset-pagination-rewrite",
+    "sw-db-migration-chain-checksum",
+    "sw-db-money-timestamp-schema-lint",
+    "sw-db-mysql-utf8mb4-audit",
+    "sw-db-pg-partition-bounds-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "backend-api-db",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-auth-rbac-privilege-audit (RBAC role-inheritance + resource ACL JSON to escalation & dead-role audit): needs rol_tot wild_cnt adm_cnt sod_viol. err=bad_input|bad_shape. out={admin_pct,rbac_clean=boolean} dom:rol_tot in [1..5000],wild_cnt in [0..5000],adm_cnt in [0..5000],sod_viol in [0..5000] inv_if:(wild_cnt>rol_tot)|(adm_cnt>rol_tot)|(sod_viol>rol_tot) calc:{admin_pct=div_he((100*adm_cnt),rol_tot),rbac_clean=((0==wild_cnt) and (0==sod_viol) and (10>=div_he((100*adm_cnt),rol_tot)))}\nsw-auth-scim-patch-schema (SCIM 2.0 PATCH request JSON to RFC 7644 op & path schema lint): needs patch_raw. err=bad_input|bad_shape. out={op_count,schema_ok=boolean,findings=[string],scim_valid=boolean} dom:patch_raw pipe-separated 'schema=<uri>' followed by >=1 semicolon 'op=<op>[;path=<p>][;val=<v>]' records (<=220c) rules:schema_ok=(uri=='urn:ietf:params:scim:api:messages:2.0:PatchOp'); sorted findings: bad_scim_schema (not schema_ok), invalid_patch_op (op.lower() not in add|remove|replace), remove_missing_path (op=='remove' and empty path), missing_patch_val (op in add|replace and empty val), immutable_attr_patch (path root attr in id|meta|externalid); scim_valid=(findings==[])\nsw-auth-session-cookie-lint (Set-Cookie response headers + auth config to cookie hardening audit): needs cookies max_ttl_sec. err=bad_input|bad_shape. out={cookie_count,no_secure=[string],no_httponly=[string],bad_samesite=[string],excessive_ttl=[string],hardened=boolean} dom:cookies=str(1..220) '|'-delimited name=val;attrs, max_ttl_sec in [60..604800] rules:parse Secure, HttpOnly, SameSite=Strict|Lax|None, Max-Age=int(0..31536000), Path, Domain; flag missing Secure -> no_secure, missing HttpOnly -> no_httponly, missing SameSite or SameSite=None without Secure -> bad_samesite, missing Max-Age or Max-Age>max_ttl_sec -> excessive_ttl; hardened when all 4 lists empty\nsw-auth-tenant-filter-ast-check (ORM / SQL query set to missing tenant_id WHERE predicate audit): needs sql_raw tenant_tables. err=bad_input|bad_shape. out={query_count,scoped_count,unscoped_count,findings=[string],tenant_safe=boolean} dom:sql_raw pipe-separated SELECT/UPDATE/DELETE queries (<=220c) & tenant_tables comma-separated names (<=120c) rules:non-tenant tables count as scoped; for tenant tables require WHERE clause with 'tenant_id=' or 'tenant_id =' and no ' or 1=1' or 'tenant_id is not null'; sorted findings: missing_tenant_filter, tenant_filter_bypass; tenant_safe=(findings==[])\nsw-auth-totp-otpauth-verify (MFA issuer, account & policy spec to RFC 6238 otpauth:// & test vectors): needs dig_cnt per_sec skew_win sha_ok. err=bad_input|bad_shape. out={window_sec,totp_ok=boolean} dom:dig_cnt in [6..8],per_sec in [15..120],skew_win in [0..5],sha_ok in [0..1] calc:{window_sec=(((2*skew_win) plus 1)*per_sec),totp_ok=((dig_cnt in (6,8)) and (30==per_sec) and (1>=skew_win) and (1==sha_ok))}\nsw-auth-webhook-ssrf-cidr-guard (Outbound webhook URL allowlist & CIDR policy to SSRF bypass test suite): needs dst_tot deny_hit dns_reb tls_ok. err=bad_input|bad_shape. out={hazard_cnt,ssrf_safe=boolean} dom:dst_tot in [1..5000],deny_hit in [0..5000],dns_reb in [0..5000],tls_ok in [0..5000] inv_if:(deny_hit>dst_tot)|(dns_reb>dst_tot)|(tls_ok>dst_tot) calc:{hazard_cnt=((deny_hit+dns_reb)+(dst_tot-tls_ok)),ssrf_safe=(0==((deny_hit+dns_reb)+(dst_tot-tls_ok)))}\nsw-db-advisory-lock-namespace (Service advisory lock usages to collision-free 64-bit key namespace map): needs ns_id ent_id col_cnt to_ms. err=bad_input|bad_shape. out={lock_key_64,lock_clean=boolean} dom:ns_id in [1..65535],ent_id in [1..2147483647],col_cnt in [0..100],to_ms in [100..600000] calc:{lock_key_64=((ns_id<<32)|ent_id),lock_clean=((0==col_cnt) and (30000>=to_ms))}\nsw-db-avro-schema-compat-check (Old + new Avro .avsc schemas to BACKWARD / FORWARD / FULL check): needs old_avsc new_avsc. err=bad_input|bad_shape. out={old_fields,new_fields,backward_ok=boolean,forward_ok=boolean,full_compat=boolean,findings=[string]} dom:old_avsc & new_avsc pipe-separated 'name:type[=default]' (<=220c; types in int|long|float|double|string|bytes|boolean) rules:valid promotions: int->long|float|double, long->float|double, float->double, string<->bytes; sorted findings: new_field_no_default (backward_ok=false), removed_field_no_default (forward_ok=false), type_widened_not_forward (one-way promo, forward_ok=false), incompatible_type_change (both false); full_compat=(backward_ok and forward_ok)\nsw-db-cascade-blast-radius (Foreign-key graph to ON DELETE CASCADE blast-radius table): needs fk_raw target_table. err=bad_input|bad_shape. out={edge_count,cascaded_tables=[string],blast_count,max_depth,has_cycle=boolean,delete_safe=boolean} dom:fk_raw pipe-separated 'child=C;parent=P;act=CASCADE|RESTRICT|SET_NULL' (<=220c), target_table<=48c rules:BFS CASCADE edges from target_table for sorted cascaded_tables & max_depth; directed cycle detection (ignoring acyclic diamonds) on reachable subgraph sets has_cycle; delete_safe=(blast_count==0 and not has_cycle)\nsw-db-clickhouse-order-key-audit (ClickHouse MergeTree DDL + query filters to ORDER BY & TTL check): needs tables. err=bad_input|bad_shape. out={table_count,bad_prefix=[string],wide_order_key=[string],missing_ttl=[string],audit_ok=boolean} dom:tables=str(1..220) '|'-delimited table;engine;order_cols_csv;filter_col;ttl_days(0..3650) rules:engine in MergeTree|ReplacingMergeTree|SummingMergeTree|AggregatingMergeTree; filter_col must match first order_col else bad_prefix, >4 or duplicate order_cols -> wide_order_key, ttl_days==0 -> missing_ttl; audit_ok when all 3 lists empty\nsw-db-conn-uri-tls-audit (Database DSN/URI strings (with redacted passwords) to TLS & timeout lint): needs uri_tot ver_full pw_mask to_ok. err=bad_input|bad_shape. out={gap_sum,tls_pass=boolean} dom:uri_tot in [1..1000],ver_full in [0..1000],pw_mask in [0..1000],to_ok in [0..1000] inv_if:(ver_full>uri_tot)|(pw_mask>uri_tot)|(to_ok>uri_tot) calc:{gap_sum=(((uri_tot-ver_full)+(uri_tot-pw_mask))+(uri_tot-to_ok)),tls_pass=(0==(((uri_tot-ver_full)+(uri_tot-pw_mask))+(uri_tot-to_ok)))}\nsw-db-destructive-ddl-guard (Migration SQL file to DROP/TRUNCATE/non-concurrent index guard): needs sql_raw. err=bad_input|bad_shape. out={stmt_count,destr_count,findings=[string],ddl_safe=boolean} dom:sql_raw semicolon-separated SQL statements (<=220c) rules:sorted findings: drop_table_or_col (DROP TABLE/COLUMN/DATABASE), truncate_table (TRUNCATE), delete_without_where (DELETE FROM lacking WHERE), update_without_where (UPDATE X SET lacking WHERE), non_concurrent_index (CREATE [UNIQUE] INDEX lacking CONCURRENTLY); destr_count counts statements hitting any of the first 4 findings (excluding non_concurrent_index); ddl_safe=(findings==[])\nsw-db-duckdb-parquet-evolution (Historical vs new Parquet/DuckDB column schemas to safe widening audit): needs fil_tot col_add typ_brk null_ok. err=bad_input|bad_shape. out={union_by_name=boolean,evo_safe=boolean} dom:fil_tot in [1..10000],col_add in [0..500],typ_brk in [0..500],null_ok in [0..1] calc:{union_by_name=(0<col_add),evo_safe=((0==typ_brk) and (1==null_ok))}\nsw-db-enum-to-lookup-table (CREATE TYPE ENUM DDL to lookup-table migration + FK script): needs ddl_raw. err=bad_input|bad_shape. out={type_name=string,lookup_table=string,value_count,dup_values,create_sql=string,lkp_ready=boolean} dom:ddl_raw 'CREATE TYPE <name> AS ENUM ('v1','v2')' (<=220c; values non-empty, no single-quote/semicolon/'--') rules:lookup_table='<name>_lookup'; deduplicate values preserving order into create_sql='CREATE TABLE <lkp> (code TEXT PRIMARY KEY); INSERT INTO <lkp> VALUES ('v1'), ('v2');'; dup_values=value_count-unique_count; lkp_ready=(dup_values==0 and value_count>=1)\nsw-db-fk-missing-index-audit (Schema DDL to unindexed foreign-key columns report): needs ddl_raw. err=bad_input|bad_shape. out={fk_count,indexed_count,missing_count,unindexed_fks=[string],fk_healthy=boolean} dom:ddl_raw pipe-separated CREATE TABLE & CREATE [UNIQUE] INDEX statements (<=220c) rules:extract column-level '<col> X REFERENCES' and table-level 'FOREIGN KEY (<col>) REFERENCES' (top-level comma split); index covers leading column; unindexed_fks=sorted 'table.col'; fk_healthy=(missing_count==0)\nsw-db-keyset-pagination-rewrite (OFFSET pagination SQL query to keyset seek query + index DDL): needs sql_raw. err=bad_input|bad_shape. out={table_name=string,limit_val,offset_val,order_cols=[string],has_tiebreaker=boolean,keyset_where=string,keyset_ok=boolean} dom:sql_raw 'SELECT X FROM <tbl> X ORDER BY <cols> LIMIT <n> [OFFSET <m>]' (<=220c; uniform ASC/DESC across order_cols) rules:has_tiebreaker=('id' in order_cols or order_cols[-1].endswith('_id')); op='<' if DESC else '>'; keyset_where='(c1, c2) <op> ($1, $2)'; keyset_ok=(offset_val==0 and has_tiebreaker)\nsw-db-migration-chain-checksum (Alembic/Flyway/Prisma migration files to parent-chain & SHA check): needs migrations. err=bad_input|bad_shape. out={migration_count,broken_parents=[string],checksum_mismatches=[string],branch_heads=[string],chain_ok=boolean} dom:migrations pipe-separated 'rev;parent;want_sha8;actual_sha8' (<=220c; 8-char lowercase hex SHAs) rules:sorted broken_parents (parent!='root' and not in revs or self), checksum_mismatches (want!=actual), branch_heads (revs with no child); chain_ok=(no broken_parents, no checksum_mismatches, exactly 1 root, 1 branch_head, and all revisions reachable from root)\nsw-db-money-timestamp-schema-lint (Table DDL to float-money & naive-TIMESTAMP column audit): needs ddl_raw. err=bad_input|bad_shape. out={col_count,float_money_count,naive_ts_count,findings=[string],schema_safe=boolean} dom:ddl_raw 'CREATE TABLE <tbl> (<col definitions>)' (<=220c; top-level comma split preserves NUMERIC(10,2)) rules:sorted findings: float_money_col (col name contains price/amount/cost/total/balance/fee/usd/tax with base type FLOAT/REAL/DOUBLE/FLOAT4/FLOAT8), naive_timestamp_col (base type DATETIME or TIMESTAMP without WITH TIME ZONE, including TIMESTAMP(6)); schema_safe=(findings==[])\nsw-db-mysql-utf8mb4-audit (MySQL schema dump to legacy utf8mb3 & 767-byte index prefix audit): needs schema. err=bad_input|bad_shape. out={table_count,legacy_charsets=[string],bad_collations=[string],oversized_prefixes=[string],utf8mb4_ok=boolean} dom:schema=str(1..220) '|'-delimited table;charset;collation;idx_varchar_len(0..1000) rules:flag charset!='utf8mb4' in legacy_charsets, collation not starting 'utf8mb4_' in bad_collations, idx_varchar_len>191 (exceeds 767-byte utf8mb4 prefix) in oversized_prefixes; utf8mb4_ok when all 3 lists empty\nsw-db-pg-partition-bounds-audit (Postgres RANGE/LIST partition DDL to gap, overlap & default-bloat audit): needs prt_tot ovlp_cnt gap_cnt def_prt. err=bad_input|bad_shape. out={bound_issues,part_valid=boolean} dom:prt_tot in [1..5000],ovlp_cnt in [0..5000],gap_cnt in [0..5000],def_prt in [0..1] inv_if:(ovlp_cnt>prt_tot)|(gap_cnt>prt_tot) calc:{bound_issues=(ovlp_cnt+gap_cnt),part_valid=((0==(ovlp_cnt+gap_cnt)) and (1==def_prt))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-auth-rbac-privilege-audit",
+          "sw-auth-scim-patch-schema",
+          "sw-auth-session-cookie-lint",
+          "sw-auth-tenant-filter-ast-check",
+          "sw-auth-totp-otpauth-verify",
+          "sw-auth-webhook-ssrf-cidr-guard",
+          "sw-db-advisory-lock-namespace",
+          "sw-db-avro-schema-compat-check",
+          "sw-db-cascade-blast-radius",
+          "sw-db-clickhouse-order-key-audit",
+          "sw-db-conn-uri-tls-audit",
+          "sw-db-destructive-ddl-guard",
+          "sw-db-duckdb-parquet-evolution",
+          "sw-db-enum-to-lookup-table",
+          "sw-db-fk-missing-index-audit",
+          "sw-db-keyset-pagination-rewrite",
+          "sw-db-migration-chain-checksum",
+          "sw-db-money-timestamp-schema-lint",
+          "sw-db-mysql-utf8mb4-audit",
+          "sw-db-pg-partition-bounds-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-auth-rbac-privilege-audit\",\"fields\":{}}",
+    "{\"workflow\":\"sw-db-pg-partition-bounds-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: RBAC role-inheritance + resource ACL JSON to escalation & dead-role audit\nReference parameters:\n- rol_tot: 100\n- wild_cnt: 0\n- adm_cnt: 5\n- sod_viol: 0"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Service advisory lock usages to collision-free 64-bit key namespace map\nReference parameters:\n- ns_id: 7\n- ent_id: 50000\n- col_cnt: 0\n- to_ms: 10000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-rbac-privilege-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "admin_pct": {
+            "type": "integer"
+          },
+          "rbac_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "admin_pct",
+          "rbac_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-rbac-privilege-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-rbac-privilege-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-scim-patch-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "op_count": {
+            "type": "integer"
+          },
+          "schema_ok": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scim_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "op_count",
+          "schema_ok",
+          "findings",
+          "scim_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-scim-patch-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-scim-patch-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-session-cookie-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_samesite": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cookie_count": {
+            "type": "integer"
+          },
+          "excessive_ttl": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hardened": {
+            "type": "boolean"
+          },
+          "no_httponly": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "no_secure": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_samesite",
+          "cookie_count",
+          "excessive_ttl",
+          "hardened",
+          "no_httponly",
+          "no_secure"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-session-cookie-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-session-cookie-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-tenant-filter-ast-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "query_count": {
+            "type": "integer"
+          },
+          "scoped_count": {
+            "type": "integer"
+          },
+          "unscoped_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tenant_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "query_count",
+          "scoped_count",
+          "unscoped_count",
+          "findings",
+          "tenant_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-tenant-filter-ast-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-tenant-filter-ast-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-totp-otpauth-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "window_sec": {
+            "type": "integer"
+          },
+          "totp_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "window_sec",
+          "totp_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-totp-otpauth-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-totp-otpauth-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-webhook-ssrf-cidr-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hazard_cnt": {
+            "type": "integer"
+          },
+          "ssrf_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hazard_cnt",
+          "ssrf_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-webhook-ssrf-cidr-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-auth-webhook-ssrf-cidr-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-advisory-lock-namespace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lock_key_64": {
+            "type": "integer"
+          },
+          "lock_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lock_key_64",
+          "lock_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-advisory-lock-namespace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-advisory-lock-namespace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-avro-schema-compat-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "old_fields": {
+            "type": "integer"
+          },
+          "new_fields": {
+            "type": "integer"
+          },
+          "backward_ok": {
+            "type": "boolean"
+          },
+          "forward_ok": {
+            "type": "boolean"
+          },
+          "full_compat": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "old_fields",
+          "new_fields",
+          "backward_ok",
+          "forward_ok",
+          "full_compat",
+          "findings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-avro-schema-compat-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-avro-schema-compat-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-cascade-blast-radius"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "edge_count": {
+            "type": "integer"
+          },
+          "cascaded_tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blast_count": {
+            "type": "integer"
+          },
+          "max_depth": {
+            "type": "integer"
+          },
+          "has_cycle": {
+            "type": "boolean"
+          },
+          "delete_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "edge_count",
+          "cascaded_tables",
+          "blast_count",
+          "max_depth",
+          "has_cycle",
+          "delete_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-cascade-blast-radius"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-cascade-blast-radius"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-clickhouse-order-key-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audit_ok": {
+            "type": "boolean"
+          },
+          "bad_prefix": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_ttl": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "table_count": {
+            "type": "integer"
+          },
+          "wide_order_key": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "audit_ok",
+          "bad_prefix",
+          "missing_ttl",
+          "table_count",
+          "wide_order_key"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-clickhouse-order-key-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-clickhouse-order-key-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-conn-uri-tls-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "tls_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "tls_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-conn-uri-tls-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-conn-uri-tls-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-destructive-ddl-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stmt_count": {
+            "type": "integer"
+          },
+          "destr_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ddl_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stmt_count",
+          "destr_count",
+          "findings",
+          "ddl_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-destructive-ddl-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-destructive-ddl-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-duckdb-parquet-evolution"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "union_by_name": {
+            "type": "boolean"
+          },
+          "evo_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "union_by_name",
+          "evo_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-duckdb-parquet-evolution"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-duckdb-parquet-evolution"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-enum-to-lookup-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "type_name": {
+            "type": "string"
+          },
+          "lookup_table": {
+            "type": "string"
+          },
+          "value_count": {
+            "type": "integer"
+          },
+          "dup_values": {
+            "type": "integer"
+          },
+          "create_sql": {
+            "type": "string"
+          },
+          "lkp_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "type_name",
+          "lookup_table",
+          "value_count",
+          "dup_values",
+          "create_sql",
+          "lkp_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-enum-to-lookup-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-enum-to-lookup-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-fk-missing-index-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fk_count": {
+            "type": "integer"
+          },
+          "indexed_count": {
+            "type": "integer"
+          },
+          "missing_count": {
+            "type": "integer"
+          },
+          "unindexed_fks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fk_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fk_count",
+          "indexed_count",
+          "missing_count",
+          "unindexed_fks",
+          "fk_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-fk-missing-index-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-fk-missing-index-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-keyset-pagination-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "table_name": {
+            "type": "string"
+          },
+          "limit_val": {
+            "type": "integer"
+          },
+          "offset_val": {
+            "type": "integer"
+          },
+          "order_cols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "has_tiebreaker": {
+            "type": "boolean"
+          },
+          "keyset_where": {
+            "type": "string"
+          },
+          "keyset_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "table_name",
+          "limit_val",
+          "offset_val",
+          "order_cols",
+          "has_tiebreaker",
+          "keyset_where",
+          "keyset_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-keyset-pagination-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-keyset-pagination-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-migration-chain-checksum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "branch_heads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "broken_parents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chain_ok": {
+            "type": "boolean"
+          },
+          "checksum_mismatches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "migration_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "branch_heads",
+          "broken_parents",
+          "chain_ok",
+          "checksum_mismatches",
+          "migration_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-migration-chain-checksum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-migration-chain-checksum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-money-timestamp-schema-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "col_count": {
+            "type": "integer"
+          },
+          "float_money_count": {
+            "type": "integer"
+          },
+          "naive_ts_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "schema_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "col_count",
+          "float_money_count",
+          "naive_ts_count",
+          "findings",
+          "schema_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-money-timestamp-schema-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-money-timestamp-schema-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-mysql-utf8mb4-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_collations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "legacy_charsets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "oversized_prefixes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "table_count": {
+            "type": "integer"
+          },
+          "utf8mb4_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_collations",
+          "legacy_charsets",
+          "oversized_prefixes",
+          "table_count",
+          "utf8mb4_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-mysql-utf8mb4-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-mysql-utf8mb4-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pg-partition-bounds-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bound_issues": {
+            "type": "integer"
+          },
+          "part_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bound_issues",
+          "part_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pg-partition-bounds-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pg-partition-bounds-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

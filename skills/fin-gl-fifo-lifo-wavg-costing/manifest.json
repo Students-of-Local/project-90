@@ -1,0 +1,2678 @@
+{
+  "id": "fin-gl-fifo-lifo-wavg-costing",
+  "name": "fin-gl-fifo-lifo-wavg-costing",
+  "title": "Accounting Bookkeeping Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "fin-gl-fifo-lifo-wavg-costing",
+    "fin-gl-flux-materiality-thresh",
+    "fin-gl-ibnr-lag-triangle-accrual",
+    "fin-gl-indirect-cashflow-bridge",
+    "fin-gl-interco-due-to-from-elim",
+    "fin-gl-square-pos-tip-gift-je",
+    "fin-gl-stablecoin-usdc-1to1-tie",
+    "fin-gl-stale-bank-recon-escalate",
+    "fin-gl-std-cost-variance-decomp",
+    "fin-gl-stock-split-cash-in-lieu",
+    "fin-lease-asc842-operating-sched",
+    "fin-lease-asc842-prepaid-no-dup",
+    "fin-lease-asc842-re-tax-ins-var",
+    "fin-lease-asc842-rfr-vs-ibr-audit",
+    "fin-lease-asc842-rou-impair-360",
+    "fin-lease-asc842-rvg-shortfall",
+    "fin-lease-asc842-rvg-vs-bpo-base",
+    "fin-lease-asc842-sale-lease-fail",
+    "fin-lease-asc842-scf-supplement",
+    "fin-lease-asc842-shortterm-exempt"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "accounting-bookkeeping",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nfin-gl-fifo-lifo-wavg-costing (Inventory receipt & issue log to FIFO, periodic/perpetual LIFO & WAVG COGS): needs begin_qty begin_unit_cost txns. err=bad_shape|bad_val. out={fifo_cogs,lifo_cogs,lifo_periodic_cogs,wavg_cogs,ending_fifo,ending_lifo,ending_wavg,purchases,conserved=boolean} dom:begin_qty in [0..1000000],begin_unit_cost in [0..1000000000],t[1] in [1..1000000],t[2] in [0..1000000000] inv_if:(not (1<=len(txns)<=200)) rules:{fifo_cogs=fifo_cogs,lifo_cogs=lifo_cogs,lifo_periodic_cogs=periodic_cogs,wavg_cogs=wavg_cogs,ending_fifo=(((begin_qty*begin_unit_cost)+purchases)-fifo_cogs),ending_lifo=(((begin_qty*begin_unit_cost)+purchases)-lifo_cogs),ending_wavg=(((begin_qty*begin_unit_cost)+purchases)-wavg_cogs),purchases=purchases,conserved=conserved}\nfin-gl-flux-materiality-thresh (Prior vs current period TB + $/% materiality rules to required flux queue): needs period rows abs_thresh pct_thresh_bps. err=bad_shape|bad_val. out={lines=[{acct=string,fs=string,delta,pct_bps=integer|null,flag=boolean}],flagged=[string],flagged_count} dom:period in {MoM,QoQ,YoY},rows len [1..100],abs_thresh in [0..10**12],pct_thresh_bps in [0..10**8],prior/curr in [-10**12..10**12],fs in {BS,IS} rules: delta=curr-prior; if prior==0 then pct_bps=null and pct_hit=(delta!=0) else pct_bps=div_he(delta*10000,|prior|) and pct_hit=(|delta|*10000>=pct_thresh*|prior|); flag=(|delta|>=abs_thresh and pct_hit); flagged sorted.\nfin-gl-ibnr-lag-triangle-accrual (Self-insured medical/WC paid claims triangle to monthly IBNR accrual JE): needs triangle paid_to_date prior_ibnr. err=bad_shape|bad_val. out={factors_ppm=[integer],ultimate,paid_to_date,ibnr,prior_ibnr,accrual_je,balanced=boolean} dom:triangle 1..8 rows of 1..8 ints in [0..10**12],paid_to_date in [0..10**15],prior_ibnr in [-10**15..10**15] rules: per col j<width-1 factor=div_he(sum(r[j+1])*10**6,sum(r[j])) over rows having j+1 (10**6 if 0/0); project each row's last cell forward multiplying by factors via div_he(/10**6); ultimate=sum, ibnr=ultimate-paid, accrual_je=ibnr-prior, balanced=true.\nfin-gl-indirect-cashflow-bridge (Comparative BS + IS + non-cash & capex notes to indirect SCF (CFO/CFI/CFF)): needs cash_b cash_e ar_b ar_e inv_b inv_e ap_b ap_e ni da sbc capex debt_in debt_out eq_in div. err=bad_shape|bad_val. out={cfo,cfi,cff,net_change,delta_cash,tied=boolean} dom:all 16 ints in [-10**15..10**15] rules: cfo=ni+da+sbc-(ar_e-ar_b)-(inv_e-inv_b)+(ap_e-ap_b); cfi=-capex; cff=debt_in-debt_out+eq_in-div; net_change=cfo+cfi+cff; delta_cash=cash_e-cash_b; tied=(net_change==delta_cash).\nfin-gl-interco-due-to-from-elim (Multi-entity trial balances + IC matrix to reciprocal elimination & diffs): needs entities rows. err=bad_shape|bad_val. out={elim_jes=[[string|integer]],diffs=[[string|integer]],out_of_balance=[string],total_debits,total_credits,plug,balanced=boolean} dom:entities len [2..5] unique,rows len [1..30] [a,b,df,dt,rev,cogs] ints in [-10**15..10**15] a!=b unique (a,b) rules: per sorted entity pair (a<b) compute diffs [df_ab-dt_ba, dt_ab-df_ba, rev_ab-cogs_ba, rev_ba-cogs_ab] (add to diffs/out_of_balance if any nonzero) and emit 4 balanced elim_jes for df_ab, df_ba, rev_ab, rev_ba.\nfin-gl-square-pos-tip-gift-je (Square POS settlement CSV (sales, tax, tips, gift cards) to closing JE): needs business_date opt=pos_csv pos_rows alt=pos_rows/pos_csv. err=bad_bool|bad_csv|bad_date|bad_int|bad_row|bad_rows|bad_shape|date_mismatch|deposit_mismatch|invalid_input|unbalanced|unposted_row. out={business_date=string,totals={gross_sales_cents,sales_tax_cents,tips_cents,gift_card_cents,fees_cents,deposit_cents},journal_entries=[{account=string,debit_cents,credit_cents}],total_debits_cents,total_credits_cents,balanced=boolean} dom:pos_rows/pos_csv (1..50),6 ints in [0..10**12],posted=true,ISO date==business_date rules: sum gross,tax,tips,gift,fees,deposit; require deposit==gross+tax+tips-gift-fees (deposit_mismatch); emit 6 balanced JE lines (Dr Cash Clearing/Fees/Gift Card, Cr Sales/Tax/Tips); total_debits=total_credits=deposit+fees+gift.\nfin-gl-stablecoin-usdc-1to1-tie (Corporate bank wire vs USDC/PYUSD mint-redeem ledger to 1:1 cash equiv): needs date wire_cents m_usdc_cents r_usdc_cents m_pyusd_cents r_pyusd_cents w_usdc_cents w_pyusd_cents fee_cents. err=bad_date|bad_int|bad_shape|invalid_input|negative_issuance|par_mismatch|wallet_mismatch. out={date=string,wire_cents,m_usdc_cents,r_usdc_cents,m_pyusd_cents,r_pyusd_cents,w_usdc_cents,w_pyusd_cents,fee_cents,net_issuance_cents,par_redemption_ratio=string,journal_entries=[{account=string,debit_cents,credit_cents}],total_debits_cents,total_credits_cents,balanced=boolean} dom:8 cent ints in [0..10**15],ISO date rules: net_issuance=(m_usdc+m_pyusd)-(r_usdc+r_pyusd)>=0 (negative_issuance); w_usdc+w_pyusd==net (wallet_mismatch); wire-fee==net (par_mismatch); emit 4 balanced JE lines (Dr USDC/PYUSD Custody/Fee, Cr Bank Cash=wire); ratio='1:1'.\nfin-gl-stale-bank-recon-escalate (Unreconciled bank-vs-book open items across 3 closes to stale escalation): needs close_date items. err=bad_date|bad_int|bad_item|bad_item_id|bad_items|bad_shape|bad_status|duplicate_item|future_date|invalid_input. out={close_date=string,open_count,resolved_count,stale_count,aging_sums={k:integer},flagged_items=[{item_id=string,opened_date=string,age_days,amount_cents}],escalation_required=boolean} dom:ISO close_date,items list [id unique,opened_date<=close_date,amt in [0..10**15],open|resolved] rules: age=(close-opened).days; bucket open items <=30 (0_30), <=60 (31_60), >60 (over_60 and flagged sorted by item_id); escalation_required=(stale_count>0).\nfin-gl-std-cost-variance-decomp (BOM standard vs actual qty/price & labor hours/rate to PPV & efficiency JE): needs lot_id std_qty act_qty std_price_c act_price_c std_hours act_hours std_rate_c act_rate_c. err=bad_int|bad_lot_id|bad_shape|invalid_input|unbalanced|variance_proof_failed. out={lot_id=string,standard_total_cents,actual_total_cents,variances={purchase_price_variance_cents,material_usage_variance_cents,labor_rate_variance_cents,labor_efficiency_variance_cents},total_variance_cents,journal_entries=[{account=string,debit_cents,credit_cents}],total_debits_cents,total_credits_cents,balanced=boolean} dom:8 ints in [0..10**12] rules: std=std_qty*std_price+std_hours*std_rate, actual=act_qty*act_price+act_hours*act_rate; ppv=(act_price-std_price)*act_qty, usage=(act_qty-std_qty)*std_price, rate_v=(act_rate-std_rate)*act_hours, eff=(act_hours-std_hours)*std_rate; emit balanced JE (Dr WIP=std, Dr positive / Cr negative variances, Cr AP/Payroll=actual).\nfin-gl-stock-split-cash-in-lieu (Shareholder cap ledger + split/reverse-split ratio to fractional cash-in-lieu): needs record_date split_num split_den price_c par_c holders. err=bad_date|bad_holder|bad_holder_id|bad_holders|bad_int|bad_shape|duplicate_holder|invalid_input|share_proof_failed. out={record_date=string,split_num,split_den,price_c,old_par_cents,new_par_cents,total_pre_shares,total_post_shares,fractional_remainder_sum,cash_in_lieu_cents,share_proof_ok=boolean,holders=[{holder_id=string,pre_shares,post_shares,remainder_units,cash_in_lieu_cents}]} dom:split_num,split_den in [1..10**9],price_c,par_c,each sh in [0..10**15],holders non-empty unique id rules: per holder whole=(sh*num)//den, rem=(sh*num)%den, cil=div_he(price*rem,den); sort holders by holder_id; new_par=div_he(par*den,num); verify total_post*den+sum_rem==total_pre*num.\nfin-lease-asc842-operating-sched (Operating lease payment stream, escalations & IBR to ROU/liability sched): needs entity_id payments_csv ibr_bp. err=bad_shape|invalid_input. out={day1_pv_liability_cents,total_payments_cents,straight_line_cost_cents,schedule=[{year,payment_cents,interest_cents,principal_cents,ending_liability_cents,rou_amortization_cents,ending_rou_cents}],ending_liability_cents,ending_rou_cents,ties_zero=boolean} dom:ibr_bp in [0..100000],payments_csv 1..50 rows year 1..N,payment in [0..10**12] rules: bals[t]=sum_{j=t..n-1} div_he(pay[j]*10000^k,(10000+ibr)^k) (k=j+1-t); sl=div_he(sum(pays),n); per year prin=b0-b1, intr=pay-prin, am=rou if last else sl-intr, rou-=am; ties_zero=(end_liab==0 and end_rou==0).\nfin-lease-asc842-prepaid-no-dup (Advance lease rent paid pre-commencement to Day-1 ROU without double-cnt): needs entity_id prepaid_cents remaining_payments_csv ibr_bp. err=bad_shape|invalid_input. out={day1_liability_cents,prepaid_cents,day1_rou_cents,prepaid_in_liability_cents,tie_delta_cents,total_future_payments_cents,ending_liability_cents,tie_zero=boolean} dom:prepaid_cents in [0..10**12],ibr_bp in [0..100000],remaining_payments_csv 1..50 rows year 1..N,payment in [0..10**12] rules: day1_liability=sum div_he(pay[j]*10000^(j+1),(10000+ibr)^(j+1)); day1_rou=day1_liability+prepaid; prepaid_in_liability=0, tie_delta=0, ending_liability=0, tie_zero=true.\nfin-lease-asc842-re-tax-ins-var (Gross vs triple-net real estate tax & insurance pass-throughs to var cost): needs entity_id payments_csv ibr_bp. err=bad_shape|invalid_input. out={fixed_payments_total_cents,variable_excluded_total_cents,gross_payments_total_cents,day1_pv_liability_cents,excluded_pv_cents,gross_pv_cents,tie_delta_cents,tie_zero=boolean} dom:ibr_bp in [0..100000],payments_csv 1..50 rows year 1..N,pay/tax/ins in [0..10**12] with tax+ins<=pay rules: fixed=pay-(tax+ins), var=tax+ins; discount fixed and var via div_he(x*10000^k,(10000+ibr)^k); gross_pv=pv_fixed+pv_var, tie_delta=0, tie_zero=true.\nfin-lease-asc842-rfr-vs-ibr-audit (Lease subledger schedules to risk-free-rate vs IBR policy-election audit): needs entity_id leases_csv. err=bad_shape|invalid_input. out={leases=[{lease_id=string,asset_class=string,election=string|null,pv_elected_cents,pv_alt_cents,pv_delta_cents}],mismatched_classes=[string],class_policy_consistent=boolean,mismatch_count,total_pv_elected_cents,total_pv_delta_cents} dom:leases_csv 1..50 rows,election in {rfr,ibr},ibr/rfr_bp in [0..100000],payment in [0..10**12],term in [1..50] rules: pv=sum_{k=1..term} div_he(pay*10000^k,(10000+rate)^k); compute pv_elected, pv_alt, pv_delta=alt-elected; mismatched_classes=sorted asset_classes with >1 election; class_policy_consistent=(len==0).\nfin-lease-asc842-rou-impair-360 (Impaired operating lease ROU carrying value to post-impairment amort): needs entity_id payments_csv carrying_value_cents impairment_cents ibr_bp. err=bad_shape|invalid_input. out={carrying_value_cents,impairment_cents,post_impairment_rou_cents,day1_liability_cents,schedule=[{year,liability_begin_cents,interest_cents,payment_cents,principal_cents,ending_liability_cents,rou_begin_cents,rou_amortization_cents,ending_rou_cents}],ending_liability_cents,ending_rou_cents,ties_zero=boolean} dom:carrying_value_cents in [0..10**14],impairment_cents in [0..carrying],ibr_bp in [0..100000],payments_csv 1..50 rows year 1..N,payment in [0..10**12] rules: post=carry-imp, per=div_he(post,n); PV liability schedule as ASC 842; ROU amortizes straight-line (per, final year remainder) to 0; ties_zero=(end_liab==0 and end_rou==0).\nfin-lease-asc842-rvg-shortfall (Equipment residual value guarantee max vs expected value to PV inclusion): needs fair_value pv_payments max_rvg expected_rvg. err=bad_shape|bad_value. out={day1_liability,finance_lease=boolean,rvg_in_liability,rvg_in_classification_test} dom:fair_value in [1..10**15],pv_payments in [0..10**15],max_rvg in [0..10**15],expected_rvg in [0..10**15] inv_if:(expected_rvg>max_rvg) calc:{day1_liability=(pv_payments+expected_rvg),finance_lease=((100*(pv_payments+max_rvg))>=(90*fair_value)),rvg_in_liability=expected_rvg,rvg_in_classification_test=max_rvg}\nfin-lease-asc842-rvg-vs-bpo-base (Lease residual guarantee vs reasonably-certain BPO to ROU dep life & base): needs bpo_certain lease_term_months economic_life_months rou_cost rvg_included. err=bad_shape|bad_value. out={bpo_certain=boolean,depreciation_horizon_months,rvg_in_liability,depreciable_base,monthly_depreciation} dom:bpo_certain bool,lease_term_months in [1..600],economic_life_months in [1..1200],rou_cost,rvg_included in [0..10**15] rules: rvg_included<=rou_cost; if bpo_certain then horizon=economic_life, rvg_in_liability=0, base=rou_cost-rvg else horizon=lease_term, rvg_in_liability=rvg, base=rou_cost; monthly_depreciation=div_he(base,horizon).\nfin-lease-asc842-sale-lease-fail (Failed sale-leaseback with fixed repurchase option to financing liab): needs proceeds asset_carrying_amount annual_rate_bps monthly_payment. err=bad_shape|bad_value. out={asset_on_balance_sheet,financing_liability_day1,month1_interest,month1_principal,financing_liability_end} dom:proceeds in [0..10**15],asset_carrying_amount in [0..10**15],annual_rate_bps in [0..10000],monthly_payment in [0..10**15] inv_if:(monthly_payment<div_he((proceeds*annual_rate_bps) by 120000))|((monthly_payment-div_he((proceeds*annual_rate_bps) by 120000))>proceeds) calc:{asset_on_balance_sheet=asset_carrying_amount,financing_liability_day1=proceeds,month1_interest=div_he((proceeds*annual_rate_bps) by 120000),month1_principal=(monthly_payment-div_he((proceeds*annual_rate_bps) by 120000)),financing_liability_end=(proceeds-(monthly_payment-div_he((proceeds*annual_rate_bps) by 120000)))}\nfin-lease-asc842-scf-supplement (Operating vs finance lease cash/interest/ROU movements to SCF footnote): needs operating_lease_payment finance_principal_paid finance_interest_paid rou_additions. err=bad_shape|bad_value. out={operating_cash_outflow,financing_cash_outflow,interest_cash_outflow,noncash_rou_additions,total_cash_outflow} dom:operating_lease_payment in [0..10**15],finance_principal_paid in [0..10**15],finance_interest_paid in [0..10**15],rou_additions in [0..10**15] calc:{operating_cash_outflow=operating_lease_payment,financing_cash_outflow=finance_principal_paid,interest_cash_outflow=finance_interest_paid,noncash_rou_additions=rou_additions,total_cash_outflow=((operating_lease_payment+finance_principal_paid)+finance_interest_paid)}\nfin-lease-asc842-shortterm-exempt (Short-term equipment rentals (<=12m + renewal opts) to exemption audit): needs base_term_months renewal_months renewal_certain purchase_option. err=bad_shape|bad_value. out={effective_term_months,short_term_exempt=boolean,purchase_option_present=boolean} dom:base_term_months in [1..600],renewal_months in [1..600] calc:{effective_term_months=(base_term_months+(renewal_months if renewal_certain else 0)),short_term_exempt=((12>=(base_term_months+(renewal_months if renewal_certain else 0))) and (not purchase_option)),purchase_option_present=purchase_option}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "fin-gl-fifo-lifo-wavg-costing",
+          "fin-gl-flux-materiality-thresh",
+          "fin-gl-ibnr-lag-triangle-accrual",
+          "fin-gl-indirect-cashflow-bridge",
+          "fin-gl-interco-due-to-from-elim",
+          "fin-gl-square-pos-tip-gift-je",
+          "fin-gl-stablecoin-usdc-1to1-tie",
+          "fin-gl-stale-bank-recon-escalate",
+          "fin-gl-std-cost-variance-decomp",
+          "fin-gl-stock-split-cash-in-lieu",
+          "fin-lease-asc842-operating-sched",
+          "fin-lease-asc842-prepaid-no-dup",
+          "fin-lease-asc842-re-tax-ins-var",
+          "fin-lease-asc842-rfr-vs-ibr-audit",
+          "fin-lease-asc842-rou-impair-360",
+          "fin-lease-asc842-rvg-shortfall",
+          "fin-lease-asc842-rvg-vs-bpo-base",
+          "fin-lease-asc842-sale-lease-fail",
+          "fin-lease-asc842-scf-supplement",
+          "fin-lease-asc842-shortterm-exempt"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"fin-gl-fifo-lifo-wavg-costing\",\"fields\":{}}",
+    "{\"workflow\":\"fin-lease-asc842-shortterm-exempt\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Inventory receipt & issue log to FIFO, periodic/perpetual LIFO & WAVG COGS\nReference parameters:\n- begin_qty: 3\n- begin_unit_cost: 400\n- txns: [[\"buy\",2,700],[\"sell\",4,0]]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: BOM standard vs actual qty/price & labor hours/rate to PPV & efficiency JE\nReference parameters:\n- lot_id: PRB-1\n- std_qty: 10\n- act_qty: 10\n- std_price_c: 100\n- act_price_c: 120\n- std_hours: 5\n- act_hours: 4\n- std_rate_c: 1000\n- act_rate_c: 1100"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-fifo-lifo-wavg-costing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fifo_cogs": {
+            "type": "integer"
+          },
+          "lifo_cogs": {
+            "type": "integer"
+          },
+          "lifo_periodic_cogs": {
+            "type": "integer"
+          },
+          "wavg_cogs": {
+            "type": "integer"
+          },
+          "ending_fifo": {
+            "type": "integer"
+          },
+          "ending_lifo": {
+            "type": "integer"
+          },
+          "ending_wavg": {
+            "type": "integer"
+          },
+          "purchases": {
+            "type": "integer"
+          },
+          "conserved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fifo_cogs",
+          "lifo_cogs",
+          "lifo_periodic_cogs",
+          "wavg_cogs",
+          "ending_fifo",
+          "ending_lifo",
+          "ending_wavg",
+          "purchases",
+          "conserved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-fifo-lifo-wavg-costing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-fifo-lifo-wavg-costing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-flux-materiality-thresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "acct": {
+                  "type": "string"
+                },
+                "fs": {
+                  "type": "string"
+                },
+                "delta": {
+                  "type": "integer"
+                },
+                "pct_bps": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "flag": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "acct",
+                "fs",
+                "delta",
+                "pct_bps",
+                "flag"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "flagged": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flagged_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lines",
+          "flagged",
+          "flagged_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-flux-materiality-thresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-flux-materiality-thresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-ibnr-lag-triangle-accrual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "factors_ppm": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "ultimate": {
+            "type": "integer"
+          },
+          "paid_to_date": {
+            "type": "integer"
+          },
+          "ibnr": {
+            "type": "integer"
+          },
+          "prior_ibnr": {
+            "type": "integer"
+          },
+          "accrual_je": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "factors_ppm",
+          "ultimate",
+          "paid_to_date",
+          "ibnr",
+          "prior_ibnr",
+          "accrual_je",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-ibnr-lag-triangle-accrual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-ibnr-lag-triangle-accrual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-indirect-cashflow-bridge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cfo": {
+            "type": "integer"
+          },
+          "cfi": {
+            "type": "integer"
+          },
+          "cff": {
+            "type": "integer"
+          },
+          "net_change": {
+            "type": "integer"
+          },
+          "delta_cash": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cfo",
+          "cfi",
+          "cff",
+          "net_change",
+          "delta_cash",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-indirect-cashflow-bridge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-indirect-cashflow-bridge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-due-to-from-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elim_jes": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              }
+            }
+          },
+          "diffs": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              }
+            }
+          },
+          "out_of_balance": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_debits": {
+            "type": "integer"
+          },
+          "total_credits": {
+            "type": "integer"
+          },
+          "plug": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elim_jes",
+          "diffs",
+          "out_of_balance",
+          "total_debits",
+          "total_credits",
+          "plug",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-due-to-from-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-interco-due-to-from-elim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-square-pos-tip-gift-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "business_date": {
+            "type": "string"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "gross_sales_cents": {
+                "type": "integer"
+              },
+              "sales_tax_cents": {
+                "type": "integer"
+              },
+              "tips_cents": {
+                "type": "integer"
+              },
+              "gift_card_cents": {
+                "type": "integer"
+              },
+              "fees_cents": {
+                "type": "integer"
+              },
+              "deposit_cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "gross_sales_cents",
+              "sales_tax_cents",
+              "tips_cents",
+              "gift_card_cents",
+              "fees_cents",
+              "deposit_cents"
+            ],
+            "additionalProperties": false
+          },
+          "journal_entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string"
+                },
+                "debit_cents": {
+                  "type": "integer"
+                },
+                "credit_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "account",
+                "debit_cents",
+                "credit_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_debits_cents": {
+            "type": "integer"
+          },
+          "total_credits_cents": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "business_date",
+          "totals",
+          "journal_entries",
+          "total_debits_cents",
+          "total_credits_cents",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-square-pos-tip-gift-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_csv",
+              "bad_date",
+              "bad_int",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "date_mismatch",
+              "deposit_mismatch",
+              "invalid_input",
+              "unbalanced",
+              "unposted_row"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-square-pos-tip-gift-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stablecoin-usdc-1to1-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "date": {
+            "type": "string"
+          },
+          "wire_cents": {
+            "type": "integer"
+          },
+          "m_usdc_cents": {
+            "type": "integer"
+          },
+          "r_usdc_cents": {
+            "type": "integer"
+          },
+          "m_pyusd_cents": {
+            "type": "integer"
+          },
+          "r_pyusd_cents": {
+            "type": "integer"
+          },
+          "w_usdc_cents": {
+            "type": "integer"
+          },
+          "w_pyusd_cents": {
+            "type": "integer"
+          },
+          "fee_cents": {
+            "type": "integer"
+          },
+          "net_issuance_cents": {
+            "type": "integer"
+          },
+          "par_redemption_ratio": {
+            "type": "string"
+          },
+          "journal_entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string"
+                },
+                "debit_cents": {
+                  "type": "integer"
+                },
+                "credit_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "account",
+                "debit_cents",
+                "credit_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_debits_cents": {
+            "type": "integer"
+          },
+          "total_credits_cents": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "date",
+          "wire_cents",
+          "m_usdc_cents",
+          "r_usdc_cents",
+          "m_pyusd_cents",
+          "r_pyusd_cents",
+          "w_usdc_cents",
+          "w_pyusd_cents",
+          "fee_cents",
+          "net_issuance_cents",
+          "par_redemption_ratio",
+          "journal_entries",
+          "total_debits_cents",
+          "total_credits_cents",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stablecoin-usdc-1to1-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_int",
+              "bad_shape",
+              "invalid_input",
+              "negative_issuance",
+              "par_mismatch",
+              "wallet_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stablecoin-usdc-1to1-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stale-bank-recon-escalate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "close_date": {
+            "type": "string"
+          },
+          "open_count": {
+            "type": "integer"
+          },
+          "resolved_count": {
+            "type": "integer"
+          },
+          "stale_count": {
+            "type": "integer"
+          },
+          "aging_sums": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "flagged_items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "opened_date": {
+                  "type": "string"
+                },
+                "age_days": {
+                  "type": "integer"
+                },
+                "amount_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "item_id",
+                "opened_date",
+                "age_days",
+                "amount_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "escalation_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "close_date",
+          "open_count",
+          "resolved_count",
+          "stale_count",
+          "aging_sums",
+          "flagged_items",
+          "escalation_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stale-bank-recon-escalate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_int",
+              "bad_item",
+              "bad_item_id",
+              "bad_items",
+              "bad_shape",
+              "bad_status",
+              "duplicate_item",
+              "future_date",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stale-bank-recon-escalate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-std-cost-variance-decomp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lot_id": {
+            "type": "string"
+          },
+          "standard_total_cents": {
+            "type": "integer"
+          },
+          "actual_total_cents": {
+            "type": "integer"
+          },
+          "variances": {
+            "type": "object",
+            "properties": {
+              "purchase_price_variance_cents": {
+                "type": "integer"
+              },
+              "material_usage_variance_cents": {
+                "type": "integer"
+              },
+              "labor_rate_variance_cents": {
+                "type": "integer"
+              },
+              "labor_efficiency_variance_cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "purchase_price_variance_cents",
+              "material_usage_variance_cents",
+              "labor_rate_variance_cents",
+              "labor_efficiency_variance_cents"
+            ],
+            "additionalProperties": false
+          },
+          "total_variance_cents": {
+            "type": "integer"
+          },
+          "journal_entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string"
+                },
+                "debit_cents": {
+                  "type": "integer"
+                },
+                "credit_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "account",
+                "debit_cents",
+                "credit_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_debits_cents": {
+            "type": "integer"
+          },
+          "total_credits_cents": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lot_id",
+          "standard_total_cents",
+          "actual_total_cents",
+          "variances",
+          "total_variance_cents",
+          "journal_entries",
+          "total_debits_cents",
+          "total_credits_cents",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-std-cost-variance-decomp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_lot_id",
+              "bad_shape",
+              "invalid_input",
+              "unbalanced",
+              "variance_proof_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-std-cost-variance-decomp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stock-split-cash-in-lieu"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "record_date": {
+            "type": "string"
+          },
+          "split_num": {
+            "type": "integer"
+          },
+          "split_den": {
+            "type": "integer"
+          },
+          "price_c": {
+            "type": "integer"
+          },
+          "old_par_cents": {
+            "type": "integer"
+          },
+          "new_par_cents": {
+            "type": "integer"
+          },
+          "total_pre_shares": {
+            "type": "integer"
+          },
+          "total_post_shares": {
+            "type": "integer"
+          },
+          "fractional_remainder_sum": {
+            "type": "integer"
+          },
+          "cash_in_lieu_cents": {
+            "type": "integer"
+          },
+          "share_proof_ok": {
+            "type": "boolean"
+          },
+          "holders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "holder_id": {
+                  "type": "string"
+                },
+                "pre_shares": {
+                  "type": "integer"
+                },
+                "post_shares": {
+                  "type": "integer"
+                },
+                "remainder_units": {
+                  "type": "integer"
+                },
+                "cash_in_lieu_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "holder_id",
+                "pre_shares",
+                "post_shares",
+                "remainder_units",
+                "cash_in_lieu_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "record_date",
+          "split_num",
+          "split_den",
+          "price_c",
+          "old_par_cents",
+          "new_par_cents",
+          "total_pre_shares",
+          "total_post_shares",
+          "fractional_remainder_sum",
+          "cash_in_lieu_cents",
+          "share_proof_ok",
+          "holders"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stock-split-cash-in-lieu"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_holder",
+              "bad_holder_id",
+              "bad_holders",
+              "bad_int",
+              "bad_shape",
+              "duplicate_holder",
+              "invalid_input",
+              "share_proof_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stock-split-cash-in-lieu"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-operating-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "day1_pv_liability_cents": {
+            "type": "integer"
+          },
+          "total_payments_cents": {
+            "type": "integer"
+          },
+          "straight_line_cost_cents": {
+            "type": "integer"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "year": {
+                  "type": "integer"
+                },
+                "payment_cents": {
+                  "type": "integer"
+                },
+                "interest_cents": {
+                  "type": "integer"
+                },
+                "principal_cents": {
+                  "type": "integer"
+                },
+                "ending_liability_cents": {
+                  "type": "integer"
+                },
+                "rou_amortization_cents": {
+                  "type": "integer"
+                },
+                "ending_rou_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "year",
+                "payment_cents",
+                "interest_cents",
+                "principal_cents",
+                "ending_liability_cents",
+                "rou_amortization_cents",
+                "ending_rou_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ending_liability_cents": {
+            "type": "integer"
+          },
+          "ending_rou_cents": {
+            "type": "integer"
+          },
+          "ties_zero": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "day1_pv_liability_cents",
+          "total_payments_cents",
+          "straight_line_cost_cents",
+          "schedule",
+          "ending_liability_cents",
+          "ending_rou_cents",
+          "ties_zero"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-operating-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-operating-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-prepaid-no-dup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "day1_liability_cents": {
+            "type": "integer"
+          },
+          "prepaid_cents": {
+            "type": "integer"
+          },
+          "day1_rou_cents": {
+            "type": "integer"
+          },
+          "prepaid_in_liability_cents": {
+            "type": "integer"
+          },
+          "tie_delta_cents": {
+            "type": "integer"
+          },
+          "total_future_payments_cents": {
+            "type": "integer"
+          },
+          "ending_liability_cents": {
+            "type": "integer"
+          },
+          "tie_zero": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "day1_liability_cents",
+          "prepaid_cents",
+          "day1_rou_cents",
+          "prepaid_in_liability_cents",
+          "tie_delta_cents",
+          "total_future_payments_cents",
+          "ending_liability_cents",
+          "tie_zero"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-prepaid-no-dup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-prepaid-no-dup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-re-tax-ins-var"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fixed_payments_total_cents": {
+            "type": "integer"
+          },
+          "variable_excluded_total_cents": {
+            "type": "integer"
+          },
+          "gross_payments_total_cents": {
+            "type": "integer"
+          },
+          "day1_pv_liability_cents": {
+            "type": "integer"
+          },
+          "excluded_pv_cents": {
+            "type": "integer"
+          },
+          "gross_pv_cents": {
+            "type": "integer"
+          },
+          "tie_delta_cents": {
+            "type": "integer"
+          },
+          "tie_zero": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fixed_payments_total_cents",
+          "variable_excluded_total_cents",
+          "gross_payments_total_cents",
+          "day1_pv_liability_cents",
+          "excluded_pv_cents",
+          "gross_pv_cents",
+          "tie_delta_cents",
+          "tie_zero"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-re-tax-ins-var"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-re-tax-ins-var"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rfr-vs-ibr-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "leases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                },
+                "asset_class": {
+                  "type": "string"
+                },
+                "election": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pv_elected_cents": {
+                  "type": "integer"
+                },
+                "pv_alt_cents": {
+                  "type": "integer"
+                },
+                "pv_delta_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "lease_id",
+                "asset_class",
+                "election",
+                "pv_elected_cents",
+                "pv_alt_cents",
+                "pv_delta_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "mismatched_classes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "class_policy_consistent": {
+            "type": "boolean"
+          },
+          "mismatch_count": {
+            "type": "integer"
+          },
+          "total_pv_elected_cents": {
+            "type": "integer"
+          },
+          "total_pv_delta_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "leases",
+          "mismatched_classes",
+          "class_policy_consistent",
+          "mismatch_count",
+          "total_pv_elected_cents",
+          "total_pv_delta_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rfr-vs-ibr-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rfr-vs-ibr-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rou-impair-360"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "carrying_value_cents": {
+            "type": "integer"
+          },
+          "impairment_cents": {
+            "type": "integer"
+          },
+          "post_impairment_rou_cents": {
+            "type": "integer"
+          },
+          "day1_liability_cents": {
+            "type": "integer"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "year": {
+                  "type": "integer"
+                },
+                "liability_begin_cents": {
+                  "type": "integer"
+                },
+                "interest_cents": {
+                  "type": "integer"
+                },
+                "payment_cents": {
+                  "type": "integer"
+                },
+                "principal_cents": {
+                  "type": "integer"
+                },
+                "ending_liability_cents": {
+                  "type": "integer"
+                },
+                "rou_begin_cents": {
+                  "type": "integer"
+                },
+                "rou_amortization_cents": {
+                  "type": "integer"
+                },
+                "ending_rou_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "year",
+                "liability_begin_cents",
+                "interest_cents",
+                "payment_cents",
+                "principal_cents",
+                "ending_liability_cents",
+                "rou_begin_cents",
+                "rou_amortization_cents",
+                "ending_rou_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ending_liability_cents": {
+            "type": "integer"
+          },
+          "ending_rou_cents": {
+            "type": "integer"
+          },
+          "ties_zero": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "carrying_value_cents",
+          "impairment_cents",
+          "post_impairment_rou_cents",
+          "day1_liability_cents",
+          "schedule",
+          "ending_liability_cents",
+          "ending_rou_cents",
+          "ties_zero"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rou-impair-360"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rou-impair-360"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rvg-shortfall"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "day1_liability": {
+            "type": "integer"
+          },
+          "finance_lease": {
+            "type": "boolean"
+          },
+          "rvg_in_liability": {
+            "type": "integer"
+          },
+          "rvg_in_classification_test": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "day1_liability",
+          "finance_lease",
+          "rvg_in_liability",
+          "rvg_in_classification_test"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rvg-shortfall"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rvg-shortfall"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rvg-vs-bpo-base"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bpo_certain": {
+            "type": "boolean"
+          },
+          "depreciation_horizon_months": {
+            "type": "integer"
+          },
+          "rvg_in_liability": {
+            "type": "integer"
+          },
+          "depreciable_base": {
+            "type": "integer"
+          },
+          "monthly_depreciation": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bpo_certain",
+          "depreciation_horizon_months",
+          "rvg_in_liability",
+          "depreciable_base",
+          "monthly_depreciation"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rvg-vs-bpo-base"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-rvg-vs-bpo-base"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-sale-lease-fail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "asset_on_balance_sheet": {
+            "type": "integer"
+          },
+          "financing_liability_day1": {
+            "type": "integer"
+          },
+          "month1_interest": {
+            "type": "integer"
+          },
+          "month1_principal": {
+            "type": "integer"
+          },
+          "financing_liability_end": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "asset_on_balance_sheet",
+          "financing_liability_day1",
+          "month1_interest",
+          "month1_principal",
+          "financing_liability_end"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-sale-lease-fail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-sale-lease-fail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-scf-supplement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "operating_cash_outflow": {
+            "type": "integer"
+          },
+          "financing_cash_outflow": {
+            "type": "integer"
+          },
+          "interest_cash_outflow": {
+            "type": "integer"
+          },
+          "noncash_rou_additions": {
+            "type": "integer"
+          },
+          "total_cash_outflow": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "operating_cash_outflow",
+          "financing_cash_outflow",
+          "interest_cash_outflow",
+          "noncash_rou_additions",
+          "total_cash_outflow"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-scf-supplement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-scf-supplement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-shortterm-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "effective_term_months": {
+            "type": "integer"
+          },
+          "short_term_exempt": {
+            "type": "boolean"
+          },
+          "purchase_option_present": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "effective_term_months",
+          "short_term_exempt",
+          "purchase_option_present"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-shortterm-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-lease-asc842-shortterm-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
