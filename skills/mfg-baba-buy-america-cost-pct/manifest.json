@@ -1,0 +1,2247 @@
+{
+  "id": "mfg-baba-buy-america-cost-pct",
+  "name": "mfg-baba-buy-america-cost-pct",
+  "title": "Construction Trades Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "construction-trades",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-baba-buy-america-cost-pct",
+    "mfg-bid-leveling-scope-normalize",
+    "mfg-blower-door-ach50-duct-cfm",
+    "mfg-brick-veneer-ties-weeps-qty",
+    "mfg-cabinet-countertop-bom-check",
+    "mfg-concrete-maturity-degreedays",
+    "mfg-concrete-sawcut-core-billing",
+    "mfg-conduit-bending-offset-math",
+    "mfg-confined-space-gas-log-qa",
+    "mfg-cpm-forward-backward-float",
+    "mfg-crane-lift-chart-rigging-qa",
+    "mfg-csi-masterformat-cost-rollup",
+    "mfg-curb-sidewalk-ada-mat-qty",
+    "mfg-curtainwall-mullion-glazing",
+    "mfg-cx-fpt-commissioning-log-qa",
+    "mfg-epoxy-anchor-embed-gel-calc",
+    "mfg-epoxy-floor-coating-mvt-qa",
+    "mfg-equip-rental-week-month-opt",
+    "mfg-evm-cpi-spi-eac-forecast",
+    "mfg-fault-current-aic-point2pt"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "construction-trades",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-baba-buy-america-cost-pct (Infrastructure BOM + country-of-melt/mfg certs to BABA >55% domestic audit): needs steel_domestic_pct mfg_domestic_cents total_component_cents. err=bad_shape|bad_value. out={steel_ok=boolean,mfg_ok=boolean,mfg_share_bps} dom:steel_domestic_pct in [0..100],mfg_domestic_cents in [0..1000000000000],total_component_cents in [1..1000000000000] inv_if:(100!=steel_domestic_pct)|(mfg_domestic_cents>total_component_cents)|((100*mfg_domestic_cents)<(55*total_component_cents)) calc:{steel_ok=True,mfg_ok=True,mfg_share_bps=div_he((10000*mfg_domestic_cents),total_component_cents)}\nmfg-bid-leveling-scope-normalize (Multi-bidder subcontractor proposal CSVs to normalized apples-to-apples matrix): needs allow_cents opt=bids_csv bids_json alt=bids_json/bids_csv. err=bad_shape|bad_value. out={winner=string,winner_total_cents,ranked=[{bidder=string,reconciled_cents}]} dom:allow_cents in [0..10**9],bids 1..50 unique bidders,base/alt/bond in [0..10**12],missing bool rules: reconciled_cents=base+(allow_cents if missing else 0)+alt+bond; sort ascending by (reconciled_cents,bidder); winner=ranked[0].\nmfg-blower-door-ach50-duct-cfm (Home/unit blower-door & duct-blaster test logs to IECC ACH50 & CFM25/100sqft): needs cfm50 conditioned_volume_cuft duct_cfm25 conditioned_floor_area_sqft ach50_limit_x10 duct_limit_x10. err=bad_shape|bad_value. out={ach50_tenths,duct_cfm25_per_100sqft_tenths,ach50_ok=boolean,duct_ok=boolean} dom:cfm50 in [0..1000000],conditioned_volume_cuft in [1..100000000],duct_cfm25 in [0..1000000],conditioned_floor_area_sqft in [1..100000000],ach50_limit_x10 in [1..10000],duct_limit_x10 in [1..10000] inv_if:(div_he((600*cfm50),conditioned_volume_cuft)>ach50_limit_x10)|(div_he((1000*duct_cfm25),conditioned_floor_area_sqft)>duct_limit_x10) calc:{ach50_tenths=div_he((600*cfm50),conditioned_volume_cuft),duct_cfm25_per_100sqft_tenths=div_he((1000*duct_cfm25),conditioned_floor_area_sqft),ach50_ok=True,duct_ok=True}\nmfg-brick-veneer-ties-weeps-qty (Brick elevation net areas + coursing bond to brick count, ties & mortar bags): needs net_wall_area_sqft wall_length_lf brick_type. err=bad_shape|bad_value. out={bricks,ties,flashing_lf,weeps} dom:net_wall_area_sqft,wall_length_lf in [1..10**7],brick_type in {modular:686,queen:576,king:461} rules: base=(area*ratio+99)//100; bricks=(base*105+99)//100; ties=(area*144+255)//256; flashing_lf=wall_length_lf; weeps=(lf*12+23)//24.\nmfg-cabinet-countertop-bom-check (Kitchen/bath cabinet layout LF & elevations to box, countertop sqft & pulls): needs wall_length_in cabinet_widths_sum_in fillers_in appliance_clearances_in counter_length_in counter_depth_in cabinet_count. err=bad_shape|bad_value. out={wall_ok=boolean,countertop_sqft,pulls_qty} dom:wall_length_in in [1..1000000],cabinet_widths_sum_in in [0..1000000],fillers_in in [0..1000000],appliance_clearances_in in [0..1000000],counter_length_in in [1..1000000],counter_depth_in in [1..1000000],cabinet_count in [1..10000] inv_if:(wall_length_in!=((cabinet_widths_sum_in+fillers_in)+appliance_clearances_in))|(counter_length_in>wall_length_in) calc:{wall_ok=True,countertop_sqft=div_he((counter_length_in*counter_depth_in) by 144),pulls_qty=cabinet_count}\nmfg-concrete-maturity-degreedays (Embedded slab thermocouple hourly CSV to Nurse-Saul maturity & strip gate): needs t0_f gate_deg_hrs readings opt=readings_csv alt=readings/readings_csv. err=bad_shape|bad_value. out={maturity_deg_hrs,gate_deg_hrs,gate_passed=boolean,sample_count,min_temp_f,max_temp_f} dom:t0_f in [-100..200],gate_deg_hrs in [1..10**6],readings 1..200 rows hour in [1..10**5] sequential 1..N,temp_f in [-100..300] rules: exactly one of readings/readings_csv; maturity_deg_hrs=sum(max(0,temp-t0_f)); gate_passed=(maturity>=gate_deg_hrs); output sample_count, min_temp_f, max_temp_f.\nmfg-concrete-sawcut-core-billing (Field concrete wall-saw, slab-saw & core-drill daily tickets to inch-ft billing): needs cuts cores saw_rate_cents core_rate_cents trip_min_cents. err=bad_shape|bad_value. out={inch_feet,core_inch_dia,saw_cents,core_cents,subtotal_cents,trip_min_applied=boolean,billed_cents} dom:cuts len [1..100] [lf 1..10**5,dep 1..1000],cores len [0..100] [dia 1..1000,dep 1..1000],saw/core_rate in [0..10**9],trip_min_cents in [0..10**12] rules: inch_feet=sum(lf*dep), core_inch_dia=sum(dia*dep); saw_cents=inch_feet*saw_rate, core_cents=core_inch_dia*core_rate, subtotal=saw+core; trip_min_applied=(subtotal<trip_min), billed=max(subtotal,trip_min).\nmfg-conduit-bending-offset-math (EMT/RMC obstacle height, stub-up & radius to offset, 3-pt saddle & gain marks): needs offset_height_in angle_deg conduit_size stub_height_in. err=bad_shape|bad_value. out={angle_deg,conduit_size=string,offset_spacing_in,shrink_in,bender_deduct_in,stub_mark_in} dom:offset_height_in,stub_height_in in [1..10000],angle_deg in {30,45,60},conduit_size in {'1/2':5,'3/4':6,'1':8,'1-1/4':11,'1-1/2':14,'2':16} rules: require stub_height_in>deduct; bend multipliers/shrink {30:(2/1,1/4),45:(1414/1000,3/8),60:(1155/1000,1/2)}; offset_spacing_in=div_he(offset*mn,md), shrink_in=div_he(offset*sn,sd), stub_mark_in=stub-deduct.\nmfg-confined-space-gas-log-qa (Manhole/vault confined-space entry permit CSV (O2/LEL/H2S/CO) to OSHA QA): needs readings opt=readings_csv alt=readings/readings_csv. err=bad_shape|bad_value. out={total_rows,violation_rows,permit_ok=boolean,min_o2_tenths_pct,max_lel_pct,max_h2s_ppm,max_co_ppm} dom:readings 1..100 rows,o2 in [0..1000],lel in [0..100],h2s in [0..10000],co in [0..100000],attendant<=40,signed_off bool,ISO entry_date/bump_date rules: exactly one of JSON/CSV; row valid iff 195<=o2<=235, lel<10, h2s<10, co<35, signed_off=true, (entry_date-bump_date).days in {0,1}; count violation_rows, permit_ok=(violations==0), min_o2, max_lel/h2s/co.\nmfg-cpm-forward-backward-float (Activity durations & FS/SS/FF dependencies to CPM ES/EF/LS/LF & critical path): needs activities deps. err=bad_shape|bad_value. out={project_duration_days,critical_path=[string],schedule=[[string|integer]]} dom:activities len [1..60] unique id<=20 dur in [1..10**5],deps len [0..200] [pred,succ,FS|SS|FF] rules: must be acyclic DAG; forward pass ES=max(0, EF[p] for FS, ES[p] for SS, EF[p]-dur for FF), EF=ES+dur, proj=max(EF); backward pass LF=min(proj, LS[s] for FS, LS[s]+dur for SS, LF[s] for FF), LS=LF-dur; TF=LS-ES; FF=proj-EF if no succ else min over succ of (ES[s]-EF, ES[s]-ES, EF[s]-EF); critical_path=activities with TF==0 in input order; schedule=[id,ES,EF,LS,LF,TF,FF].\nmfg-crane-lift-chart-rigging-qa (Crane load-chart table + pick weights, radius & mat area to lift-plan QA): needs r it bl rg rc pct rad ma sb. err=bad_payload|bad_shape|bad_value. out={gross_lb,allowed_lb,capacity_ok=boolean,bearing_psf,soil_ok=boolean,pass=boolean} dom:it in [0..500000],bl in [0..100000],rg in [0..100000],rc in [1..2000000],pct in [0..100],rad in [1..500],ma in [1..10000],sb in [1..100000] inv_if:(pct not in (75,85)) calc:{gross_lb=((it+bl)+rg),allowed_lb=div_he((rc*pct) by 100),capacity_ok=(((it+bl)+rg)<=div_he((rc*pct) by 100)),bearing_psf=div_he(((it+bl)+rg),ma),soil_ok=(div_he(((it+bl)+rg),ma)<=sb),pass=((((it+bl)+rg)<=div_he((rc*pct) by 100)) and (div_he(((it+bl)+rg),ma)<=sb))}\nmfg-csi-masterformat-cost-rollup (Estimate line items to 50-division CSI MasterFormat cost-code rollup): needs r bid c1 v1 c2 v2 c3 v3. err=bad_payload|bad_shape|bad_value. out={divisions,line_total_cents,tie_out=boolean,orphan_count} dom:bid,v1,v2,v3 in [0..10**9],c1/c2/c3 6-digit strings with prefix 01..48 rules: divisions=count of distinct 2-digit prefixes; line_total_cents=v1+v2+v3; tie_out=(line_total_cents==bid); orphan_count=0.\nmfg-curb-sidewalk-ada-mat-qty (Site linear curb, sidewalk width & curb-ramps to CY, expansion joints & mats): needs r cl cw ch wl ww rc. err=bad_payload|bad_shape|bad_value. out={curb_cy,walk_cy,total_cy,joint_count,expansion_joint_lf,sawcut_lf,ada_mats} dom:cl in [0..50000],cw in [1..48],ch in [1..48],wl in [0..50000],ww in [0..24],rc in [0..200] inv_if:(ww not in (4,6)) calc:{curb_cy=div_he((((12*cl)*cw)*ch) by 46656),walk_cy=div_he((4*((12*wl)*(12*ww))) by 46656),total_cy=(div_he((((12*cl)*cw)*ch) by 46656)+div_he((4*((12*wl)*(12*ww))) by 46656)),joint_count=(floor(((cl+wl) plus 19) by 20) if (0<(cl+wl)) else 0),expansion_joint_lf=((floor(((cl+wl) plus 19) by 20) if (0<(cl+wl)) else 0)*ww),sawcut_lf=((floor((wl plus 9) by 10) if (0<wl) else 0)*ww),ada_mats=(floor(((5*rc) plus 3) by 4) if (0<rc) else 0)}\nmfg-curtainwall-mullion-glazing (Storefront/curtainwall elevation grids to IGU glass sqft & mullion LF BOM): needs r b l bw lh w1 h1 q1 t1 w2 h2 q2 t2. err=bad_payload|bad_shape|bad_value. out={glass_sqft,unique_igu,tempered_qty,vertical_mullion_lf,horizontal_mullion_lf,total_mullion_lf,gasket_lf} dom:b,l in [1..50],bw,lh in [12..240],w1,h1,w2,h2 in [4..240],q1,q2 in [0..500],t1/t2 bool or 'true'/'false' rules: glass_sqft=div_he(q1*w1*h1+q2*w2*h2,144); vertical_mullion_lf=div_he((b+1)*l*lh,12); horizontal_mullion_lf=div_he(b*(l+1)*bw,12); total_mullion_lf=vlf+hlf; gasket_lf=div_he(2*(q1*(w1+h1)+q2*(w2+h2)),12); unique_igu=distinct (w,h,t) with q>0; tempered_qty=(q1 if t1 else 0)+(q2 if t2 else 0).\nmfg-cx-fpt-commissioning-log-qa (MEP Commissioning Functional Performance Test scripts to pass/issue log tie): needs r ts es fs fl tr ta. err=bad_payload|bad_shape|bad_value. out={execution_ok=boolean,trends_ok=boolean,issues_ok=boolean,all_ok=boolean,open_steps,missing_trends,unlinked_issues} dom:ts in [1..10000],es in [0..10000],fs in [0..10000],fl in [0..10000],tr in [0..10000],ta in [0..10000] inv_if:(es>ts)|(fs>es)|(fl>fs) calc:{execution_ok=(es==ts),trends_ok=(ta>=tr),issues_ok=(fl==fs),all_ok=((es==ts) and (ta>=tr) and (fl==fs)),open_steps=(ts-es),missing_trends=max(0,(tr-ta)),unlinked_issues=(fs-fl)}\nmfg-epoxy-anchor-embed-gel-calc (Structural adhesive-anchor hole dia, depth & substrate temp to cartridges & cure): needs hole_dia_mm anchor_dia_mm embed_mm holes temp_f cartridge_ml. err=bad_shape|field|geometry|payload|range. out={total_ml,cartridges,waste_pct,gel_min,cure_min} dom:hole_dia_mm in [2..200],anchor_dia_mm in [1..199],embed_mm in [10..5000],holes in [1..10000],temp_f in [-20..150],cartridge_ml in [50..5000] rules: anchor_dia_mm<hole_dia_mm (geometry); num=355*(D^2-a^2)*embed*holes*115, den_ml=45200000; total_ml=div_he(num,den_ml); cartridges=ceil(num/(den_ml*cartridge_ml)); waste_pct=15; (gel,cure) by temp_f <40:(60,1440),<60:(30,720),<80:(15,360),<=100:(10,240),else (8,180).\nmfg-epoxy-floor-coating-mvt-qa (Warehouse slab sqft + ASTM F1869/F2170 moisture tests to epoxy primer & kits): needs area_sqft mvt_lbs rh_pct coats coverage_sqft_per_kit. err=bad_shape|field|payload|range. out={vapor_barrier=boolean,kits_per_coat,total_kits,standard_permitted=boolean} dom:area_sqft in [1..5e6],mvt_lbs in [0..20],rh_pct in [0..100],coats in [1..10],coverage_sqft_per_kit in [1..5000] rules: vapor_barrier=(mvt_lbs>3 or rh_pct>80); kits_per_coat=ceil(area_sqft/coverage_sqft_per_kit); total_kits=kits_per_coat*coats; standard_permitted=(not vapor_barrier).\nmfg-equip-rental-week-month-opt (Field equipment daily check-in/out logs vs rental tariff to day/week/mo audit): needs days daily_cents weekly_cents monthly_cents off_rent_days credit_cents_per_day billed_cents. err=bad_shape|field|payload|range|relation. out={billing_months,billing_weeks,billing_days,optimal_cents,credit_cents,net_due_cents,overbilled=boolean,overbilled_cents} dom:days in [1..3650],daily in [1..10**8],weekly in [1..10**9],monthly in [1..10**10],off_rent_days in [0..3650],credit_cents_per_day in [0..10**8],billed_cents in [0..10**12] rules: off_rent_days<=days (relation); minimize m*monthly+w*weekly+d*daily over 30-day months, 7-day weeks, remaining days covering days (earliest (m,w) on tie); credit=off_rent*credit_per_day; net_due=max(0,optimal-credit); overbilled=(billed>net_due), overbilled_cents=max(0,billed-net_due).\nmfg-evm-cpi-spi-eac-forecast (Cost-loaded schedule PV/EV/AC CSV to CPI, SPI, EAC, ETC & TCPI dashboard): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_shape|csv|empty|ev_bac|payload|row|rows. out={active_rows,bac_cents,pv_cents,ev_cents,ac_cents,cv_cents,sv_cents,cpi_bp,spi_bp,eac_cpi_cents,eac_atypical_cents,eac_composite_cents,etc_cents,tcpi_bp,wbs_eac_cents=[integer]} dom:rows/rows_csv max 50,bac/pv/ev/ac in [0..10**12],active bool rules: filter active=true (>=1 else empty); require ev<=bac (ev_bac); sum totals; cv=ev-ac, sv=ev-pv, cpi_bp=div_he(ev*10000,ac) if ac>0 else 0, spi_bp=div_he(ev*10000,pv) if pv>0 else 0, eac_cpi=div_he(bac*ac,ev) if ev>0 else ac+(bac-ev), eac_atyp=ac+bac-ev, eac_comp=ac+div_he((bac-ev)*ac*pv,ev^2) if ev>0 and pv>0 else eac_atyp, etc=eac_cpi-ac, tcpi_bp=div_he((bac-ev)*10000,bac-ac) if bac>ac else 0; wbs_eac per active row.\nmfg-fault-current-aic-point2pt (Utility transformer kVA/%Z + feeder wire/length to point-to-point SCA & AIC): needs transformer_kva z_pct_bp secondary_v wire_size length_ft aic_ka_x10. err=bad_shape|field|payload|range|wire. out={transformer_fault_ka_x100,available_fault_ka_x100,aic_ka_x100,passes=boolean} dom:transformer_kva in [5..100000],z_pct_bp in [50..2500],secondary_v in [120..1000],aic_ka_x10 in [10..20000],length_ft in [0..20000] rules: wire_size in {14:20e6,12:12e6,10:75e5,8:48e5,6:30e5,4:19e5,3:15e5,2:12e5,1:96e4,1/0:76e4,2/0:61e4,3/0:48e4,4/0:38e4,250:31e4,300:26e4,350:22e4,400:19e4,500:16e4} (wire); num_tr=kva*10**12, den_tr=173205*v*z; tr_ka=div_he(num_tr,den_tr*10); fault_ka=div_he(num_tr*10**9,den_tr*(10**9+fmap[wire]*length_ft)*10); aic_ka=aic_ka_x10*10; passes=(aic>=fault).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-baba-buy-america-cost-pct",
+          "mfg-bid-leveling-scope-normalize",
+          "mfg-blower-door-ach50-duct-cfm",
+          "mfg-brick-veneer-ties-weeps-qty",
+          "mfg-cabinet-countertop-bom-check",
+          "mfg-concrete-maturity-degreedays",
+          "mfg-concrete-sawcut-core-billing",
+          "mfg-conduit-bending-offset-math",
+          "mfg-confined-space-gas-log-qa",
+          "mfg-cpm-forward-backward-float",
+          "mfg-crane-lift-chart-rigging-qa",
+          "mfg-csi-masterformat-cost-rollup",
+          "mfg-curb-sidewalk-ada-mat-qty",
+          "mfg-curtainwall-mullion-glazing",
+          "mfg-cx-fpt-commissioning-log-qa",
+          "mfg-epoxy-anchor-embed-gel-calc",
+          "mfg-epoxy-floor-coating-mvt-qa",
+          "mfg-equip-rental-week-month-opt",
+          "mfg-evm-cpi-spi-eac-forecast",
+          "mfg-fault-current-aic-point2pt"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-baba-buy-america-cost-pct\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-fault-current-aic-point2pt\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Infrastructure BOM + country-of-melt/mfg certs to BABA >55% domestic audit\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Embedded slab thermocouple hourly CSV to Nurse-Saul maturity & strip gate\nReference parameters:\n- t0_f: 35\n- gate_deg_hrs: 50\n- readings: [[1,60],[2,65]]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-baba-buy-america-cost-pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "steel_ok": {
+            "type": "boolean"
+          },
+          "mfg_ok": {
+            "type": "boolean"
+          },
+          "mfg_share_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "steel_ok",
+          "mfg_ok",
+          "mfg_share_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-baba-buy-america-cost-pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-baba-buy-america-cost-pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bid-leveling-scope-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "winner": {
+            "type": "string"
+          },
+          "winner_total_cents": {
+            "type": "integer"
+          },
+          "ranked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bidder": {
+                  "type": "string"
+                },
+                "reconciled_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bidder",
+                "reconciled_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "winner",
+          "winner_total_cents",
+          "ranked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bid-leveling-scope-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-bid-leveling-scope-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-blower-door-ach50-duct-cfm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ach50_tenths": {
+            "type": "integer"
+          },
+          "duct_cfm25_per_100sqft_tenths": {
+            "type": "integer"
+          },
+          "ach50_ok": {
+            "type": "boolean"
+          },
+          "duct_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ach50_tenths",
+          "duct_cfm25_per_100sqft_tenths",
+          "ach50_ok",
+          "duct_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-blower-door-ach50-duct-cfm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-blower-door-ach50-duct-cfm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-brick-veneer-ties-weeps-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bricks": {
+            "type": "integer"
+          },
+          "ties": {
+            "type": "integer"
+          },
+          "flashing_lf": {
+            "type": "integer"
+          },
+          "weeps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bricks",
+          "ties",
+          "flashing_lf",
+          "weeps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-brick-veneer-ties-weeps-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-brick-veneer-ties-weeps-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cabinet-countertop-bom-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wall_ok": {
+            "type": "boolean"
+          },
+          "countertop_sqft": {
+            "type": "integer"
+          },
+          "pulls_qty": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wall_ok",
+          "countertop_sqft",
+          "pulls_qty"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cabinet-countertop-bom-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cabinet-countertop-bom-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-maturity-degreedays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "maturity_deg_hrs": {
+            "type": "integer"
+          },
+          "gate_deg_hrs": {
+            "type": "integer"
+          },
+          "gate_passed": {
+            "type": "boolean"
+          },
+          "sample_count": {
+            "type": "integer"
+          },
+          "min_temp_f": {
+            "type": "integer"
+          },
+          "max_temp_f": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "maturity_deg_hrs",
+          "gate_deg_hrs",
+          "gate_passed",
+          "sample_count",
+          "min_temp_f",
+          "max_temp_f"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-maturity-degreedays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-maturity-degreedays"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-sawcut-core-billing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inch_feet": {
+            "type": "integer"
+          },
+          "core_inch_dia": {
+            "type": "integer"
+          },
+          "saw_cents": {
+            "type": "integer"
+          },
+          "core_cents": {
+            "type": "integer"
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "trip_min_applied": {
+            "type": "boolean"
+          },
+          "billed_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inch_feet",
+          "core_inch_dia",
+          "saw_cents",
+          "core_cents",
+          "subtotal_cents",
+          "trip_min_applied",
+          "billed_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-sawcut-core-billing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-sawcut-core-billing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-conduit-bending-offset-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "angle_deg": {
+            "type": "integer"
+          },
+          "conduit_size": {
+            "type": "string"
+          },
+          "offset_spacing_in": {
+            "type": "integer"
+          },
+          "shrink_in": {
+            "type": "integer"
+          },
+          "bender_deduct_in": {
+            "type": "integer"
+          },
+          "stub_mark_in": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "angle_deg",
+          "conduit_size",
+          "offset_spacing_in",
+          "shrink_in",
+          "bender_deduct_in",
+          "stub_mark_in"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-conduit-bending-offset-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-conduit-bending-offset-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-confined-space-gas-log-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_rows": {
+            "type": "integer"
+          },
+          "violation_rows": {
+            "type": "integer"
+          },
+          "permit_ok": {
+            "type": "boolean"
+          },
+          "min_o2_tenths_pct": {
+            "type": "integer"
+          },
+          "max_lel_pct": {
+            "type": "integer"
+          },
+          "max_h2s_ppm": {
+            "type": "integer"
+          },
+          "max_co_ppm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_rows",
+          "violation_rows",
+          "permit_ok",
+          "min_o2_tenths_pct",
+          "max_lel_pct",
+          "max_h2s_ppm",
+          "max_co_ppm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-confined-space-gas-log-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-confined-space-gas-log-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cpm-forward-backward-float"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "project_duration_days": {
+            "type": "integer"
+          },
+          "critical_path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "project_duration_days",
+          "critical_path",
+          "schedule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cpm-forward-backward-float"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cpm-forward-backward-float"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-crane-lift-chart-rigging-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_lb": {
+            "type": "integer"
+          },
+          "allowed_lb": {
+            "type": "integer"
+          },
+          "capacity_ok": {
+            "type": "boolean"
+          },
+          "bearing_psf": {
+            "type": "integer"
+          },
+          "soil_ok": {
+            "type": "boolean"
+          },
+          "pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_lb",
+          "allowed_lb",
+          "capacity_ok",
+          "bearing_psf",
+          "soil_ok",
+          "pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-crane-lift-chart-rigging-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-crane-lift-chart-rigging-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-csi-masterformat-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "divisions": {
+            "type": "integer"
+          },
+          "line_total_cents": {
+            "type": "integer"
+          },
+          "tie_out": {
+            "type": "boolean"
+          },
+          "orphan_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "divisions",
+          "line_total_cents",
+          "tie_out",
+          "orphan_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-csi-masterformat-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-csi-masterformat-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-curb-sidewalk-ada-mat-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "curb_cy": {
+            "type": "integer"
+          },
+          "walk_cy": {
+            "type": "integer"
+          },
+          "total_cy": {
+            "type": "integer"
+          },
+          "joint_count": {
+            "type": "integer"
+          },
+          "expansion_joint_lf": {
+            "type": "integer"
+          },
+          "sawcut_lf": {
+            "type": "integer"
+          },
+          "ada_mats": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "curb_cy",
+          "walk_cy",
+          "total_cy",
+          "joint_count",
+          "expansion_joint_lf",
+          "sawcut_lf",
+          "ada_mats"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-curb-sidewalk-ada-mat-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-curb-sidewalk-ada-mat-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-curtainwall-mullion-glazing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "glass_sqft": {
+            "type": "integer"
+          },
+          "unique_igu": {
+            "type": "integer"
+          },
+          "tempered_qty": {
+            "type": "integer"
+          },
+          "vertical_mullion_lf": {
+            "type": "integer"
+          },
+          "horizontal_mullion_lf": {
+            "type": "integer"
+          },
+          "total_mullion_lf": {
+            "type": "integer"
+          },
+          "gasket_lf": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "glass_sqft",
+          "unique_igu",
+          "tempered_qty",
+          "vertical_mullion_lf",
+          "horizontal_mullion_lf",
+          "total_mullion_lf",
+          "gasket_lf"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-curtainwall-mullion-glazing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-curtainwall-mullion-glazing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cx-fpt-commissioning-log-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "execution_ok": {
+            "type": "boolean"
+          },
+          "trends_ok": {
+            "type": "boolean"
+          },
+          "issues_ok": {
+            "type": "boolean"
+          },
+          "all_ok": {
+            "type": "boolean"
+          },
+          "open_steps": {
+            "type": "integer"
+          },
+          "missing_trends": {
+            "type": "integer"
+          },
+          "unlinked_issues": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "execution_ok",
+          "trends_ok",
+          "issues_ok",
+          "all_ok",
+          "open_steps",
+          "missing_trends",
+          "unlinked_issues"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cx-fpt-commissioning-log-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cx-fpt-commissioning-log-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epoxy-anchor-embed-gel-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_ml": {
+            "type": "integer"
+          },
+          "cartridges": {
+            "type": "integer"
+          },
+          "waste_pct": {
+            "type": "integer"
+          },
+          "gel_min": {
+            "type": "integer"
+          },
+          "cure_min": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_ml",
+          "cartridges",
+          "waste_pct",
+          "gel_min",
+          "cure_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epoxy-anchor-embed-gel-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "field",
+              "geometry",
+              "payload",
+              "range"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epoxy-anchor-embed-gel-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epoxy-floor-coating-mvt-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vapor_barrier": {
+            "type": "boolean"
+          },
+          "kits_per_coat": {
+            "type": "integer"
+          },
+          "total_kits": {
+            "type": "integer"
+          },
+          "standard_permitted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vapor_barrier",
+          "kits_per_coat",
+          "total_kits",
+          "standard_permitted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epoxy-floor-coating-mvt-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "field",
+              "payload",
+              "range"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epoxy-floor-coating-mvt-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-equip-rental-week-month-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "billing_months": {
+            "type": "integer"
+          },
+          "billing_weeks": {
+            "type": "integer"
+          },
+          "billing_days": {
+            "type": "integer"
+          },
+          "optimal_cents": {
+            "type": "integer"
+          },
+          "credit_cents": {
+            "type": "integer"
+          },
+          "net_due_cents": {
+            "type": "integer"
+          },
+          "overbilled": {
+            "type": "boolean"
+          },
+          "overbilled_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "billing_months",
+          "billing_weeks",
+          "billing_days",
+          "optimal_cents",
+          "credit_cents",
+          "net_due_cents",
+          "overbilled",
+          "overbilled_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-equip-rental-week-month-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "field",
+              "payload",
+              "range",
+              "relation"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-equip-rental-week-month-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-evm-cpi-spi-eac-forecast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_rows": {
+            "type": "integer"
+          },
+          "bac_cents": {
+            "type": "integer"
+          },
+          "pv_cents": {
+            "type": "integer"
+          },
+          "ev_cents": {
+            "type": "integer"
+          },
+          "ac_cents": {
+            "type": "integer"
+          },
+          "cv_cents": {
+            "type": "integer"
+          },
+          "sv_cents": {
+            "type": "integer"
+          },
+          "cpi_bp": {
+            "type": "integer"
+          },
+          "spi_bp": {
+            "type": "integer"
+          },
+          "eac_cpi_cents": {
+            "type": "integer"
+          },
+          "eac_atypical_cents": {
+            "type": "integer"
+          },
+          "eac_composite_cents": {
+            "type": "integer"
+          },
+          "etc_cents": {
+            "type": "integer"
+          },
+          "tcpi_bp": {
+            "type": "integer"
+          },
+          "wbs_eac_cents": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_rows",
+          "bac_cents",
+          "pv_cents",
+          "ev_cents",
+          "ac_cents",
+          "cv_cents",
+          "sv_cents",
+          "cpi_bp",
+          "spi_bp",
+          "eac_cpi_cents",
+          "eac_atypical_cents",
+          "eac_composite_cents",
+          "etc_cents",
+          "tcpi_bp",
+          "wbs_eac_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-evm-cpi-spi-eac-forecast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "csv",
+              "empty",
+              "ev_bac",
+              "payload",
+              "row",
+              "rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-evm-cpi-spi-eac-forecast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fault-current-aic-point2pt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "transformer_fault_ka_x100": {
+            "type": "integer"
+          },
+          "available_fault_ka_x100": {
+            "type": "integer"
+          },
+          "aic_ka_x100": {
+            "type": "integer"
+          },
+          "passes": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "transformer_fault_ka_x100",
+          "available_fault_ka_x100",
+          "aic_ka_x100",
+          "passes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fault-current-aic-point2pt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "field",
+              "payload",
+              "range",
+              "wire"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fault-current-aic-point2pt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

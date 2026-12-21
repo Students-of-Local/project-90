@@ -1,0 +1,2156 @@
+{
+  "id": "onet-21449-prepare-reports-evaluations-recommendations-decis",
+  "name": "onet-21449-prepare-reports-evaluations-recommendations-decis",
+  "title": "Security Compliance & Security Tooling Deterministic Suite (20 JSON Workflows) (Unstructured Memo Extraction)",
+  "domain": "security-compliance",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-21449-prepare-reports-evaluations-recommendations-decis",
+    "onet-21450-report-law-regulation-violations-boards",
+    "onet-21452-issue-licenses-individuals-meeting-standards",
+    "onet-21453-collect-fees-licenses",
+    "onet-21457-prepare-correspondence-inform-concerned-parties",
+    "onet-21746-conduct-network-security-audits-established",
+    "onet-21752-develop-security-penetration-testing-wireless",
+    "onet-21762-prepare-submit-reports-describing-results",
+    "onet-5316-monitor-current-reports-computer-viruses",
+    "onet-5319-monitor-use-data-files-regulate",
+    "onet-5320-perform-risk-assessments-execute-tests",
+    "onet-5322-document-computer-security-emergency-measures",
+    "onet-7211-develop-implement-policies-standards-architectural",
+    "onet-7279-develop-implement-records-management-program",
+    "onet-7283-prepare-manuals-train-use-new",
+    "onet-7375-design-analyze-decipher-encryption-designed",
+    "onet-988-analyze-modify-compensation-benefits-policies",
+    "pii-text-redactor",
+    "pkg-advisory-triage",
+    "sarif-findings-dedupe"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "security-compliance",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-21449-prepare-reports-evaluations-recommendations-decis (Prepare reports of activities, evaluations, recommendations, or decisions): needs sec_req sec_done rec_cnt appr_cnt. err=bad_input|bad_shape. out={sec_gap,pend_rec,rpt_rdy=boolean} dom:sec_req in [1..100],sec_done in [0..100],rec_cnt in [0..200],appr_cnt in [0..200] inv_if:(sec_done>sec_req)|(appr_cnt>rec_cnt) calc:{sec_gap=(sec_req-sec_done),pend_rec=(rec_cnt-appr_cnt),rpt_rdy=((0==(sec_req-sec_done)) and (0==(rec_cnt-appr_cnt)))}\nonet-21450-report-law-regulation-violations-boards (Report law or regulation violations to appropriate boards or agencies): needs viol_tot filed_c sev_hi days_old. err=bad_input|bad_shape. out={unfiled,file_bps,sla_ok=boolean} dom:viol_tot in [1..1000],filed_c in [0..1000],sev_hi in [0..1000],days_old in [0..365] inv_if:(filed_c>viol_tot)|(sev_hi>viol_tot) calc:{unfiled=(viol_tot-filed_c),file_bps=div_he((10000*filed_c),viol_tot),sla_ok=((0==(viol_tot-filed_c)) and (15>=days_old))}\nonet-21452-issue-licenses-individuals-meeting-standards (Issue licenses to individuals meeting standards): needs exam_scr min_scr ce_hrs bg_clear. err=bad_input|bad_shape. out={scr_gap,ce_ok=boolean,issue_ok=boolean} dom:exam_scr in [0..100],min_scr in [50..100],ce_hrs in [0..200],bg_clear in [0..100] calc:{scr_gap=max(0,(min_scr-exam_scr)),ce_ok=(20<=ce_hrs),issue_ok=((0==max(0,(min_scr-exam_scr))) and (20<=ce_hrs) and (1<=bg_clear))}\nonet-21453-collect-fees-licenses (Collect fees for licenses): needs lic_cnt fee_cts late_cnt pen_cts paid_cts. err=bad_input|bad_shape. out={due_cts,bal_cts,paid_full=boolean} dom:lic_cnt in [1..10000],fee_cts in [100..10**6],late_cnt in [0..10000],pen_cts in [0..10**5],paid_cts in [0..10**10] inv_if:(late_cnt>lic_cnt) calc:{due_cts=((lic_cnt*fee_cts)+(late_cnt*pen_cts)),bal_cts=max(0,(((lic_cnt*fee_cts)+(late_cnt*pen_cts))-paid_cts)),paid_full=(paid_cts>=((lic_cnt*fee_cts)+(late_cnt*pen_cts)))}\nonet-21457-prepare-correspondence-inform-concerned-parties (Prepare correspondence to inform concerned parties of licensing decisions or appeals processes): needs dec_cnt sent_cnt app_inc days_lag. err=bad_input|bad_shape. out={unsent,no_app,corr_ok=boolean} dom:dec_cnt in [1..5000],sent_cnt in [0..5000],app_inc in [0..5000],days_lag in [0..180] inv_if:(sent_cnt>dec_cnt)|(app_inc>sent_cnt) calc:{unsent=(dec_cnt-sent_cnt),no_app=(sent_cnt-app_inc),corr_ok=((0==(dec_cnt-sent_cnt)) and (0==(sent_cnt-app_inc)) and (10>=days_lag))}\nonet-21746-conduct-network-security-audits-established (Conduct network and security system audits, using established criteria): needs ctrl_tot ctrl_ok crit_f hi_f. err=bad_input|bad_shape. out={ctrl_gap,pass_bps,aud_pass=boolean} dom:ctrl_tot in [1..500],ctrl_ok in [0..500],crit_f in [0..500],hi_f in [0..500] inv_if:(ctrl_ok>ctrl_tot) calc:{ctrl_gap=(ctrl_tot-ctrl_ok),pass_bps=div_he((10000*ctrl_ok),ctrl_tot),aud_pass=((0==(ctrl_tot-ctrl_ok)) and (0==crit_f) and (0==hi_f))}\nonet-21752-develop-security-penetration-testing-wireless (Develop security penetration testing processes): needs ap_tot ap_test rogue_ap wpa3_cnt. err=bad_input|bad_shape. out={untested,legacy_ap,wifi_ok=boolean} dom:ap_tot in [1..2000],ap_test in [0..2000],rogue_ap in [0..500],wpa3_cnt in [0..2000] inv_if:(ap_test>ap_tot)|(wpa3_cnt>ap_tot) calc:{untested=(ap_tot-ap_test),legacy_ap=(ap_tot-wpa3_cnt),wifi_ok=((0==(ap_tot-ap_test)) and (0==rogue_ap) and (0==(ap_tot-wpa3_cnt)))}\nonet-21762-prepare-submit-reports-describing-results (Prepare and submit reports describing the results of security fixes): needs find_tot fixed_c retest_ok sla_miss. err=bad_input|bad_shape. out={open_f,unver_f,fix_bps,rpt_pass=boolean} dom:find_tot in [1..5000],fixed_c in [0..5000],retest_ok in [0..5000],sla_miss in [0..5000] inv_if:(fixed_c>find_tot)|(retest_ok>fixed_c) calc:{open_f=(find_tot-fixed_c),unver_f=(fixed_c-retest_ok),fix_bps=div_he((10000*retest_ok),find_tot),rpt_pass=((0==(find_tot-fixed_c)) and (0==(fixed_c-retest_ok)) and (0==sla_miss))}\nonet-5316-monitor-current-reports-computer-viruses (Monitor current reports of computer viruses to determine when to update virus protection systems): needs ep_tot ep_curr sig_hrs crit_adv. err=bad_input|bad_shape. out={stale_ep,curr_bps,upd_req=boolean} dom:ep_tot in [1..50000],ep_curr in [0..50000],sig_hrs in [0..720],crit_adv in [0..100] inv_if:(ep_curr>ep_tot) calc:{stale_ep=(ep_tot-ep_curr),curr_bps=div_he((10000*ep_curr),ep_tot),upd_req=((0<(ep_tot-ep_curr)) or (24<sig_hrs) or (0<crit_adv))}\nonet-5319-monitor-use-data-files-regulate (Monitor use of data files and regulate access to safeguard information in computer files): needs files_tot acl_ok pub_exp anm_hits. err=bad_input|bad_shape. out={bad_acl,acl_bps,guard_ok=boolean} dom:files_tot in [1..50000],acl_ok in [0..50000],pub_exp in [0..50000],anm_hits in [0..50000] inv_if:(acl_ok>files_tot)|(pub_exp>files_tot) calc:{bad_acl=(files_tot-acl_ok),acl_bps=div_he((10000*acl_ok),files_tot),guard_ok=((0==(files_tot-acl_ok)) and (0==pub_exp) and (0==anm_hits))}\nonet-5320-perform-risk-assessments-execute-tests (Perform risk assessments and execute tests of data processing system): needs sys_cnt tested_c hi_risk mit_cnt. err=bad_input|bad_shape. out={untested,unmit,rsk_pass=boolean} dom:sys_cnt in [1..2000],tested_c in [0..2000],hi_risk in [0..2000],mit_cnt in [0..2000] inv_if:(tested_c>sys_cnt)|(mit_cnt>hi_risk) calc:{untested=(sys_cnt-tested_c),unmit=(hi_risk-mit_cnt),rsk_pass=((0==(sys_cnt-tested_c)) and (0==(hi_risk-mit_cnt)))}\nonet-5322-document-computer-security-emergency-measures (Document computer security and emergency measures policies, procedures, and tests): needs pol_tot pol_cur drills_yr gap_cnt. err=bad_input|bad_shape. out={stale_pol,emg_pass=boolean} dom:pol_tot in [1..500],pol_cur in [0..500],drills_yr in [0..50],gap_cnt in [0..500] inv_if:(pol_cur>pol_tot) calc:{stale_pol=(pol_tot-pol_cur),emg_pass=((0==(pol_tot-pol_cur)) and (2<=drills_yr) and (0==gap_cnt))}\nonet-7211-develop-implement-policies-standards-architectural (Develop or implement policies, standards, or procedures for the architectural, scientific): needs std_tot std_adp exc_open rev_days. err=bad_input|bad_shape. out={unadp,adp_bps,arc_pass=boolean} dom:std_tot in [1..500],std_adp in [0..500],exc_open in [0..500],rev_days in [0..3650] inv_if:(std_adp>std_tot) calc:{unadp=(std_tot-std_adp),adp_bps=div_he((10000*std_adp),std_tot),arc_pass=((0==(std_tot-std_adp)) and (0==exc_open) and (365>=rev_days))}\nonet-7279-develop-implement-records-management-program (Develop and implement records management program for filing, protection, and retrieval of records): needs box_tot idx_box ret_miss ret_sec. err=bad_input|bad_shape. out={unidx,sla_ok=boolean,rm_pass=boolean} dom:box_tot in [1..50000],idx_box in [0..50000],ret_miss in [0..50000],ret_sec in [1..86400] inv_if:(idx_box>box_tot)|(ret_miss>box_tot) calc:{unidx=(box_tot-idx_box),sla_ok=(300>=ret_sec),rm_pass=((0==(box_tot-idx_box)) and (0==ret_miss) and (300>=ret_sec))}\nonet-7283-prepare-manuals-train-use-new (Prepare manuals and train workers in use of new forms, reports, procedures or equipment): needs staff_tot trained_c man_req man_pub. err=bad_input|bad_shape. out={untrained,trn_bps,trn_pass=boolean} dom:staff_tot in [1..10000],trained_c in [0..10000],man_req in [1..200],man_pub in [0..200] inv_if:(trained_c>staff_tot)|(man_pub>man_req) calc:{untrained=(staff_tot-trained_c),trn_bps=div_he((10000*trained_c),staff_tot),trn_pass=((0==(staff_tot-trained_c)) and (man_pub==man_req))}\nonet-7375-design-analyze-decipher-encryption-designed (Design, analyze, and decipher encryption systems designed to transmit military, political, financial): needs key_bits iv_bits mac_bits weak_cnt. err=bad_input|bad_shape. out={key_ok=boolean,iv_ok=boolean,mac_ok=boolean,enc_pass=boolean} dom:key_bits in [64..4096],iv_bits in [32..256],mac_bits in [64..512],weak_cnt in [0..500] calc:{key_ok=(256<=key_bits),iv_ok=(96<=iv_bits),mac_ok=(128<=mac_bits),enc_pass=((256<=key_bits) and (96<=iv_bits) and (128<=mac_bits) and (0==weak_cnt))}\nonet-988-analyze-modify-compensation-benefits-policies (Analyze and modify compensation and benefits policies to establish competitive programs and ensure compliance): needs roles_tot mkt_ok eq_gaps ben_bps. err=bad_input|bad_shape. out={below_mkt,mkt_bps,cmp_pass=boolean} dom:roles_tot in [1..2000],mkt_ok in [0..2000],eq_gaps in [0..2000],ben_bps in [0..10000] inv_if:(mkt_ok>roles_tot) calc:{below_mkt=(roles_tot-mkt_ok),mkt_bps=div_he((10000*mkt_ok),roles_tot),cmp_pass=((0==(roles_tot-mkt_ok)) and (0==eq_gaps) and (1500<=ben_bps))}\npii-text-redactor (Raw text/logs to deterministically PII-redacted output + audit map): needs text redact_types. err=bad_policy|bad_shape|bad_text. out={redacted_text=string,audit_map=[{token=string,kind=string,count,length}],redacted_count,unique_tokens,remaining_hits,clean=boolean} dom:len(text) in [1..4000],len(redact_types) in [1..4] rules: text non-blank string<=4000 with no control chars other than newline/tab (else bad_text); redact_types is 1..4 unique strings in {email,phone,ssn,ipv4} (else bad_policy); scan left-to-right checking enabled kinds in priority order email, ssn (DDD-DD-DDDD), ipv4 (4 dot-separated octets 0..255 no leading zeros), phone (+1-DDD-DDD-DDDD, (DDD) DDD-DDDD, or DDD-DDD-DDDD) at ASCII non-alnum boundaries; replace each match with sequential per-kind token [EMAIL_N]/[SSN_N]/[IPV4_N]/[PHONE_N] reusing the same token for identical (kind,value) pairs; audit_map lists {token,kind,count,length} in first-appearance order without raw PII; redacted_count=total hits, unique_tokens=len(audit_map), remaining_hits=enabled hits left after rescanning redacted_text, clean=(remaining_hits==0).\npkg-advisory-triage (npm/cargo/pip audit JSON to actionable upgrade plan): needs ecosystem advisories. err=bad_advisories|bad_advisory|bad_ecosystem|bad_shape|bad_version|dup_advisory|version_conflict. out={ecosystem=string,advisory_count,package_count,safe_upgrade_count,major_upgrade_count,unfixed_count,urgent=boolean,upgrade_plan=[{pkg=string,installed=string,target_version=string,action=string,max_severity=string,advisory_ids=[string],command=string}]} dom:len(advisories) in [1..50],semver parts in [0..999999] rules: ecosystem in {npm,cargo,pip} (else bad_ecosystem); advisories is 1..50 dicts with exact keys {id<=40,pkg<=60 matching strict ecosystem allowlist (no whitespace/shell chars/'..'/leading '-'; npm (@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*, cargo [A-Za-z][A-Za-z0-9_-]*, pip [A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?),severity in {critical,high,moderate,low},installed,patched} (else bad_advisory); unique (id,pkg) pairs (dup_advisory); installed is strict MAJOR.MINOR.PATCH semver, patched is '' or semver>installed (bad_version); same pkg must have identical installed version (version_conflict); group by pkg: max_severity=highest severity, advisory_ids=sorted ids; if any advisory has patched=='' then target_version='', action='pin_or_mitigate', command=''; else target_version=max(patched), action='major_upgrade' if target.major>installed.major else 'safe_upgrade', command='npm install pkg@ver' | 'cargo update -p pkg --precise ver' | 'pip install pkg==ver'; sort upgrade_plan by (-severity_rank, action_rank(safe_upgrade<major_upgrade<pin_or_mitigate), pkg); urgent=any critical advisory; tally counts.\nsarif-findings-dedupe (Multi-scanner SARIF reports to deduplicated triage queue): needs runs suppressions. err=bad_result|bad_results|bad_run|bad_runs|bad_shape|bad_suppressions|dup_tool. out={raw_findings,unique_findings,duplicates_removed,suppressed_count,active_count,error_active_count,dedup_bps,triage_queue=[{fingerprint=string,rule_id=string,level=string,uri=string,line,tools=[string],occurrences,message=string}]} dom:len(runs) in [1..10],len(results) in [0..50],raw_findings in [0..200],line in [1..1000000],len(suppressions) in [0..50] rules: runs is 1..10 dicts {tool str_id<=40 unique (dup_tool), results list<=50, total raw<=200 (bad_results)}; each result is dict {rule_id<=60, level in {error,warning,note}, uri<=160, line in [1..1000000], message<=200} (bad_result); normalize uri by replacing backslash with '/' and stripping leading './', rejecting '|', empty, leading '/', '.', or '..' segments and rejecting '|' in rule_id (bad_result); suppressions is <=50 str_ids<=240 (bad_suppressions); deduplicate by fingerprint='rule_id|norm_uri|line' keeping sorted unique tools, highest level (error>warning>note), total occurrences, and min message; filter suppressed fingerprints into suppressed_count; sort active triage_queue by (-level_rank, -len(tools), uri, line, rule_id); duplicates_removed=raw_findings-unique_findings, active_count=len(triage_queue), error_active_count=count(level=='error'), dedup_bps=div_he(duplicates_removed*10000, raw_findings) if raw_findings>0 else 0.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-21449-prepare-reports-evaluations-recommendations-decis",
+          "onet-21450-report-law-regulation-violations-boards",
+          "onet-21452-issue-licenses-individuals-meeting-standards",
+          "onet-21453-collect-fees-licenses",
+          "onet-21457-prepare-correspondence-inform-concerned-parties",
+          "onet-21746-conduct-network-security-audits-established",
+          "onet-21752-develop-security-penetration-testing-wireless",
+          "onet-21762-prepare-submit-reports-describing-results",
+          "onet-5316-monitor-current-reports-computer-viruses",
+          "onet-5319-monitor-use-data-files-regulate",
+          "onet-5320-perform-risk-assessments-execute-tests",
+          "onet-5322-document-computer-security-emergency-measures",
+          "onet-7211-develop-implement-policies-standards-architectural",
+          "onet-7279-develop-implement-records-management-program",
+          "onet-7283-prepare-manuals-train-use-new",
+          "onet-7375-design-analyze-decipher-encryption-designed",
+          "onet-988-analyze-modify-compensation-benefits-policies",
+          "pii-text-redactor",
+          "pkg-advisory-triage",
+          "sarif-findings-dedupe"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-21449-prepare-reports-evaluations-recommendations-decis\",\"fields\":{}}",
+    "{\"workflow\":\"sarif-findings-dedupe\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Collect fees for licenses\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Prepare and submit reports describing the results of security fixes\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21449-prepare-reports-evaluations-recommendations-decis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sec_gap": {
+            "type": "integer"
+          },
+          "pend_rec": {
+            "type": "integer"
+          },
+          "rpt_rdy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sec_gap",
+          "pend_rec",
+          "rpt_rdy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21449-prepare-reports-evaluations-recommendations-decis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21449-prepare-reports-evaluations-recommendations-decis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21450-report-law-regulation-violations-boards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unfiled": {
+            "type": "integer"
+          },
+          "file_bps": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unfiled",
+          "file_bps",
+          "sla_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21450-report-law-regulation-violations-boards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21450-report-law-regulation-violations-boards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21452-issue-licenses-individuals-meeting-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scr_gap": {
+            "type": "integer"
+          },
+          "ce_ok": {
+            "type": "boolean"
+          },
+          "issue_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "scr_gap",
+          "ce_ok",
+          "issue_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21452-issue-licenses-individuals-meeting-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21452-issue-licenses-individuals-meeting-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21453-collect-fees-licenses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "due_cts": {
+            "type": "integer"
+          },
+          "bal_cts": {
+            "type": "integer"
+          },
+          "paid_full": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "due_cts",
+          "bal_cts",
+          "paid_full"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21453-collect-fees-licenses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21453-collect-fees-licenses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21457-prepare-correspondence-inform-concerned-parties"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsent": {
+            "type": "integer"
+          },
+          "no_app": {
+            "type": "integer"
+          },
+          "corr_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsent",
+          "no_app",
+          "corr_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21457-prepare-correspondence-inform-concerned-parties"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21457-prepare-correspondence-inform-concerned-parties"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21746-conduct-network-security-audits-established"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ctrl_gap": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "aud_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ctrl_gap",
+          "pass_bps",
+          "aud_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21746-conduct-network-security-audits-established"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21746-conduct-network-security-audits-established"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21752-develop-security-penetration-testing-wireless"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untested": {
+            "type": "integer"
+          },
+          "legacy_ap": {
+            "type": "integer"
+          },
+          "wifi_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untested",
+          "legacy_ap",
+          "wifi_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21752-develop-security-penetration-testing-wireless"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21752-develop-security-penetration-testing-wireless"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21762-prepare-submit-reports-describing-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_f": {
+            "type": "integer"
+          },
+          "unver_f": {
+            "type": "integer"
+          },
+          "fix_bps": {
+            "type": "integer"
+          },
+          "rpt_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_f",
+          "unver_f",
+          "fix_bps",
+          "rpt_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21762-prepare-submit-reports-describing-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21762-prepare-submit-reports-describing-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5316-monitor-current-reports-computer-viruses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stale_ep": {
+            "type": "integer"
+          },
+          "curr_bps": {
+            "type": "integer"
+          },
+          "upd_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stale_ep",
+          "curr_bps",
+          "upd_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5316-monitor-current-reports-computer-viruses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5316-monitor-current-reports-computer-viruses"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5319-monitor-use-data-files-regulate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_acl": {
+            "type": "integer"
+          },
+          "acl_bps": {
+            "type": "integer"
+          },
+          "guard_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_acl",
+          "acl_bps",
+          "guard_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5319-monitor-use-data-files-regulate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5319-monitor-use-data-files-regulate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5320-perform-risk-assessments-execute-tests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untested": {
+            "type": "integer"
+          },
+          "unmit": {
+            "type": "integer"
+          },
+          "rsk_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untested",
+          "unmit",
+          "rsk_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5320-perform-risk-assessments-execute-tests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5320-perform-risk-assessments-execute-tests"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5322-document-computer-security-emergency-measures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stale_pol": {
+            "type": "integer"
+          },
+          "emg_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stale_pol",
+          "emg_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5322-document-computer-security-emergency-measures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-5322-document-computer-security-emergency-measures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7211-develop-implement-policies-standards-architectural"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unadp": {
+            "type": "integer"
+          },
+          "adp_bps": {
+            "type": "integer"
+          },
+          "arc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unadp",
+          "adp_bps",
+          "arc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7211-develop-implement-policies-standards-architectural"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7211-develop-implement-policies-standards-architectural"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7279-develop-implement-records-management-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unidx": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          },
+          "rm_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unidx",
+          "sla_ok",
+          "rm_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7279-develop-implement-records-management-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7279-develop-implement-records-management-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7283-prepare-manuals-train-use-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untrained": {
+            "type": "integer"
+          },
+          "trn_bps": {
+            "type": "integer"
+          },
+          "trn_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untrained",
+          "trn_bps",
+          "trn_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7283-prepare-manuals-train-use-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7283-prepare-manuals-train-use-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7375-design-analyze-decipher-encryption-designed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "key_ok": {
+            "type": "boolean"
+          },
+          "iv_ok": {
+            "type": "boolean"
+          },
+          "mac_ok": {
+            "type": "boolean"
+          },
+          "enc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "key_ok",
+          "iv_ok",
+          "mac_ok",
+          "enc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7375-design-analyze-decipher-encryption-designed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7375-design-analyze-decipher-encryption-designed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-988-analyze-modify-compensation-benefits-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "below_mkt": {
+            "type": "integer"
+          },
+          "mkt_bps": {
+            "type": "integer"
+          },
+          "cmp_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "below_mkt",
+          "mkt_bps",
+          "cmp_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-988-analyze-modify-compensation-benefits-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-988-analyze-modify-compensation-benefits-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pii-text-redactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audit_map": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "length": {
+                  "type": "integer"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "count",
+                "kind",
+                "length",
+                "token"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "clean": {
+            "type": "boolean"
+          },
+          "redacted_count": {
+            "type": "integer"
+          },
+          "redacted_text": {
+            "type": "string"
+          },
+          "remaining_hits": {
+            "type": "integer"
+          },
+          "unique_tokens": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "audit_map",
+          "clean",
+          "redacted_count",
+          "redacted_text",
+          "remaining_hits",
+          "unique_tokens"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pii-text-redactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_policy",
+              "bad_shape",
+              "bad_text"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pii-text-redactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pkg-advisory-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "advisory_count": {
+            "type": "integer"
+          },
+          "ecosystem": {
+            "type": "string"
+          },
+          "major_upgrade_count": {
+            "type": "integer"
+          },
+          "package_count": {
+            "type": "integer"
+          },
+          "safe_upgrade_count": {
+            "type": "integer"
+          },
+          "unfixed_count": {
+            "type": "integer"
+          },
+          "upgrade_plan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "advisory_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "command": {
+                  "type": "string"
+                },
+                "installed": {
+                  "type": "string"
+                },
+                "max_severity": {
+                  "type": "string"
+                },
+                "pkg": {
+                  "type": "string"
+                },
+                "target_version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "advisory_ids",
+                "command",
+                "installed",
+                "max_severity",
+                "pkg",
+                "target_version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "urgent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "advisory_count",
+          "ecosystem",
+          "major_upgrade_count",
+          "package_count",
+          "safe_upgrade_count",
+          "unfixed_count",
+          "upgrade_plan",
+          "urgent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pkg-advisory-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_advisories",
+              "bad_advisory",
+              "bad_ecosystem",
+              "bad_shape",
+              "bad_version",
+              "dup_advisory",
+              "version_conflict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pkg-advisory-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sarif-findings-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_count": {
+            "type": "integer"
+          },
+          "dedup_bps": {
+            "type": "integer"
+          },
+          "duplicates_removed": {
+            "type": "integer"
+          },
+          "error_active_count": {
+            "type": "integer"
+          },
+          "raw_findings": {
+            "type": "integer"
+          },
+          "suppressed_count": {
+            "type": "integer"
+          },
+          "triage_queue": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fingerprint": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "occurrences": {
+                  "type": "integer"
+                },
+                "rule_id": {
+                  "type": "string"
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "uri": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fingerprint",
+                "level",
+                "line",
+                "message",
+                "occurrences",
+                "rule_id",
+                "tools",
+                "uri"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unique_findings": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_count",
+          "dedup_bps",
+          "duplicates_removed",
+          "error_active_count",
+          "raw_findings",
+          "suppressed_count",
+          "triage_queue",
+          "unique_findings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sarif-findings-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_result",
+              "bad_results",
+              "bad_run",
+              "bad_runs",
+              "bad_shape",
+              "bad_suppressions",
+              "dup_tool"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sarif-findings-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

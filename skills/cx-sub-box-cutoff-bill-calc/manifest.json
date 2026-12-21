@@ -1,0 +1,2638 @@
+{
+  "id": "cx-sub-box-cutoff-bill-calc",
+  "name": "cx-sub-box-cutoff-bill-calc",
+  "title": "Ecommerce Retail Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "ecommerce-retail",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-sub-box-cutoff-bill-calc",
+    "cx-supplier-otif-scorecard",
+    "cx-variant-matrix-gap-audit",
+    "cx-vendor-coop-ad-accrual-tie",
+    "cx-vendor-defective-claim-tie",
+    "fin-tres-callable-bond-ytc-ytw",
+    "fin-tres-ccc-dso-dio-dpo-tieout",
+    "fin-tres-commercial-paper-roll",
+    "fin-tres-covenant-dscr-fccr-lev",
+    "fin-tres-crr-binomial-american",
+    "med-x12-271-aaa-reject-parse",
+    "med-x12-271-accumulator-net-calc",
+    "med-x12-271-batch-roster-diff",
+    "med-x12-271-dual-coverage-overlap",
+    "med-x12-271-eb-benefit-extract",
+    "order-webhook-normalize",
+    "product-attr-extract",
+    "promo-rule-matrix",
+    "review-aspect-tagger",
+    "rma-eligibility-route"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "ecommerce-retail",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncx-sub-box-cutoff-bill-calc (Subscription box skip/pause/swap events + cutoff window to next-cycle bill CSV): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_shape|invalid_input. out={items=[{subscriber=string,action=string,billable=boolean,charged_cents}],billed_count,excluded_count,rejected_count,total_billed_cents} dom:<=100 unique sub rows (act bill/skip/pause/swap, YYYY-MM-DDTHH:MM req_at/cut_at, base_cents/addon_cents 0..10^9; swap needs addon>=1 else addon==0) rules: before=(req_at<cut_at); bill->billable base; skip/pause->if before excluded (0) else billable base (+1 rejected); swap->billable base+addon if before else base (+1 rejected); sort items by subscriber.\ncx-supplier-otif-scorecard (Inbound PO promise-dates & warehouse receiving CSV to vendor OTIF % scorecard): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_shape|invalid_input. out={vendors=[{vendor=string,po_count,on_time_count,in_full_count,otif_count,otif_bps}],total_po_count,total_otif_count,total_otif_bps} dom:<=100 unique po_id rows (vendor, promised/received ISO, ordered_qty 1..10^9, received_qty 0..10^9) rules: on_time=(received<=promised), in_full=(received_qty>=ordered_qty), otif=(both); per sorted vendor & overall compute div_he(otif*10000,po_count) (0 if 0).\ncx-variant-matrix-gap-audit (Parent-child apparel CSV to missing Size x Color matrix combinations & orphans): needs parents sizes colors rows opt=rows_csv alt=rows/rows_csv. err=bad_shape|invalid_input. out={child_count,expected_cell_count,present_cell_count,missing_count,missing_cells=[{parent_sku=string,size=string,color=string}],duplicate_count,duplicate_tuples=[{parent_sku=string,size=string,color=string,count}],orphan_count,orphan_children=[{child_sku=string,parent_sku=string}]} dom:unique parents<=200, non-empty unique sizes/colors<=50, 0..2000 unique child_sku rows (valid size & color) rules: unknown parent->orphan_children sorted by (parent_sku,child_sku); count (parent,size,color) combos (>1->duplicate_tuples sorted by (parent_sku,size,color)); missing_cells=absent Cartesian combos sorted by (parent_sku,size,color); expected=len(parents)*len(sizes)*len(colors).\ncx-vendor-coop-ad-accrual-tie (Wholesale purchase receipts + co-op MDF % terms to claimable ad-fund balance): needs terms receipts claims. err=bad_shape|invalid_input. out={vendors=[{vendor=string,mdf_bps,eligible_spend_cents,accrued_cents,valid_claim_cents,applied_claim_cents,remaining_balance_cents,excess_claim_cents}],rejected_claim_count,total_accrued_cents,total_applied_cents,total_remaining_cents} dom:terms<=200 (unique vendor, mdf_bps 0..10000), receipts<=2000 (unique po_id, eligible/excluded, 0..10^12), claims<=2000 (unique claim_id, 0..10^12, proof_ok bool) rules: sum eligible receipts & proof_ok claims per vendor (reject non-proof claims); per sorted vendor accrued=div_he(spend*mdf_bps,10000), applied=min(accrued,valid_claim), remaining=accrued-applied, excess=valid_claim-applied.\ncx-vendor-defective-claim-tie (Defective customer RMA log + wholesale PO cost to supplier credit-memo claim): needs po_costs rmas. err=bad_shape|invalid_input. out={items=[{sku=string,verified_units,unit_cost_cents,inbound_freight_per_unit_cents,credit_per_unit_cents,claim_cents}],verified_rma_count,rejected_rma_count,total_verified_units,total_claim_cents} dom:po_costs<=1000 (unique sku, unit_cost/freight 0..10^9), rmas<=5000 (unique rma_id, known sku, qty 1..10^6, verified bool) rules: sum verified qty per sku (count verified/rejected RMAs); for sorted skus with qty>0 emit credit_per_unit=unit_cost+freight and claim=qty*credit_per_unit; sum totals.\nfin-tres-callable-bond-ytc-ytw (Bond clean price + multi-call schedule to YTC, YTM & Yield-to-Worst): needs settle maturity coupon_bp price_bp calls. err=bad_date|bad_enum|bad_factor|bad_int|bad_list|bad_order|bad_pair|bad_range|bad_shape|zero_den. out={ytm_bp,ytc_bp=[integer],worst_bp,workout_date=string} dom:settle<maturity ISO, coupon_bp 0..5000, price_bp 100..200000, <=20 calls [date in (settle,maturity), call_bp 100..200000] rules: yield(target_bp,d)=coupon_bp+div_he((target_bp-price_bp)*365*10000,price_bp*(d-settle).days); ytm uses (10000,maturity), ytc uses each call; worst_bp & workout_date pick lowest yield (tie-break earliest date).\nfin-tres-ccc-dso-dio-dpo-tieout (AR, Inventory, AP, Revenue & COGS balances to DSO, DIO, DPO & CCC days): needs revenue cogs ar_beg ar_end inv_beg inv_end ap_beg ap_end days basis. err=bad_date|bad_enum|bad_factor|bad_int|bad_list|bad_order|bad_pair|bad_range|bad_shape|zero_den. out={dso_bp,dio_bp,dpo_bp,ccc_bp} dom:revenue/cogs 1..10^12, balances 0..10^12, days 1..366, basis avg/ending rules: balance=div_he(beg+end,2) for avg else end; dso_bp=div_he(ar*days*100,revenue), dio_bp=div_he(inv*days*100,cogs), dpo_bp=div_he(ap*days*100,cogs), ccc_bp=dso_bp+dio_bp-dpo_bp.\nfin-tres-commercial-paper-roll (CP tranches (par, discount bps, dealer bps & days) to effective cost): needs par disc_bp deal_bp back_bp days roll. err=bad_date|bad_enum|bad_factor|bad_int|bad_list|bad_order|bad_pair|bad_range|bad_shape|zero_den. out={disc_amt,deal_fee,back_fee,net_proceeds,cost_bp,peak_day,peak_share_bp} dom:par 1..10^12, bps 0..5000, days 1..360, roll<=50 [day 1..360, par 1..10^12] rules: fee(bp)=div_he(par*bp*days,3600000); net_proceeds=par-disc-deal-back (must be >0); cost_bp=div_he((par-net)*3600000,net*days); aggregate par by maturity day including (days,par), pick peak_day (tie-break smallest day), peak_share_bp=div_he(peak_par*10000,total_par).\nfin-tres-covenant-dscr-fccr-lev (Quarterly EBITDA, capex, cash tax, debt & P&I to DSCR/FCCR covenant): needs ebitda capex tax sen_debt tot_debt cash intr prin max_slev max_nlev min_dscr min_fccr. err=bad_date|bad_enum|bad_factor|bad_int|bad_list|bad_order|bad_pair|bad_range|bad_shape|zero_den. out={senior_lev_bp,net_lev_bp,dscr_bp,fccr_bp,senior_head_bp,net_head_bp,dscr_head_bp,fccr_head_bp,pass=boolean} dom:ebitda 1..10^12, amounts 0..10^12 (intr+prin>0), limits 0..10^7 rules: senior_lev_bp=div_he(sen_debt*10000,ebitda), net_lev_bp=div_he((tot_debt-cash)*10000,ebitda), dscr_bp=div_he(ebitda*10000,intr+prin), fccr_bp=div_he((ebitda-capex-tax)*10000,intr+prin); headrooms max-actual (lev) or actual-min (dscr/fccr); pass iff all 4 headrooms>=0.\nfin-tres-crr-binomial-american (Multi-step CRR binomial lattice params to American option & exercise): needs spot strike steps up_bp down_bp rate_bp kind. err=bad_date|bad_enum|bad_factor|bad_int|bad_list|bad_order|bad_pair|bad_range|bad_shape|zero_den. out={price,intrinsic0,early_exercise=boolean,steps} dom:spot 1..10^9, strike 0..10^9, steps 1..10, up_bp 2..30000 > down_bp 1..29999, rate_bp -5000..20000, kind call/put rules: require 0<=10000+rate_bp-down_bp<=up_bp-down_bp and 10000+rate_bp>0; terminal & node prices px=div_he(spot*up^j*down^(i-j),10000^i), payoff=max(0,px-strike for call else strike-px); fold back with cont=div_he((pn*v[j+1]+(den-pn)*v[j])*10000,den*(10000+rate)), taking max(iv,cont) and setting early_exercise if iv>cont.\nmed-x12-271-aaa-reject-parse (X12 271 AAA segment rejection & follow-up action-code parser): needs member_id aaa01 aaa03 aaa04. err=bad_aaa01|bad_aaa03|bad_aaa04|bad_member_id|bad_payload|bad_shape|unknown_field. out={member_id=string,valid_flag=string,reject_codes=[string],follow_up_action=string,queue=string} dom:exact 4 keys, aaa01 Y/N, non-empty aaa03 subset of {42,72,73,75,76,77,78,79,80}, aaa04 in C/N/R/P/S rules: reject_codes=sorted unique aaa03; queue is none if aaa01 is Y else reject_review.\nmed-x12-271-accumulator-net-calc (X12 271 calendar-year total vs remaining deductible & OOP-max math): needs member_id ded_total_cents ded_rem_cents oop_rem_cents patient_resp_cents. err=bad_int|bad_member_id|bad_payload|bad_shape|remaining_exceeds_total|unknown_field. out={member_id=string,ytd_met_cents,oop_cap_cents,capped_patient_resp_cents,was_capped=boolean} dom:exact 5 keys, cents in 0..10^12 (ded_rem_cents<=ded_total_cents) rules: ytd_met_cents=ded_total_cents-ded_rem_cents, oop_cap_cents=oop_rem_cents, capped_patient_resp_cents=min(patient_resp_cents,oop_rem_cents), was_capped=(patient_resp_cents>oop_rem_cents).\nmed-x12-271-batch-roster-diff (Scheduled clinic patient batch 271 responses to delta change alert CSV): needs records opt=records_csv alt=records/records_csv. err=bad_csv|bad_payload|bad_records|bad_row|bad_shape|duplicate_mrn|unknown_field. out={rows=[{mrn=string,member_id=string,newly_termed=boolean,plan_changed=boolean,deductible_reset=boolean}],row_count} dom:1..50 rows (unique mrn, unique mem, pa/ca bools, pp/cp strings, pd/cd 0..10^12) rules: newly_termed=(pa and not ca), plan_changed=(pp!=cp), deductible_reset=(cd<pd); sort rows by (mrn,member_id).\nmed-x12-271-dual-coverage-overlap (Dual-plan 271 responses to active effective-date overlap & gap audit): needs member_id a_eff a_term b_eff b_term dos. err=bad_date|bad_interval|bad_member_id|bad_payload|bad_shape|unknown_field. out={member_id=string,a_on_dos=boolean,b_on_dos=boolean,gap_on_dos=boolean,cob_overlap_on_dos=boolean,intervals_overlap=boolean,plan_switch=boolean} dom:exact 6 keys, ISO dates (a_term/b_term blank=open; term>=eff) rules: on_dos=(eff<=dos and (term open or dos<=term)); gap_on_dos=(neither on dos); cob_overlap_on_dos=(both on dos); plan_switch=(a_term<b_eff or b_term<a_eff); intervals_overlap=(not plan_switch).\nmed-x12-271-eb-benefit-extract (X12 271 EB segments to structured deductible, copay, coinsurance & OOP JSON): needs member_id segments. err=bad_eb01|bad_eb06|bad_eb12|bad_member_id|bad_money|bad_payload|bad_percent|bad_segment|bad_segments|bad_shape|bad_stc|unknown_field. out={member_id=string,benefits=[{eb01=string,active=boolean,stc=string,time_qualifier=string,amount_cents=integer|null,percent_bp=integer|null,network=string}],segment_count} dom:1..50 segments (eb01 1/6, eb03 30/33/35/88/98, eb06 22..29, eb12 Y/N/W, eb07 decimal money?, eb08 decimal pct<=100?) rules: active=(eb01 is '1'), parse eb07 to cents and eb08 to bp (0..10000); sort benefits by (stc,time_qualifier,network,eb01,amount_cents or -1,percent_bp or -1).\norder-webhook-normalize (Shopify/Woo/Stripe order webhook JSON to canonical order schema): needs id source items opt=currency discount_cents shipping_cents. err=bad_currency|bad_discount|bad_field|bad_id|bad_item|bad_item_field|bad_items|bad_payload|bad_shape|bad_shipping|bad_source|bad_total. out={order_id=string,source=string,currency=string,line_count,subtotal_cents,shipping_cents,discount_cents,total_cents} def:currency=USD,shipping_cents=0,discount_cents=0 dom:source shopify/woo/stripe, currency USD/EUR/GBP/CAD, shipping/discount/price 0..10^7, 1..50 items (qty 1..999) rules: subtotal_cents=sum(qty*price_cents); total_cents=subtotal_cents+shipping_cents-discount_cents (must be >=0 else bad_total).\nproduct-attr-extract (Unstructured vendor copy to faceted attribute filter JSON): needs sku copy. err=bad_copy|bad_field|bad_payload|bad_shape|bad_sku. out={sku=string,materials=[string],colors=[string],compatibility=[string],voltage_v=integer|null,width_mm=integer|null,height_mm=integer|null} dom:exact keys sku/copy, copy 1..2000 chars rules: lowercase word tokens [a-z0-9-]+ matched in fixed order against materials (cotton,wool,leather,steel,aluminum,plastic,glass,bamboo,silk,nylon,polyester,rubber,ceramic,wood), colors (black,white,red,blue,green,yellow,gray,grey,brown,pink,purple,orange,silver,gold,beige,navy), compatibility (ios,android,windows,macos,linux,usb-c,bluetooth,wifi); regex extract first voltage (1..3 digits before v) and Wmm x Hmm.\npromo-rule-matrix (Plain-English discount campaign to test-verified promo rule JSON): needs campaign rule_type cart_items opt=discount_cents excluded_skus min_cart_cents percent. err=bad_campaign|bad_discount|bad_excluded|bad_field|bad_item|bad_item_field|bad_items|bad_min_cart|bad_payload|bad_percent|bad_rule_type|bad_shape. out={campaign=string,rule_type=string,cart_count,subtotal_cents,eligible_subtotal_cents,discount_cents,total_cents,excluded_count,verified=boolean} def:min_cart_cents=0,excluded_skus=[] dom:rule_type bogo/tiered_pct/min_cart, 1..50 items (qty 1..999, price 0..10^7), percent 0..100, min_cart/discount 0..10^7, <=50 excluded_skus rules: eligible excludes excluded_skus; bogo: sum((qty//2)*price) over eligible; tiered_pct: div_he(eligible*percent,100) if eligible>=min_cart else 0; min_cart: min(discount_cents,eligible) if eligible>=min_cart else 0; discount<=subtotal, verified=True.\nreview-aspect-tagger (Customer product reviews batch to aspect/defect taxonomy CSV): needs batch_id reviews opt=reviews_csv alt=reviews/reviews_csv. err=bad_batch_id|bad_csv|bad_field|bad_payload|bad_rating|bad_review|bad_review_field|bad_review_id|bad_reviews|bad_row|bad_shape|bad_text|bad_verified|dup_id. out={batch_id=string,review_count,positive_count,negative_count,neutral_count,reviews=[{review_id=string,aspects=[string],polarity=string,verified=boolean}]} dom:exclusive reviews/reviews_csv 1..50 unique id rows (text 1..1000, rating 1..5, verified bool) rules: aspects in order via lowercase substring match: sizing (size/sizing/fit/small/large/tight/loose), shipping (ship/shipping/delivery/delivered/arrived/package/late), battery (battery/charge/charger/power), durability (durable/durability/broke/broken/crack/defect/lasted/quality); polarity positive(>=4), negative(<=2), neutral(3).\nrma-eligibility-route (Return/RMA request + order date to policy-verified routing JSON): needs rma_id order_date request_date category price_cents reason. err=bad_category|bad_date|bad_date_order|bad_field|bad_payload|bad_price|bad_reason|bad_rma_id|bad_shape. out={rma_id=string,order_date=string,request_date=string,days_since_order,window_days,category=string,reason=string,eligible=boolean,restocking_fee_cents,refund_cents,route=string} dom:price_cents 0..10^8, request_date>=order_date, category apparel/footwear/electronics/beauty/furniture/final_sale, reason size_fit/damaged/defective/changed_mind/wrong_item/late_delivery rules: windows 30(apparel/footwear/furniture), 15(electronics), 14(beauty), 0(final_sale); eligible=(category!=final_sale and days<=window); ineligible->fee 0, refund 0, route deny; eligible->fee rate 0 for damaged/defective/wrong_item else 10%(electronics)/15%(furniture)/0%, fee=div_he(price*rate,100), refund=price-fee, route auto_approve (damaged/defective/wrong_item or fee==0) else manual_review.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-sub-box-cutoff-bill-calc",
+          "cx-supplier-otif-scorecard",
+          "cx-variant-matrix-gap-audit",
+          "cx-vendor-coop-ad-accrual-tie",
+          "cx-vendor-defective-claim-tie",
+          "fin-tres-callable-bond-ytc-ytw",
+          "fin-tres-ccc-dso-dio-dpo-tieout",
+          "fin-tres-commercial-paper-roll",
+          "fin-tres-covenant-dscr-fccr-lev",
+          "fin-tres-crr-binomial-american",
+          "med-x12-271-aaa-reject-parse",
+          "med-x12-271-accumulator-net-calc",
+          "med-x12-271-batch-roster-diff",
+          "med-x12-271-dual-coverage-overlap",
+          "med-x12-271-eb-benefit-extract",
+          "order-webhook-normalize",
+          "product-attr-extract",
+          "promo-rule-matrix",
+          "review-aspect-tagger",
+          "rma-eligibility-route"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-sub-box-cutoff-bill-calc\",\"fields\":{}}",
+    "{\"workflow\":\"rma-eligibility-route\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Inbound PO promise-dates & warehouse receiving CSV to vendor OTIF % scorecard\nReference parameters:\n- rows: [{\"vendor\":\"VZ\",\"po_id\":\"PZ\",\"promised_date\":\"2026-06-01\",\"received_date\":\"2026-06-01\",\"ordered_qty\":2,\"received_qty\":2}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Customer product reviews batch to aspect/defect taxonomy CSV\nReference parameters:\n- batch_id: B9\n- reviews: [{\"id\":\"p1\",\"text\":\"battery fast shipping\",\"rating\":5,\"verified\":true}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sub-box-cutoff-bill-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subscriber": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "billable": {
+                  "type": "boolean"
+                },
+                "charged_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "subscriber",
+                "action",
+                "billable",
+                "charged_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "billed_count": {
+            "type": "integer"
+          },
+          "excluded_count": {
+            "type": "integer"
+          },
+          "rejected_count": {
+            "type": "integer"
+          },
+          "total_billed_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "items",
+          "billed_count",
+          "excluded_count",
+          "rejected_count",
+          "total_billed_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sub-box-cutoff-bill-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sub-box-cutoff-bill-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-supplier-otif-scorecard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vendors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "vendor": {
+                  "type": "string"
+                },
+                "po_count": {
+                  "type": "integer"
+                },
+                "on_time_count": {
+                  "type": "integer"
+                },
+                "in_full_count": {
+                  "type": "integer"
+                },
+                "otif_count": {
+                  "type": "integer"
+                },
+                "otif_bps": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "vendor",
+                "po_count",
+                "on_time_count",
+                "in_full_count",
+                "otif_count",
+                "otif_bps"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_po_count": {
+            "type": "integer"
+          },
+          "total_otif_count": {
+            "type": "integer"
+          },
+          "total_otif_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vendors",
+          "total_po_count",
+          "total_otif_count",
+          "total_otif_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-supplier-otif-scorecard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-supplier-otif-scorecard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-variant-matrix-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "child_count": {
+            "type": "integer"
+          },
+          "expected_cell_count": {
+            "type": "integer"
+          },
+          "present_cell_count": {
+            "type": "integer"
+          },
+          "missing_count": {
+            "type": "integer"
+          },
+          "missing_cells": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "parent_sku": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "parent_sku",
+                "size",
+                "color"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "duplicate_count": {
+            "type": "integer"
+          },
+          "duplicate_tuples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "parent_sku": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "parent_sku",
+                "size",
+                "color",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "orphan_count": {
+            "type": "integer"
+          },
+          "orphan_children": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "child_sku": {
+                  "type": "string"
+                },
+                "parent_sku": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "child_sku",
+                "parent_sku"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "child_count",
+          "expected_cell_count",
+          "present_cell_count",
+          "missing_count",
+          "missing_cells",
+          "duplicate_count",
+          "duplicate_tuples",
+          "orphan_count",
+          "orphan_children"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-variant-matrix-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-variant-matrix-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-coop-ad-accrual-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vendors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "vendor": {
+                  "type": "string"
+                },
+                "mdf_bps": {
+                  "type": "integer"
+                },
+                "eligible_spend_cents": {
+                  "type": "integer"
+                },
+                "accrued_cents": {
+                  "type": "integer"
+                },
+                "valid_claim_cents": {
+                  "type": "integer"
+                },
+                "applied_claim_cents": {
+                  "type": "integer"
+                },
+                "remaining_balance_cents": {
+                  "type": "integer"
+                },
+                "excess_claim_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "vendor",
+                "mdf_bps",
+                "eligible_spend_cents",
+                "accrued_cents",
+                "valid_claim_cents",
+                "applied_claim_cents",
+                "remaining_balance_cents",
+                "excess_claim_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "rejected_claim_count": {
+            "type": "integer"
+          },
+          "total_accrued_cents": {
+            "type": "integer"
+          },
+          "total_applied_cents": {
+            "type": "integer"
+          },
+          "total_remaining_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vendors",
+          "rejected_claim_count",
+          "total_accrued_cents",
+          "total_applied_cents",
+          "total_remaining_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-coop-ad-accrual-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-coop-ad-accrual-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-defective-claim-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sku": {
+                  "type": "string"
+                },
+                "verified_units": {
+                  "type": "integer"
+                },
+                "unit_cost_cents": {
+                  "type": "integer"
+                },
+                "inbound_freight_per_unit_cents": {
+                  "type": "integer"
+                },
+                "credit_per_unit_cents": {
+                  "type": "integer"
+                },
+                "claim_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "sku",
+                "verified_units",
+                "unit_cost_cents",
+                "inbound_freight_per_unit_cents",
+                "credit_per_unit_cents",
+                "claim_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "verified_rma_count": {
+            "type": "integer"
+          },
+          "rejected_rma_count": {
+            "type": "integer"
+          },
+          "total_verified_units": {
+            "type": "integer"
+          },
+          "total_claim_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "items",
+          "verified_rma_count",
+          "rejected_rma_count",
+          "total_verified_units",
+          "total_claim_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-defective-claim-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vendor-defective-claim-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-callable-bond-ytc-ytw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ytm_bp": {
+            "type": "integer"
+          },
+          "ytc_bp": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "worst_bp": {
+            "type": "integer"
+          },
+          "workout_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ytm_bp",
+          "ytc_bp",
+          "worst_bp",
+          "workout_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-callable-bond-ytc-ytw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_enum",
+              "bad_factor",
+              "bad_int",
+              "bad_list",
+              "bad_order",
+              "bad_pair",
+              "bad_range",
+              "bad_shape",
+              "zero_den"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-callable-bond-ytc-ytw"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-ccc-dso-dio-dpo-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dso_bp": {
+            "type": "integer"
+          },
+          "dio_bp": {
+            "type": "integer"
+          },
+          "dpo_bp": {
+            "type": "integer"
+          },
+          "ccc_bp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dso_bp",
+          "dio_bp",
+          "dpo_bp",
+          "ccc_bp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-ccc-dso-dio-dpo-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_enum",
+              "bad_factor",
+              "bad_int",
+              "bad_list",
+              "bad_order",
+              "bad_pair",
+              "bad_range",
+              "bad_shape",
+              "zero_den"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-ccc-dso-dio-dpo-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-commercial-paper-roll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "disc_amt": {
+            "type": "integer"
+          },
+          "deal_fee": {
+            "type": "integer"
+          },
+          "back_fee": {
+            "type": "integer"
+          },
+          "net_proceeds": {
+            "type": "integer"
+          },
+          "cost_bp": {
+            "type": "integer"
+          },
+          "peak_day": {
+            "type": "integer"
+          },
+          "peak_share_bp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "disc_amt",
+          "deal_fee",
+          "back_fee",
+          "net_proceeds",
+          "cost_bp",
+          "peak_day",
+          "peak_share_bp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-commercial-paper-roll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_enum",
+              "bad_factor",
+              "bad_int",
+              "bad_list",
+              "bad_order",
+              "bad_pair",
+              "bad_range",
+              "bad_shape",
+              "zero_den"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-commercial-paper-roll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-covenant-dscr-fccr-lev"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "senior_lev_bp": {
+            "type": "integer"
+          },
+          "net_lev_bp": {
+            "type": "integer"
+          },
+          "dscr_bp": {
+            "type": "integer"
+          },
+          "fccr_bp": {
+            "type": "integer"
+          },
+          "senior_head_bp": {
+            "type": "integer"
+          },
+          "net_head_bp": {
+            "type": "integer"
+          },
+          "dscr_head_bp": {
+            "type": "integer"
+          },
+          "fccr_head_bp": {
+            "type": "integer"
+          },
+          "pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "senior_lev_bp",
+          "net_lev_bp",
+          "dscr_bp",
+          "fccr_bp",
+          "senior_head_bp",
+          "net_head_bp",
+          "dscr_head_bp",
+          "fccr_head_bp",
+          "pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-covenant-dscr-fccr-lev"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_enum",
+              "bad_factor",
+              "bad_int",
+              "bad_list",
+              "bad_order",
+              "bad_pair",
+              "bad_range",
+              "bad_shape",
+              "zero_den"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-covenant-dscr-fccr-lev"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-crr-binomial-american"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "price": {
+            "type": "integer"
+          },
+          "intrinsic0": {
+            "type": "integer"
+          },
+          "early_exercise": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "price",
+          "intrinsic0",
+          "early_exercise",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-crr-binomial-american"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_enum",
+              "bad_factor",
+              "bad_int",
+              "bad_list",
+              "bad_order",
+              "bad_pair",
+              "bad_range",
+              "bad_shape",
+              "zero_den"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-crr-binomial-american"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-aaa-reject-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "valid_flag": {
+            "type": "string"
+          },
+          "reject_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "follow_up_action": {
+            "type": "string"
+          },
+          "queue": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "member_id",
+          "valid_flag",
+          "reject_codes",
+          "follow_up_action",
+          "queue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-aaa-reject-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_aaa01",
+              "bad_aaa03",
+              "bad_aaa04",
+              "bad_member_id",
+              "bad_payload",
+              "bad_shape",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-aaa-reject-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-accumulator-net-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "ytd_met_cents": {
+            "type": "integer"
+          },
+          "oop_cap_cents": {
+            "type": "integer"
+          },
+          "capped_patient_resp_cents": {
+            "type": "integer"
+          },
+          "was_capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "member_id",
+          "ytd_met_cents",
+          "oop_cap_cents",
+          "capped_patient_resp_cents",
+          "was_capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-accumulator-net-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_member_id",
+              "bad_payload",
+              "bad_shape",
+              "remaining_exceeds_total",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-accumulator-net-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-batch-roster-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mrn": {
+                  "type": "string"
+                },
+                "member_id": {
+                  "type": "string"
+                },
+                "newly_termed": {
+                  "type": "boolean"
+                },
+                "plan_changed": {
+                  "type": "boolean"
+                },
+                "deductible_reset": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "mrn",
+                "member_id",
+                "newly_termed",
+                "plan_changed",
+                "deductible_reset"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "row_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows",
+          "row_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-batch-roster-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_payload",
+              "bad_records",
+              "bad_row",
+              "bad_shape",
+              "duplicate_mrn",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-batch-roster-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-dual-coverage-overlap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "a_on_dos": {
+            "type": "boolean"
+          },
+          "b_on_dos": {
+            "type": "boolean"
+          },
+          "gap_on_dos": {
+            "type": "boolean"
+          },
+          "cob_overlap_on_dos": {
+            "type": "boolean"
+          },
+          "intervals_overlap": {
+            "type": "boolean"
+          },
+          "plan_switch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "member_id",
+          "a_on_dos",
+          "b_on_dos",
+          "gap_on_dos",
+          "cob_overlap_on_dos",
+          "intervals_overlap",
+          "plan_switch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-dual-coverage-overlap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_interval",
+              "bad_member_id",
+              "bad_payload",
+              "bad_shape",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-dual-coverage-overlap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-eb-benefit-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "member_id": {
+            "type": "string"
+          },
+          "benefits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "eb01": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "stc": {
+                  "type": "string"
+                },
+                "time_qualifier": {
+                  "type": "string"
+                },
+                "amount_cents": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "percent_bp": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "network": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "eb01",
+                "active",
+                "stc",
+                "time_qualifier",
+                "amount_cents",
+                "percent_bp",
+                "network"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "segment_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "member_id",
+          "benefits",
+          "segment_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-eb-benefit-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_eb01",
+              "bad_eb06",
+              "bad_eb12",
+              "bad_member_id",
+              "bad_money",
+              "bad_payload",
+              "bad_percent",
+              "bad_segment",
+              "bad_segments",
+              "bad_shape",
+              "bad_stc",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-271-eb-benefit-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "order-webhook-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "order_id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "shipping_cents": {
+            "type": "integer"
+          },
+          "discount_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "order_id",
+          "source",
+          "currency",
+          "line_count",
+          "subtotal_cents",
+          "shipping_cents",
+          "discount_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "order-webhook-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_currency",
+              "bad_discount",
+              "bad_field",
+              "bad_id",
+              "bad_item",
+              "bad_item_field",
+              "bad_items",
+              "bad_payload",
+              "bad_shape",
+              "bad_shipping",
+              "bad_source",
+              "bad_total"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "order-webhook-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "product-attr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sku": {
+            "type": "string"
+          },
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "colors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "compatibility": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "voltage_v": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "width_mm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height_mm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sku",
+          "materials",
+          "colors",
+          "compatibility",
+          "voltage_v",
+          "width_mm",
+          "height_mm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "product-attr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_copy",
+              "bad_field",
+              "bad_payload",
+              "bad_shape",
+              "bad_sku"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "product-attr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "promo-rule-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "campaign": {
+            "type": "string"
+          },
+          "rule_type": {
+            "type": "string"
+          },
+          "cart_count": {
+            "type": "integer"
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "eligible_subtotal_cents": {
+            "type": "integer"
+          },
+          "discount_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "excluded_count": {
+            "type": "integer"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "campaign",
+          "rule_type",
+          "cart_count",
+          "subtotal_cents",
+          "eligible_subtotal_cents",
+          "discount_cents",
+          "total_cents",
+          "excluded_count",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "promo-rule-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_campaign",
+              "bad_discount",
+              "bad_excluded",
+              "bad_field",
+              "bad_item",
+              "bad_item_field",
+              "bad_items",
+              "bad_min_cart",
+              "bad_payload",
+              "bad_percent",
+              "bad_rule_type",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "promo-rule-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "review-aspect-tagger"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "batch_id": {
+            "type": "string"
+          },
+          "review_count": {
+            "type": "integer"
+          },
+          "positive_count": {
+            "type": "integer"
+          },
+          "negative_count": {
+            "type": "integer"
+          },
+          "neutral_count": {
+            "type": "integer"
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "review_id": {
+                  "type": "string"
+                },
+                "aspects": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "polarity": {
+                  "type": "string"
+                },
+                "verified": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "review_id",
+                "aspects",
+                "polarity",
+                "verified"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "batch_id",
+          "review_count",
+          "positive_count",
+          "negative_count",
+          "neutral_count",
+          "reviews"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "review-aspect-tagger"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_batch_id",
+              "bad_csv",
+              "bad_field",
+              "bad_payload",
+              "bad_rating",
+              "bad_review",
+              "bad_review_field",
+              "bad_review_id",
+              "bad_reviews",
+              "bad_row",
+              "bad_shape",
+              "bad_text",
+              "bad_verified",
+              "dup_id"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "review-aspect-tagger"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rma-eligibility-route"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rma_id": {
+            "type": "string"
+          },
+          "order_date": {
+            "type": "string"
+          },
+          "request_date": {
+            "type": "string"
+          },
+          "days_since_order": {
+            "type": "integer"
+          },
+          "window_days": {
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "restocking_fee_cents": {
+            "type": "integer"
+          },
+          "refund_cents": {
+            "type": "integer"
+          },
+          "route": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rma_id",
+          "order_date",
+          "request_date",
+          "days_since_order",
+          "window_days",
+          "category",
+          "reason",
+          "eligible",
+          "restocking_fee_cents",
+          "refund_cents",
+          "route"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rma-eligibility-route"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_category",
+              "bad_date",
+              "bad_date_order",
+              "bad_field",
+              "bad_payload",
+              "bad_price",
+              "bad_reason",
+              "bad_rma_id",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rma-eligibility-route"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

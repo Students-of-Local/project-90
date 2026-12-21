@@ -1,0 +1,2364 @@
+{
+  "id": "cell-count-hemocytometer",
+  "name": "cell-count-hemocytometer",
+  "title": "Healthcare Bio Lab Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "cell-count-hemocytometer",
+    "dental-medical-superbill",
+    "irb-consent-readability",
+    "lab-protocol-timer-plan",
+    "med-acgme-resident-duty-hours-audit",
+    "med-acip-school-vax-interval-check",
+    "med-adc-pyxis-discrepancy-witness-log",
+    "med-ambulance-air-a0430-a0431-calc",
+    "med-ambulance-mileage-hcpcs-calc",
+    "med-ambulance-part-b-vs-snf-cb",
+    "med-anesthesia-concurrency-audit",
+    "med-anesthesia-time-unit-math",
+    "med-aprdrg-hac-poa-exclusion",
+    "med-ar-aging-bucket-reconcile",
+    "med-asc-device-intensive-offset",
+    "med-asc-multiple-proc-discount",
+    "med-auto-pip-policy-exhaust-tracker",
+    "med-bh-iop-php-perdiem-check",
+    "med-bh-timed-cpt-duration-check",
+    "med-biomed-pm-calibration-overdue"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "healthcare-bio-lab",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncell-count-hemocytometer (Hemocytometer quadrant counts + dilution factor to cells/mL & viability %): needs live dead dilution target wells. err=bad_num|bad_shape|len_bad|zero_live|zero_total. out={live_total,dead_total,viability_bp,viability_pct,cells_per_ml,seed_vol_ul,total_seed_ul} dom:each live in [0..1000000],each dead in [0..1000000],dilution in [1..10000],target in [1..100000000],wells in [1..10000] rule:live/dead equal-len lists in [1..8] (len_bad), ints in dom (bad_num); total=sum(live)+sum(dead) (0->zero_total); live_total=sum(live), dead_total=sum(dead), cells_per_ml=div_he(live_total*dilution*10000,len(live)) (0->zero_live), viability_bp=div_he(live_total*10000,total), viability_pct=div_he(live_total*100,total), seed_vol_ul=div_he(target*1000,cells_per_ml), total_seed_ul=seed_vol_ul*wells.\ndental-medical-superbill (Clinic superbill text to ICD-10/CPT/NPI check-digit & total-verified JSON): needs npi icd cpt charges. err=bad_charges|bad_cpt|bad_icd|bad_npi|bad_shape. out={total_cents,line_count,npi_valid=boolean,icd_valid=boolean,cpt_valid=boolean} dom:len(charges) in [1..50],each charges in [0..100000000] rule:npi=10 ASCII digits passing Luhn on '80840'+npi (right-to-left odd idx*2, -9 if >9, sum%10==0, else bad_npi); icd len 3..10, optional single '.' splitting 3+1..4 chars, stripped body len 3..7 with [A-Z][0-9][A-Z0-9]* (bad_icd); cpt=4 digits+[0-9A-Z] (bad_cpt); charges list len 1..50 in dom (bad_charges); total_cents=sum(charges), line_count=len(charges), npi_valid=icd_valid=cpt_valid=true.\nirb-consent-readability (Research informed-consent draft to Flesch-Kincaid grade & 45 CFR 46 check): needs text voluntary withdrawal contact. err=bad_flag|bad_shape|bad_text|no_words. out={word_count,sentence_count,syllable_count,fk_grade_x100,grade_ok=boolean,missing=[string],compliant=boolean} dom:len(text) in [1..10000] rule:text non-blank printable ASCII/tab/CR/LF len<=10000 (bad_text); voluntary/withdrawal/contact bools (bad_flag); words=whitespace tokens with >=1 ASCII letter (empty->no_words); per word count [aeiouy] vowel-group transitions (non-letter resets), min 1, -1 if >1 and last ASCII letter=='e', sum->syllable_count; sentence_count=max(1, runs of consecutive '.!?'); fk_grade_x100=div_he(39*nw*nw+1180*ny*ns-1559*ns*nw,ns*nw); grade_ok=(fk_grade_x100<=800); missing=ordered false flags from ['voluntary','withdrawal','contact']; compliant=(grade_ok and not missing).\nlab-protocol-timer-plan (Multi-step wet-lab assay protocol to parallel benchtop timeline & timers): needs steps. err=bad_after|bad_dur|bad_id|bad_shape|bad_step|bad_steps|cycle|dup_id|unknown_dep. out={total_min,schedule=[{id=string,start,end}]} dom:len(steps) in [1..20],dur in [1..1440],len(after)<=8 rule:steps list len 1..20 (bad_steps) of dicts keys<={id,dur,after} (bad_step); id trimmed [A-Za-z0-9_-] len 1..16 (bad_id), unique (dup_id); dur int in [1..1440] (bad_dur); optional after list len<=8 of trimmed str len<=16 (bad_after) in known ids (unknown_dep), acyclic/no self-dep (cycle); start[id]=max([0]+[end[a] for a in after]), end[id]=start[id]+dur; schedule in input order, total_min=max(end).\nmed-acgme-resident-duty-hours-audit (Residency duty-hour logs vs ACGME 80h/wk, 24+4h shift & 1-in-7 rules): needs start shifts. err=bad_date|bad_num|bad_shape|bad_shift|bad_shifts|out_window|overlap. out={total_min,avg_week_x100,max_duty_min,min_rest_min,days_off,ok_80=boolean,ok_28=boolean,ok_rest=boolean,ok_1in7=boolean,compliant=boolean} dom:shift.start in [0..1439],shift.dur in [1..4320],len(shifts) in [1..200],day_offset in [0..27] rule:start YYYY-MM-DD (bad_date); shifts len 1..200 (bad_shifts) of dicts {date,start,dur} (bad_shift); date YYYY-MM-DD (bad_date), off=(date-start).days in [0..27] (out_window), start/dur ints in dom (bad_num); sort [date.toordinal()*1440+start, +dur) by (ab,ae), reject ab<prev_ae (overlap); total_min=sum(dur), avg_week_x100=div_he(total_min*100,240), max_duty_min=max(dur), gaps=[next_ab-prev_ae], min_rest_min=min(gaps) if gaps else 1440, days_off=28-len(unique off); ok_80=(avg_week_x100<=8000), ok_28=(max_duty_min<=1680), ok_rest=all(g>=480 and (prev_dur<1440 or g>=840)), ok_1in7=(days_off>=4), compliant=(ok_80 and ok_28 and ok_rest and ok_1in7).\nmed-acip-school-vax-interval-check (Student immunization dates + DOB vs CDC ACIP min-age & min-interval table): needs dob cvx admin_date opt=prior_date. err=bad_cvx|bad_date_order|bad_field|bad_prior_date|bad_prior_order|bad_shape|unknown_cvx. out={age_days,min_age_days,age_ok=boolean,interval_days=integer|null,min_interval_days=integer|null,grace_4day=boolean,interval_ok=boolean,compliant=boolean} dom:YYYY-MM-DD dates,cvx digits len 1..10 rule:'' on req->needs_more_data; parse dob/admin_date and trimmed cvx len<=10 (bad_field), cvx ASCII digits (bad_cvx); table (min_age,min_int): 03:(42,null),08:(42,null),10:(42,28),20:(365,28),21:(365,28),83:(42,28),115:(365,28) else unknown_cvx; age_days=(admin_date-dob).days (<0->bad_date_order), age_ok=(age_days>=min_age); if prior_date omitted/null/'': interval_days=null, min_interval_days=mi, grace_4day=false, interval_ok=true; else parse prior_date (bad_prior_date), interval_days=(admin_date-prior_date).days (<0->bad_prior_order), if mi is null: min_interval_days=null, grace_4day=false, interval_ok=true; else min_interval_days=mi, grace_4day=(mi-4<=interval_days<mi), interval_ok=(interval_days>=mi or grace_4day); compliant=(age_ok and interval_ok).\nmed-adc-pyxis-discrepancy-witness-log (Automated Dispensing Cabinet (ADC) bin counts & waste-witness audit log): needs events. err=bad_events|bad_int|bad_shape. out={unresolved_discrepancies,waste_events,waste_without_witness,override_txns,overrides_without_order,discrepancy_flag=boolean,witness_flag=boolean,override_order_flag=boolean,audit_clean=boolean} dom:len(events) in [1..200],each event len<=120 rule:each str split '|' has >=3 parts: kind=parts[0].strip(), parts[2:] are k=v (bad_events); BIN needs exp,act (ASCII digits else bad_int) & res in {yes,no}, inc unresolved_discrepancies if int(exp)!=int(act) and res=='no'; WASTE needs qty (digits else bad_int) & wit, inc waste_events & waste_without_witness if wit.lower() in {'none',''}; OVR needs ord, inc override_txns & overrides_without_order if ord.lower() in {'none',''}; other kind->bad_events; flags=(count>0), audit_clean=(not discrepancy_flag and not witness_flag and not override_order_flag).\nmed-ambulance-air-a0430-a0431-calc (Air ambulance fixed-wing/rotary base + statute-mile A0435/A0436 math): needs lat1 lon1 lat2 lon2 code base_c rate_c opt=rural total_c. err=bad_coord|bad_money|bad_rural|bad_shape|bad_total|coord_range|unknown_code. out={distance_tenths,mileage_cents,subtotal_cents,rural_eligible=boolean,total_cents,reconciled=boolean|null} dom:lat in [-90..90],lon in [-180..180],base_c in [0..10000000],rate_c in [0..1000000],total_c in [0..1000000000] rule:'' on req->needs_more_data; decimal strings lat1,lon1,lat2,lon2 (<=6 frac digits, len<=20, bad_coord) to microdeg in [-9e7..9e7]/[-1.8e8..1.8e8] (coord_range); code in {A0435,A0436} (unknown_code); base_c/rate_c ints (bad_money); rural opt bool/'true'/'false' def false (bad_rural); total_c opt int (bad_total); dlat=abs(lat2-lat1), dlon=abs(lon2-lon1), mid=(lat1+lat2)//2, r2=min(10^12,(mid*mid*10^12)//(90000000^2)), cos_s=isqrt(10^12-r2), east=(dlon*cos_s)//10^6, dm=isqrt(dlat*dlat+east*east); distance_tenths=div_he(dm*690,1000000), mileage_cents=div_he(distance_tenths*rate_c,10), subtotal_cents=base_c+mileage_cents, rural_eligible=(rural and distance_tenths>0), total_cents=div_he(subtotal_cents*3,2) if rural_eligible else subtotal_cents, reconciled=null if total_c omitted/null/'' else (total_c==total_cents).\nmed-ambulance-mileage-hcpcs-calc (EMS trip loaded miles + base A0425-A0434 code to exact charge & Medicare fee): needs miles origin dest code base_c rate_c opt=rural total_c. err=bad_miles|bad_modifier|bad_money|bad_rural|bad_shape|bad_total|unknown_code. out={distance_tenths,modifier_ok=boolean,base_cents,mileage_cents,total_cents,rural_tier=boolean,reconciled=boolean|null} dom:base_c in [0..10000000],rate_c in [0..1000000],total_c in [0..1000000000] rule:'' on req->needs_more_data; miles non-neg decimal str (<=3 frac digits, len<=20, bad_miles)->milli; origin/dest 2 A-Z letters (bad_modifier); code in {A0425..A0434} (unknown_code); base_c/rate_c ints (bad_money); rural opt bool/'true'/'false' def false (bad_rural); total_c opt int (bad_total); distance_tenths=div_he(milli,100), modifier_ok=true, base_cents=base_c, mileage_cents=div_he(distance_tenths*rate_c*3,20) if rural else div_he(distance_tenths*rate_c,10), total_cents=base_c+mileage_cents, rural_tier=rural, reconciled=null if total_c omitted/null/'' else (total_c==total_cents).\nmed-ambulance-part-b-vs-snf-cb (SNF consolidated billing exclusion check on ambulance & Part B claims): needs snf_start snf_end service_date origin dest cpt. err=bad_cpt|bad_date|bad_place|bad_shape|bad_span. out={in_span=boolean,snf_link=boolean,excluded_cpt=boolean,payer=string,bundled=boolean,reason=string} dom:YYYY-MM-DD dates,origin/dest in {SNF,HOME,HOSPITAL,OTHER},cpt 5 digits rule:'' on req->needs_more_data; dates (bad_date), snf_start<=snf_end (bad_span); origin/dest in dom (bad_place); cpt 5 ASCII digits (bad_cpt); in_span=(snf_start<=service_date<=snf_end), snf_link=(origin=='SNF' or dest=='SNF'), excluded_cpt=(cpt in {'99285','99291','31500','36556','92950'}); if in_span and snf_link and not excluded_cpt: payer='SNF', bundled=true, reason='snf_bundled'; else payer='MAC', bundled=false, reason='excluded_cpt' if excluded_cpt else ('outside_span' if not in_span else 'not_snf_link').\nmed-anesthesia-concurrency-audit (Anesthesiologist concurrent CRNA cases to QK/QX/QY/QZ modifier & ratio): needs supervisor_npi cases. err=bad_cases|bad_shape. out={peak_concurrency,case_count,ratio_ok=boolean,modifier_ok=boolean,compliant=boolean,violation_count} dom:len(cases) in [1..50],start_min in [0..2880],stop_min in [0..2880] rule:supervisor_npi trimmed str; cases len 1..50 of {start_min,stop_min,modifier} with stop_min>start_min and modifier in {QK,QX,QY,QZ,AD} (bad_cases); sweep half-open [start_min,stop_min) sorting (time,delta) with -1 before +1 for peak_concurrency; case_count=len(cases), ratio_ok=(peak_concurrency<=4), modifier_ok=all(m in {'QK','QY','AD'}), compliant=(ratio_ok and modifier_ok), violation_count=count(m not in {'QK','QY','AD'})+(0 if ratio_ok else 1).\nmed-anesthesia-time-unit-math (Anesthesia ASA base units + start/stop timestamps + P-mod to allowed cents): needs start_min stop_min asa_base p_units cf_cents rounding. err=bad_fields|bad_interval|bad_rounding|bad_shape. out={elapsed_min,time_units,total_units,time_cents,base_cents,allowed_cents} dom:start_min in [0..1440],stop_min in [0..1440],asa_base in [0..100],p_units in [0..10],cf_cents in [0..1000000] rule:ints in dom (bad_fields), stop_min>start_min (bad_interval), rounding in {exact,nearest_15,round_up_15} (bad_rounding); elapsed_min=stop_min-start_min; exact: time_units=div_he(elapsed_min,15), time_cents=div_he(elapsed_min*cf_cents,15); nearest_15: time_units=div_he(elapsed_min,15), time_cents=time_units*cf_cents; round_up_15: time_units=(elapsed_min+14)//15, time_cents=time_units*cf_cents; total_units=asa_base+p_units+time_units, base_cents=(asa_base+p_units)*cf_cents, allowed_cents=base_cents+time_cents.\nmed-aprdrg-hac-poa-exclusion (Inpatient claim DX + POA flags vs CMS HAC list to DRG exclusion audit): needs claim_id drg diagnoses. err=bad_claim|bad_diagnoses|bad_shape. out={hac_count,hac_codes=[string],adjusted_secondary_dx=[string],drg_excluded=boolean} dom:len(diagnoses) in [1..100],poa in {Y,N,U,W,1} rule:claim_id/drg trimmed str (bad_claim); diagnoses len 1..100 of {code:trimmed str, poa in {Y,N,U,W,1}} (bad_diagnoses); HAC={'I97.610','J95.851','T81.4XXA'}; code in HAC and poa in {'N','U'}->hac_codes else adjusted_secondary_dx; dedup+sort both; hac_count=len(hac_codes), drg_excluded=(hac_count>0).\nmed-ar-aging-bucket-reconcile (Open patient & insurance AR ledger CSV to 0-30/31-60/61-90/91-120/120+ tie): needs as_of total_ar_cents opt=rows rows_csv alt=rows/rows_csv. err=bad_header|bad_rows|bad_shape. out={row_count,buckets={0-30,31-60,61-90,91-120,120+},total_open_cents,reconciled=boolean,referral_count} dom:total_ar_cents in [0..1000000000000],balance_cents in [0..1000000000000],days in [0..10000],len(rows) in [1..50] rule:both rows&rows_csv->bad_shape; neither->needs_more_data ['rows']; as_of YYYY-MM-DD & total_ar_cents int (bad_header); rows list len 1..50 of {account_id,balance_cents,days,insurance:bool} or rows_csv RFC4180 header account_id,balance_cents,days,insurance (bad_rows); sum balance_cents into 0-30 (<=30), 31-60 (31..60), 61-90 (61..90), 91-120 (91..120), 120+ (>120); row_count=len(rows), total_open_cents=sum(balance_cents), reconciled=(total_open_cents==total_ar_cents), referral_count=count(days>120).\nmed-asc-device-intensive-offset (ASC device-intensive procedure FB/FC modifier credit reduction math): needs cpt_code asc_rate_cents device_offset_cents modifier. err=bad_fields|bad_modifier|bad_shape|offset_exceeds_rate. out={deduction_cents,adjusted_payment_cents} dom:asc_rate_cents in [0..1000000000],device_offset_cents in [0..1000000000] rule:cpt_code trimmed str & ints in dom (bad_fields); modifier in {FB,FC,none} (bad_modifier); deduction_cents=device_offset_cents if FB else (div_he(device_offset_cents,2) if FC else 0); deduction_cents>asc_rate_cents->offset_exceeds_rate; adjusted_payment_cents=asc_rate_cents-deduction_cents.\nmed-asc-multiple-proc-discount (ASC multi-procedure claim lines to 100%/50% surgical & device-intensive math): needs lines. err=bad_input|bad_shape. out={primary_cpt=string,total,lines=[{cpt=string,tier=string,payable}]} dom:len(lines) in [1..50],fee in [0..1000000000],dev in [0..1000000000],w in [0..1000000] rule:lines len 1..50 of {cpt:unique trimmed str, fee, dev<=fee, w, ex:bool} (bad_input); sort (-w,cpt) asc; first is primary (primary_cpt, tier='primary', payable=fee); others ex=true->tier='secondary_100', payable=fee; ex=false->tier='secondary_50', payable=dev+div_he(fee-dev,2); total=sum(payable); sort output lines by cpt asc.\nmed-auto-pip-policy-exhaust-tracker (Auto-PIP claim batch vs remaining policy MEDPAY/PIP limit exhaustion math): needs limit claims. err=bad_input|bad_shape. out={exhausted_at=string|null,remaining,paid=[{id=string,paid}],secondary=[string]} dom:limit in [0..1000000000000],len(claims) in [1..50],amt in [0..1000000000000] rule:claims len 1..50 of {id:unique trimmed str, amt} (bad_input); rem=limit, exhausted_at=null; in input order: take=min(amt,rem), rem-=take, if exhausted_at is null and rem==0 set exhausted_at=id, append {id,paid:take} to paid, if take<amt or (exhausted_at is not null and id!=exhausted_at) append id to secondary; remaining=rem.\nmed-bh-iop-php-perdiem-check (Behavioral health IOP/PHP daily attendance hours vs Rev 0905/0906/0912 tie): needs lvl rev days. err=bad_input|bad_shape. out={per_diem_units,qualifying_days,weekly_met=boolean,rev_ok=boolean} dom:len(days) in [1..31],m in [0..1440] rule:lvl in {IOP,PHP}, rev trimmed str, days len 1..31 of {d:unique YYYY-MM-DD, m in [0..1440]} (bad_input); rev_ok=(rev=='0906' if IOP else rev=='0905'); floor=180 (IOP) or 240 (PHP); qualifying_days=count(m>=floor); weekly_met=true if IOP else (sum(m)>=1200); per_diem_units=qualifying_days if (rev_ok and weekly_met) else 0.\nmed-bh-timed-cpt-duration-check (Behavioral health 90832/90834/90837/90846/90847 session-minute audit): needs code mins addon. err=bad_input|bad_shape. out={code=string,duration_ok=boolean,addon_ok=boolean,billable=boolean} dom:mins in [0..1440] rule:code in {'90832':[16..37],'90834':[38..52],'90837':[53..240],'90846':[38..52],'90847':[38..52]}, mins int in dom, addon bool (bad_input); duration_ok=(lo<=mins<=hi), addon_ok=(mins>=16) if addon else true, billable=(duration_ok and addon_ok).\nmed-biomed-pm-calibration-overdue (Clinical engineering biomedical device inventory to PM/calibration schedule): needs asof devs. err=bad_input|bad_shape. out={overdue=[string],upcoming=[string],days_to_due={k:integer}} dom:len(devs) in [1..50],mo in {6,12,24} rule:asof YYYY-MM-DD, devs len 1..50 of {id:unique trimmed str, pm:YYYY-MM-DD, es:YYYY-MM-DD, mo in {6,12,24}} (bad_input); addm(dt,mo) adds mo calendar months clamping day to month end; due=min(addm(pm,mo),addm(es,mo)), delta=(due-asof).days, days_to_due[id]=delta; delta<0->overdue, 0<=delta<=30->upcoming; sort overdue and upcoming.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cell-count-hemocytometer",
+          "dental-medical-superbill",
+          "irb-consent-readability",
+          "lab-protocol-timer-plan",
+          "med-acgme-resident-duty-hours-audit",
+          "med-acip-school-vax-interval-check",
+          "med-adc-pyxis-discrepancy-witness-log",
+          "med-ambulance-air-a0430-a0431-calc",
+          "med-ambulance-mileage-hcpcs-calc",
+          "med-ambulance-part-b-vs-snf-cb",
+          "med-anesthesia-concurrency-audit",
+          "med-anesthesia-time-unit-math",
+          "med-aprdrg-hac-poa-exclusion",
+          "med-ar-aging-bucket-reconcile",
+          "med-asc-device-intensive-offset",
+          "med-asc-multiple-proc-discount",
+          "med-auto-pip-policy-exhaust-tracker",
+          "med-bh-iop-php-perdiem-check",
+          "med-bh-timed-cpt-duration-check",
+          "med-biomed-pm-calibration-overdue"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cell-count-hemocytometer\",\"fields\":{}}",
+    "{\"workflow\":\"med-biomed-pm-calibration-overdue\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Hemocytometer quadrant counts + dilution factor to cells/mL & viability %\nReference parameters:\n- live: [120,100]\n- dead: [5,5]\n- dilution: 10\n- target: 25000\n- wells: 4"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Student immunization dates + DOB vs CDC ACIP min-age & min-interval table\nReference parameters:\n- dob: \"2017-02-01\"\n- cvx: \"115\"\n- admin_date: \"2018-03-01\"\n- prior_date: \"2018-01-01\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cell-count-hemocytometer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "live_total": {
+            "type": "integer"
+          },
+          "dead_total": {
+            "type": "integer"
+          },
+          "viability_bp": {
+            "type": "integer"
+          },
+          "viability_pct": {
+            "type": "integer"
+          },
+          "cells_per_ml": {
+            "type": "integer"
+          },
+          "seed_vol_ul": {
+            "type": "integer"
+          },
+          "total_seed_ul": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "live_total",
+          "dead_total",
+          "viability_bp",
+          "viability_pct",
+          "cells_per_ml",
+          "seed_vol_ul",
+          "total_seed_ul"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cell-count-hemocytometer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_num",
+              "bad_shape",
+              "len_bad",
+              "zero_live",
+              "zero_total"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cell-count-hemocytometer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dental-medical-superbill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "npi_valid": {
+            "type": "boolean"
+          },
+          "icd_valid": {
+            "type": "boolean"
+          },
+          "cpt_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cents",
+          "line_count",
+          "npi_valid",
+          "icd_valid",
+          "cpt_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dental-medical-superbill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_charges",
+              "bad_cpt",
+              "bad_icd",
+              "bad_npi",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dental-medical-superbill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "irb-consent-readability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "word_count": {
+            "type": "integer"
+          },
+          "sentence_count": {
+            "type": "integer"
+          },
+          "syllable_count": {
+            "type": "integer"
+          },
+          "fk_grade_x100": {
+            "type": "integer"
+          },
+          "grade_ok": {
+            "type": "boolean"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "voluntary",
+                "withdrawal",
+                "contact"
+              ]
+            }
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "word_count",
+          "sentence_count",
+          "syllable_count",
+          "fk_grade_x100",
+          "grade_ok",
+          "missing",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "irb-consent-readability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_flag",
+              "bad_shape",
+              "bad_text",
+              "no_words"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "irb-consent-readability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "lab-protocol-timer-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "integer"
+                },
+                "end": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_min",
+          "schedule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "lab-protocol-timer-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_after",
+              "bad_dur",
+              "bad_id",
+              "bad_shape",
+              "bad_step",
+              "bad_steps",
+              "cycle",
+              "dup_id",
+              "unknown_dep"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "lab-protocol-timer-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-acgme-resident-duty-hours-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "avg_week_x100": {
+            "type": "integer"
+          },
+          "max_duty_min": {
+            "type": "integer"
+          },
+          "min_rest_min": {
+            "type": "integer"
+          },
+          "days_off": {
+            "type": "integer"
+          },
+          "ok_80": {
+            "type": "boolean"
+          },
+          "ok_28": {
+            "type": "boolean"
+          },
+          "ok_rest": {
+            "type": "boolean"
+          },
+          "ok_1in7": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_min",
+          "avg_week_x100",
+          "max_duty_min",
+          "min_rest_min",
+          "days_off",
+          "ok_80",
+          "ok_28",
+          "ok_rest",
+          "ok_1in7",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-acgme-resident-duty-hours-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_num",
+              "bad_shape",
+              "bad_shift",
+              "bad_shifts",
+              "out_window",
+              "overlap"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-acgme-resident-duty-hours-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-acip-school-vax-interval-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "age_days": {
+            "type": "integer"
+          },
+          "min_age_days": {
+            "type": "integer"
+          },
+          "age_ok": {
+            "type": "boolean"
+          },
+          "interval_days": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_interval_days": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "grace_4day": {
+            "type": "boolean"
+          },
+          "interval_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "age_days",
+          "min_age_days",
+          "age_ok",
+          "interval_days",
+          "min_interval_days",
+          "grace_4day",
+          "interval_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-acip-school-vax-interval-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cvx",
+              "bad_date_order",
+              "bad_field",
+              "bad_prior_date",
+              "bad_prior_order",
+              "bad_shape",
+              "unknown_cvx"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-acip-school-vax-interval-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-adc-pyxis-discrepancy-witness-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unresolved_discrepancies": {
+            "type": "integer"
+          },
+          "waste_events": {
+            "type": "integer"
+          },
+          "waste_without_witness": {
+            "type": "integer"
+          },
+          "override_txns": {
+            "type": "integer"
+          },
+          "overrides_without_order": {
+            "type": "integer"
+          },
+          "discrepancy_flag": {
+            "type": "boolean"
+          },
+          "witness_flag": {
+            "type": "boolean"
+          },
+          "override_order_flag": {
+            "type": "boolean"
+          },
+          "audit_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unresolved_discrepancies",
+          "waste_events",
+          "waste_without_witness",
+          "override_txns",
+          "overrides_without_order",
+          "discrepancy_flag",
+          "witness_flag",
+          "override_order_flag",
+          "audit_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-adc-pyxis-discrepancy-witness-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_events",
+              "bad_int",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-adc-pyxis-discrepancy-witness-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-air-a0430-a0431-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "distance_tenths": {
+            "type": "integer"
+          },
+          "mileage_cents": {
+            "type": "integer"
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "rural_eligible": {
+            "type": "boolean"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "distance_tenths",
+          "mileage_cents",
+          "subtotal_cents",
+          "rural_eligible",
+          "total_cents",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-air-a0430-a0431-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_coord",
+              "bad_money",
+              "bad_rural",
+              "bad_shape",
+              "bad_total",
+              "coord_range",
+              "unknown_code"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-air-a0430-a0431-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-mileage-hcpcs-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "distance_tenths": {
+            "type": "integer"
+          },
+          "modifier_ok": {
+            "type": "boolean"
+          },
+          "base_cents": {
+            "type": "integer"
+          },
+          "mileage_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "rural_tier": {
+            "type": "boolean"
+          },
+          "reconciled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "distance_tenths",
+          "modifier_ok",
+          "base_cents",
+          "mileage_cents",
+          "total_cents",
+          "rural_tier",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-mileage-hcpcs-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_miles",
+              "bad_modifier",
+              "bad_money",
+              "bad_rural",
+              "bad_shape",
+              "bad_total",
+              "unknown_code"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-mileage-hcpcs-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-part-b-vs-snf-cb"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "in_span": {
+            "type": "boolean"
+          },
+          "snf_link": {
+            "type": "boolean"
+          },
+          "excluded_cpt": {
+            "type": "boolean"
+          },
+          "payer": {
+            "type": "string",
+            "enum": [
+              "MAC",
+              "SNF"
+            ]
+          },
+          "bundled": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "excluded_cpt",
+              "not_snf_link",
+              "outside_span",
+              "snf_bundled"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "in_span",
+          "snf_link",
+          "excluded_cpt",
+          "payer",
+          "bundled",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-part-b-vs-snf-cb"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cpt",
+              "bad_date",
+              "bad_place",
+              "bad_shape",
+              "bad_span"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ambulance-part-b-vs-snf-cb"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-anesthesia-concurrency-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "peak_concurrency": {
+            "type": "integer"
+          },
+          "case_count": {
+            "type": "integer"
+          },
+          "ratio_ok": {
+            "type": "boolean"
+          },
+          "modifier_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "violation_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "peak_concurrency",
+          "case_count",
+          "ratio_ok",
+          "modifier_ok",
+          "compliant",
+          "violation_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-anesthesia-concurrency-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cases",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-anesthesia-concurrency-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-anesthesia-time-unit-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elapsed_min": {
+            "type": "integer"
+          },
+          "time_units": {
+            "type": "integer"
+          },
+          "total_units": {
+            "type": "integer"
+          },
+          "time_cents": {
+            "type": "integer"
+          },
+          "base_cents": {
+            "type": "integer"
+          },
+          "allowed_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elapsed_min",
+          "time_units",
+          "total_units",
+          "time_cents",
+          "base_cents",
+          "allowed_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-anesthesia-time-unit-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_fields",
+              "bad_interval",
+              "bad_rounding",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-anesthesia-time-unit-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-aprdrg-hac-poa-exclusion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hac_count": {
+            "type": "integer"
+          },
+          "hac_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "adjusted_secondary_dx": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "drg_excluded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hac_count",
+          "hac_codes",
+          "adjusted_secondary_dx",
+          "drg_excluded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-aprdrg-hac-poa-exclusion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_claim",
+              "bad_diagnoses",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-aprdrg-hac-poa-exclusion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ar-aging-bucket-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "buckets": {
+            "type": "object",
+            "properties": {
+              "0-30": {
+                "type": "integer"
+              },
+              "31-60": {
+                "type": "integer"
+              },
+              "61-90": {
+                "type": "integer"
+              },
+              "91-120": {
+                "type": "integer"
+              },
+              "120+": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "0-30",
+              "31-60",
+              "61-90",
+              "91-120",
+              "120+"
+            ],
+            "additionalProperties": false
+          },
+          "total_open_cents": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          },
+          "referral_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "buckets",
+          "total_open_cents",
+          "reconciled",
+          "referral_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ar-aging-bucket-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_header",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ar-aging-bucket-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-asc-device-intensive-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deduction_cents": {
+            "type": "integer"
+          },
+          "adjusted_payment_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deduction_cents",
+          "adjusted_payment_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-asc-device-intensive-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_fields",
+              "bad_modifier",
+              "bad_shape",
+              "offset_exceeds_rate"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-asc-device-intensive-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-asc-multiple-proc-discount"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "primary_cpt": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cpt": {
+                  "type": "string"
+                },
+                "tier": {
+                  "type": "string",
+                  "enum": [
+                    "primary",
+                    "secondary_100",
+                    "secondary_50"
+                  ]
+                },
+                "payable": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "cpt",
+                "tier",
+                "payable"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "primary_cpt",
+          "total",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-asc-multiple-proc-discount"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-asc-multiple-proc-discount"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-auto-pip-policy-exhaust-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exhausted_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "paid": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "paid": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "paid"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "secondary": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exhausted_at",
+          "remaining",
+          "paid",
+          "secondary"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-auto-pip-policy-exhaust-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-auto-pip-policy-exhaust-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-bh-iop-php-perdiem-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "per_diem_units": {
+            "type": "integer"
+          },
+          "qualifying_days": {
+            "type": "integer"
+          },
+          "weekly_met": {
+            "type": "boolean"
+          },
+          "rev_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "per_diem_units",
+          "qualifying_days",
+          "weekly_met",
+          "rev_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-bh-iop-php-perdiem-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-bh-iop-php-perdiem-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-bh-timed-cpt-duration-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "90832",
+              "90834",
+              "90837",
+              "90846",
+              "90847"
+            ]
+          },
+          "duration_ok": {
+            "type": "boolean"
+          },
+          "addon_ok": {
+            "type": "boolean"
+          },
+          "billable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "code",
+          "duration_ok",
+          "addon_ok",
+          "billable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-bh-timed-cpt-duration-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-bh-timed-cpt-duration-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-biomed-pm-calibration-overdue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "overdue": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "days_to_due": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "overdue",
+          "upcoming",
+          "days_to_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-biomed-pm-calibration-overdue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-biomed-pm-calibration-overdue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
