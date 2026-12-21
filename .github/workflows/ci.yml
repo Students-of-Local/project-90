@@ -118,14 +118,14 @@ jobs:
         run: python3 scripts/run_tests_parallel.py --exclude test_every_certified_skill_passes_and_cli_exits_zero --shard-index ${{ matrix.shard }} --shard-count 8
 
   honesty-audit:
-    name: "Stage 2b: Honesty Audit (shard ${{ matrix.shard }}/8)"
+    name: "Stage 2b: Honesty Audit (shard ${{ matrix.shard }}/16)"
     permissions:
       contents: read
       actions: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -139,7 +139,7 @@ jobs:
           python-version: "3.12"
       - name: Select a common interpreter for audit evidence
         id: audit-python
-        if: runner.environment == 'self-hosted'
+        if: runner.os == 'Linux' && runner.arch == 'X64'
         shell: bash
         run: |
           if bin=$(timeout 45 bash scripts/ci_audit_python.sh); then
@@ -168,7 +168,7 @@ jobs:
           script: |
             await require('./scripts/ci_audit_proofs.cjs').stage({github, context, core})
       - name: Audit every skill's scripts and files for honesty faults
-        run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4 --shard-index ${{ matrix.shard }} --shard-count 8
+        run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4 --shard-index ${{ matrix.shard }} --shard-count 16
 
       - name: Compute exhaustive receipt digest
         id: receipt
