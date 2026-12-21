@@ -1,0 +1,2066 @@
+{
+  "id": "onet-8600-compute-estimate-cash-payroll-transportation",
+  "name": "onet-8600-compute-estimate-cash-payroll-transportation",
+  "title": "Supply Chain Logistics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "conference-track-schedule",
+    "flight-mct-layover-check",
+    "gov-trv-timeshare-points-maint-chk",
+    "gov-trv-tour-crew-hotel-buyout",
+    "gov-trv-travel-ins-preex-window",
+    "gov-trv-valet-lot-stub-reconcile",
+    "gov-trv-wellness-retreat-sched",
+    "group-trip-fx-settle",
+    "onet-8600-compute-estimate-cash-payroll-transportation",
+    "onet-8631-prepare-drawings-proposed-signal-installations",
+    "onet-8633-analyze-data-traffic-flow-accident",
+    "onet-8634-prepare-orders-repair-maintenance-changes",
+    "onet-8642-measure-record-speed-vehicular-traffic",
+    "onet-8644-review-traffic-control-barricade-plans",
+    "onet-8648-monitor-street-utility-projects-compliance",
+    "onet-8938-develop-implement-technical-project-management",
+    "onet-8940-report-project-plans-progress-results",
+    "onet-8943-develop-proposals-include-documentation-estimates",
+    "onet-9714-maintain-records-pertaining-inventory-personnel",
+    "onet-9725-monitor-inventory-levels-requisition-purchase"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "supply-chain-logistics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nconference-track-schedule (Talks, speaker availability & rooms to conflict-free conference grid): needs talks_spec rooms_spec slots_spec. err=bad_input|bad_shape|bad_spec|unknown_slot. out={assignments=[{room=string,slot=string,speaker=string,talk=string}],scheduled_count,unscheduled=[any],conflict_free=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited talks id=speaker@slot1,slot2 with rooms_spec and slots_spec; sort talks by fewest available slots then id; greedily assign earliest slot where speaker and a room are free; output assignments sorted by slot/room order, scheduled_count, sorted unscheduled, conflict_free.\nflight-mct-layover-check (Multi-leg itinerary + airport MCT table to connection-risk & UTC math): needs legs_spec mct_table. err=bad_input|bad_itinerary|bad_mct|bad_shape|missing_mct. out={connections=[{airport=string,layover_min,mct_min,risk=string}],total_flight_min,min_layover_min,max_risk=string,all_legal=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited legs FLT,ORIG,DEP_ISO,DEST,ARR_ISO,D|I with UTC offset math and mct_table APT=INT/DOM; compute per-connection layover_min vs MCT (INT if either leg I else DOM), risk(HIGH<mct,TIGHT<mct+20,SAFE), total_flight_min, min_layover_min, max_risk, all_legal.\ngov-trv-timeshare-points-maint-chk (Timeshare/vacation-club owner points chart & stay request to balance & fee tie): needs bal_pts stay_pts fee_usd. err=bad_input|bad_shape. out={rem_pts,can_book=boolean,high_fee=boolean} dom:bal_pts in [0..1000000],stay_pts in [1..1000000],fee_usd in [0..50000] calc:{rem_pts=(bal_pts-stay_pts),can_book=(bal_pts>=stay_pts),high_fee=(1500<=fee_usd)}\ngov-trv-tour-crew-hotel-buyout (Touring band/production crew routing sheet to hotel split, bus-bunk & buyout): needs crew_n rooms_n buy_usd. err=bad_input|bad_shape. out={per_room,buyout_tot,single_occ=boolean} dom:crew_n in [1..500],rooms_n in [1..500],buy_usd in [10..5000] calc:{per_room=(((crew_n+rooms_n) minus 1)//rooms_n),buyout_tot=(crew_n*buy_usd),single_occ=(rooms_n>=crew_n)}\ngov-trv-travel-ins-preex-window (Trip deposit dates, non-refundable totals & policy buy date to travel-ins QA): needs dep_day buy_day win_days. err=bad_input|bad_shape. out={elapsed_d,preex_ok=boolean} dom:dep_day in [1..365],buy_day in [1..365],win_days in [1..60] inv_if:(buy_day<dep_day) calc:{elapsed_d=(buy_day-dep_day),preex_ok=((buy_day-dep_day)<=win_days)}\ngov-trv-valet-lot-stub-reconcile (Hotel/event valet ticket-stub range, vehicle count & POS logs to lot & cash QA): needs stubs_n cars_n pos_n. err=bad_input|bad_shape. out={lot_diff,cash_diff,lot_tied=boolean} dom:stubs_n in [1..5000],cars_n in [0..5000],pos_n in [0..5000] calc:{lot_diff=((stubs_n-cars_n) if (stubs_n>=cars_n) else (cars_n-stubs_n)),cash_diff=((stubs_n-pos_n) if (stubs_n>=pos_n) else (pos_n-stubs_n)),lot_tied=((0==((stubs_n-cars_n) if (stubs_n>=cars_n) else (cars_n-stubs_n))) and (0==((stubs_n-pos_n) if (stubs_n>=pos_n) else (pos_n-stubs_n))))}\ngov-trv-wellness-retreat-sched (Multi-day yoga/wellness retreat sessions, rooms & practitioner caps to grid): needs guests_n cap_sess sess_n. err=bad_input|bad_shape. out={tot_seats,spare_seats,all_fit=boolean} dom:guests_n in [1..1000],cap_sess in [1..200],sess_n in [1..50] calc:{tot_seats=(cap_sess*sess_n),spare_seats=(((cap_sess*sess_n)-guests_n) if ((cap_sess*sess_n)>guests_n) else 0),all_fit=(guests_n<=(cap_sess*sess_n))}\ngroup-trip-fx-settle (Multi-currency group trip expenses to minimum-transfer settlement JSON): needs expenses_spec fx_rates base_ccy. err=bad_expense|bad_fx|bad_input|bad_shape. out={base_ccy=string,total_base_cents,balances=[{net_cents,person=string}],transfers=[{cents,from=string,to=string}],transfer_count} dom:valid non-empty strings/dates/records rule:parse fx_rates CCY=RATE_BP (base_ccy=10000) and expenses_spec payer=amt/CCY@p1,p2; convert via div_he(amt*rate,10000), split with remainder pennies to earliest sorted participants, greedily settle largest debtor to largest creditor; output base_ccy, total_base_cents, sorted balances, transfers, transfer_count.\nonet-8600-compute-estimate-cash-payroll-transportation (Compute or estimate cash, payroll, transportation, personnel, or storage requirements): needs pay_usd trn_usd buf_bps. err=bad_input|bad_shape. out={base_usd,need_usd,pay_heavy=boolean} dom:pay_usd in [100..10000000],trn_usd in [0..5000000],buf_bps in [0..5000] calc:{base_usd=(pay_usd+trn_usd),need_usd=((pay_usd+trn_usd)+div_he(((pay_usd+trn_usd)*buf_bps) by 10000)),pay_heavy=(pay_usd>trn_usd)}\nonet-8631-prepare-drawings-proposed-signal-installations (Prepare drawings of proposed signal installations or other control devices): needs inter_n heads_n poles_n. err=bad_input|bad_shape. out={heads_per,poles_ok=boolean} dom:inter_n in [1..500],heads_n in [2..10000],poles_n in [1..5000] calc:{heads_per=div_he(heads_n,inter_n),poles_ok=(poles_n>=(2*inter_n))}\nonet-8633-analyze-data-traffic-flow-accident (Analyze data related to traffic flow, accident rates): needs veh_k crash_n fatal_n. err=bad_input|bad_shape. out={rate_x100,high_risk=boolean} dom:veh_k in [1..1000000],crash_n in [0..50000],fatal_n in [0..5000] inv_if:(fatal_n>crash_n) calc:{rate_x100=div_he((100000*crash_n),veh_k),high_risk=((0<fatal_n) or (250<=div_he((100000*crash_n),veh_k)))}\nonet-8634-prepare-orders-repair-maintenance-changes (Prepare work orders for repair, maintenance, or changes in traffic systems): needs orders_n urgent_n done_n. err=bad_input|bad_shape. out={open_n,done_bps,queue_clear=boolean} dom:orders_n in [1..10000],urgent_n in [0..10000],done_n in [0..10000] inv_if:(urgent_n>orders_n)|(done_n>orders_n) calc:{open_n=(orders_n-done_n),done_bps=div_he((10000*done_n),orders_n),queue_clear=(0==(orders_n-done_n))}\nonet-8642-measure-record-speed-vehicular-traffic (Measure and record the speed of vehicular traffic, using electrical timing devices or radar equipment): needs limit_mph meas_mph samples_n. err=bad_input|bad_shape. out={over_mph,speeding=boolean} dom:limit_mph in [10..85],meas_mph in [1..160],samples_n in [1..100000] calc:{over_mph=((meas_mph-limit_mph) if (meas_mph>limit_mph) else 0),speeding=(meas_mph>(limit_mph plus 5))}\nonet-8644-review-traffic-control-barricade-plans (Review traffic control or barricade plans to issue permits for parades or other special events or): needs zones_n cones_n signs_n. err=bad_input|bad_shape. out={cones_per,plan_ok=boolean} dom:zones_n in [1..200],cones_n in [0..10000],signs_n in [0..2000] calc:{cones_per=div_he(cones_n,zones_n),plan_ok=((10<=div_he(cones_n,zones_n)) and (signs_n>=(2*zones_n)))}\nonet-8648-monitor-street-utility-projects-compliance (Monitor street or utility projects for compliance to traffic control permit conditions): needs sites_n pass_n cit_n. err=bad_input|bad_shape. out={fail_n,pass_bps,compliant=boolean} dom:sites_n in [1..2000],pass_n in [0..2000],cit_n in [0..2000] inv_if:(pass_n>sites_n) calc:{fail_n=(sites_n-pass_n),pass_bps=div_he((10000*pass_n),sites_n),compliant=((0==(sites_n-pass_n)) and (0==cit_n))}\nonet-8938-develop-implement-technical-project-management (Develop and implement technical project management tools): needs teams_n adopted_n milest_n. err=bad_input|bad_shape. out={pending_n,adopt_bps,rolled_out=boolean} dom:teams_n in [1..500],adopted_n in [0..500],milest_n in [1..500] inv_if:(adopted_n>teams_n) calc:{pending_n=(teams_n-adopted_n),adopt_bps=div_he((10000*adopted_n),teams_n),rolled_out=(0==(teams_n-adopted_n))}\nonet-8940-report-project-plans-progress-results (Report project plans, progress, and results): needs tasks_n done_n slip_d. err=bad_input|bad_shape. out={left_n,done_bps,on_sched=boolean} dom:tasks_n in [1..10000],done_n in [0..10000],slip_d in [0..365] inv_if:(done_n>tasks_n) calc:{left_n=(tasks_n-done_n),done_bps=div_he((10000*done_n),tasks_n),on_sched=(0==slip_d)}\nonet-8943-develop-proposals-include-documentation-estimates (Develop proposals that include documentation for estimates): needs hours_n rate_usd docs_n. err=bad_input|bad_shape. out={est_usd,prop_ready=boolean} dom:hours_n in [1..20000],rate_usd in [10..2000],docs_n in [0..100] calc:{est_usd=(hours_n*rate_usd),prop_ready=((3<=docs_n) and (1000<=(hours_n*rate_usd)))}\nonet-9714-maintain-records-pertaining-inventory-personnel (Maintain records pertaining to inventory, personnel, orders, supplies, or machine maintenance): needs skus_n counted_n var_n. err=bad_input|bad_shape. out={uncounted,acc_bps,audit_ok=boolean} dom:skus_n in [1..100000],counted_n in [1..100000],var_n in [0..100000] inv_if:(counted_n>skus_n)|(var_n>counted_n) calc:{uncounted=(skus_n-counted_n),acc_bps=div_he((10000*(counted_n-var_n)),counted_n),audit_ok=((0==(skus_n-counted_n)) and (0==var_n))}\nonet-9725-monitor-inventory-levels-requisition-purchase (Monitor inventory levels and requisition or purchase supplies as needed): needs on_hand reord_pt par_lvl. err=bad_input|bad_shape. out={order_qty,needs_po=boolean} dom:on_hand in [0..100000],reord_pt in [1..100000],par_lvl in [1..200000] inv_if:(par_lvl<reord_pt) calc:{order_qty=((par_lvl-on_hand) if ((on_hand<=reord_pt) and (par_lvl>on_hand)) else 0),needs_po=(on_hand<=reord_pt)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "conference-track-schedule",
+          "flight-mct-layover-check",
+          "gov-trv-timeshare-points-maint-chk",
+          "gov-trv-tour-crew-hotel-buyout",
+          "gov-trv-travel-ins-preex-window",
+          "gov-trv-valet-lot-stub-reconcile",
+          "gov-trv-wellness-retreat-sched",
+          "group-trip-fx-settle",
+          "onet-8600-compute-estimate-cash-payroll-transportation",
+          "onet-8631-prepare-drawings-proposed-signal-installations",
+          "onet-8633-analyze-data-traffic-flow-accident",
+          "onet-8634-prepare-orders-repair-maintenance-changes",
+          "onet-8642-measure-record-speed-vehicular-traffic",
+          "onet-8644-review-traffic-control-barricade-plans",
+          "onet-8648-monitor-street-utility-projects-compliance",
+          "onet-8938-develop-implement-technical-project-management",
+          "onet-8940-report-project-plans-progress-results",
+          "onet-8943-develop-proposals-include-documentation-estimates",
+          "onet-9714-maintain-records-pertaining-inventory-personnel",
+          "onet-9725-monitor-inventory-levels-requisition-purchase"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"conference-track-schedule\",\"fields\":{}}",
+    "{\"workflow\":\"onet-9725-monitor-inventory-levels-requisition-purchase\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Compute or estimate cash, payroll, transportation, personnel, or storage requirements\nReference parameters:\n- pay_usd: 60000\n- trn_usd: 30000\n- buf_bps: 800"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Develop proposals that include documentation for estimates\nReference parameters:\n- hours_n: 200\n- rate_usd: 125\n- docs_n: 5"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "conference-track-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "room": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "speaker": {
+                  "type": "string"
+                },
+                "talk": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "room",
+                "slot",
+                "speaker",
+                "talk"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "scheduled_count": {
+            "type": "integer"
+          },
+          "unscheduled": {
+            "type": "array"
+          },
+          "conflict_free": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "assignments",
+          "scheduled_count",
+          "unscheduled",
+          "conflict_free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "conference-track-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_spec",
+              "unknown_slot"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "conference-track-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flight-mct-layover-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "airport": {
+                  "type": "string"
+                },
+                "layover_min": {
+                  "type": "integer"
+                },
+                "mct_min": {
+                  "type": "integer"
+                },
+                "risk": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "airport",
+                "layover_min",
+                "mct_min",
+                "risk"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_flight_min": {
+            "type": "integer"
+          },
+          "min_layover_min": {
+            "type": "integer"
+          },
+          "max_risk": {
+            "type": "string"
+          },
+          "all_legal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "connections",
+          "total_flight_min",
+          "min_layover_min",
+          "max_risk",
+          "all_legal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flight-mct-layover-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_itinerary",
+              "bad_mct",
+              "bad_shape",
+              "missing_mct"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "flight-mct-layover-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-timeshare-points-maint-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_pts": {
+            "type": "integer"
+          },
+          "can_book": {
+            "type": "boolean"
+          },
+          "high_fee": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_pts",
+          "can_book",
+          "high_fee"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-timeshare-points-maint-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-timeshare-points-maint-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-tour-crew-hotel-buyout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "per_room": {
+            "type": "integer"
+          },
+          "buyout_tot": {
+            "type": "integer"
+          },
+          "single_occ": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "per_room",
+          "buyout_tot",
+          "single_occ"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-tour-crew-hotel-buyout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-tour-crew-hotel-buyout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-travel-ins-preex-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elapsed_d": {
+            "type": "integer"
+          },
+          "preex_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elapsed_d",
+          "preex_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-travel-ins-preex-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-travel-ins-preex-window"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-valet-lot-stub-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lot_diff": {
+            "type": "integer"
+          },
+          "cash_diff": {
+            "type": "integer"
+          },
+          "lot_tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lot_diff",
+          "cash_diff",
+          "lot_tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-valet-lot-stub-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-valet-lot-stub-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-wellness-retreat-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_seats": {
+            "type": "integer"
+          },
+          "spare_seats": {
+            "type": "integer"
+          },
+          "all_fit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_seats",
+          "spare_seats",
+          "all_fit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-wellness-retreat-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-trv-wellness-retreat-sched"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "group-trip-fx-settle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_ccy": {
+            "type": "string"
+          },
+          "total_base_cents": {
+            "type": "integer"
+          },
+          "balances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "net_cents": {
+                  "type": "integer"
+                },
+                "person": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "net_cents",
+                "person"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "transfers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cents": {
+                  "type": "integer"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cents",
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "transfer_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_ccy",
+          "total_base_cents",
+          "balances",
+          "transfers",
+          "transfer_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "group-trip-fx-settle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_expense",
+              "bad_fx",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "group-trip-fx-settle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8600-compute-estimate-cash-payroll-transportation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_usd": {
+            "type": "integer"
+          },
+          "need_usd": {
+            "type": "integer"
+          },
+          "pay_heavy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_usd",
+          "need_usd",
+          "pay_heavy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8600-compute-estimate-cash-payroll-transportation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8600-compute-estimate-cash-payroll-transportation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8631-prepare-drawings-proposed-signal-installations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "heads_per": {
+            "type": "integer"
+          },
+          "poles_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "heads_per",
+          "poles_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8631-prepare-drawings-proposed-signal-installations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8631-prepare-drawings-proposed-signal-installations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8633-analyze-data-traffic-flow-accident"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rate_x100": {
+            "type": "integer"
+          },
+          "high_risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rate_x100",
+          "high_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8633-analyze-data-traffic-flow-accident"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8633-analyze-data-traffic-flow-accident"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8634-prepare-orders-repair-maintenance-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_n": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "queue_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_n",
+          "done_bps",
+          "queue_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8634-prepare-orders-repair-maintenance-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8634-prepare-orders-repair-maintenance-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8642-measure-record-speed-vehicular-traffic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_mph": {
+            "type": "integer"
+          },
+          "speeding": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_mph",
+          "speeding"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8642-measure-record-speed-vehicular-traffic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8642-measure-record-speed-vehicular-traffic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8644-review-traffic-control-barricade-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cones_per": {
+            "type": "integer"
+          },
+          "plan_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cones_per",
+          "plan_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8644-review-traffic-control-barricade-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8644-review-traffic-control-barricade-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8648-monitor-street-utility-projects-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fail_n": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fail_n",
+          "pass_bps",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8648-monitor-street-utility-projects-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8648-monitor-street-utility-projects-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8938-develop-implement-technical-project-management"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_n": {
+            "type": "integer"
+          },
+          "adopt_bps": {
+            "type": "integer"
+          },
+          "rolled_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_n",
+          "adopt_bps",
+          "rolled_out"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8938-develop-implement-technical-project-management"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8938-develop-implement-technical-project-management"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8940-report-project-plans-progress-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "left_n": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "on_sched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "left_n",
+          "done_bps",
+          "on_sched"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8940-report-project-plans-progress-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8940-report-project-plans-progress-results"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8943-develop-proposals-include-documentation-estimates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "est_usd": {
+            "type": "integer"
+          },
+          "prop_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "est_usd",
+          "prop_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8943-develop-proposals-include-documentation-estimates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8943-develop-proposals-include-documentation-estimates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9714-maintain-records-pertaining-inventory-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncounted": {
+            "type": "integer"
+          },
+          "acc_bps": {
+            "type": "integer"
+          },
+          "audit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncounted",
+          "acc_bps",
+          "audit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9714-maintain-records-pertaining-inventory-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9714-maintain-records-pertaining-inventory-personnel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9725-monitor-inventory-levels-requisition-purchase"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "order_qty": {
+            "type": "integer"
+          },
+          "needs_po": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "order_qty",
+          "needs_po"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9725-monitor-inventory-levels-requisition-purchase"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9725-monitor-inventory-levels-requisition-purchase"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,2200 @@
+{
+  "id": "apt-pin-preferences-gen",
+  "name": "apt-pin-preferences-gen",
+  "title": "Desktop Os Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "desktop-os-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "apt-pin-preferences-gen",
+    "brewfile-bundle-audit",
+    "fontconfig-alias-xml",
+    "fstab-entry-validate",
+    "hosts-file-dedupe-lint",
+    "laptop-battery-health",
+    "macos-defaults-audit",
+    "printer-cups-ppd-audit",
+    "sec-linux-apparmor-profile",
+    "sec-linux-backlight-acpi-log",
+    "sec-linux-bluetooth-mainconf",
+    "sec-linux-coredumpctl-triage",
+    "sec-linux-crypttab-luks-lint",
+    "sec-linux-cups-printers-conf",
+    "sec-linux-debian-control-lint",
+    "sec-linux-ethtool-wol-audit",
+    "sec-linux-fcitx-ibus-env",
+    "sec-linux-flatpak-perm-audit",
+    "sec-linux-fwupd-uefi-audit",
+    "sec-linux-gnome-dconf-diff"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "desktop-os-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\napt-pin-preferences-gen (Debian/Ubuntu repo pinning rules to valid /etc/apt/preferences.d file): needs pin_spec. err=bad_input|bad_shape. out={rule_count,downgrade_rules,allows_downgrade=boolean,prefs_lines=[string],pin_safe=boolean} dom:pin_spec pipe-separated 'pkg;pin;prio' (<=220c; prio int in [-1000..2000]) rules:emit 3 lines per rule ('Package: <pkg>','Pin: <pin>','Pin-Priority: <prio>'); downgrade_rules=count(prio>1000); allows_downgrade=(downgrade_rules>0); pin_safe=(not allows_downgrade)\nbrewfile-bundle-audit (Installed brew formulae/casks to categorized, comment-annotated Brewfile): needs pkgs_raw. err=bad_input|bad_shape. out={formula_count,cask_count,unpinned_count,brewfile_lines=[string],bundle_clean=boolean} dom:pkgs_raw pipe-separated 'kind;name;ver' (<=220c; kind in tap|brew|cask; ver='none' or version) rules:emit sorted taps ('tap \"<nm>\"') then sorted brews ('brew \"<nm>\" [# <ver>]') then sorted casks ('cask \"<nm>\" [# <ver>]'); unpinned_count=count(kind in brew|cask and ver=='none'); bundle_clean=(unpinned_count==0)\nfontconfig-alias-xml (Linux serif/sans/mono font fallback list to valid fonts.conf XML): needs alias_spec. err=bad_generic|bad_input|bad_shape|bad_spec|dup_generic. out={alias_count,total_fallbacks,has_all_generics=boolean,xml=string} dom:valid non-empty strings/dates/records rule:parse pipe-delimited generic=f1,f2 (generic in serif|sans-serif|monospace, no dup, no XML chars) into single-line <fontconfig><alias><family>GEN</family><prefer><family>FAM</family></prefer></alias></fontconfig>; output alias_count, total_fallbacks, has_all_generics, xml.\nfstab-entry-validate (blkid/lsblk output + mount spec to UUID-safe /etc/fstab lines): needs blkid_spec mount_spec. err=bad_input|bad_shape|bad_spec|bad_uuid|dup_mount|unknown_dev. out={fstab_lines=[string],line_count,nonroot_missing_nofail=[any],fstab_safe=boolean} dom:valid non-empty strings/dates/records rule:parse blkid_spec (DEV,UUID,FS) and mount_spec (DEV@MNT@OPTS); resolve each device to UUID=lower_uuid lines with pass 0 (swap/btrfs/nofail), 1 (/), or 2 (other); list nonroot_missing_nofail; fstab_safe iff none missing.\nhosts-file-dedupe-lint (Messy /etc/hosts file to deduplicated, RFC-1123-valid hosts file): needs hosts_raw. err=bad_input|bad_shape. out={entry_count,dup_count,bad_labels,clean_lines=[string],hosts_clean=boolean} dom:hosts_raw pipe-separated '<ipv4> <host1> [<host2>]' (<=220c; strict IPv4) rules:lowercase hosts; count RFC-1123 invalid hostnames in bad_labels, repeat valid hostnames in dup_count; emit deduplicated '<ip> <hosts>' lines in clean_lines; hosts_clean=(dup_count==0 and bad_labels==0)\nlaptop-battery-health (system_profiler/upower battery report to cycle & wear-pct JSON): needs design_mah full_mah cycles. err=bad_input|bad_shape. out={health_bps,wear_bps,service_battery=boolean} dom:design_mah in [500..30000],full_mah in [1..35000],cycles in [0..10000] calc:{health_bps=min(10000,div_he((10000*full_mah),design_mah)),wear_bps=(10000-min(10000,div_he((10000*full_mah),design_mah))),service_battery=((8000>min(10000,div_he((10000*full_mah),design_mah))) or (1000<=cycles))}\nmacos-defaults-audit (macOS dotfiles defaults-write script to domain/type/value lint): needs script_raw. err=bad_input|bad_shape. out={write_count,type_errors,deprecated_count,findings=[string],script_clean=boolean} dom:script_raw pipe-separated 'domain;key;type;val' (<=220c) rules:sorted findings: deprecated_domain (com.apple.dashboard|com.apple.ScreenSaver), bad_type (type not in bool|int|float|string), bad_value (invalid bool/int/float literal); script_clean=(findings==[])\nprinter-cups-ppd-audit (lpoptions/CUPS printer queue dump to default duplex/paper/IPP audit): needs queues_raw. err=bad_input|bad_shape. out={queue_count,missing_duplex,unencrypted_queues,findings=[string],cups_hardened=boolean} dom:queues_raw pipe-separated 'queue;uri;duplex;paper' (<=220c; duplex in on|off; paper in letter|a4|legal) rules:sorted findings: duplex_disabled (duplex=='off'), unencrypted_uri (uri not starting 'ipps://'); cups_hardened=(findings==[])\nsec-linux-apparmor-profile (Linux AppArmor profile to syntax, abstraction & glob audit): needs profile_raw. err=bad_input|bad_shape. out={rule_count,broad_globs,findings=[string],profile_enforcible=boolean} dom:profile_raw pipe-separated 'path;perms' (<=220c; path starts '/') rules:sorted findings: bad_perm (char outside rwaxmklipuc), broad_write_glob (('**' in path or path=='/*') and w/x in perms), system_dir_write (path starts /etc/ or /bin/ and 'w' in perms); profile_enforcible=(findings==[])\nsec-linux-backlight-acpi-log (Kernel ACPI & thermal dmesg dump to throttle & BIOS error card): needs dmesg_raw. err=bad_input|bad_shape. out={line_count,acpi_errs,throttles,peak_c,thermal_critical=boolean,acpi_healthy=boolean} dom:dmesg_raw pipe-separated 'tag;level;temp_c' (<=220c; tag in acpi|thermal|backlight; level in info|warn|err|throttle; temp_c in [0..130]) rules:acpi_errs=count(tag=='acpi' and level=='err'), throttles=count(level=='throttle'), peak_c=max(temp_c), thermal_critical=(peak_c>=95), acpi_healthy=(acpi_errs==0 and throttles==0 and not thermal_critical)\nsec-linux-bluetooth-mainconf (BlueZ /etc/bluetooth/main.conf to privacy & mode lint): needs mainconf_spec. err=bad_ini|bad_input|bad_mode|bad_shape|bad_timeout. out={sections_count,privacy_mode=string,controller_mode=string,findings=[string],bluez_hardened=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited INI mainconf_spec; validate ControllerMode in dual|bredr|le; flag privacy_off (Privacy not device|network/on), discov_unbounded or pair_unbounded (missing, 0, or >180), auto_enable_on (Policy AutoEnable=true); bluez_hardened iff no findings.\nsec-linux-coredumpctl-triage (coredumpctl list --json dump to recurring crash & size card): needs dumps_raw. err=bad_input|bad_shape. out={dump_count,unique_bins,recurring_bins=[string],total_mb,avg_dump_mb,storage_alert=boolean} dom:dumps_raw pipe-separated 'bin;sig;size_mb' (<=220c; size_mb in [1..50000]) rules:recurring_bins=sorted binaries with >=2 dumps; avg_dump_mb=div_he(total_mb,dump_count); storage_alert=(total_mb>=2048)\nsec-linux-crypttab-luks-lint (/etc/crypttab + cryptsetup luksDump to UUID & Argon2id audit): needs vols_raw. err=bad_input|bad_shape. out={vol_count,missing_uuid,non_argon2id,findings=[string],luks_hardened=boolean} dom:vols_raw pipe-separated 'name;src;kdf;opts' (<=220c; kdf in argon2id|argon2i|pbkdf2) rules:sorted findings: non_uuid_source (src not starting 'UUID='), weak_kdf (kdf!='argon2id'), missing_luks_opt ('luks' not in comma opts); luks_hardened=(findings==[])\nsec-linux-cups-printers-conf (CUPS /etc/cups/cupsd.conf to localhost & admin ACL audit): needs cupsd_spec. err=bad_input|bad_shape|bad_syntax. out={listener_count,exposed_listeners=[string],browsing_on=boolean,admin_auth_ok=boolean,findings=[string],cupsd_safe=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited cupsd_spec directives & <Location> blocks; flag exposed_listener (non-loopback/non-unix Listen or Port), browsing_enabled (Browsing On), missing_admin_acl, admin_no_auth, admin_allow_all; cupsd_safe iff no findings.\nsec-linux-debian-control-lint (Debian debian/control & copyright to DEP-5 & policy lint): needs ctrl_raw. err=bad_input|bad_shape. out={stanza_count,dep5_gaps,policy_errs,findings=[string],debian_clean=boolean} dom:ctrl_raw pipe-separated 'pkg;sect;license;std_ver' (<=220c; std_ver X.Y.Z digits) rules:sorted findings: non_dep5_license (license not in MIT|Apache-2.0|GPL-2+|GPL-3+|BSD-3-Clause|ISC), outdated_standards_ver (std_ver < 4.6.0); debian_clean=(findings==[])\nsec-linux-ethtool-wol-audit (Desktop NIC ethtool settings to Wake-on-LAN & offload audit): needs nics_raw. err=bad_input|bad_shape. out={nic_count,wol_enabled_nics,offload_ok_count,findings=[string],nic_hardened=boolean} dom:nics_raw pipe-separated 'nic;wol;tso;gro' (<=220c; wol in d|g|p|u|m|b; tso/gro in on|off) rules:sorted findings: wol_enabled (wol!='d'), offload_disabled (tso!='on' or gro!='on'); nic_hardened=(findings==[])\nsec-linux-fcitx-ibus-env (Wayland/X11 session env to Fcitx5/IBus IME conflict audit): needs env_raw. err=bad_input|bad_shape. out={var_count,ime_var_count,dual_ime_conflict=boolean,findings=[string],ime_clean=boolean} dom:env_raw pipe-separated 'KEY=VAL' (<=220c) rules:inspect GTK_IM_MODULE, QT_IM_MODULE, XMODIFIERS; dual_ime_conflict=(both fcitx and ibus present); findings=['dual_ime_conflict'] if conflict else []; ime_clean=(not dual_ime_conflict)\nsec-linux-flatpak-perm-audit (flatpak info --show-permissions dump to sandbox permission audit): needs apps_raw. err=bad_input|bad_shape. out={app_count,risky_apps=[string],findings=[string],sandbox_tight=boolean} dom:apps_raw pipe-separated 'app;perms' (<=220c; comma-separated perms) rules:sorted findings & risky_apps: filesystem=host->host_fs, socket=x11->x11_socket, device=all->all_devices; sandbox_tight=(findings==[])\nsec-linux-fwupd-uefi-audit (fwupdmgr get-updates --json to critical firmware & ESP audit): needs fw_raw esp_free_mb. err=bad_input|bad_shape. out={update_count,crit_updates,esp_need_mb,esp_headroom_mb,can_stage_updates=boolean,needs_urgent_flash=boolean} dom:fw_raw pipe-separated 'dev;sev;need_mb' (<=220c; sev in low|medium|high|critical; need_mb in [1..4096]), esp_free_mb in [0..100000] rules:esp_need_mb=sum(need_mb), esp_headroom_mb=esp_free_mb-esp_need_mb, can_stage_updates=(esp_headroom_mb>=32), needs_urgent_flash=(crit_updates>0)\nsec-linux-gnome-dconf-diff (GNOME dconf dump before/after to clean reproducible settings): needs before_raw after_raw. err=bad_input|bad_shape. out={added_count,removed_count,changed_count,diff_lines=[string],diff_reproducible=boolean} dom:before_raw & after_raw pipe-separated '/path/key=val' (<=220c; unique keys starting '/') rules:for sorted union of keys emit '+ k=v' (added), '- k=v' (removed), '~ k=old->new' (changed); diff_reproducible=(len(diff_lines)>0)",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "apt-pin-preferences-gen",
+          "brewfile-bundle-audit",
+          "fontconfig-alias-xml",
+          "fstab-entry-validate",
+          "hosts-file-dedupe-lint",
+          "laptop-battery-health",
+          "macos-defaults-audit",
+          "printer-cups-ppd-audit",
+          "sec-linux-apparmor-profile",
+          "sec-linux-backlight-acpi-log",
+          "sec-linux-bluetooth-mainconf",
+          "sec-linux-coredumpctl-triage",
+          "sec-linux-crypttab-luks-lint",
+          "sec-linux-cups-printers-conf",
+          "sec-linux-debian-control-lint",
+          "sec-linux-ethtool-wol-audit",
+          "sec-linux-fcitx-ibus-env",
+          "sec-linux-flatpak-perm-audit",
+          "sec-linux-fwupd-uefi-audit",
+          "sec-linux-gnome-dconf-diff"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"apt-pin-preferences-gen\",\"fields\":{}}",
+    "{\"workflow\":\"sec-linux-gnome-dconf-diff\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Debian/Ubuntu repo pinning rules to valid /etc/apt/preferences.d file\nReference parameters:\n- pin_spec: \"vim;release o=Debian;700\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: system_profiler/upower battery report to cycle & wear-pct JSON\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "apt-pin-preferences-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "downgrade_rules": {
+            "type": "integer"
+          },
+          "allows_downgrade": {
+            "type": "boolean"
+          },
+          "prefs_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pin_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "downgrade_rules",
+          "allows_downgrade",
+          "prefs_lines",
+          "pin_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "apt-pin-preferences-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "apt-pin-preferences-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "brewfile-bundle-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "formula_count": {
+            "type": "integer"
+          },
+          "cask_count": {
+            "type": "integer"
+          },
+          "unpinned_count": {
+            "type": "integer"
+          },
+          "brewfile_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bundle_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "formula_count",
+          "cask_count",
+          "unpinned_count",
+          "brewfile_lines",
+          "bundle_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "brewfile-bundle-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "brewfile-bundle-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fontconfig-alias-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "alias_count": {
+            "type": "integer"
+          },
+          "total_fallbacks": {
+            "type": "integer"
+          },
+          "has_all_generics": {
+            "type": "boolean"
+          },
+          "xml": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "alias_count",
+          "total_fallbacks",
+          "has_all_generics",
+          "xml"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fontconfig-alias-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_generic",
+              "bad_input",
+              "bad_shape",
+              "bad_spec",
+              "dup_generic"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fontconfig-alias-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fstab-entry-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fstab_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "nonroot_missing_nofail": {
+            "type": "array"
+          },
+          "fstab_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fstab_lines",
+          "line_count",
+          "nonroot_missing_nofail",
+          "fstab_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fstab-entry-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_spec",
+              "bad_uuid",
+              "dup_mount",
+              "unknown_dev"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fstab-entry-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hosts-file-dedupe-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "dup_count": {
+            "type": "integer"
+          },
+          "bad_labels": {
+            "type": "integer"
+          },
+          "clean_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hosts_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "dup_count",
+          "bad_labels",
+          "clean_lines",
+          "hosts_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hosts-file-dedupe-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hosts-file-dedupe-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "laptop-battery-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "health_bps": {
+            "type": "integer"
+          },
+          "wear_bps": {
+            "type": "integer"
+          },
+          "service_battery": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "health_bps",
+          "wear_bps",
+          "service_battery"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "laptop-battery-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "laptop-battery-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "macos-defaults-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "write_count": {
+            "type": "integer"
+          },
+          "type_errors": {
+            "type": "integer"
+          },
+          "deprecated_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "script_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "write_count",
+          "type_errors",
+          "deprecated_count",
+          "findings",
+          "script_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "macos-defaults-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "macos-defaults-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "printer-cups-ppd-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "queue_count": {
+            "type": "integer"
+          },
+          "missing_duplex": {
+            "type": "integer"
+          },
+          "unencrypted_queues": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cups_hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "queue_count",
+          "missing_duplex",
+          "unencrypted_queues",
+          "findings",
+          "cups_hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "printer-cups-ppd-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "printer-cups-ppd-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-apparmor-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "broad_globs": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "profile_enforcible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "broad_globs",
+          "findings",
+          "profile_enforcible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-apparmor-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-apparmor-profile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-backlight-acpi-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "acpi_errs": {
+            "type": "integer"
+          },
+          "throttles": {
+            "type": "integer"
+          },
+          "peak_c": {
+            "type": "integer"
+          },
+          "thermal_critical": {
+            "type": "boolean"
+          },
+          "acpi_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "acpi_errs",
+          "throttles",
+          "peak_c",
+          "thermal_critical",
+          "acpi_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-backlight-acpi-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-backlight-acpi-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-bluetooth-mainconf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sections_count": {
+            "type": "integer"
+          },
+          "privacy_mode": {
+            "type": "string"
+          },
+          "controller_mode": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bluez_hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sections_count",
+          "privacy_mode",
+          "controller_mode",
+          "findings",
+          "bluez_hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-bluetooth-mainconf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_ini",
+              "bad_input",
+              "bad_mode",
+              "bad_shape",
+              "bad_timeout"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-bluetooth-mainconf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-coredumpctl-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dump_count": {
+            "type": "integer"
+          },
+          "unique_bins": {
+            "type": "integer"
+          },
+          "recurring_bins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_mb": {
+            "type": "integer"
+          },
+          "avg_dump_mb": {
+            "type": "integer"
+          },
+          "storage_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dump_count",
+          "unique_bins",
+          "recurring_bins",
+          "total_mb",
+          "avg_dump_mb",
+          "storage_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-coredumpctl-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-coredumpctl-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-crypttab-luks-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vol_count": {
+            "type": "integer"
+          },
+          "missing_uuid": {
+            "type": "integer"
+          },
+          "non_argon2id": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "luks_hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vol_count",
+          "missing_uuid",
+          "non_argon2id",
+          "findings",
+          "luks_hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-crypttab-luks-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-crypttab-luks-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-cups-printers-conf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "listener_count": {
+            "type": "integer"
+          },
+          "exposed_listeners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "browsing_on": {
+            "type": "boolean"
+          },
+          "admin_auth_ok": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cupsd_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "listener_count",
+          "exposed_listeners",
+          "browsing_on",
+          "admin_auth_ok",
+          "findings",
+          "cupsd_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-cups-printers-conf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_syntax"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-cups-printers-conf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-debian-control-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stanza_count": {
+            "type": "integer"
+          },
+          "dep5_gaps": {
+            "type": "integer"
+          },
+          "policy_errs": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "debian_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stanza_count",
+          "dep5_gaps",
+          "policy_errs",
+          "findings",
+          "debian_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-debian-control-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-debian-control-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-ethtool-wol-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nic_count": {
+            "type": "integer"
+          },
+          "wol_enabled_nics": {
+            "type": "integer"
+          },
+          "offload_ok_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nic_hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nic_count",
+          "wol_enabled_nics",
+          "offload_ok_count",
+          "findings",
+          "nic_hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-ethtool-wol-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-ethtool-wol-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-fcitx-ibus-env"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "var_count": {
+            "type": "integer"
+          },
+          "ime_var_count": {
+            "type": "integer"
+          },
+          "dual_ime_conflict": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ime_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "var_count",
+          "ime_var_count",
+          "dual_ime_conflict",
+          "findings",
+          "ime_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-fcitx-ibus-env"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-fcitx-ibus-env"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-flatpak-perm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "app_count": {
+            "type": "integer"
+          },
+          "risky_apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sandbox_tight": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "app_count",
+          "risky_apps",
+          "findings",
+          "sandbox_tight"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-flatpak-perm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-flatpak-perm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-fwupd-uefi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "update_count": {
+            "type": "integer"
+          },
+          "crit_updates": {
+            "type": "integer"
+          },
+          "esp_need_mb": {
+            "type": "integer"
+          },
+          "esp_headroom_mb": {
+            "type": "integer"
+          },
+          "can_stage_updates": {
+            "type": "boolean"
+          },
+          "needs_urgent_flash": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "update_count",
+          "crit_updates",
+          "esp_need_mb",
+          "esp_headroom_mb",
+          "can_stage_updates",
+          "needs_urgent_flash"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-fwupd-uefi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-fwupd-uefi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-gnome-dconf-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "added_count": {
+            "type": "integer"
+          },
+          "removed_count": {
+            "type": "integer"
+          },
+          "changed_count": {
+            "type": "integer"
+          },
+          "diff_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "diff_reproducible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "added_count",
+          "removed_count",
+          "changed_count",
+          "diff_lines",
+          "diff_reproducible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-gnome-dconf-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-linux-gnome-dconf-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
