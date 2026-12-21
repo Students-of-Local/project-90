@@ -1,0 +1,2081 @@
+{
+  "id": "onet-19755-analyze-climate-data-sets-techniques",
+  "name": "onet-19755-analyze-climate-data-sets-techniques",
+  "title": "Science Gis Engineering Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "science-gis-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-19755-analyze-climate-data-sets-techniques",
+    "onet-19757-create-visualizations-illustrate-historical-futur",
+    "onet-19758-estimate-predict-effects-global-warming",
+    "onet-19773-apply-remote-sensing-data-techniques",
+    "onet-19774-use-remote-sensing-data-forest",
+    "onet-19778-identify-opportunities-develop-plans-sustainabili",
+    "onet-19798-develop-implement-site-recycling-hazardous",
+    "onet-19813-collect-data-regarding-potential-hazards",
+    "onet-19814-collect-data-ecological-human-health",
+    "onet-19817-test-balance-newly-installed-hvac",
+    "onet-19947-coordinate-fuel-cell-engineering-test",
+    "onet-19953-evaluate-power-output-cost-environmental",
+    "onet-19964-develop-alternative-energy-investment-scenarios",
+    "onet-19969-evaluate-effectiveness-industrial-ecology-program",
+    "onet-19984-develop-programs-policy-recommendations-achieve",
+    "onet-19985-assess-costs-benefits-various-policies",
+    "onet-19986-develop-programs-policy-recommendations-promote",
+    "onet-20033-prepare-permit-applications-review-compliance",
+    "onet-20053-conduct-research-economic-issues-disseminate",
+    "onet-20200-conduct-research-develop-methodologies-instrument"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "science-gis-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-19755-analyze-climate-data-sets-techniques (Analyze climate data sets): needs dataset_id start_year end_year metrics opt=resolution. err=bad_range|bad_shape|bad_value. out={dataset=string,period_years,total_points,resolution=string,metrics_count} dom:start_year,end_year in [1900..2100] rules: metrics non-empty list in {temperature,precipitation,humidity,pressure}; end_year>start_year (bad_range); default 'default' when resolution omitted; period_years=end_year-start_year+1; total_points starts at period_years*365, apply (p*3+1)//2 when 'temperature' present, then add period_years*12 when 'precipitation' present; dataset=dataset_id, metrics_count=len(metrics).\nonet-19757-create-visualizations-illustrate-historical-futur (Create visualizations to illustrate historical or future changes in the Earth's climate): needs region variable time_period opt=color_scheme output_format. err=bad_shape|bad_value. out={region=string,variable=string,time_period=string,color_scheme=string,output_format=string,complexity_score} dom:non-empty strings (color_scheme<=15,output_format<=10) rules: variable in {temperature,precipitation,sea_level,co2} (bad_value); defaults 'viridis' (color_scheme) and 'png' (output_format); base complexity=len(region)*len(time_period), then (c*5+1)//2 for 'temperature' or c*3 for 'co2'.\nonet-19758-estimate-predict-effects-global-warming (Estimate or predict the effects of global warming over time for specific geographic regions): needs region_code baseline_year projection_year scenario opt=confidence_level. err=bad_range|bad_shape|bad_value. out={region,years_projected,temp_change_celsius,sea_level_rise_mm,confidence,scenario=string} dom:region_code in [1..999],baseline_year in [1950..2020],projection_year in [2021..2100],confidence_level in [50..99] rules: projection_year>baseline_year (bad_range); scenario in {rcp45,rcp85,ssp126,ssp585} (bad_value); default 90 for confidence_level; years_projected=projection_year-baseline_year; temp_change_celsius=years_projected*2, or (years_projected*6+1)//2 for rcp85/ssp585; sea_level_rise_mm=(years_projected*region_code+50)//100; region=region_code.\nonet-19773-apply-remote-sensing-data-techniques (Apply remote sensing data or techniques): needs sensor_type acquisition_date coordinates opt=cloud_cover processing_level. err=bad_shape|bad_value. out={sensor=string,acquisition_date=string,area_sqkm,cloud_cover,processing_level=string,quality_score} dom:cloud_cover in [0..100],coordinates 4 ints in [-180..180] rules: sensor_type in {landsat,sentinel,modis,viirs} (bad_value); defaults 0 (cloud_cover) and 'L1' (processing_level); area_sqkm=abs(c[2]-c[0])*abs(c[3]-c[1]), or (area*5+1)//2 for 'sentinel'; quality_score=100-cloud_cover+(10 if 'L2' else 0); sensor=sensor_type, acquisition_date ISO.\nonet-19774-use-remote-sensing-data-forest (Use remote sensing data for forest or carbon tracking activities to assess the impact of environmental change): needs area_id start_date end_date carbon_metric opt=validation_method. err=bad_date|bad_shape|bad_value. out={area=string,monitoring_days,carbon_value,carbon_metric=string,validation_method=string,uncertainty_percent} dom:non-empty strings/ISO dates (validation_method<=20) rules: end_date>start_date (bad_date); carbon_metric in {biomass,carbon_stock,ndvi,lai} (bad_value); default 'ground_truth' for validation_method; monitoring_days=(end_date-start_date) in days; carbon_value=monitoring_days*len(area_id), or (v*5+1)//2 for 'carbon_stock'; uncertainty_percent=(monitoring_days*10+182)//365; area=area_id.\nonet-19778-identify-opportunities-develop-plans-sustainabili (Identify opportunities or develop plans for sustainability projects or programs to improve energy efficiency): needs base_kwh cut_bps rate_cents_kwh cost_cents. err=bad_input|bad_shape. out={saved_kwh,annual_save_cents,payback_months=integer|null} dom:base_kwh in [1..10**9],cut_bps in [1..10000],rate_cents_kwh in [1..10000],cost_cents in [1..10**14] calc:{saved_kwh=div_he((base_kwh*cut_bps) by 10000),annual_save_cents=(div_he((base_kwh*cut_bps) by 10000)*rate_cents_kwh),payback_months=(((((12*cost_cents)+(div_he((base_kwh*cut_bps) by 10000)*rate_cents_kwh)) minus 1)//(div_he((base_kwh*cut_bps) by 10000)*rate_cents_kwh)) if (0<(div_he((base_kwh*cut_bps) by 10000)*rate_cents_kwh)) else None)}\nonet-19798-develop-implement-site-recycling-hazardous (Develop or implement site recycling or hazardous waste stream programs): needs recycled_kg landfill_kg haz_kg min_divert_bps. err=bad_input|bad_shape. out={total_kg,diversion_bps,meets_goal=boolean,haz_present=boolean} dom:recycled_kg in [0..10**9],landfill_kg in [0..10**9],haz_kg in [0..10**9],min_divert_bps in [0..10000] inv_if:(1>((recycled_kg+landfill_kg)+haz_kg)) calc:{total_kg=((recycled_kg+landfill_kg)+haz_kg),diversion_bps=div_he((10000*recycled_kg),((recycled_kg+landfill_kg)+haz_kg)),meets_goal=(div_he((10000*recycled_kg),((recycled_kg+landfill_kg)+haz_kg))>=min_divert_bps),haz_present=(0<haz_kg)}\nonet-19813-collect-data-regarding-potential-hazards (Collect data regarding potential hazards from new equipment or products linked to green practices): needs severity likelihood controls_cnt max_risk. err=bad_input|bad_shape. out={inherent_risk,residual_risk,acceptable=boolean} dom:severity in [1..5],likelihood in [1..5],controls_cnt in [0..10],max_risk in [1..25] calc:{inherent_risk=(severity*likelihood),residual_risk=max(1,((severity*likelihood)-(2*controls_cnt))),acceptable=(max(1,((severity*likelihood)-(2*controls_cnt)))<=max_risk)}\nonet-19814-collect-data-ecological-human-health (Collect data related to ecological or human health risks at brownfield sites): needs conc_ug_kg screen_ug_kg samples exceed_cnt. err=bad_input|bad_shape. out={hq_x100,exceed_bps,remediation_needed=boolean} dom:conc_ug_kg in [0..10**9],screen_ug_kg in [1..10**9],samples in [1..10000],exceed_cnt in [0..10000] inv_if:(exceed_cnt>samples) calc:{hq_x100=div_he((100*conc_ug_kg),screen_ug_kg),exceed_bps=div_he((10000*exceed_cnt),samples),remediation_needed=((100<div_he((100*conc_ug_kg),screen_ug_kg)) or (0<exceed_cnt))}\nonet-19817-test-balance-newly-installed-hvac (Test or balance newly installed HVAC systems to determine whether indoor air quality standards are met): needs design_cfm measured_cfm tol_bps co2_ppm. err=bad_input|bad_shape. out={dev_bps,flow_ok=boolean,iaq_ok=boolean,balanced=boolean} dom:design_cfm in [1..1000000],measured_cfm in [0..1000000],tol_bps in [0..5000],co2_ppm in [200..10000] calc:{dev_bps=div_he((10000*(measured_cfm-design_cfm)),design_cfm),flow_ok=(abs(div_he((10000*(measured_cfm-design_cfm)),design_cfm))<=tol_bps),iaq_ok=(1000>=co2_ppm),balanced=((abs(div_he((10000*(measured_cfm-design_cfm)),design_cfm))<=tol_bps) and (1000>=co2_ppm))}\nonet-19947-coordinate-fuel-cell-engineering-test (Coordinate fuel cell engineering or test schedules with departments outside engineering, such as manufacturing): needs dept start_date end_date test_hours lead_days capacity_hours. err=bad_input|bad_shape. out={span_days,slack_hours,feasible=boolean} dom:test_hours in [1..100000],lead_days in [0..365],capacity_hours in [1..200000] rules: valid ISO start_date<=end_date else bad_input; span_days=(end_date-start_date) in days+1; slack_hours=capacity_hours-(test_hours+8*lead_days); feasible=(slack_hours>=0 and lead_days<=span_days).\nonet-19953-evaluate-power-output-cost-environmental (Evaluate the power output, system cost): needs capacity_kw capacity_factor_bps hours cost_cents fuel_cents_per_kwh emissions_g_per_kwh. err=bad_input|bad_shape. out={energy_kwh,total_cost_cents,emissions_g,cost_per_kwh_cents} dom:capacity_kw in [1..1000000],capacity_factor_bps in [1..10000],hours in [1..8784],cost_cents in [0..1000000000000],fuel_cents_per_kwh in [0..100000],emissions_g_per_kwh in [0..100000] calc:{energy_kwh=div_he(((capacity_kw*hours)*capacity_factor_bps) by 10000),total_cost_cents=(cost_cents+(div_he(((capacity_kw*hours)*capacity_factor_bps) by 10000)*fuel_cents_per_kwh)),emissions_g=(div_he(((capacity_kw*hours)*capacity_factor_bps) by 10000)*emissions_g_per_kwh),cost_per_kwh_cents=(div_he((cost_cents+(div_he(((capacity_kw*hours)*capacity_factor_bps) by 10000)*fuel_cents_per_kwh)),div_he(((capacity_kw*hours)*capacity_factor_bps) by 10000)) if (0<div_he(((capacity_kw*hours)*capacity_factor_bps) by 10000)) else 0)}\nonet-19964-develop-alternative-energy-investment-scenarios (Develop alternative energy investment scenarios to compare economic and environmental costs and benefits): needs scenario capex_cents annual_savings_cents years discount_bps emissions_saved_kg. err=bad_input|bad_shape. out={net_benefit_cents,discounted_net_cents,payback_bps,viable=boolean} dom:capex_cents in [0..1000000000000],annual_savings_cents in [1..1000000000000],years in [1..50],discount_bps in [0..10000],emissions_saved_kg in [0..1000000000000] calc:{net_benefit_cents=((annual_savings_cents*years)-capex_cents),discounted_net_cents=(div_he(((annual_savings_cents*years)*(10000-discount_bps)) by 10000)-capex_cents),payback_bps=div_he((10000*capex_cents),annual_savings_cents),viable=((0<(div_he(((annual_savings_cents*years)*(10000-discount_bps)) by 10000)-capex_cents)) and (div_he((10000*capex_cents),annual_savings_cents)<=(10000*years)))}\nonet-19969-evaluate-effectiveness-industrial-ecology-program (Evaluate the effectiveness of industrial ecology programs, using statistical analysis and applications): needs program baseline_kg after_kg sample_n target_reduction_bps cost_cents. err=bad_input|bad_shape. out={reduction_kg,reduction_bps,meets_target=boolean,cost_per_kg_cents} dom:baseline_kg in [1..1000000000000],after_kg in [0..1000000000000],sample_n in [1..1000000],target_reduction_bps in [0..10000],cost_cents in [0..1000000000000] calc:{reduction_kg=(baseline_kg-after_kg),reduction_bps=div_he((10000*(baseline_kg-after_kg)),baseline_kg),meets_target=(div_he((10000*(baseline_kg-after_kg)),baseline_kg)>=target_reduction_bps),cost_per_kg_cents=(div_he(cost_cents,(baseline_kg-after_kg)) if (0<(baseline_kg-after_kg)) else 0)}\nonet-19984-develop-programs-policy-recommendations-achieve (Develop programs or policy recommendations to achieve environmental goals in cost-effective ways): needs program goal_reduction_kg cost_cents covered_units unit_reduction_kg budget_cents. err=bad_input|bad_shape. out={achieved_kg,cost_per_kg_cents,within_budget=boolean,meets_goal=boolean} dom:goal_reduction_kg in [1..1000000000000],cost_cents in [0..1000000000000],covered_units in [1..1000000000],unit_reduction_kg in [1..1000000],budget_cents in [0..1000000000000] calc:{achieved_kg=(covered_units*unit_reduction_kg),cost_per_kg_cents=div_he(cost_cents,(covered_units*unit_reduction_kg)),within_budget=(cost_cents<=budget_cents),meets_goal=((covered_units*unit_reduction_kg)>=goal_reduction_kg)}\nonet-19985-assess-costs-benefits-various-policies (Assess the costs and benefits of various activities, policies): needs cost_cents benefit_cents years min_bcr_bps. err=bad_input|bad_shape. out={net_cents,annual_net_cents,bcr_bps,favorable=boolean} dom:cost_cents in [1..10**14],benefit_cents in [0..10**14],years in [1..100],min_bcr_bps in [1..100000] calc:{net_cents=(benefit_cents-cost_cents),annual_net_cents=div_he((benefit_cents-cost_cents),years),bcr_bps=div_he((10000*benefit_cents),cost_cents),favorable=(div_he((10000*benefit_cents),cost_cents)>=min_bcr_bps)}\nonet-19986-develop-programs-policy-recommendations-promote (Develop programs or policy recommendations to promote sustainability and sustainable development): needs baseline_tons target_tons prog_cut_tons budget_cents. err=bad_input|bad_shape. out={projected_tons,gap_tons,cents_per_ton,meets_target=boolean} dom:baseline_tons in [1..10**9],target_tons in [0..10**9],prog_cut_tons in [1..10**9],budget_cents in [0..10**14] inv_if:(target_tons>baseline_tons) calc:{projected_tons=max(0,(baseline_tons-prog_cut_tons)),gap_tons=max(0,(max(0,(baseline_tons-prog_cut_tons))-target_tons)),cents_per_ton=div_he(budget_cents,prog_cut_tons),meets_target=(max(0,(baseline_tons-prog_cut_tons))<=target_tons)}\nonet-20033-prepare-permit-applications-review-compliance (Prepare permit applications or review compliance with environmental permits): needs req_docs submitted_docs days_to_expiry min_lead_days. err=bad_input|bad_shape. out={missing_docs,complete=boolean,timely=boolean,ready=boolean} dom:req_docs in [1..500],submitted_docs in [0..500],days_to_expiry in [0..3650],min_lead_days in [1..3650] inv_if:(submitted_docs>req_docs) calc:{missing_docs=(req_docs-submitted_docs),complete=(0==(req_docs-submitted_docs)),timely=(days_to_expiry>=min_lead_days),ready=((0==(req_docs-submitted_docs)) and (days_to_expiry>=min_lead_days))}\nonet-20053-conduct-research-economic-issues-disseminate (Conduct research on economic issues): needs cpi_start_x100 cpi_end_x100 nominal_cents. err=bad_input|bad_shape. out={inflation_bps,real_cents} dom:cpi_start_x100 in [1..10**7],cpi_end_x100 in [1..10**7],nominal_cents in [0..10**14] calc:{inflation_bps=div_he((10000*(cpi_end_x100-cpi_start_x100)),cpi_start_x100),real_cents=div_he((nominal_cents*cpi_start_x100),cpi_end_x100)}\nonet-20200-conduct-research-develop-methodologies-instrument (Conduct research to develop methodologies, instrumentation, and procedures for medical application): needs true_pos false_pos true_neg false_neg. err=bad_input|bad_shape. out={total_cases,sensitivity_bps,specificity_bps,accuracy_bps} dom:true_pos in [0..10**7],false_pos in [0..10**7],true_neg in [0..10**7],false_neg in [0..10**7] inv_if:(1>(true_pos+false_neg))|(1>(true_neg+false_pos)) calc:{total_cases=(((true_pos+false_pos)+true_neg)+false_neg),sensitivity_bps=div_he((10000*true_pos),(true_pos+false_neg)),specificity_bps=div_he((10000*true_neg),(true_neg+false_pos)),accuracy_bps=div_he((10000*(true_pos+true_neg)),(((true_pos+false_pos)+true_neg)+false_neg))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-19755-analyze-climate-data-sets-techniques",
+          "onet-19757-create-visualizations-illustrate-historical-futur",
+          "onet-19758-estimate-predict-effects-global-warming",
+          "onet-19773-apply-remote-sensing-data-techniques",
+          "onet-19774-use-remote-sensing-data-forest",
+          "onet-19778-identify-opportunities-develop-plans-sustainabili",
+          "onet-19798-develop-implement-site-recycling-hazardous",
+          "onet-19813-collect-data-regarding-potential-hazards",
+          "onet-19814-collect-data-ecological-human-health",
+          "onet-19817-test-balance-newly-installed-hvac",
+          "onet-19947-coordinate-fuel-cell-engineering-test",
+          "onet-19953-evaluate-power-output-cost-environmental",
+          "onet-19964-develop-alternative-energy-investment-scenarios",
+          "onet-19969-evaluate-effectiveness-industrial-ecology-program",
+          "onet-19984-develop-programs-policy-recommendations-achieve",
+          "onet-19985-assess-costs-benefits-various-policies",
+          "onet-19986-develop-programs-policy-recommendations-promote",
+          "onet-20033-prepare-permit-applications-review-compliance",
+          "onet-20053-conduct-research-economic-issues-disseminate",
+          "onet-20200-conduct-research-develop-methodologies-instrument"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-19755-analyze-climate-data-sets-techniques\",\"fields\":{}}",
+    "{\"workflow\":\"onet-20200-conduct-research-develop-methodologies-instrument\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Analyze climate data sets\nReference parameters:\n- dataset_id: NOAA_GLOB\n- start_year: 1970\n- end_year: 2000\n- metrics: [\"temperature\",\"humidity\"]\n- resolution: medium"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Test or balance newly installed HVAC systems to determine whether indoor air quality standards are met\nReference parameters:\n- design_cfm: 1500\n- measured_cfm: 1480\n- tol_bps: 500\n- co2_ppm: 650"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19755-analyze-climate-data-sets-techniques"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dataset": {
+            "type": "string"
+          },
+          "period_years": {
+            "type": "integer"
+          },
+          "total_points": {
+            "type": "integer"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "metrics_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dataset",
+          "period_years",
+          "total_points",
+          "resolution",
+          "metrics_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19755-analyze-climate-data-sets-techniques"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_range",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19755-analyze-climate-data-sets-techniques"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19757-create-visualizations-illustrate-historical-futur"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "region": {
+            "type": "string"
+          },
+          "variable": {
+            "type": "string"
+          },
+          "time_period": {
+            "type": "string"
+          },
+          "color_scheme": {
+            "type": "string"
+          },
+          "output_format": {
+            "type": "string"
+          },
+          "complexity_score": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "region",
+          "variable",
+          "time_period",
+          "color_scheme",
+          "output_format",
+          "complexity_score"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19757-create-visualizations-illustrate-historical-futur"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19757-create-visualizations-illustrate-historical-futur"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19758-estimate-predict-effects-global-warming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "region": {
+            "type": "integer"
+          },
+          "years_projected": {
+            "type": "integer"
+          },
+          "temp_change_celsius": {
+            "type": "integer"
+          },
+          "sea_level_rise_mm": {
+            "type": "integer"
+          },
+          "confidence": {
+            "type": "integer"
+          },
+          "scenario": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "region",
+          "years_projected",
+          "temp_change_celsius",
+          "sea_level_rise_mm",
+          "confidence",
+          "scenario"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19758-estimate-predict-effects-global-warming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_range",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19758-estimate-predict-effects-global-warming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19773-apply-remote-sensing-data-techniques"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sensor": {
+            "type": "string"
+          },
+          "acquisition_date": {
+            "type": "string"
+          },
+          "area_sqkm": {
+            "type": "integer"
+          },
+          "cloud_cover": {
+            "type": "integer"
+          },
+          "processing_level": {
+            "type": "string"
+          },
+          "quality_score": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sensor",
+          "acquisition_date",
+          "area_sqkm",
+          "cloud_cover",
+          "processing_level",
+          "quality_score"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19773-apply-remote-sensing-data-techniques"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19773-apply-remote-sensing-data-techniques"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19774-use-remote-sensing-data-forest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "area": {
+            "type": "string"
+          },
+          "monitoring_days": {
+            "type": "integer"
+          },
+          "carbon_value": {
+            "type": "integer"
+          },
+          "carbon_metric": {
+            "type": "string"
+          },
+          "validation_method": {
+            "type": "string"
+          },
+          "uncertainty_percent": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "area",
+          "monitoring_days",
+          "carbon_value",
+          "carbon_metric",
+          "validation_method",
+          "uncertainty_percent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19774-use-remote-sensing-data-forest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19774-use-remote-sensing-data-forest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19778-identify-opportunities-develop-plans-sustainabili"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "saved_kwh": {
+            "type": "integer"
+          },
+          "annual_save_cents": {
+            "type": "integer"
+          },
+          "payback_months": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "saved_kwh",
+          "annual_save_cents",
+          "payback_months"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19778-identify-opportunities-develop-plans-sustainabili"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19778-identify-opportunities-develop-plans-sustainabili"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19798-develop-implement-site-recycling-hazardous"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_kg": {
+            "type": "integer"
+          },
+          "diversion_bps": {
+            "type": "integer"
+          },
+          "meets_goal": {
+            "type": "boolean"
+          },
+          "haz_present": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_kg",
+          "diversion_bps",
+          "meets_goal",
+          "haz_present"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19798-develop-implement-site-recycling-hazardous"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19798-develop-implement-site-recycling-hazardous"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19813-collect-data-regarding-potential-hazards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inherent_risk": {
+            "type": "integer"
+          },
+          "residual_risk": {
+            "type": "integer"
+          },
+          "acceptable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inherent_risk",
+          "residual_risk",
+          "acceptable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19813-collect-data-regarding-potential-hazards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19813-collect-data-regarding-potential-hazards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19814-collect-data-ecological-human-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hq_x100": {
+            "type": "integer"
+          },
+          "exceed_bps": {
+            "type": "integer"
+          },
+          "remediation_needed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hq_x100",
+          "exceed_bps",
+          "remediation_needed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19814-collect-data-ecological-human-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19814-collect-data-ecological-human-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19817-test-balance-newly-installed-hvac"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dev_bps": {
+            "type": "integer"
+          },
+          "flow_ok": {
+            "type": "boolean"
+          },
+          "iaq_ok": {
+            "type": "boolean"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dev_bps",
+          "flow_ok",
+          "iaq_ok",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19817-test-balance-newly-installed-hvac"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19817-test-balance-newly-installed-hvac"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19947-coordinate-fuel-cell-engineering-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "span_days": {
+            "type": "integer"
+          },
+          "slack_hours": {
+            "type": "integer"
+          },
+          "feasible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "span_days",
+          "slack_hours",
+          "feasible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19947-coordinate-fuel-cell-engineering-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19947-coordinate-fuel-cell-engineering-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19953-evaluate-power-output-cost-environmental"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "energy_kwh": {
+            "type": "integer"
+          },
+          "total_cost_cents": {
+            "type": "integer"
+          },
+          "emissions_g": {
+            "type": "integer"
+          },
+          "cost_per_kwh_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "energy_kwh",
+          "total_cost_cents",
+          "emissions_g",
+          "cost_per_kwh_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19953-evaluate-power-output-cost-environmental"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19953-evaluate-power-output-cost-environmental"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19964-develop-alternative-energy-investment-scenarios"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_benefit_cents": {
+            "type": "integer"
+          },
+          "discounted_net_cents": {
+            "type": "integer"
+          },
+          "payback_bps": {
+            "type": "integer"
+          },
+          "viable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_benefit_cents",
+          "discounted_net_cents",
+          "payback_bps",
+          "viable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19964-develop-alternative-energy-investment-scenarios"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19964-develop-alternative-energy-investment-scenarios"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19969-evaluate-effectiveness-industrial-ecology-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reduction_kg": {
+            "type": "integer"
+          },
+          "reduction_bps": {
+            "type": "integer"
+          },
+          "meets_target": {
+            "type": "boolean"
+          },
+          "cost_per_kg_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reduction_kg",
+          "reduction_bps",
+          "meets_target",
+          "cost_per_kg_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19969-evaluate-effectiveness-industrial-ecology-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19969-evaluate-effectiveness-industrial-ecology-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19984-develop-programs-policy-recommendations-achieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "achieved_kg": {
+            "type": "integer"
+          },
+          "cost_per_kg_cents": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          },
+          "meets_goal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "achieved_kg",
+          "cost_per_kg_cents",
+          "within_budget",
+          "meets_goal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19984-develop-programs-policy-recommendations-achieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19984-develop-programs-policy-recommendations-achieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19985-assess-costs-benefits-various-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_cents": {
+            "type": "integer"
+          },
+          "annual_net_cents": {
+            "type": "integer"
+          },
+          "bcr_bps": {
+            "type": "integer"
+          },
+          "favorable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_cents",
+          "annual_net_cents",
+          "bcr_bps",
+          "favorable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19985-assess-costs-benefits-various-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19985-assess-costs-benefits-various-policies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19986-develop-programs-policy-recommendations-promote"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "projected_tons": {
+            "type": "integer"
+          },
+          "gap_tons": {
+            "type": "integer"
+          },
+          "cents_per_ton": {
+            "type": "integer"
+          },
+          "meets_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "projected_tons",
+          "gap_tons",
+          "cents_per_ton",
+          "meets_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19986-develop-programs-policy-recommendations-promote"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19986-develop-programs-policy-recommendations-promote"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20033-prepare-permit-applications-review-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_docs": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "timely": {
+            "type": "boolean"
+          },
+          "ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_docs",
+          "complete",
+          "timely",
+          "ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20033-prepare-permit-applications-review-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20033-prepare-permit-applications-review-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20053-conduct-research-economic-issues-disseminate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inflation_bps": {
+            "type": "integer"
+          },
+          "real_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inflation_bps",
+          "real_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20053-conduct-research-economic-issues-disseminate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20053-conduct-research-economic-issues-disseminate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20200-conduct-research-develop-methodologies-instrument"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cases": {
+            "type": "integer"
+          },
+          "sensitivity_bps": {
+            "type": "integer"
+          },
+          "specificity_bps": {
+            "type": "integer"
+          },
+          "accuracy_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cases",
+          "sensitivity_bps",
+          "specificity_bps",
+          "accuracy_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20200-conduct-research-develop-methodologies-instrument"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20200-conduct-research-develop-methodologies-instrument"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

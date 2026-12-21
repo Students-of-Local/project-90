@@ -1,0 +1,2069 @@
+{
+  "id": "leg-gov-trademark-anti-spoof",
+  "name": "leg-gov-trademark-anti-spoof",
+  "title": "Security Compliance Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "security-compliance",
+  "version": "1.0.0",
+  "fulfills": [
+    "leg-gov-trademark-anti-spoof",
+    "leg-gpc-optout-header-audit",
+    "leg-hardware-rma-media-sanitize",
+    "leg-hipaa-basa-flowdown-audit",
+    "leg-hold-departing-device-hold",
+    "leg-identity-federation-baa-check",
+    "leg-iso27701-pims-crosswalk",
+    "leg-k8s-pss-cis-audit",
+    "leg-k8s-rbac-wildcard-audit",
+    "leg-kyb-ubo-25pct-rollup",
+    "leg-lab-notebook-eln-hash-qa",
+    "leg-llm-guardrail-pii-eval",
+    "leg-log-schema-pii-mask-lint",
+    "leg-ma-cyber-dd-vdr-gap-audit",
+    "leg-model-card-nist-ai-rmf",
+    "leg-mssp-soc-escalation-sla",
+    "leg-mtls-ca-expiry-inventory",
+    "leg-nist-800-53-baseline-lint",
+    "leg-oss-cve-license-dual-gate",
+    "leg-oss-fork-license-drift-qa"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "security-compliance",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nleg-gov-trademark-anti-spoof (Brand email domain + lookalike domain DMARC/MX telemetry to takedown): needs brand_domain brand_dmarc lookalikes_spec. err=bad_dmarc|bad_domain|bad_input|bad_lookalike|bad_shape. out={brand_domain=string,brand_dmarc_policy=string,brand_dmarc_enforced=boolean,takedown_domains=[string],takedown_count,monitor_count,high_risk=boolean} dom:valid non-empty strings/dates/records rule:parse brand_dmarc (v=DMARC1, p=none|quarantine|reject, pct default 100) and pipe-delimited lookalikes dom,mx|nomx,spf|nospf,dmarc; mark takedown if mx or (spf and dmarc!=reject); brand_dmarc_enforced iff p==reject and pct==100; high_risk iff takedown_count>0 or not enforced.\nleg-gpc-optout-header-audit (HAR capture + consent state log to Sec-GPC: 1 signal compliance report): needs req_cnt hon_cnt track_fired sale_flag. err=bad_input|bad_shape. out={ignored,hon_bps,gpc_pass=boolean} dom:req_cnt in [1..10000],hon_cnt in [0..10000],track_fired in [0..10000],sale_flag in [0..100] inv_if:(hon_cnt>req_cnt) calc:{ignored=(req_cnt-hon_cnt),hon_bps=div_he((10000*hon_cnt),req_cnt),gpc_pass=((0==(req_cnt-hon_cnt)) and (0==track_fired) and (0==sale_flag))}\nleg-hardware-rma-media-sanitize (Enterprise hardware warranty/RMA text to drive-retention & wipe JSON): needs drives_cnt retain_cnt wiped_cnt cert_cnt. err=bad_input|bad_shape. out={exposed,uncert,rma_pass=boolean} dom:drives_cnt in [1..5000],retain_cnt in [0..5000],wiped_cnt in [0..5000],cert_cnt in [0..5000] inv_if:((retain_cnt+wiped_cnt)>drives_cnt)|(cert_cnt>wiped_cnt) calc:{exposed=((drives_cnt-retain_cnt)-wiped_cnt),uncert=(wiped_cnt-cert_cnt),rma_pass=((0==((drives_cnt-retain_cnt)-wiped_cnt)) and (0==(wiped_cnt-cert_cnt)))}\nleg-hipaa-basa-flowdown-audit (Prime HIPAA BAA vs subcontractor BASA text to 45 CFR 164.502 parity JSON): needs baa_days basa_days req_cl met_cl. err=bad_input|bad_shape. out={cl_gap,clock_ok=boolean,parity_ok=boolean} dom:baa_days in [1..180],basa_days in [1..180],req_cl in [1..200],met_cl in [0..200] inv_if:(met_cl>req_cl) calc:{cl_gap=(req_cl-met_cl),clock_ok=(basa_days<=baa_days),parity_ok=((0==(req_cl-met_cl)) and (basa_days<=baa_days))}\nleg-hold-departing-device-hold (HR offboarding roster + legal-hold list + ITAM wipe queue to wipe block): needs dep_cnt hold_cnt wipe_q blocked_w. err=bad_input|bad_shape. out={at_risk,safe_wipe,hold_pass=boolean} dom:dep_cnt in [1..5000],hold_cnt in [0..5000],wipe_q in [0..5000],blocked_w in [0..5000] inv_if:(hold_cnt>dep_cnt)|(blocked_w>wipe_q) calc:{at_risk=max(0,(hold_cnt-blocked_w)),safe_wipe=(wipe_q-blocked_w),hold_pass=(0==max(0,(hold_cnt-blocked_w)))}\nleg-identity-federation-baa-check (IdP enterprise contract + security addendum to directory & audit JSON): needs log_days mfa_pct scim_min baa_cl. err=bad_input|bad_shape. out={log_ok=boolean,mfa_ok=boolean,scim_ok=boolean,idp_pass=boolean} dom:log_days in [1..3650],mfa_pct in [0..100],scim_min in [1..1440],baa_cl in [0..100] calc:{log_ok=(365<=log_days),mfa_ok=(100==mfa_pct),scim_ok=(15>=scim_min),idp_pass=((365<=log_days) and (100==mfa_pct) and (15>=scim_min) and (1<=baa_cl))}\nleg-iso27701-pims-crosswalk (ISO 27701 PIMS matrix JSON to Controller/Processor Annex A/B audit): needs a_req a_met b_req b_met. err=bad_input|bad_shape. out={tot_gap,cov_bps,pims_pass=boolean} dom:a_req in [1..200],a_met in [0..200],b_req in [1..200],b_met in [0..200] inv_if:(a_met>a_req)|(b_met>b_req) calc:{tot_gap=((a_req-a_met)+(b_req-b_met)),cov_bps=div_he((10000*(a_met+b_met)),(a_req+b_req)),pims_pass=(0==((a_req-a_met)+(b_req-b_met)))}\nleg-k8s-pss-cis-audit (Kubernetes cluster workloads YAML to Pod Security Standards Restricted diff): needs workload_spec. err=bad_input|bad_shape|bad_yaml. out={pod_count,violation_count,failing_pods=[string],findings=[string],pss_pass=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited pod specs (k=v;...) against PSS Restricted (privileged=false, runAsNonRoot=true, allowPrivilegeEscalation=false, capsDrop includes ALL, seccomp in RuntimeDefault|Localhost); report pod_count, violation_count, failing_pods, findings, pss_pass.\nleg-k8s-rbac-wildcard-audit (ClusterRole/RoleBinding YAML dump to wildcard verbs & cluster-admin audit): needs rbac_spec. err=bad_input|bad_shape|bad_yaml. out={role_count,binding_count,wildcard_roles=[string],cluster_admin_subjects=[string],findings=[string],rbac_pass=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited Role/ClusterRole and RoleBinding/ClusterRoleBinding records; flag wildcard_verb, wildcard_resource, secrets_access, cluster_admin_bound, anon_binding; output role_count, binding_count, wildcard_roles, cluster_admin_subjects, findings, rbac_pass.\nleg-kyb-ubo-25pct-rollup (Corporate multi-layer ownership DAG JSON to >=25% FinCEN UBO rollup): needs dir_bps l1_bps l2_bps kyc_done. err=bad_input|bad_shape. out={indir_bps,eff_bps,is_ubo=boolean,ubo_ok=boolean} dom:dir_bps in [0..10000],l1_bps in [0..10000],l2_bps in [0..10000],kyc_done in [0..100] inv_if:(10000<(dir_bps+div_he((l1_bps*l2_bps) by 10000))) calc:{indir_bps=div_he((l1_bps*l2_bps) by 10000),eff_bps=(dir_bps+div_he((l1_bps*l2_bps) by 10000)),is_ubo=(2500<=(dir_bps+div_he((l1_bps*l2_bps) by 10000))),ubo_ok=((not (2500<=(dir_bps+div_he((l1_bps*l2_bps) by 10000)))) or (1<=kyc_done))}\nleg-lab-notebook-eln-hash-qa (Electronic Lab Notebook (ELN) invention entries JSON to witness & hash QA): needs ent_cnt wit_cnt hash_ok late_d. err=bad_input|bad_shape. out={unwit,bad_hash,eln_pass=boolean} dom:ent_cnt in [1..10000],wit_cnt in [0..10000],hash_ok in [0..10000],late_d in [0..3650] inv_if:(wit_cnt>ent_cnt)|(hash_ok>ent_cnt) calc:{unwit=(ent_cnt-wit_cnt),bad_hash=(ent_cnt-hash_ok),eln_pass=((0==(ent_cnt-wit_cnt)) and (0==(ent_cnt-hash_ok)) and (0==late_d))}\nleg-llm-guardrail-pii-eval (LLM prompt/response test log JSONL to PII/secret leakage & refusal check): needs tests_cnt pii_leak sec_leak ref_ok. err=bad_input|bad_shape. out={tot_leak,ref_bps,eval_pass=boolean} dom:tests_cnt in [1..50000],pii_leak in [0..50000],sec_leak in [0..50000],ref_ok in [0..50000] inv_if:(pii_leak>tests_cnt)|(sec_leak>tests_cnt)|(ref_ok>tests_cnt) calc:{tot_leak=(pii_leak+sec_leak),ref_bps=div_he((10000*ref_ok),tests_cnt),eval_pass=((0==(pii_leak+sec_leak)) and (9500<=div_he((10000*ref_ok),tests_cnt)))}\nleg-log-schema-pii-mask-lint (Structured logging JSON schemas + sample logs to unmasked secret/PII lint): needs flds_cnt sens_cnt mask_cnt raw_hits. err=bad_input|bad_shape. out={unmasked,mask_bps,log_pass=boolean} dom:flds_cnt in [1..5000],sens_cnt in [0..5000],mask_cnt in [0..5000],raw_hits in [0..5000] inv_if:(sens_cnt>flds_cnt)|(mask_cnt>sens_cnt) calc:{unmasked=(sens_cnt-mask_cnt),mask_bps=(div_he((10000*mask_cnt),sens_cnt) if (0<sens_cnt) else 10000),log_pass=((0==(sens_cnt-mask_cnt)) and (0==raw_hits))}\nleg-ma-cyber-dd-vdr-gap-audit (M&A target cyber diligence VDR index vs requested checklist to missing QA): needs req_docs up_docs p0_req p0_up. err=bad_input|bad_shape. out={miss_all,miss_p0,cov_bps,vdr_pass=boolean} dom:req_docs in [1..2000],up_docs in [0..2000],p0_req in [0..500],p0_up in [0..500] inv_if:(up_docs>req_docs)|(p0_req>req_docs)|(p0_up>p0_req) calc:{miss_all=(req_docs-up_docs),miss_p0=(p0_req-p0_up),cov_bps=div_he((10000*up_docs),req_docs),vdr_pass=((0==(p0_req-p0_up)) and (9000<=div_he((10000*up_docs),req_docs)))}\nleg-model-card-nist-ai-rmf (LLM/ML model card Markdown to NIST AI RMF & ISO 42001 section-gap JSON): needs card_md. err=bad_input|bad_markdown|bad_shape. out={section_count,missing_nist=[string],missing_iso=[string],coverage_bps,card_pass=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited Markdown (# title, ## section headings with body text); check 4 NIST AI RMF (evaluation, intended use, limitations, risk management) and 4 ISO 42001 (data provenance, governance, human oversight, monitoring) sections; report missing_nist, missing_iso, coverage_bps=div_he(met*10000,8), card_pass.\nleg-mssp-soc-escalation-sla (Managed SOC/MDR contract text to P1-P4 alert triage & containment JSON): needs p1_min p2_min p3_hrs p4_hrs. err=bad_input|bad_shape. out={p1_ok=boolean,p2_ok=boolean,p3_ok=boolean,soc_pass=boolean} dom:p1_min in [1..1440],p2_min in [1..1440],p3_hrs in [1..168],p4_hrs in [1..336] calc:{p1_ok=(15>=p1_min),p2_ok=(60>=p2_min),p3_ok=(4>=p3_hrs),soc_pass=((15>=p1_min) and (60>=p2_min) and (4>=p3_hrs) and (24>=p4_hrs))}\nleg-mtls-ca-expiry-inventory (Service mesh / PKI cert inventory JSON to <30d expiry & weak-algo audit): needs certs_cnt exp_30d weak_alg rev_cnt. err=bad_input|bad_shape. out={action_cnt,health_bps,pki_pass=boolean} dom:certs_cnt in [1..50000],exp_30d in [0..50000],weak_alg in [0..50000],rev_cnt in [0..50000] inv_if:(exp_30d>certs_cnt)|(weak_alg>certs_cnt)|(rev_cnt>certs_cnt) calc:{action_cnt=(exp_30d+weak_alg),health_bps=div_he((10000*max(0,(certs_cnt-(exp_30d+weak_alg)))),certs_cnt),pki_pass=(0==(exp_30d+weak_alg))}\nleg-nist-800-53-baseline-lint (NIST SP 800-53 Rev 5 control JSON + baseline spec to parameter gap audit): needs ctrl_tot ctrl_imp param_gap poam_cnt. err=bad_input|bad_shape. out={unimp,imp_bps,ato_rdy=boolean} dom:ctrl_tot in [1..2000],ctrl_imp in [0..2000],param_gap in [0..2000],poam_cnt in [0..2000] inv_if:(ctrl_imp>ctrl_tot) calc:{unimp=(ctrl_tot-ctrl_imp),imp_bps=div_he((10000*ctrl_imp),ctrl_tot),ato_rdy=((0==(ctrl_tot-ctrl_imp)) and (0==param_gap))}\nleg-oss-cve-license-dual-gate (PR dependency diff (Cargo.lock/package-lock) to license + CVE CI gate): needs deps_add crit_cve high_cve gpl_cnt. err=bad_input|bad_shape. out={block_cnt,warn_cnt,ci_pass=boolean} dom:deps_add in [0..5000],crit_cve in [0..500],high_cve in [0..500],gpl_cnt in [0..500] calc:{block_cnt=(crit_cve+gpl_cnt),warn_cnt=high_cve,ci_pass=(0==(crit_cve+gpl_cnt))}\nleg-oss-fork-license-drift-qa (Internal OSS fork commits + upstream LICENSE diff to header-strip check): needs files_mod hdr_strip lic_chg not_miss. err=bad_input|bad_shape. out={drift_sum,fork_pass=boolean} dom:files_mod in [1..10000],hdr_strip in [0..10000],lic_chg in [0..100],not_miss in [0..1000] inv_if:(hdr_strip>files_mod) calc:{drift_sum=((hdr_strip+lic_chg)+not_miss),fork_pass=(0==((hdr_strip+lic_chg)+not_miss))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "leg-gov-trademark-anti-spoof",
+          "leg-gpc-optout-header-audit",
+          "leg-hardware-rma-media-sanitize",
+          "leg-hipaa-basa-flowdown-audit",
+          "leg-hold-departing-device-hold",
+          "leg-identity-federation-baa-check",
+          "leg-iso27701-pims-crosswalk",
+          "leg-k8s-pss-cis-audit",
+          "leg-k8s-rbac-wildcard-audit",
+          "leg-kyb-ubo-25pct-rollup",
+          "leg-lab-notebook-eln-hash-qa",
+          "leg-llm-guardrail-pii-eval",
+          "leg-log-schema-pii-mask-lint",
+          "leg-ma-cyber-dd-vdr-gap-audit",
+          "leg-model-card-nist-ai-rmf",
+          "leg-mssp-soc-escalation-sla",
+          "leg-mtls-ca-expiry-inventory",
+          "leg-nist-800-53-baseline-lint",
+          "leg-oss-cve-license-dual-gate",
+          "leg-oss-fork-license-drift-qa"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"leg-gov-trademark-anti-spoof\",\"fields\":{}}",
+    "{\"workflow\":\"leg-oss-fork-license-drift-qa\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Prime HIPAA BAA vs subcontractor BASA text to 45 CFR 164.502 parity JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Corporate multi-layer ownership DAG JSON to >=25% FinCEN UBO rollup\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-trademark-anti-spoof"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "brand_domain": {
+            "type": "string"
+          },
+          "brand_dmarc_policy": {
+            "type": "string"
+          },
+          "brand_dmarc_enforced": {
+            "type": "boolean"
+          },
+          "takedown_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "takedown_count": {
+            "type": "integer"
+          },
+          "monitor_count": {
+            "type": "integer"
+          },
+          "high_risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "brand_domain",
+          "brand_dmarc_policy",
+          "brand_dmarc_enforced",
+          "takedown_domains",
+          "takedown_count",
+          "monitor_count",
+          "high_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-trademark-anti-spoof"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dmarc",
+              "bad_domain",
+              "bad_input",
+              "bad_lookalike",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-trademark-anti-spoof"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gpc-optout-header-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ignored": {
+            "type": "integer"
+          },
+          "hon_bps": {
+            "type": "integer"
+          },
+          "gpc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ignored",
+          "hon_bps",
+          "gpc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gpc-optout-header-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gpc-optout-header-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hardware-rma-media-sanitize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exposed": {
+            "type": "integer"
+          },
+          "uncert": {
+            "type": "integer"
+          },
+          "rma_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exposed",
+          "uncert",
+          "rma_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hardware-rma-media-sanitize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hardware-rma-media-sanitize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-basa-flowdown-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cl_gap": {
+            "type": "integer"
+          },
+          "clock_ok": {
+            "type": "boolean"
+          },
+          "parity_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cl_gap",
+          "clock_ok",
+          "parity_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-basa-flowdown-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hipaa-basa-flowdown-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hold-departing-device-hold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "at_risk": {
+            "type": "integer"
+          },
+          "safe_wipe": {
+            "type": "integer"
+          },
+          "hold_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "at_risk",
+          "safe_wipe",
+          "hold_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hold-departing-device-hold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-hold-departing-device-hold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-identity-federation-baa-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "log_ok": {
+            "type": "boolean"
+          },
+          "mfa_ok": {
+            "type": "boolean"
+          },
+          "scim_ok": {
+            "type": "boolean"
+          },
+          "idp_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "log_ok",
+          "mfa_ok",
+          "scim_ok",
+          "idp_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-identity-federation-baa-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-identity-federation-baa-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-iso27701-pims-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_gap": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "pims_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_gap",
+          "cov_bps",
+          "pims_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-iso27701-pims-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-iso27701-pims-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-k8s-pss-cis-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pod_count": {
+            "type": "integer"
+          },
+          "violation_count": {
+            "type": "integer"
+          },
+          "failing_pods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pss_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pod_count",
+          "violation_count",
+          "failing_pods",
+          "findings",
+          "pss_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-k8s-pss-cis-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_yaml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-k8s-pss-cis-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-k8s-rbac-wildcard-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "role_count": {
+            "type": "integer"
+          },
+          "binding_count": {
+            "type": "integer"
+          },
+          "wildcard_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cluster_admin_subjects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rbac_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "role_count",
+          "binding_count",
+          "wildcard_roles",
+          "cluster_admin_subjects",
+          "findings",
+          "rbac_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-k8s-rbac-wildcard-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_yaml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-k8s-rbac-wildcard-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-kyb-ubo-25pct-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "indir_bps": {
+            "type": "integer"
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "is_ubo": {
+            "type": "boolean"
+          },
+          "ubo_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "indir_bps",
+          "eff_bps",
+          "is_ubo",
+          "ubo_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-kyb-ubo-25pct-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-kyb-ubo-25pct-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lab-notebook-eln-hash-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unwit": {
+            "type": "integer"
+          },
+          "bad_hash": {
+            "type": "integer"
+          },
+          "eln_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unwit",
+          "bad_hash",
+          "eln_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lab-notebook-eln-hash-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-lab-notebook-eln-hash-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-llm-guardrail-pii-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_leak": {
+            "type": "integer"
+          },
+          "ref_bps": {
+            "type": "integer"
+          },
+          "eval_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_leak",
+          "ref_bps",
+          "eval_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-llm-guardrail-pii-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-llm-guardrail-pii-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-log-schema-pii-mask-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmasked": {
+            "type": "integer"
+          },
+          "mask_bps": {
+            "type": "integer"
+          },
+          "log_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmasked",
+          "mask_bps",
+          "log_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-log-schema-pii-mask-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-log-schema-pii-mask-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ma-cyber-dd-vdr-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_all": {
+            "type": "integer"
+          },
+          "miss_p0": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "vdr_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_all",
+          "miss_p0",
+          "cov_bps",
+          "vdr_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ma-cyber-dd-vdr-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ma-cyber-dd-vdr-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-model-card-nist-ai-rmf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "section_count": {
+            "type": "integer"
+          },
+          "missing_nist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_iso": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "coverage_bps": {
+            "type": "integer"
+          },
+          "card_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "section_count",
+          "missing_nist",
+          "missing_iso",
+          "coverage_bps",
+          "card_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-model-card-nist-ai-rmf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_markdown",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-model-card-nist-ai-rmf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-mssp-soc-escalation-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "p1_ok": {
+            "type": "boolean"
+          },
+          "p2_ok": {
+            "type": "boolean"
+          },
+          "p3_ok": {
+            "type": "boolean"
+          },
+          "soc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "p1_ok",
+          "p2_ok",
+          "p3_ok",
+          "soc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-mssp-soc-escalation-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-mssp-soc-escalation-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-mtls-ca-expiry-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "action_cnt": {
+            "type": "integer"
+          },
+          "health_bps": {
+            "type": "integer"
+          },
+          "pki_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "action_cnt",
+          "health_bps",
+          "pki_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-mtls-ca-expiry-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-mtls-ca-expiry-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-nist-800-53-baseline-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unimp": {
+            "type": "integer"
+          },
+          "imp_bps": {
+            "type": "integer"
+          },
+          "ato_rdy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unimp",
+          "imp_bps",
+          "ato_rdy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-nist-800-53-baseline-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-nist-800-53-baseline-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-oss-cve-license-dual-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "block_cnt": {
+            "type": "integer"
+          },
+          "warn_cnt": {
+            "type": "integer"
+          },
+          "ci_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "block_cnt",
+          "warn_cnt",
+          "ci_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-oss-cve-license-dual-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-oss-cve-license-dual-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-oss-fork-license-drift-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "drift_sum": {
+            "type": "integer"
+          },
+          "fork_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "drift_sum",
+          "fork_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-oss-fork-license-drift-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-oss-fork-license-drift-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

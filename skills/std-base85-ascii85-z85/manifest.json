@@ -1,0 +1,2456 @@
+{
+  "id": "std-base85-ascii85-z85",
+  "name": "std-base85-ascii85-z85",
+  "title": "Formats Interop Standards Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "formats-interop-standards",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-base85-ascii85-z85",
+    "std-bgp-asn-format-convert",
+    "std-bgp-community-parse",
+    "std-calver-format-validate",
+    "std-card-cvv-track-redact",
+    "std-http-hsts-header-parse",
+    "std-http-link-rfc8288-parse",
+    "std-http-multipart-boundary-parse",
+    "std-http-problem-rfc9457",
+    "std-http-range-header-resolve",
+    "std-maven-version-order",
+    "std-mic-iso10383-lookup",
+    "std-mqtt-topic-filter-match",
+    "std-msgpack-wire-inspect",
+    "std-ndjson-jsonl-strict-lint",
+    "std-rfc2231-param-continuation",
+    "std-robots-txt-rfc9309-eval",
+    "std-sarif-v21-findings-extract",
+    "std-security-txt-rfc9116-lint",
+    "std-sedol-check-digit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "formats-interop-standards",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys unless the workflow specifies unknown_field).\nstd-base85-ascii85-z85 (Binary payload <-> Adobe Ascii85, RFC 1924 Base85 & ZeroMQ Z85): needs codec mode data. err=bad_input|bad_shape. out={result=string} dom:codec in {ascii85|rfc1924|z85},mode in {encode|decode},data str max len 4096 rules: No extra keys. Encode: data is even-length hex; ascii85 pads trailing chunk of n bytes with zero bytes (full 4 zero bytes -> 'z', else 5 chars chr(33+d) sliced to n+1); rfc1924 (alphabet 0-9A-Za-z!#$%&()*+-;<=>?@^_`{|}~) and z85 (0-9a-zA-Z.-:+=^!/*?&<>()[]{}@%$#) require byte length divisible by 4 and emit 5 chars per 4-byte big-endian chunk. Decode: ascii85 expands 'z' to 4 zero bytes and 2..5 char chunks (ASCII 33..117, padded via (val+1)*85**pad-1 <= 0xFFFFFFFF) to len-1 big-endian bytes; rfc1924/z85 require len divisible by 5, base-85 decode each 5-char group <= 0xFFFFFFFF to 4 big-endian bytes; result is lowercase hex.\nstd-bgp-asn-format-convert (32-bit BGP ASN converter between RFC 5396 asplain & asdot notation): needs value. err=bad_input|bad_shape. out={asplain=integer|null,asdot=string,class=string} dom:value int in [0..4294967295] or ASCII str len [1..32] rules: No extra keys, non-bool. Parse integer n in [0..4294967295] from int, ASCII digit string, or hi.lo (each 1..5 digits in [0..65535], n=hi*65536+lo). asplain=n; asdot=str(n) if n <= 65535 else '{n>>16}.{n&65535}'. class is 'private' for 64512..65534 or 4200000000..4294967294, 'documentation' for 64496..64511 or 65536..65551, else 'public'.\nstd-bgp-community-parse (BGP standard (RFC 1997) & Large Community (RFC 8092) parser): needs community. err=bad_input|bad_shape. out={kind=string,canonical=string,well_known=string|null} dom:community ASCII str len [1..64] rules: No extra keys. Split on ':': two decimal ints in [0..65535] -> kind='standard', canonical='a:b', well_known mapped for 65535:65281=NO_EXPORT, 65535:65282=NO_ADVERTISE, 65535:65283=NO_EXPORT_SUBCONFED, 65535:666=BLACKHOLE, 65535:0=GRACEFUL_SHUTDOWN else null; 3 parts 'rt'|'soo' + int in [0..4294967295] + int in [0..65535] -> kind='extended', well_known=null; 3 decimal ints in [0..4294967295] -> kind='large', well_known=null.\nstd-calver-format-validate (CalVer (YYYY.0M.MICRO / YY.MM.DD) release tag parser & sequence check): needs schema tags. err=bad_input|bad_shape. out={schema=string,parsed=[string],monotonic=boolean,count} dom:schema in {YYYY.0M.MICRO|YY.MM.DD},tags list len [1..50] rules: No extra keys. YYYY.0M.MICRO: each tag str max len 32 matching 4-digit year (>=1900), 2-digit month 01..12, 1..9-digit micro -> format 'YYYY.0M.00M' (3-digit zero-padded micro), key (y,mo,mic). YY.MM.DD: max len 16 matching valid calendar date 2000+yy, mo, dd -> format 'YY.MM.DD', key (2000+yy,mo,dd). monotonic is true iff consecutive keys strictly increase; count=len(parsed).\nstd-card-cvv-track-redact (PCI-DSS log/CSV scanner redacting Track-1/Track-2 & CVV tokens): needs text opt=entries_csv alt=text/entries_csv. err=bad_input|bad_shape. out={mode=any,redacted=any,rows=any} dom:text str max len 500,entries_csv str max len 2000,csv rows [1..50],id in [1..999999] rules: No extra keys; if both text and entries_csv absent return needs_more_data ['entries_csv','text']. Redact in order: Track-1 (%B + 13..19 digits + ^ + non-?/newline chars + optional ?) -> '[TRACK1_REDACTED]'; Track-2 (; + 13..19 digits + = + non-?/newline chars + optional ?) -> '[TRACK2_REDACTED]'; case-insensitive cvv/cvv2/cvc/cvc2/cvn/cvn2 + optional sep + 3..4 digits -> keep label+sep + '[CVV_REDACTED]'; 13..19-digit Luhn-valid PANs (with optional single space/hyphen separators; if a longer digit-separator run fails Luhn, fall back to longest leftmost separator-bounded 13..19-digit Luhn subspans) -> mask all but last 4 digits with '*' keeping separators. If entries_csv present (header id,text,strict, each row text max len 500, strict bool), return mode='csv' and rows=[{id,redacted,strict}]; else mode='json' and redacted.\nstd-http-hsts-header-parse (RFC 6797 Strict-Transport-Security parser & preload readiness lint): needs header. err=bad_directive|bad_header_type|bad_max_age|bad_shape|duplicate_directive|empty_directive|empty_header|missing_max_age|payload_not_dict. out={max_age,directives=[string],include_subdomains=boolean,preload=boolean,preload_ready=boolean} dom:header non-empty str,max_age 1..12 ASCII digits rules: Non-str header -> bad_header_type; blank -> empty_header. Split trimmed text on ';': empty chunk -> empty_directive; lowercase directive name; if '=' present strip optional double quotes around value (empty name/val or value on includesubdomains/preload -> bad_directive); duplicate name -> duplicate_directive. Require max-age (missing_max_age) with 1..12 ASCII digits (bad_max_age). Output max_age int, directives in input order, include_subdomains, preload, and preload_ready=(max_age >= 31536000 and include_subdomains and preload).\nstd-http-link-rfc8288-parse (RFC 8288 Web Linking Link header parser for rel & pagination URIs): needs header. err=bad_header_type|bad_link|bad_shape|duplicate_param|empty_header|payload_not_dict. out={links=[{target=string,rel=[string],params=object}],count} dom:header non-empty str rules: Non-str -> bad_header_type; blank -> empty_header. Parse comma-separated links: '<target>' (non-empty, no CR/LF, else bad_link) plus '; pname' or '; pname=token|\"quoted\"' (backslash escapes in quotes, ASCII token chars, lowercased pname, duplicate pname in one link -> duplicate_param). Each link outputs target, rel (whitespace-split tokens of params['rel'] or []), and params dict; count=len(links).\nstd-http-multipart-boundary-parse (RFC 7578 multipart/form-data splitter preserving headers & bytes): needs content_type body. err=bad_body|bad_boundary|bad_content_type|bad_part|bad_shape|bad_type|payload_not_dict. out={parts=[{name=string|null,filename=string|null,content_type=string|null,size}],count,total_bytes} dom:content_type and body str rules: Non-str -> bad_type. First ';' token lowercased must equal multipart/form-data (bad_content_type); boundary param non-empty without CR/LF (strip optional quotes, else bad_boundary). Strip one trailing CRLF from body; must start with '--'+boundary+CRLF, end with CRLF+'--'+boundary+'--', with non-empty middle (bad_body). Split middle on CRLF+'--'+boundary+CRLF; each part needs CRLFCRLF header/content split, valid 'k: v' headers, Content-Disposition 'form-data' with non-empty name and optional filename (bad_part). Each part has name, filename (or null), content_type (part content-type header or null), and size (UTF-8 byte length of content); count=len(parts), total_bytes=sum(size).\nstd-http-problem-rfc9457 (RFC 9457 application/problem+json validator & status-code audit): needs problem. err=bad_detail|bad_key|bad_problem|bad_shape|bad_status|bad_title|bad_type|missing_status|payload_not_dict. out={status_code,type=string,title=string|null,detail=string|null,extensions=[string]} dom:problem dict,status int in [100..599] rules: Non-dict problem -> bad_problem; missing status -> missing_status; non-int/bool or out of [100..599] -> bad_status. type defaults to 'about:blank' if omitted/null, else non-empty str with no chars <=32 or 127 and valid ASCII scheme before '://' (bad_type). Optional title/detail must be str or null (bad_title/bad_detail). extensions is sorted non-standard keys outside {type,title,status,detail,instance} (non-str key -> bad_key).\nstd-http-range-header-resolve (RFC 9110 Range: bytes=<spec> & Content-Range slice resolver): needs range total. err=bad_range|bad_shape|bad_total|payload_not_dict. out={status_code,ranges=[[integer]],satisfiable=boolean} dom:range str,total int >= 0 rules: Non-str range -> bad_range; non-int/bool or negative total -> bad_total. Trimmed range must start with case-insensitive 'bytes=' and non-empty comma-separated 'a-b' specs (bad_range): '-suf' (1..18 digits; if suf>0 and total>0 -> [max(0,total-suf), total-1]), 'st-' (if st<total -> [st, total-1]), or 'st-en' (en>=st else bad_range; if st<total -> [st, min(en,total-1)]). If no satisfiable ranges: status_code=416, ranges=[], satisfiable=false. Else sort and merge overlapping/adjacent (st <= prev_end+1) ranges: status_code=206, ranges=merged, satisfiable=true.\nstd-maven-version-order (Apache Maven ComparableVersion qualifier & token comparator): needs left right. err=bad_payload|bad_shape|bad_version|unknown_field. out={cmp,relation=string} dom:left and right ASCII str len [1..120] (chars 33..126) rules: Unknown key -> unknown_field; invalid version -> bad_version. Tokenize on '.'/'-' and digit/non-digit runs into int tokens and lowercased qualifiers (a->alpha, b->beta, m->milestone, c/cr->rc, ga/final/release->''). Qualifier order: alpha(0) < beta(1) < milestone(2) < rc(3) < snapshot(4) < ''(5) < sp(6) < unknown(7, lexicographic). Compare left vs right token-by-token: missing token acts as '' (equal to int 0, less than positive int, or compared via qualifier order); any int token > any qualifier token. Output cmp (-1, 0, or 1) and relation ('lt', 'eq', or 'gt').\nstd-mic-iso10383-lookup (ISO 10383 4-char Market Identifier Code (MIC) format & type check): needs mic kind country. err=bad_country|bad_kind|bad_mic|bad_payload|bad_shape|unknown_field. out={kind=string,country=string,is_operating=boolean} dom:mic 4 uppercase ASCII alnum,kind in {OPRT|SGMT},country 2 uppercase ASCII letters rules: Unknown key -> unknown_field; invalid mic/kind/country -> bad_mic/bad_kind/bad_country. Return kind, country, and is_operating=(kind == 'OPRT').\nstd-mqtt-topic-filter-match (MQTT v5.0 topic filter wildcard (+ and #) subscription matcher): needs topic filter. err=bad_filter|bad_payload|bad_shape|bad_topic|unknown_field. out={matched=boolean} dom:topic str len [1..65535],filter str len [1..65535] rules: Unknown key -> unknown_field. topic forbids NUL, '+', '#' (bad_topic). filter forbids NUL; split on '/': '#' only as entire last level, '+' only as entire level (bad_filter). Match '/' levels ('#' matches remaining levels including zero, '+' matches one level), except a topic starting with '$' never matches a filter starting with '+' or '#'.\nstd-msgpack-wire-inspect (MessagePack binary hex frame decoder preserving int/bin/ext types): needs hex. err=bad_hex|bad_msgpack|bad_payload|bad_shape|trailing_bytes|unknown_field. out={value=object,bytes} dom:hex even-length hex str len [2..1024] rules: Unknown key -> unknown_field; invalid hex -> bad_hex. Decode one MessagePack item (max depth 32; 0xC1/truncated/invalid UTF-8 -> bad_msgpack; leftover bytes -> trailing_bytes): fixint/uint/int -> {type:'uint'|'int',value}; fixmap/map16/32 -> {type:'map',entries:list of [k,v] pairs}; fixarray/array16/32 -> {type:'array',items:list of items}; fixstr/str8/16/32 -> {type:'str',value}; nil -> {type:'nil'}; bool -> {type:'bool',value}; bin8/16/32 -> {type:'bin',len,hex}; float32/64 -> {type:'float32'|'float64',hex}; fixext/ext8/16/32 -> {type:'ext',ext_type,len,hex} (signed 1-byte ext_type). bytes=len(hex)//2.\nstd-ndjson-jsonl-strict-lint (NDJSON / JSON Lines stream validator with per-line byte offsets): needs text. err=bad_payload|bad_shape|bad_text|unknown_field. out={ok=boolean,line_count,consistent_keys=boolean,keys=[string],malformed=[any]} dom:text str max len 4000 rules: Unknown key -> unknown_field; bad text -> bad_text. Split on newline (1-indexed line, UTF-8 byte offsets start/end advancing by len(line_utf8)+1). Skip whitespace-only lines; every other line must parse as a strict JSON object (no NaN/Infinity or duplicate keys) with string keys, else append {line,start,end} to malformed. line_count is total split lines; keys is sorted keys of first valid object (or []); consistent_keys is true iff malformed is empty, at least 1 valid object exists, and all share identical key sets; ok equals consistent_keys.\nstd-rfc2231-param-continuation (MIME RFC 2231 filename*0* parameter continuation reassembler): needs params. err=bad_charset|bad_charset_prefix|bad_encoding|bad_filename|bad_indices|bad_key|bad_params|bad_payload|bad_pct|bad_shape|dup_index|empty_filename|mixed_params. out={filename=string,charset=string,language=string,segments} dom:params non-empty list of str rules: Each item 'key=val' where lowercased key matches 'base*idx[*]' (bad_key), all sharing one base (mixed_params), unique indices (dup_index; omitted idx=0 with encoded=true), covering exact range 0..n-1 (bad_indices). If segment 0 is encoded ('*'), split on first two single quotes into charset'lang'data (bad_charset_prefix), else charset='utf-8', language=''. charset must be in {utf-8|us-ascii|iso-8859-1} (bad_charset). Percent-decode encoded segments (invalid %XX -> bad_pct), encode plain segments in charset, join and decode (bad_encoding). Empty filename -> empty_filename; any char <32 or '/' -> bad_filename; segments=n.\nstd-robots-txt-rfc9309-eval (RFC 9309 robots.txt longest-match Allow/Disallow URL evaluator): needs robots user_agent url. err=bad_payload|bad_shape|bad_type|bad_url. out={allowed=boolean,rule=string,pattern=string} dom:robots user_agent url str,url starts with '/' rules: Non-str -> bad_type; url not starting with '/' -> bad_url. Strip '#' comments; group user-agent lines with following non-empty allow/disallow directives (new user-agent after rules starts new group). Use rules from groups matching user_agent.strip().lower() exactly, else groups containing '*'. Match pattern ('*' matches any chars, trailing '$' anchors end, else prefix match) against url; pick longest len(pattern) breaking ties in favor of allow over disallow. No match -> allowed=true, rule='none', pattern=''.\nstd-sarif-v21-findings-extract (OASIS SARIF 2.1.0 static-analysis JSON to normalized finding table): needs rules results. err=bad_payload|bad_results|bad_rules|bad_shape. out={count,findings=[{rule_id=string,level=string,uri=string,line,col,fp=string}]} dom:ri in [0..len(rules)-1],line in [1..1000000000],col in [1..1000000000] rules: rules list of dicts with non-empty str id and level (default 'warning') in {note|warning|error|none} (bad_rules). results list of dicts (requires non-empty rules if results non-empty) with valid ri, non-empty uri and fp, line/col in bounds, and optional level (default rules[ri].level) in {note|warning|error|none} (bad_results). Deduplicate by first occurrence of fp, sort findings by (uri, line, col, fp), and output count and findings.\nstd-security-txt-rfc9116-lint (RFC 9116 security.txt field validator & future Expires date check): needs text now. err=bad_now|bad_payload|bad_shape|bad_text. out={compliant=boolean,contacts,expires=string,canonical=string,encryption=string,pgp_signed=boolean,errors=[any]} dom:text non-empty str,now ISO date rules: Validate PGP markers first: mismatched/reversed/duplicate '-----BEGIN PGP SIGNATURE-----'/'-----END PGP SIGNATURE-----', or '-----BEGIN PGP SIGNED MESSAGE-----' without a following blank line and valid signature block -> 'bad_pgp' (pgp_signed true iff valid signature framing). When pgp_signed, strip '-----BEGIN PGP SIGNED MESSAGE-----' plus armor headers through the blank line and the signature block, and unescape leading '- ' on signed body lines before parsing non-blank non-'#' lines as 'k: v' (no ':' adds 'malformed_line'). Errors (sorted unique): no non-empty contact -> 'missing_contact'; contact not starting with mailto:/https:///http:// -> 'invalid_contact'; no expires -> 'missing_expires'; first expires not YYYY-MM-DDTHH:MM:SS(Z|+-HH:MM) -> 'invalid_expires', or UTC timestamp <= now 00:00:00Z -> 'expired'; any canonical/encryption not valid https:// URL with netloc -> 'invalid_canonical'/'invalid_encryption'; bad PGP framing -> 'bad_pgp'. Output compliant=(errors empty), contacts=count, first expires/canonical/encryption (or ''), pgp_signed, errors.\nstd-sedol-check-digit (7-char UK/Ireland SEDOL security ID validator & 1-3-1-7-3-9 check): needs sedol. err=bad_payload|bad_sedol_type|bad_shape. out={is_valid=boolean,sedol=string,reason=string,check_digit,expected=integer|null} dom:sedol str rules: Non-str -> bad_sedol_type. Normalize s=sedol.strip().upper(). Check in order: len!=7 -> reason='length'; any char in s[:6] in AEIOU -> 'vowel'; any char in s[:6] outside 0-9/A-Z or s[6] outside 0-9 -> 'charset'; else compute expected=(10 - (sum(val(s[i])*w[i] for i in 0..5) mod 10)) mod 10 with weights (1,3,1,7,3,9) and val('0'-'9'=0..9, 'A'-'Z'=10..35); mismatch with s[6] -> 'check_digit', else 'ok'. Output is_valid=(reason=='ok'), sedol=s, reason, check_digit=(digit s[6] if len==7 and digit else -1), expected=(computed expected else -1).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-base85-ascii85-z85",
+          "std-bgp-asn-format-convert",
+          "std-bgp-community-parse",
+          "std-calver-format-validate",
+          "std-card-cvv-track-redact",
+          "std-http-hsts-header-parse",
+          "std-http-link-rfc8288-parse",
+          "std-http-multipart-boundary-parse",
+          "std-http-problem-rfc9457",
+          "std-http-range-header-resolve",
+          "std-maven-version-order",
+          "std-mic-iso10383-lookup",
+          "std-mqtt-topic-filter-match",
+          "std-msgpack-wire-inspect",
+          "std-ndjson-jsonl-strict-lint",
+          "std-rfc2231-param-continuation",
+          "std-robots-txt-rfc9309-eval",
+          "std-sarif-v21-findings-extract",
+          "std-security-txt-rfc9116-lint",
+          "std-sedol-check-digit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-base85-ascii85-z85\",\"fields\":{}}",
+    "{\"workflow\":\"std-sedol-check-digit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Binary payload <-> Adobe Ascii85, RFC 1924 Base85 & ZeroMQ Z85\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: RFC 6797 Strict-Transport-Security parser & preload readiness lint\nReference parameters:\n- header: \"max-age=100; includeSubDomains\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-base85-ascii85-z85"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-base85-ascii85-z85"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-base85-ascii85-z85"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-bgp-asn-format-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "asplain": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "asdot": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "asplain",
+          "asdot",
+          "class"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-bgp-asn-format-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-bgp-asn-format-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-bgp-community-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "canonical": {
+            "type": "string"
+          },
+          "well_known": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kind",
+          "canonical",
+          "well_known"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-bgp-community-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-bgp-community-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-calver-format-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "schema": {
+            "type": "string"
+          },
+          "parsed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "monotonic": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "schema",
+          "parsed",
+          "monotonic",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-calver-format-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-calver-format-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-card-cvv-track-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status"
+        ],
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "task_id": {
+                "type": "string",
+                "enum": [
+                  "std-card-cvv-track-redact"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "valid"
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "json"
+                ]
+              },
+              "redacted": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "task_id",
+              "status",
+              "mode",
+              "redacted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "task_id": {
+                "type": "string",
+                "enum": [
+                  "std-card-cvv-track-redact"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "valid"
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "csv"
+                ]
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "redacted": {
+                      "type": "string"
+                    },
+                    "strict": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "redacted",
+                    "strict"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "task_id",
+              "status",
+              "mode",
+              "rows"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-card-cvv-track-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-card-cvv-track-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-hsts-header-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_age": {
+            "type": "integer"
+          },
+          "directives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "include_subdomains": {
+            "type": "boolean"
+          },
+          "preload": {
+            "type": "boolean"
+          },
+          "preload_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_age",
+          "directives",
+          "include_subdomains",
+          "preload",
+          "preload_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-hsts-header-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_directive",
+              "bad_header_type",
+              "bad_max_age",
+              "bad_shape",
+              "duplicate_directive",
+              "empty_directive",
+              "empty_header",
+              "missing_max_age",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-hsts-header-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-link-rfc8288-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string"
+                },
+                "rel": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "params": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "target",
+                "rel",
+                "params"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "links",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-link-rfc8288-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_header_type",
+              "bad_link",
+              "bad_shape",
+              "duplicate_param",
+              "empty_header",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-link-rfc8288-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-multipart-boundary-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "filename": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "content_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "size": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "filename",
+                "content_type",
+                "size"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "total_bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "parts",
+          "count",
+          "total_bytes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-multipart-boundary-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_body",
+              "bad_boundary",
+              "bad_content_type",
+              "bad_part",
+              "bad_shape",
+              "bad_type",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-multipart-boundary-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-problem-rfc9457"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "status_code": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "status_code",
+          "type",
+          "title",
+          "detail",
+          "extensions"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-problem-rfc9457"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_detail",
+              "bad_key",
+              "bad_problem",
+              "bad_shape",
+              "bad_status",
+              "bad_title",
+              "bad_type",
+              "missing_status",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-problem-rfc9457"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-range-header-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "status_code": {
+            "type": "integer"
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "satisfiable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "status_code",
+          "ranges",
+          "satisfiable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-range-header-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_range",
+              "bad_shape",
+              "bad_total",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-range-header-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-maven-version-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cmp": {
+            "type": "integer"
+          },
+          "relation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cmp",
+          "relation"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-maven-version-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_version",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-maven-version-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mic-iso10383-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "is_operating": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kind",
+          "country",
+          "is_operating"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mic-iso10383-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_country",
+              "bad_kind",
+              "bad_mic",
+              "bad_payload",
+              "bad_shape",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mic-iso10383-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mqtt-topic-filter-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "matched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "matched"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mqtt-topic-filter-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_filter",
+              "bad_payload",
+              "bad_shape",
+              "bad_topic",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mqtt-topic-filter-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-msgpack-wire-inspect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "value": {
+            "type": "object",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "uint",
+                      "int"
+                    ]
+                  },
+                  "value": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "str"
+                    ]
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "bool"
+                    ]
+                  },
+                  "value": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "nil"
+                    ]
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "bin"
+                    ]
+                  },
+                  "len": {
+                    "type": "integer"
+                  },
+                  "hex": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "len",
+                  "hex"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "float32",
+                      "float64"
+                    ]
+                  },
+                  "hex": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "hex"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "ext"
+                    ]
+                  },
+                  "ext_type": {
+                    "type": "integer"
+                  },
+                  "len": {
+                    "type": "integer"
+                  },
+                  "hex": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "ext_type",
+                  "len",
+                  "hex"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "array"
+                    ]
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "items"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "map"
+                    ]
+                  },
+                  "entries": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "entries"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "value",
+          "bytes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-msgpack-wire-inspect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_hex",
+              "bad_msgpack",
+              "bad_payload",
+              "bad_shape",
+              "trailing_bytes",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-msgpack-wire-inspect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ndjson-jsonl-strict-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "consistent_keys": {
+            "type": "boolean"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "malformed": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok",
+          "line_count",
+          "consistent_keys",
+          "keys",
+          "malformed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ndjson-jsonl-strict-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_text",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ndjson-jsonl-strict-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-rfc2231-param-continuation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "filename": {
+            "type": "string"
+          },
+          "charset": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "segments": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "filename",
+          "charset",
+          "language",
+          "segments"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-rfc2231-param-continuation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_charset",
+              "bad_charset_prefix",
+              "bad_encoding",
+              "bad_filename",
+              "bad_indices",
+              "bad_key",
+              "bad_params",
+              "bad_payload",
+              "bad_pct",
+              "bad_shape",
+              "dup_index",
+              "empty_filename",
+              "mixed_params"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-rfc2231-param-continuation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-robots-txt-rfc9309-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "allowed",
+          "rule",
+          "pattern"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-robots-txt-rfc9309-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_type",
+              "bad_url"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-robots-txt-rfc9309-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sarif-v21-findings-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule_id": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "string"
+                },
+                "uri": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "col": {
+                  "type": "integer"
+                },
+                "fp": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rule_id",
+                "level",
+                "uri",
+                "line",
+                "col",
+                "fp"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "findings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sarif-v21-findings-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_results",
+              "bad_rules",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sarif-v21-findings-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-security-txt-rfc9116-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "contacts": {
+            "type": "integer"
+          },
+          "expires": {
+            "type": "string"
+          },
+          "canonical": {
+            "type": "string"
+          },
+          "encryption": {
+            "type": "string"
+          },
+          "pgp_signed": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "compliant",
+          "contacts",
+          "expires",
+          "canonical",
+          "encryption",
+          "pgp_signed",
+          "errors"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-security-txt-rfc9116-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_now",
+              "bad_payload",
+              "bad_shape",
+              "bad_text"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-security-txt-rfc9116-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sedol-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "is_valid": {
+            "type": "boolean"
+          },
+          "sedol": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "check_digit": {
+            "type": "integer"
+          },
+          "expected": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "is_valid",
+          "sedol",
+          "reason",
+          "check_digit",
+          "expected"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sedol-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_sedol_type",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sedol-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
