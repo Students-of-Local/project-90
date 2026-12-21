@@ -22,7 +22,7 @@ test('only a complete, stable first main attempt can stage audit digests', async
   const sha = git('rev-parse','HEAD');
   const repository = {id: 7, full_name: 'Students-of-Local/project-90'};
   const success = {status: 'completed', conclusion: 'success'};
-  const digest = i => String(i).repeat(64);
+  const digest = i => i.toString(16).repeat(64);
 
   async function attempt(change) {
     const pr = {number: 1, head: {sha: tip, repo: {...repository}}, base: {ref: 'main', sha: base, repo: repository}};
@@ -32,10 +32,10 @@ test('only a complete, stable first main attempt can stage audit digests', async
     const run = {...common, id: 3, workflow_id: 4, path: '.github/workflows/ci.yml', event: 'push', repository, head_repository: {...repository}};
     const final = structuredClone(run);
     const job = {...common, workflow_name: 'CI', run_id: 3};
-    const jobs = Array.from({length: 8}, (_, i) => ({...job, id: i+1, name: `Stage 2b: Honesty Audit (shard ${i}/8)`,
+    const jobs = Array.from({length: 16}, (_, i) => ({...job, id: i+1, name: `Stage 2b: Honesty Audit (shard ${i}/16)`,
       steps: ["Audit every skill's scripts and files for honesty faults", 'Compute exhaustive receipt digest',
         `P90 audit v1 ${i} ${digest(i)}`].map((name, k) => ({...success, name, number: k+1}))}));
-    jobs.push({...job, name: 'check', id: 9, steps: []});
+    jobs.push({...job, name: 'check', id: 17, steps: []});
     let calls = 0;
     const runs = [run];
     const github = {rest: {actions: {listWorkflowRuns: () => ({data: {total_count: runs.length,
@@ -43,7 +43,7 @@ test('only a complete, stable first main attempt can stage audit digests', async
       assert.match(route, /attempts\/\{attempt_number\}\/jobs$/);
       assert.equal(opts.attempt_number, 1);
       assert.equal(opts.run_id, 3);
-      return {data: {total_count: 9, jobs}};
+      return {data: {total_count: 17, jobs}};
     }};
     const env = {}, warnings = [];
     const core = {exportVariable: (k,v) => env[k] = v, info() {}, warning: m => warnings.push(m)};
@@ -56,8 +56,8 @@ test('only a complete, stable first main attempt can stage audit digests', async
       assert.equal(calls, 2);
       assert.equal(env.P90_BASE_SHA, base);
       const dir = env.P90_BASE_PROOF_DIR;
-      assert.equal(fs.readdirSync(dir).length, 8);
-      for (let i = 0; i < 8; i++) assert.equal(fs.readFileSync(`${dir}/audit-${i}.sha256`, 'ascii'), digest(i));
+      assert.equal(fs.readdirSync(dir).length, 16);
+      for (let i = 0; i < 16; i++) assert.equal(fs.readFileSync(`${dir}/audit-${i}.sha256`, 'ascii'), digest(i));
     }
   }
   await attempt();
@@ -66,7 +66,9 @@ test('only a complete, stable first main attempt can stage audit digests', async
     x => x.run.path = 'other', x => x.run.head_repository.id++, x => x.run.head_branch = 'topic', x => x.run.head_sha = tip,
     x => x.run.run_attempt++, x => x.runs.push(x.run), x => x.final.run_attempt++, x => x.final.id++,
     x => x.jobs[0].run_id++, x => x.jobs[3].run_attempt++, x => x.jobs[2].id++, x => x.jobs[4].head_sha = tip,
-    x => x.jobs[8].conclusion = 'failure', x => x.jobs.pop(), x => x.jobs[0].name = x.jobs[1].name,
+    x => x.jobs[16].conclusion = 'failure', x => x.jobs.pop(), x => x.jobs[0].name = x.jobs[1].name,
+    x => x.jobs[15].steps[2].name = `P90 audit v1 16 ${digest(15)}`,
+    x => x.jobs[0].steps[2].name = `P90 audit v1 00 ${digest(0)}`,
     x => x.steps[0].conclusion = 'failure', x => x.steps[1].status = 'skipped', x => x.steps[2].number = 1,
     x => x.steps.reverse(), x => x.steps.pop(), x => x.steps.push({...x.steps[2], number: 4}),
     x => x.steps[2].name += 'a', x => x.steps[2].name = x.jobs[0].steps[2].name, x => x.github.request = null,

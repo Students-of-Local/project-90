@@ -9,14 +9,14 @@ function check(value) { if (!value) throw Error('unverified audit'); }
 function one(items) { check(items.length === 1); return items[0]; }
 
 function digest(jobs, i) {
-  const job = one(jobs.filter(j => j.name === `Stage 2b: Honesty Audit (shard ${i}/8)`));
+  const job = one(jobs.filter(j => j.name === `Stage 2b: Honesty Audit (shard ${i}/16)`));
   const steps = job.steps;
   check(good(job) && steps.every((s, k) => id(s.number) && (!k || steps[k-1].number < s.number)));
   const audit = one(steps.filter(s => s.name === "Audit every skill's scripts and files for honesty faults"));
   const compute = one(steps.filter(s => s.name === 'Compute exhaustive receipt digest'));
   const marker = one(steps.filter(s => s.name.startsWith(prefix)));
   check([audit, compute, marker].every(good) && audit.number < compute.number && compute.number < marker.number);
-  const match = /^P90 audit v1 ([0-7]) ([a-f0-9]{64})$/.exec(marker.name);
+  const match = /^P90 audit v1 (1[0-5]|[0-9]) ([a-f0-9]{64})$/.exec(marker.name);
   check(match && Number(match[1]) === i);
   return match[2];
 }
@@ -52,11 +52,11 @@ async function candidates(github, context, root) {
   check(jobs.every(j => id(j.id) && j.run_id === run.id && j.run_attempt === 1 &&
     j.head_sha === sha && j.head_branch === 'main' && j.workflow_name === 'CI'));
   check(good(one(jobs.filter(j => j.name === 'check'))));
-  check(jobs.filter(j => j.name.startsWith('Stage 2b:')).length === 8);
-  check(jobs.flatMap(j => j.steps).filter(s => s.name.startsWith(prefix)).length === 8);
-  const hashes = Array.from({length: 8}, (_, i) => digest(jobs, i));
+  check(jobs.filter(j => j.name.startsWith('Stage 2b:')).length === 16);
+  check(jobs.flatMap(j => j.steps).filter(s => s.name.startsWith(prefix)).length === 16);
+  const hashes = Array.from({length: 16}, (_, i) => digest(jobs, i));
   const final = await select(); // A rerun may have started during lookup.
-  check(new Set(hashes).size === 8 && !signal.aborted && final.id === run.id && final.workflow_id === run.workflow_id);
+  check(new Set(hashes).size === 16 && !signal.aborted && final.id === run.id && final.workflow_id === run.workflow_id);
   return {sha, hashes};
 }
 
@@ -73,5 +73,5 @@ exports.stage = async function ({github, context, core}, root = process.cwd(), t
   }
   core.exportVariable('P90_BASE_SHA', result.sha);
   core.exportVariable('P90_BASE_PROOF_DIR', dir);
-  core.info('Eight main audit digests staged for CLI validation.');
+  core.info('Sixteen main audit digests staged for CLI validation.');
 };

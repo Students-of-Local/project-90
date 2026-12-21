@@ -32,9 +32,9 @@ class AuditProofTests(unittest.TestCase):
         self.root.mkdir()
         self.out = self.root.parent / "proofs"
         self.git("init", "-q", "-b", "main")
-        for i in range(9):
-            self.write(f"skills/s{i}/manifest.json", "{}")
-            self.write(f"skills/s{i}/scripts/check.py", "pass")
+        for sid in [*(f"s{i}" for i in range(9)), *(f"t{i}" for i in range(8))]:
+            self.write(f"skills/{sid}/manifest.json", "{}")
+            self.write(f"skills/{sid}/scripts/check.py", "pass")
         self.write(".gitignore", "*.log\n")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
@@ -48,8 +48,8 @@ class AuditProofTests(unittest.TestCase):
             os.environ.pop(key, None)
         with patch.object(proof, "_runtime", return_value="same") as runtime:
             self.runtime = runtime
-            self.assertEqual(len(self.invoke()), 9)
-        self.assertEqual(len(list(self.out.glob("audit-*.json"))), 8)
+            self.assertEqual(len(self.invoke()), 17)
+        self.assertEqual(len(list(self.out.glob("audit-*.json"))), 16)
 
     def merge(self, *changes):
         self.git("switch", "-qc", "candidate")
@@ -64,7 +64,7 @@ class AuditProofTests(unittest.TestCase):
                           GITHUB_SHA=self.git("rev-parse", "HEAD"), P90_BASE_SHA=self.base,
                           P90_BASE_PROOF_DIR=str(self.out))
 
-    def invoke(self, *extra, fail=None, shards=range(8)):
+    def invoke(self, *extra, fail=None, shards=range(16)):
         log = io.StringIO()
         with patch.object(cli, "repo_root", return_value=self.root), patch.object(cli, "audit_skill_honesty") as run, \
                 contextlib.redirect_stdout(log), contextlib.redirect_stderr(log), patch.object(proof, "_runtime", self.runtime):
@@ -72,7 +72,7 @@ class AuditProofTests(unittest.TestCase):
                 findings = (HonestyFinding("TEST", "critical", "reject", "x"),) if sid == fail else ()
                 return HonestyReport(sid, findings, 12, None, cases_checked=2)
             run.side_effect = report
-            codes = [cli.main(["audit-honesty", "--shard-count", "8", "--shard-index", str(i), *extra])
+            codes = [cli.main(["audit-honesty", "--shard-count", "16", "--shard-index", str(i), *extra])
                      for i in shards]
             self.assertEqual(sum(codes), int(fail is not None), log.getvalue())
             self.output = log.getvalue()
@@ -94,11 +94,11 @@ class AuditProofTests(unittest.TestCase):
         self.assertEqual(self.invoke(), [])
         self.assertIn("2/2 skills honest (0 live, 2 reused)", self.output)
         for flags in (("--json",), ("--seed", "0"), ("--max-cases", "3"), ("--workers", "1")):
-            self.assertEqual(len(self.invoke(*flags)), 9)
+            self.assertEqual(len(self.invoke(*flags)), 17)
         self.assertEqual(self.invoke("s0"), ["s0"])
         self.assertNotIn("reused", self.output)
         with patch.dict(os.environ, P90_BASE_PROOF_DIR=""):
-            self.assertEqual(len(self.invoke()), 9)
+            self.assertEqual(len(self.invoke()), 17)
 
     def test_missing_corrupt_mixed_or_redirected_proofs(self):
         self.merge()
@@ -151,7 +151,7 @@ class AuditProofTests(unittest.TestCase):
         self.base = self.git("rev-parse", "HEAD")
         self.out = self.root.parent / "external"
         os.environ.update(GITHUB_SHA=self.base, P90_PROOF_OUT_DIR=str(self.out))
-        self.assertEqual(len(self.invoke()), 9)
+        self.assertEqual(len(self.invoke()), 17)
         self.merge()
         self.assertEqual(self.invoke(), ["s0", "s1", "s2"])
         self.digest_set()
@@ -159,11 +159,11 @@ class AuditProofTests(unittest.TestCase):
 
     def test_template_change_invalidates_shared_identity(self):
         self.merge("skills/_template/scripts/render.py")
-        self.assertEqual(len(self.invoke()), 9)
+        self.assertEqual(len(self.invoke()), 17)
 
     def test_programmatic_default_workers(self):
         self.merge()
-        args = argparse.Namespace(skills=[], shard_count=8, shard_index=0, max_cases=None, seed=None, json=False)
+        args = argparse.Namespace(skills=[], shard_count=16, shard_index=0, max_cases=None, seed=None, json=False)
         with patch.object(cli, "repo_root", return_value=self.root), patch.object(proof, "_runtime", self.runtime), \
                 patch.object(cli, "audit_skill_honesty") as run, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli._cmd_audit_honesty(args), 0)
@@ -171,7 +171,7 @@ class AuditProofTests(unittest.TestCase):
 
     def test_global_input_change(self):
         self.merge("config/honesty-grandfather.json")
-        self.assertEqual(len(self.invoke()), 9)
+        self.assertEqual(len(self.invoke()), 17)
 
     def test_no_failed_or_sampled_receipt(self):
         for p in self.out.iterdir():

@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-SHARDS = 8
+SHARDS = 16
 LIMIT = 1 << 20
 REPO = "students-of-local/project-90"
 # The audit loads the entire skill, the auditor, its configuration and the

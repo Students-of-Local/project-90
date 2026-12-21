@@ -57,10 +57,10 @@ class CIShardingTests(unittest.TestCase):
         for skills in (discover_skills(ROOT), [f"skill-{i}" for i in range(513)]):
             with self.subTest(count=len(skills)), patch.object(cli, "discover_skills", return_value=skills[::-1]):
                 shards = []
-                for index in range(8):
-                    assigned, output = self.audit(*shard_args(index))
-                    self.assertEqual(assigned, sorted(skills)[index::8])
-                    self.assertIn(f"audit-honesty [shard {index}/8]:", output)
+                for index in range(16):
+                    assigned, output = self.audit(*shard_args(index, 16))
+                    self.assertEqual(assigned, sorted(skills)[index::16])
+                    self.assertIn(f"audit-honesty [shard {index}/16]:", output)
                     shards.append(assigned)
                 self.assert_partition(shards, skills)
 
@@ -146,20 +146,21 @@ class CIShardingTests(unittest.TestCase):
 
     def test_verification_can_start_alongside_both_matrices(self):
         jobs = self.workflow()["jobs"]
-        commands = {
-            "unit-tests": f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}",
-            "honesty-audit": "PYTHONPATH=src python3 -m p90 audit-honesty --workers 4",
+        specs = {
+            "unit-tests": (f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}", 8),
+            "honesty-audit": ("PYTHONPATH=src python3 -m p90 audit-honesty --workers 4", 16),
         }
-        for name, command in commands.items():
+        for name, (command, count) in specs.items():
             job = jobs[name]
             self.assertNotIn("needs", job)
             self.assertIs(job["strategy"]["fail-fast"], False)
-            self.assertEqual(job["strategy"]["matrix"], {"shard": list(range(8))})
+            self.assertEqual(job["strategy"]["matrix"], {"shard": list(range(count))})
+            self.assertIn(f"(shard ${{{{ matrix.shard }}}}/{count})", job["name"])
             step, = [s for s in job["steps"] if s.get("run", "").startswith(command)]
             self.assertNotIn("if", step)
             self.assertNotIn("continue-on-error", step)
             self.assertNotIn("continue-on-error", job)
-            self.assertEqual(step["run"], command + " --shard-index ${{ matrix.shard }} --shard-count 8")
+            self.assertEqual(step["run"], f"{command} --shard-index ${{{{ matrix.shard }}}} --shard-count {count}")
             if name == "unit-tests":
                 self.assertEqual(step["env"]["P90_REQUIRE_SDK"], "1")
         self.assertNotIn("needs", jobs["verify"])
@@ -171,7 +172,7 @@ class CIShardingTests(unittest.TestCase):
         checkout, setup, runtime, tests, prepare, restore, audit, compute, marker = job["steps"]
         self.assertIs(checkout["with"]["persist-credentials"], False)
         ready = "steps.audit-python.outputs.ready == 'true' && "
-        self.assertEqual(runtime["if"], "runner.environment == 'self-hosted'")
+        self.assertEqual(runtime["if"], "runner.os == 'Linux' && runner.arch == 'X64'")
         self.assertEqual(runtime["id"], "audit-python")
         self.assertEqual(tests["if"], "matrix.shard == 0")
         self.assertIn("tests/ci_audit_proofs.test.cjs", tests["with"]["script"])
