@@ -1,0 +1,2230 @@
+{
+  "id": "ticket-multichannel-dedupe",
+  "name": "ticket-multichannel-dedupe",
+  "title": "Customer Support Cx Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "customer-support-cx",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-systemd-journal-unit-extract",
+    "std-tei-xml-manuscript-extract",
+    "std-terraform-plan-delta-extract",
+    "std-unicode-nfd-nfc-path-collide",
+    "std-usps-imb-zip9-check",
+    "std-vcard-v3-to-v4-rfc6350-upgrade",
+    "std-vcf-variant-record-extract",
+    "std-vendor-1099-w9-tin-extract",
+    "std-w2-wage-tax-extract",
+    "std-x12-835-837-health-extract",
+    "std-x12-850-810-edi-extract",
+    "std-yaml-k8s-manifest-split-sort",
+    "std-zip-central-dir-path-audit",
+    "syslog-rfc5424-parse",
+    "ticket-multichannel-dedupe",
+    "tier2-escalation-brief",
+    "vault-note-organize",
+    "vcard-contact-dedupe",
+    "vin-check-digit",
+    "xml-to-typed-json"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "customer-support-cx",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nstd-systemd-journal-unit-extract (journalctl JSON logs to per-unit restart, OOM & exit-code summary): needs journal. err=bad_input|bad_shape. out={entry_count,unit_count,restart_count,oom_count,exit_err_count,unhealthy_units=[string],unit_healthy=boolean} dom:journal=str(1..512) '|'-delimited 1..12 JSON objects with _SYSTEMD_UNIT(ending .service|.socket|.timer|.target), PRIORITY('0'..'7'), MESSAGE(1..120), optional EXIT_STATUS('0'..'255') and RESULT(success|oom-kill|exit-code|timeout|signal) rules:restart_count=entries with 'scheduled restart' or 'restarting' in lower(MESSAGE); oom_count=entries with RESULT=='oom-kill' or 'oom-kill'/'out of memory' in lower(MESSAGE); exit_err_count=entries with EXIT_STATUS!=0 or RESULT in exit-code|timeout|signal; unhealthy_units=sorted unique units triggering restart, oom, exit_err, or int(PRIORITY)<=3; unit_healthy=(not unhealthy_units)\nstd-tei-xml-manuscript-extract (TEI P5 XML manuscript encoding to header, folios & entity index JSON): needs tei_xml. err=bad_shape|bad_xml. out={title=string,folios=[string],persons=[string],places=[string],gap_tags,has_lacunae=boolean} dom:tei_xml(<TEI>...</TEI>,<=220c) inv_if:('<TEI>' or '</TEI>' missing)|(unclosed tag)|(missing title or folios) rules: extract <title>, <pb n='<val>'/> folios, sorted <persName> persons, sorted <placeName> places, count <gap> tags; has_lacunae=(gap_tags>0).\nstd-terraform-plan-delta-extract (terraform show -json plan to resource action & attribute-diff table): needs plan_raw. err=bad_input|bad_plan|bad_shape. out={adds_n,changes_n,destroys_n,noop_n,diff_count,net_resources,destructive=boolean} dom:valid non-empty strings/dates/records inv_if:(not [r.strip() for r in raw.split('|') if r.strip()]) dom:plan_raw(|-sep addr;action;attr=old->new,action in {create,update,delete,replace,no-op}) rules:count adds_n(create+replace), changes_n(update), destroys_n(delete+replace), noop_n, diff_count; net_resources=adds_n-destroys_n; destructive iff destroys_n>0.\nstd-unicode-nfd-nfc-path-collide (macOS APFS (NFD) vs Linux ext4 (NFC) paths audited for collisions): needs paths_tot non_ascii collisions. err=bad_input|bad_shape. out={non_ascii_bps,xplat_safe=boolean} dom:paths_tot in [1..1000000],non_ascii in [0..1000000],collisions in [0..1000000] inv_if:(non_ascii>paths_tot)|(collisions>non_ascii) calc:{non_ascii_bps=div_he((10000*non_ascii),paths_tot),xplat_safe=(0==collisions)}\nstd-usps-imb-zip9-check (USPS ZIP+4 & 65-bar Intelligent Mail Barcode (IMB) F/A/D/T decoder): needs zip5 plus4 bar_cnt. err=bad_input|bad_shape. out={imb_65_ok=boolean,has_plus4=boolean} dom:zip5 in [501..99950],plus4 in [0..9999],bar_cnt in [1..100] calc:{imb_65_ok=(65==bar_cnt),has_plus4=(0<plus4)}\nstd-vcard-v3-to-v4-rfc6350-upgrade (Legacy vCard 2.1/3.0 contact exports upgraded to RFC 6350 vCard 4.0): needs vcard_raw. err=bad_input|bad_shape|bad_vcard. out={orig_version=string,new_version=string,kept_props,tel_upgraded,dropped_props=[string],lossless=boolean} dom:vcard_raw(|-sep BEGIN=VCARD..END=VCARD,VERSION in 2.1/3.0/4.0,FN required) inv_if:(<4 lines)|(bad BEGIN/END)|(missing VERSION or FN) rules: upgrade new_version='4.0', drop obsolete LABEL/MAILER/AGENT/CLASS/SORT-STRING into sorted dropped_props, count tel_upgraded (TEL with TYPE=) and kept_props; lossless=(not dropped_props).\nstd-vcf-variant-record-extract (VCF 4.3 Variant Call Format lines to typed allele & INFO JSONL): needs vcf_line. err=bad_input|bad_shape. out={chrom=string,pos,variant_type=string,alt_count,qual_x10,dp,vaf_bps,pass_qc=boolean} dom:vcf_line=str(1..260) 8 space-separated VCF fields 'CHROM POS(1..300000000) ID REF([ACGTN]+) ALT(1..5 unique !=REF) QUAL('.' or 0..10000.0) FILTER INFO' with INFO containing DP(1..100000) and AD=ref,alt(ref+alt<=DP) rules:variant_type='INDEL' if any len(alt)!=len(REF) else ('SNV' if len(REF)==1 else 'MNV'); qual_x10=-1 if QUAL=='.' else int(QUAL*10); vaf_bps=div_he(10000*alt_depth,DP); pass_qc=(FILTER=='PASS' and qual_x10>=300 and DP>=20)\nstd-vendor-1099-w9-tin-extract (IRS Form W-9 text to entity tax-class & masked EIN/SSN JSON): needs w9_text. err=bad_input|bad_shape. out={tax_class=string,tin_type=string,tin_masked=string,form_1099_req=boolean,wh_rate_bps,w9_valid=boolean} dom:w9_text=str(1..300) '|'-delimited 1..10 k=v pairs; required name(1..80), tax_class(individual|sole_prop|c_corp|s_corp|partnership|trust_estate|llc_c|llc_s|llc_p|llc_d), tin_type(ein|ssn), tin(XX-XXXXXXX non-00 prefix or XXX-XX-XXXX valid area/group/serial), backup_wh(0|1), signed(0|1); optional exempt_code(1..4 [A-Z0-9]) rules:tin_masked='XX-XXX'+last4 (ein) or 'XXX-XX-'+last4 (ssn); corp_exempt=(tax_class in c_corp|s_corp|llc_c|llc_s); form_1099_req=(not corp_exempt and exempt_code==''); wh_rate_bps=2400 if (backup_wh=='1' or signed=='0') else 0; w9_valid=(signed=='1')\nstd-w2-wage-tax-extract (IRS Form W-2 box text (Boxes 1-20) to FICA-checked payroll JSON): needs w2_boxes. err=bad_input|bad_shape. out={year,ein_masked=string,expected_ss_tax,ss_diff_usd,expected_med_tax,med_diff_usd,fica_ok=boolean} dom:w2_boxes=str(1..300) '|'-delimited 8 k=v pairs: year in [2020..2030], ein(XX-XXXXXXX non-00), b1 in [1..10000000], b2 in [0..b1], b3/b5 in [0..10000000], b4/b6 in [0..1000000] rules:ein_masked='XX-XXX'+ein[-4:]; expected_ss_tax=div_he(62*b3,1000); ss_diff_usd=abs(b4-expected_ss_tax); expected_med_tax=div_he(145*b5,10000)+(div_he(9*(b5-200000),1000) if b5>200000 else 0); med_diff_usd=abs(b6-expected_med_tax); fica_ok=(ss_diff_usd<=2 and med_diff_usd<=2)\nstd-x12-835-837-health-extract (ANSI X12 835 ERA remittance (CLP/CAS/SVC/PLB) to balanced claim JSON): needs edi_835. err=bad_shape|bad_x12. out={claim_id=string,billed_c=integer|null,paid_c=integer|null,adj_c,patient_resp_c=integer|null,svc_lines,plb_adj_c,balanced=boolean} dom:edi_835(~-terminated CLP/CAS/SVC/PLB segments with * fields,<=220c) inv_if:('~' not in edi_835)|(missing/duplicate CLP or bad segment) rules: extract claim_id, billed_c, paid_c, patient_resp_c from CLP, sum CAS adj_c, count SVC lines, sum PLB plb_adj_c; balanced=(billed_c==paid_c+adj_c+patient_resp_c).\nstd-x12-850-810-edi-extract (ANSI X12 850 PO & 810 Invoice segments (ISA/ST/PO1/TDS/SE) to JSON): needs edi_doc. err=bad_shape|bad_x12. out={tx_set=string,po_lines,qty_sum,line_total_cents,tds_cents=integer|null,se_ok=boolean,amt_balanced=boolean} dom:valid non-empty strings/dates/records inv_if:('~' not in edi_doc)|(not tx_set)|(0==po_lines) dom:edi_doc(~-terminated ST/PO1/TDS/SE segments,<=220c) rules:extract tx_set(850|810), sum PO1 qty_sum and line_total_cents=sum(qty*unit_cents), verify SE count/control and line_total_cents==tds_cents.\nstd-yaml-k8s-manifest-split-sort (Multi-doc YAML stream split into deterministic kind/namespace files): needs k8s_stream. err=bad_input|bad_shape|bad_yaml. out={doc_count,kind_count,ns_count,file_plan=[string],multi_ns=boolean} dom:k8s_stream('---'-sep kind=..;ns=..;name=.., <=220c) inv_if:empty stream or missing/invalid kind/ns/name rules:{split on '---', allow kinds in rank order [Namespace,ConfigMap,Secret,Service,Deployment,StatefulSet,Ingress], parse (ns,kind,name) per doc, validate ns/name as DNS labels, sort by (rank,ns,kind,name), emit file_plan as '<idx:02d>-<ns>-<kind_lower>-<name>.yml', doc_count=len(docs), kind_count=unique kinds, ns_count=unique namespaces, multi_ns=(ns_count>1)}\nstd-zip-central-dir-path-audit (ZIP central-directory dump audited for zip-slip, symlinks & collisions): needs entries_n slip_paths symlinks_n. err=bad_input|bad_shape. out={flagged_entries,extract_safe=boolean} dom:entries_n in [1..1000000],slip_paths in [0..1000000],symlinks_n in [0..1000000] inv_if:(slip_paths>entries_n)|(symlinks_n>entries_n) calc:{flagged_entries=(slip_paths+symlinks_n),extract_safe=((0==slip_paths) and (0==symlinks_n))}\nsyslog-rfc5424-parse (Raw RFC 3164/5424 syslog lines to structured JSONL): needs syslog_lines. err=bad_input|bad_shape|bad_syslog. out={record_count,facilities=[integer],severities=[integer],apps=[string],high_sev_cnt,rfc_ok=boolean} dom:valid non-empty strings/dates/records inv_if:(not [ln.strip() for ln in raw.split('|') if ln.strip()]) dom:syslog_lines(|-sep '<PRI>1 YYYY-MM-DD host app pid msg',PRI in [0..191]) rules:decode facility=PRI//8, severity=PRI%8, extract apps, count high_sev_cnt(severity<=3).\nticket-multichannel-dedupe (Email/chat/web ticket queue to duplicate-ticket merge plan): needs tickets_in dupes_found channels_n. err=bad_input|bad_shape. out={unique_tickets,dup_bps,multichannel=boolean} dom:tickets_in in [1..100000],dupes_found in [0..100000],channels_n in [1..10] inv_if:(dupes_found>=tickets_in) calc:{unique_tickets=(tickets_in-dupes_found),dup_bps=div_he((10000*dupes_found),tickets_in),multichannel=(2<=channels_n)}\ntier2-escalation-brief (Long support transcript to structured Tier-2 engineering handoff): needs turns_n repro_steps sev_lvl. err=bad_input|bad_shape. out={handoff_ready=boolean,urgent_page=boolean} dom:turns_n in [1..500],repro_steps in [0..50],sev_lvl in [1..4] calc:{handoff_ready=(1<=repro_steps),urgent_page=(2>=sev_lvl)}\nvault-note-organize (Markdown/Obsidian vault tagger & link-safe mover): needs notes_raw move_map. err=bad_input|bad_move|bad_shape|bad_vault. out={notes_n,moved_n,updated_links,broken_links=[any],tagged_bps,link_safe=boolean} dom:valid non-empty strings/dates/records inv_if:(not notes) dom:notes_raw(;-sep path.md=#tag,[[link.md]]),move_map(csv src->dst or none) rules:apply moves, rewrite moved links (updated_links), collect sorted broken_links, compute tagged_bps.\nvcard-contact-dedupe (Apple/Google vCard export to non-destructive contact merge plan): needs contacts_raw. err=bad_contacts|bad_input|bad_shape. out={contacts_in,merged_contacts,dupe_count,phone_merges,dedupe_bps} dom:contacts_raw('|'-sep 4-field 'id;name;email;phone' records) inv_if:empty or malformed record or duplicate id rules:{connected-component cluster contacts on lowercased email OR digits-only phone, contacts_in=len(records), merged_contacts=len(clusters), dupe_count=contacts_in-merged_contacts, phone_merges=sum(max(0,len(unique_phones)-1) per cluster), dedupe_bps=div_he(10000*dupe_count,contacts_in)}\nvin-check-digit (ISO 3779 17-char Vehicle Identification Number Mod-11 decoder): needs wsum check_digit. err=bad_input|bad_shape. out={expected_mod11,is_x_digit=boolean,vin_valid=boolean} dom:wsum in [0..10000],check_digit in [0..10] calc:{expected_mod11=mod(wsum by 11),is_x_digit=(10==mod(wsum by 11)),vin_valid=(mod(wsum by 11)==check_digit)}\nxml-to-typed-json (Legacy XML feed to clean typed JSON with attribute mapping): needs xml_raw. err=bad_shape|bad_xml. out={root_tag=string,elem_cnt,attr_cnt,max_depth,int_vals,bool_vals,str_vals} dom:valid non-empty strings/dates/records inv_if:(not raw.startswith('<'))|(not raw.endswith('>'))|stack|(0==elem_cnt) dom:xml_raw(well-formed XML,<=220c) rules:parse tags and attrs with stack check; coerce true/false to bool, integers to int, else str; report root_tag, elem_cnt, attr_cnt, max_depth, int_vals, bool_vals, str_vals.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-systemd-journal-unit-extract",
+          "std-tei-xml-manuscript-extract",
+          "std-terraform-plan-delta-extract",
+          "std-unicode-nfd-nfc-path-collide",
+          "std-usps-imb-zip9-check",
+          "std-vcard-v3-to-v4-rfc6350-upgrade",
+          "std-vcf-variant-record-extract",
+          "std-vendor-1099-w9-tin-extract",
+          "std-w2-wage-tax-extract",
+          "std-x12-835-837-health-extract",
+          "std-x12-850-810-edi-extract",
+          "std-yaml-k8s-manifest-split-sort",
+          "std-zip-central-dir-path-audit",
+          "syslog-rfc5424-parse",
+          "ticket-multichannel-dedupe",
+          "tier2-escalation-brief",
+          "vault-note-organize",
+          "vcard-contact-dedupe",
+          "vin-check-digit",
+          "xml-to-typed-json"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-systemd-journal-unit-extract\",\"fields\":{}}",
+    "{\"workflow\":\"xml-to-typed-json\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: terraform show -json plan to resource action & attribute-diff table\nReference parameters:\n- plan_raw: \"aws_iam.r;create;name=->ops|aws_ec2.w;update;cnt=1->2\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: IRS Form W-2 box text (Boxes 1-20) to FICA-checked payroll JSON\nReference parameters:\n- w2_boxes: \"year=2026|ein=27-6631842|b1=90000|b2=15000|b3=90000|b4=5580|b5=90000|b6=1305\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-systemd-journal-unit-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "unit_count": {
+            "type": "integer"
+          },
+          "restart_count": {
+            "type": "integer"
+          },
+          "oom_count": {
+            "type": "integer"
+          },
+          "exit_err_count": {
+            "type": "integer"
+          },
+          "unhealthy_units": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unit_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "unit_count",
+          "restart_count",
+          "oom_count",
+          "exit_err_count",
+          "unhealthy_units",
+          "unit_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-systemd-journal-unit-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-systemd-journal-unit-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-tei-xml-manuscript-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "folios": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "persons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gap_tags": {
+            "type": "integer"
+          },
+          "has_lacunae": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "title",
+          "folios",
+          "persons",
+          "places",
+          "gap_tags",
+          "has_lacunae"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-tei-xml-manuscript-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-tei-xml-manuscript-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-terraform-plan-delta-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adds_n": {
+            "type": "integer"
+          },
+          "changes_n": {
+            "type": "integer"
+          },
+          "destroys_n": {
+            "type": "integer"
+          },
+          "noop_n": {
+            "type": "integer"
+          },
+          "diff_count": {
+            "type": "integer"
+          },
+          "net_resources": {
+            "type": "integer"
+          },
+          "destructive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adds_n",
+          "changes_n",
+          "destroys_n",
+          "noop_n",
+          "diff_count",
+          "net_resources",
+          "destructive"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-terraform-plan-delta-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_plan",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-terraform-plan-delta-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-unicode-nfd-nfc-path-collide"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "non_ascii_bps": {
+            "type": "integer"
+          },
+          "xplat_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "non_ascii_bps",
+          "xplat_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-unicode-nfd-nfc-path-collide"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-unicode-nfd-nfc-path-collide"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-usps-imb-zip9-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "imb_65_ok": {
+            "type": "boolean"
+          },
+          "has_plus4": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "imb_65_ok",
+          "has_plus4"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-usps-imb-zip9-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-usps-imb-zip9-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vcard-v3-to-v4-rfc6350-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orig_version": {
+            "type": "string"
+          },
+          "new_version": {
+            "type": "string"
+          },
+          "kept_props": {
+            "type": "integer"
+          },
+          "tel_upgraded": {
+            "type": "integer"
+          },
+          "dropped_props": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lossless": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "orig_version",
+          "new_version",
+          "kept_props",
+          "tel_upgraded",
+          "dropped_props",
+          "lossless"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vcard-v3-to-v4-rfc6350-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_vcard"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vcard-v3-to-v4-rfc6350-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vcf-variant-record-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chrom": {
+            "type": "string"
+          },
+          "pos": {
+            "type": "integer"
+          },
+          "variant_type": {
+            "type": "string",
+            "enum": [
+              "SNV",
+              "INDEL",
+              "MNV"
+            ]
+          },
+          "alt_count": {
+            "type": "integer"
+          },
+          "qual_x10": {
+            "type": "integer"
+          },
+          "dp": {
+            "type": "integer"
+          },
+          "vaf_bps": {
+            "type": "integer"
+          },
+          "pass_qc": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chrom",
+          "pos",
+          "variant_type",
+          "alt_count",
+          "qual_x10",
+          "dp",
+          "vaf_bps",
+          "pass_qc"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vcf-variant-record-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vcf-variant-record-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vendor-1099-w9-tin-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_class": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "sole_prop",
+              "c_corp",
+              "s_corp",
+              "partnership",
+              "trust_estate",
+              "llc_c",
+              "llc_s",
+              "llc_p",
+              "llc_d"
+            ]
+          },
+          "tin_type": {
+            "type": "string",
+            "enum": [
+              "ein",
+              "ssn"
+            ]
+          },
+          "tin_masked": {
+            "type": "string"
+          },
+          "form_1099_req": {
+            "type": "boolean"
+          },
+          "wh_rate_bps": {
+            "type": "integer"
+          },
+          "w9_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_class",
+          "tin_type",
+          "tin_masked",
+          "form_1099_req",
+          "wh_rate_bps",
+          "w9_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vendor-1099-w9-tin-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-vendor-1099-w9-tin-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-w2-wage-tax-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "year": {
+            "type": "integer"
+          },
+          "ein_masked": {
+            "type": "string"
+          },
+          "expected_ss_tax": {
+            "type": "integer"
+          },
+          "ss_diff_usd": {
+            "type": "integer"
+          },
+          "expected_med_tax": {
+            "type": "integer"
+          },
+          "med_diff_usd": {
+            "type": "integer"
+          },
+          "fica_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "year",
+          "ein_masked",
+          "expected_ss_tax",
+          "ss_diff_usd",
+          "expected_med_tax",
+          "med_diff_usd",
+          "fica_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-w2-wage-tax-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-w2-wage-tax-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-x12-835-837-health-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "claim_id": {
+            "type": "string"
+          },
+          "billed_c": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "paid_c": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "adj_c": {
+            "type": "integer"
+          },
+          "patient_resp_c": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "svc_lines": {
+            "type": "integer"
+          },
+          "plb_adj_c": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "claim_id",
+          "billed_c",
+          "paid_c",
+          "adj_c",
+          "patient_resp_c",
+          "svc_lines",
+          "plb_adj_c",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-x12-835-837-health-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_x12"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-x12-835-837-health-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-x12-850-810-edi-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tx_set": {
+            "type": "string"
+          },
+          "po_lines": {
+            "type": "integer"
+          },
+          "qty_sum": {
+            "type": "integer"
+          },
+          "line_total_cents": {
+            "type": "integer"
+          },
+          "tds_cents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "se_ok": {
+            "type": "boolean"
+          },
+          "amt_balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tx_set",
+          "po_lines",
+          "qty_sum",
+          "line_total_cents",
+          "tds_cents",
+          "se_ok",
+          "amt_balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-x12-850-810-edi-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_x12"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-x12-850-810-edi-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-yaml-k8s-manifest-split-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_count": {
+            "type": "integer"
+          },
+          "kind_count": {
+            "type": "integer"
+          },
+          "ns_count": {
+            "type": "integer"
+          },
+          "file_plan": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "multi_ns": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_count",
+          "kind_count",
+          "ns_count",
+          "file_plan",
+          "multi_ns"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-yaml-k8s-manifest-split-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_yaml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-yaml-k8s-manifest-split-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-zip-central-dir-path-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flagged_entries": {
+            "type": "integer"
+          },
+          "extract_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flagged_entries",
+          "extract_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-zip-central-dir-path-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-zip-central-dir-path-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "syslog-rfc5424-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "record_count": {
+            "type": "integer"
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "high_sev_cnt": {
+            "type": "integer"
+          },
+          "rfc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "record_count",
+          "facilities",
+          "severities",
+          "apps",
+          "high_sev_cnt",
+          "rfc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "syslog-rfc5424-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_syslog"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "syslog-rfc5424-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ticket-multichannel-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unique_tickets": {
+            "type": "integer"
+          },
+          "dup_bps": {
+            "type": "integer"
+          },
+          "multichannel": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unique_tickets",
+          "dup_bps",
+          "multichannel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ticket-multichannel-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ticket-multichannel-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tier2-escalation-brief"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "handoff_ready": {
+            "type": "boolean"
+          },
+          "urgent_page": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "handoff_ready",
+          "urgent_page"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tier2-escalation-brief"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tier2-escalation-brief"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vault-note-organize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "notes_n": {
+            "type": "integer"
+          },
+          "moved_n": {
+            "type": "integer"
+          },
+          "updated_links": {
+            "type": "integer"
+          },
+          "broken_links": {
+            "type": "array"
+          },
+          "tagged_bps": {
+            "type": "integer"
+          },
+          "link_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "notes_n",
+          "moved_n",
+          "updated_links",
+          "broken_links",
+          "tagged_bps",
+          "link_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vault-note-organize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_move",
+              "bad_shape",
+              "bad_vault"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vault-note-organize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vcard-contact-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contacts_in": {
+            "type": "integer"
+          },
+          "merged_contacts": {
+            "type": "integer"
+          },
+          "dupe_count": {
+            "type": "integer"
+          },
+          "phone_merges": {
+            "type": "integer"
+          },
+          "dedupe_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contacts_in",
+          "merged_contacts",
+          "dupe_count",
+          "phone_merges",
+          "dedupe_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vcard-contact-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_contacts",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vcard-contact-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vin-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expected_mod11": {
+            "type": "integer"
+          },
+          "is_x_digit": {
+            "type": "boolean"
+          },
+          "vin_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expected_mod11",
+          "is_x_digit",
+          "vin_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vin-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vin-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xml-to-typed-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "root_tag": {
+            "type": "string"
+          },
+          "elem_cnt": {
+            "type": "integer"
+          },
+          "attr_cnt": {
+            "type": "integer"
+          },
+          "max_depth": {
+            "type": "integer"
+          },
+          "int_vals": {
+            "type": "integer"
+          },
+          "bool_vals": {
+            "type": "integer"
+          },
+          "str_vals": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "root_tag",
+          "elem_cnt",
+          "attr_cnt",
+          "max_depth",
+          "int_vals",
+          "bool_vals",
+          "str_vals"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xml-to-typed-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xml-to-typed-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

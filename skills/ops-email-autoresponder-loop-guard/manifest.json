@@ -1,0 +1,2158 @@
+{
+  "id": "ops-email-autoresponder-loop-guard",
+  "name": "ops-email-autoresponder-loop-guard",
+  "title": "Email Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "email-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-email-autoresponder-loop-guard",
+    "ops-email-calendar-attendee-tz",
+    "ops-email-calendar-cancel-sync",
+    "ops-email-campaign-utm-audit",
+    "ops-email-charset-rfc2047-decode",
+    "ops-email-dkim-selector-check",
+    "ops-email-dmarc-policy-eval",
+    "ops-email-gmail-label-tree-norm",
+    "ops-email-mta-sts-tlsrpt-audit",
+    "ops-email-newsletter-dedupe-url",
+    "ops-email-newsletter-topic-digest",
+    "ops-email-phishing-lookalike-scan",
+    "ops-email-quote-chain-strip",
+    "ops-email-receipt-warranty-index",
+    "ops-email-recurring-digest-cron",
+    "ops-email-shared-inbox-assign",
+    "ops-email-shipping-tracking-parse",
+    "ops-email-sieve-rule-conflict",
+    "ops-email-sla-business-clock",
+    "ops-email-smtp-relay-hop-trace"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "email-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nops-email-autoresponder-loop-guard (Auto-reply rules + inbound headers to mail-loop prevention audit JSON): needs auto_hdr bulk_prec cool_min. err=bad_input|bad_shape. out={suppress_reply=boolean,loop_safe=boolean} dom:auto_hdr in [0..1],bulk_prec in [0..1],cool_min in [0..10080] calc:{suppress_reply=((1==auto_hdr) or (1==bulk_prec) or (60>cool_min)),loop_safe=(((1==auto_hdr) or (1==bulk_prec) or (60>cool_min)) or (60<=cool_min))}\nops-email-calendar-attendee-tz (Recurring cross-region team invite + attendee TZ list to pain-index score): needs attendees off_hours tz_span_hr. err=bad_input|bad_shape. out={in_hours_cnt,pain_bps,fair_slot=boolean} dom:attendees in [1..500],off_hours in [0..500],tz_span_hr in [0..23] inv_if:(off_hours>attendees) calc:{in_hours_cnt=(attendees-off_hours),pain_bps=div_he((10000*off_hours),attendees),fair_slot=(2000>=div_he((10000*off_hours),attendees))}\nops-email-calendar-cancel-sync (iMIP METHOD:CANCEL & SEQUENCE updates to calendar reconciliation ledger): needs cancels seq_match stale_seq. err=bad_input|bad_shape. out={orphan_cancels,synced_bps,calendar_synced=boolean} dom:cancels in [1..10000],seq_match in [0..10000],stale_seq in [0..10000] inv_if:((seq_match+stale_seq)>cancels) calc:{orphan_cancels=((cancels-seq_match)-stale_seq),synced_bps=div_he((10000*seq_match),cancels),calendar_synced=((0==((cancels-seq_match)-stale_seq)) and (0==stale_seq))}\nops-email-campaign-utm-audit (HTML email draft links to UTM tag completeness & malformed-query audit): needs html_links. err=bad_html|bad_input|bad_shape|bad_url|no_links. out={http_links,skipped_links,complete_utm_links,malformed_links,missing_tags=[string],campaign_ready=boolean} dom:valid non-empty strings/dates/records rule:extract <a href=...> links; skip mailto/tel/#; audit http/https links for malformed query strings and required utm_source, utm_medium, utm_campaign; output http_links, skipped_links, complete_utm_links, malformed_links, missing_tags, campaign_ready.\nops-email-charset-rfc2047-decode (Raw RFC 2047 MIME encoded-word subjects & filenames to clean UTF-8 index): needs headers_spec. err=bad_charset|bad_header|bad_input|bad_rfc2047|bad_shape. out={entries=[{decoded=string,encoded_words,key=string}],total_encoded_words,mime_headers_ok=boolean} dom:valid non-empty strings/dates/records rule:parse pipe-delimited key=val headers and decode RFC 2047 =?charset?B|Q?text?= encoded-words (utf-8/iso-8859-1/us-ascii, collapsing whitespace between adjacent encoded-words); output entries, total_encoded_words, mime_headers_ok.\nops-email-dkim-selector-check (Raw DKIM-Signature & DNS TXT key dump to RSA bit-length & tag audit): needs dkim_sig dns_txt. err=bad_dns|bad_input|bad_key|bad_shape|bad_sig|bad_syntax. out={selector=string,domain=string,key_type=string,key_bits,findings=[string],dkim_ready=boolean} dom:valid non-empty strings/dates/records rule:parse DKIM-Signature (v=1,a,d,s,h,bh,b) and DNS TXT (v=DKIM1,k=rsa|ed25519,p,t); decode base64 p= to ASN.1 DER RSA modulus bit length or 256-bit Ed25519; flag weak_hash, missing_from_h, testing_mode, key_revoked, weak_rsa_key(<2048); dkim_ready iff no findings.\nops-email-dmarc-policy-eval (DMARC TXT policy + SPF/DKIM alignment inputs to RFC 7489 verdict JSON): needs dmarc_txt msg_auth. err=bad_auth|bad_dmarc|bad_input|bad_shape|bad_syntax. out={spf_aligned=boolean,dkim_aligned=boolean,dmarc_pass=boolean,effective_policy=string,verdict=string,full_enforcement=boolean} dom:valid non-empty strings/dates/records rule:parse DMARC TXT (v=DMARC1,p,sp,adkim,aspf,pct) and msg_auth; compute strict/relaxed SPF & DKIM alignment against from_dom; dmarc_pass=spf_aligned or dkim_aligned; verdict=pass if dmarc_pass else effective_policy(sp if is_sub else p).\nops-email-gmail-label-tree-norm (Nested IMAP/Gmail label export JSON to flat taxonomy & empty-label plan): needs labels_json. err=bad_input|bad_json|bad_shape|dup_label. out={label_count,max_depth,canonical_paths=[string],empty_labels=[string],deep_labels=[string],tree_tidy=boolean} dom:len(labels_json)<=2000,1..50 items,len(path)<=120,messages in [0..1000000] rule:parse strict JSON array of {path,messages} objects (else bad_json); reject leading/trailing '/' or empty/non-ASCII segments; normalize each segment to lowercase with spaces/underscores/hyphens collapsed to single '-' and trimmed, join with '/'; reject duplicate canonical paths (dup_label); output sorted canonical_paths, empty_labels (messages==0), deep_labels (depth>3), max_depth, and tree_tidy=(no empty_labels and max_depth<=3).\nops-email-mta-sts-tlsrpt-audit (MTA-STS policy text + TLS-RPT JSON reports to failed-TLS summary JSON): needs sessions tls_ok sts_enforced. err=bad_input|bad_shape. out={failed_tls,tls_bps,sts_healthy=boolean} dom:sessions in [1..1000000],tls_ok in [0..1000000],sts_enforced in [0..1] inv_if:(tls_ok>sessions) calc:{failed_tls=(sessions-tls_ok),tls_bps=div_he((10000*tls_ok),sessions),sts_healthy=((0==(sessions-tls_ok)) and (1==sts_enforced))}\nops-email-newsletter-dedupe-url (Multi-issue email digests to deduplicated canonical URL & source citation): needs digest_items. err=bad_input|bad_shape|bad_url. out={total_links,unique_urls,dup_removed,utm_stripped,entries=[{sources=[string],url=string}],deduped=boolean} dom:len(digest_items)<=2400,1..30 items rule:parse '|'-sep issue_id::url records (ASCII id 1..32, http/https URL with valid DNS host, optional port 1..65535, no userinfo/spaces, else bad_url); strip #fragment, lowercase scheme+host, drop default port (:80 http / :443 https), collapse '//' in path and strip trailing '/' except '/', drop query params with lowercase key starting with utm_ or in {fbclid,gclid,mc_cid,mc_eid,ref,yclid} (count in utm_stripped) and sort remaining params; group sorted unique issue_ids per canonical url sorted by url; deduped=(dup_removed>0).\nops-email-newsletter-topic-digest (Substack & industry newsletter emails to source-linked topic digest JSON): needs articles linked_src topics_n. err=bad_input|bad_shape. out={unlinked_articles,linked_bps,digest_cited=boolean} dom:articles in [1..5000],linked_src in [0..5000],topics_n in [1..100] inv_if:(linked_src>articles) calc:{unlinked_articles=(articles-linked_src),linked_bps=div_he((10000*linked_src),articles),digest_cited=(0==(articles-linked_src))}\nops-email-phishing-lookalike-scan (Inbound display-name & From/Reply-To headers to spoofing & homoglyph flags): needs msgs spoof_hit homo_hit. err=bad_input|bad_shape. out={phish_flags,clean_bps,inbox_safe=boolean} dom:msgs in [1..100000],spoof_hit in [0..100000],homo_hit in [0..100000] inv_if:(spoof_hit>msgs)|(homo_hit>msgs) calc:{phish_flags=(spoof_hit+homo_hit),clean_bps=div_he((10000*max(0,(msgs-(spoof_hit+homo_hit)))),msgs),inbox_safe=(0==(spoof_hit+homo_hit))}\nops-email-quote-chain-strip (Nested reply-chain email text to deduplicated chronological turn JSON): needs raw_lines quote_ln turns_n. err=bad_input|bad_shape. out={body_lines,quote_saved_bps} dom:raw_lines in [1..100000],quote_ln in [0..100000],turns_n in [1..500] inv_if:(quote_ln>raw_lines) calc:{body_lines=(raw_lines-quote_ln),quote_saved_bps=div_he((10000*quote_ln),raw_lines)}\nops-email-receipt-warranty-index (Purchase confirmation email batch to merchant, SKU, cents & return-window): needs item_cts ret_days days_ago. err=bad_input|bad_shape. out={return_days_left,return_open=boolean} dom:item_cts in [1..10000000],ret_days in [1..365],days_ago in [0..3650] calc:{return_days_left=max(0,(ret_days-days_ago)),return_open=(days_ago<=ret_days)}\nops-email-recurring-digest-cron (User timezone digest preferences to conflict-free UTC batch send schedule): needs prefs_spec max_per_slot. err=bad_input|bad_pref|bad_shape|bad_tz. out={user_count,batch_count,max_batch_size,batches=[{cron=string,users=[string],utc_hhmm=string}],overloaded_slots=[string],schedule_ok=boolean} dom:len(prefs_spec)<=2000,1..40 users,tz_offset_min in [-720..840] step 15,max_per_slot in [1..1000] rule:parse '|'-sep unique user_id,tz_offset_min,HH:MM records (bad_tz for invalid offset, bad_pref for bad user/time/dup); convert to UTC minute=(hh*60+mm-tz_offset_min)%1440; group sorted users per UTC slot sorted ascending with cron='M H * * *' and utc_hhmm='HH:MM'; overloaded_slots=utc_hhmm with len(users)>max_per_slot; schedule_ok=(overloaded_slots empty).\nops-email-shared-inbox-assign (Shared ops@ inbox thread log to balanced owner routing & stale queue): needs threads owners stale_n. err=bad_input|bad_shape. out={max_owner_load,stale_bps,queue_healthy=boolean} dom:threads in [1..50000],owners in [1..500],stale_n in [0..50000] inv_if:(stale_n>threads) calc:{max_owner_load=(((threads+owners) minus 1)//owners),stale_bps=div_he((10000*stale_n),threads),queue_healthy=(0==stale_n)}\nops-email-shipping-tracking-parse (Carrier shipment emails to order ID, carrier enum & checksum-checked code): needs email_spec. err=bad_code|bad_email|bad_input|bad_shape. out={order_id=string,carrier=string,tracking_code=string,checksum_ok=boolean,tracking_clean=boolean} dom:len(email_spec)<=600,len(order_id) in [3..32],len(tracking_code) in [8..40] rule:parse '|'-sep exact keys order_id and tracking (bad_email); normalize tracking by removing spaces/hyphens and uppercasing ASCII alnum (bad_code); detect carrier & verify checksum: ups (18 chars starting 1Z + digit check: map A..Z->(ord-63)%10 on [2:17], (10-(even_sum+2*odd_sum)%10)%10==last), usps (20 or 22 digits starting 92/93/94: MOD-10 alternating 3,1 from right payload), fedex (12 digits: weights 3,1,7 repeating over first 11, (sum%11)%10==last), dhl (10 digits: int(code[:9])%7==last), else unknown with checksum_ok=false; tracking_clean=(carrier!='unknown' and checksum_ok).\nops-email-sieve-rule-conflict (RFC 5228 Sieve filter script + test headers to unreachable-rule trace): needs rules unreach_r syntax_e. err=bad_input|bad_shape. out={reachable_rules,reachable_bps,sieve_clean=boolean} dom:rules in [1..5000],unreach_r in [0..5000],syntax_e in [0..5000] inv_if:((unreach_r+syntax_e)>rules) calc:{reachable_rules=((rules-unreach_r)-syntax_e),reachable_bps=div_he((10000*((rules-unreach_r)-syntax_e)),rules),sieve_clean=((0==unreach_r) and (0==syntax_e))}\nops-email-sla-business-clock (Email ticket timestamps + shift/holiday calendar to net SLA response mins): needs elap_min off_min sla_min. err=bad_input|bad_shape. out={net_biz_min,sla_margin_min,sla_met=boolean} dom:elap_min in [1..100000],off_min in [0..100000],sla_min in [5..10000] inv_if:(off_min>elap_min) calc:{net_biz_min=(elap_min-off_min),sla_margin_min=(sla_min-(elap_min-off_min)),sla_met=((elap_min-off_min)<=sla_min)}\nops-email-smtp-relay-hop-trace (Raw email Received header chain to hop-by-hop UTC delay & TLS audit JSON): needs hops tls_hops delay_sec. err=bad_input|bad_shape. out={plaintext_hops,tls_bps,relay_clean=boolean} dom:hops in [1..50],tls_hops in [0..50],delay_sec in [0..86400] inv_if:(tls_hops>hops) calc:{plaintext_hops=(hops-tls_hops),tls_bps=div_he((10000*tls_hops),hops),relay_clean=((0==(hops-tls_hops)) and (300>=delay_sec))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-email-autoresponder-loop-guard",
+          "ops-email-calendar-attendee-tz",
+          "ops-email-calendar-cancel-sync",
+          "ops-email-campaign-utm-audit",
+          "ops-email-charset-rfc2047-decode",
+          "ops-email-dkim-selector-check",
+          "ops-email-dmarc-policy-eval",
+          "ops-email-gmail-label-tree-norm",
+          "ops-email-mta-sts-tlsrpt-audit",
+          "ops-email-newsletter-dedupe-url",
+          "ops-email-newsletter-topic-digest",
+          "ops-email-phishing-lookalike-scan",
+          "ops-email-quote-chain-strip",
+          "ops-email-receipt-warranty-index",
+          "ops-email-recurring-digest-cron",
+          "ops-email-shared-inbox-assign",
+          "ops-email-shipping-tracking-parse",
+          "ops-email-sieve-rule-conflict",
+          "ops-email-sla-business-clock",
+          "ops-email-smtp-relay-hop-trace"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ops-email-autoresponder-loop-guard\",\"fields\":{}}",
+    "{\"workflow\":\"ops-email-smtp-relay-hop-trace\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Auto-reply rules + inbound headers to mail-loop prevention audit JSON\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Raw DKIM-Signature & DNS TXT key dump to RSA bit-length & tag audit\nReference parameters:\n- dkim_sig: \"v=1;a=rsa-sha256;d=probe.org;s=p1;h=from:date;bh=111;b=222\"\n- dns_txt: \"v=DKIM1;k=rsa;p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-autoresponder-loop-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "suppress_reply": {
+            "type": "boolean"
+          },
+          "loop_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "suppress_reply",
+          "loop_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-autoresponder-loop-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-autoresponder-loop-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-attendee-tz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "in_hours_cnt": {
+            "type": "integer"
+          },
+          "pain_bps": {
+            "type": "integer"
+          },
+          "fair_slot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "in_hours_cnt",
+          "pain_bps",
+          "fair_slot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-attendee-tz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-attendee-tz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-cancel-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orphan_cancels": {
+            "type": "integer"
+          },
+          "synced_bps": {
+            "type": "integer"
+          },
+          "calendar_synced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "orphan_cancels",
+          "synced_bps",
+          "calendar_synced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-cancel-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-cancel-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-campaign-utm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "http_links": {
+            "type": "integer"
+          },
+          "skipped_links": {
+            "type": "integer"
+          },
+          "complete_utm_links": {
+            "type": "integer"
+          },
+          "malformed_links": {
+            "type": "integer"
+          },
+          "missing_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "campaign_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "http_links",
+          "skipped_links",
+          "complete_utm_links",
+          "malformed_links",
+          "missing_tags",
+          "campaign_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-campaign-utm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_html",
+              "bad_input",
+              "bad_shape",
+              "bad_url",
+              "no_links"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-campaign-utm-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-charset-rfc2047-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "decoded": {
+                  "type": "string"
+                },
+                "encoded_words": {
+                  "type": "integer"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "decoded",
+                "encoded_words",
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_encoded_words": {
+            "type": "integer"
+          },
+          "mime_headers_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entries",
+          "total_encoded_words",
+          "mime_headers_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-charset-rfc2047-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_charset",
+              "bad_header",
+              "bad_input",
+              "bad_rfc2047",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-charset-rfc2047-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dkim-selector-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "selector": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "key_type": {
+            "type": "string"
+          },
+          "key_bits": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dkim_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "selector",
+          "domain",
+          "key_type",
+          "key_bits",
+          "findings",
+          "dkim_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dkim-selector-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dns",
+              "bad_input",
+              "bad_key",
+              "bad_shape",
+              "bad_sig",
+              "bad_syntax"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dkim-selector-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dmarc-policy-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spf_aligned": {
+            "type": "boolean"
+          },
+          "dkim_aligned": {
+            "type": "boolean"
+          },
+          "dmarc_pass": {
+            "type": "boolean"
+          },
+          "effective_policy": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "full_enforcement": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spf_aligned",
+          "dkim_aligned",
+          "dmarc_pass",
+          "effective_policy",
+          "verdict",
+          "full_enforcement"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dmarc-policy-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_auth",
+              "bad_dmarc",
+              "bad_input",
+              "bad_shape",
+              "bad_syntax"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dmarc-policy-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-gmail-label-tree-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "label_count": {
+            "type": "integer"
+          },
+          "max_depth": {
+            "type": "integer"
+          },
+          "canonical_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "empty_labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deep_labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tree_tidy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "label_count",
+          "max_depth",
+          "canonical_paths",
+          "empty_labels",
+          "deep_labels",
+          "tree_tidy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-gmail-label-tree-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_json",
+              "bad_shape",
+              "dup_label"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-gmail-label-tree-norm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mta-sts-tlsrpt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed_tls": {
+            "type": "integer"
+          },
+          "tls_bps": {
+            "type": "integer"
+          },
+          "sts_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed_tls",
+          "tls_bps",
+          "sts_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mta-sts-tlsrpt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mta-sts-tlsrpt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-newsletter-dedupe-url"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_links": {
+            "type": "integer"
+          },
+          "unique_urls": {
+            "type": "integer"
+          },
+          "dup_removed": {
+            "type": "integer"
+          },
+          "utm_stripped": {
+            "type": "integer"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "url",
+                "sources"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "deduped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_links",
+          "unique_urls",
+          "dup_removed",
+          "utm_stripped",
+          "entries",
+          "deduped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-newsletter-dedupe-url"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_url"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-newsletter-dedupe-url"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-newsletter-topic-digest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlinked_articles": {
+            "type": "integer"
+          },
+          "linked_bps": {
+            "type": "integer"
+          },
+          "digest_cited": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlinked_articles",
+          "linked_bps",
+          "digest_cited"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-newsletter-topic-digest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-newsletter-topic-digest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-phishing-lookalike-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "phish_flags": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "inbox_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "phish_flags",
+          "clean_bps",
+          "inbox_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-phishing-lookalike-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-phishing-lookalike-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-quote-chain-strip"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "body_lines": {
+            "type": "integer"
+          },
+          "quote_saved_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "body_lines",
+          "quote_saved_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-quote-chain-strip"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-quote-chain-strip"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-receipt-warranty-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "return_days_left": {
+            "type": "integer"
+          },
+          "return_open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "return_days_left",
+          "return_open"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-receipt-warranty-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-receipt-warranty-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-recurring-digest-cron"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "user_count": {
+            "type": "integer"
+          },
+          "batch_count": {
+            "type": "integer"
+          },
+          "max_batch_size": {
+            "type": "integer"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cron": {
+                  "type": "string"
+                },
+                "utc_hhmm": {
+                  "type": "string"
+                },
+                "users": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "cron",
+                "utc_hhmm",
+                "users"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "overloaded_slots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "schedule_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "user_count",
+          "batch_count",
+          "max_batch_size",
+          "batches",
+          "overloaded_slots",
+          "schedule_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-recurring-digest-cron"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_pref",
+              "bad_shape",
+              "bad_tz"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-recurring-digest-cron"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-shared-inbox-assign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_owner_load": {
+            "type": "integer"
+          },
+          "stale_bps": {
+            "type": "integer"
+          },
+          "queue_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_owner_load",
+          "stale_bps",
+          "queue_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-shared-inbox-assign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-shared-inbox-assign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-shipping-tracking-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "order_id": {
+            "type": "string"
+          },
+          "carrier": {
+            "type": "string",
+            "enum": [
+              "ups",
+              "usps",
+              "fedex",
+              "dhl",
+              "unknown"
+            ]
+          },
+          "tracking_code": {
+            "type": "string"
+          },
+          "checksum_ok": {
+            "type": "boolean"
+          },
+          "tracking_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "order_id",
+          "carrier",
+          "tracking_code",
+          "checksum_ok",
+          "tracking_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-shipping-tracking-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_code",
+              "bad_email",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-shipping-tracking-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-sieve-rule-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reachable_rules": {
+            "type": "integer"
+          },
+          "reachable_bps": {
+            "type": "integer"
+          },
+          "sieve_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reachable_rules",
+          "reachable_bps",
+          "sieve_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-sieve-rule-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-sieve-rule-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-sla-business-clock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_biz_min": {
+            "type": "integer"
+          },
+          "sla_margin_min": {
+            "type": "integer"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_biz_min",
+          "sla_margin_min",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-sla-business-clock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-sla-business-clock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-smtp-relay-hop-trace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "plaintext_hops": {
+            "type": "integer"
+          },
+          "tls_bps": {
+            "type": "integer"
+          },
+          "relay_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "plaintext_hops",
+          "tls_bps",
+          "relay_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-smtp-relay-hop-trace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-smtp-relay-hop-trace"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

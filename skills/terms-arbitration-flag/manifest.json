@@ -1,0 +1,2129 @@
+{
+  "id": "terms-arbitration-flag",
+  "name": "terms-arbitration-flag",
+  "title": "Legal Admin Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "legal-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "bom-cost-rollup",
+    "color-palette-wcag-json",
+    "ffmpeg-cmd-builder",
+    "std-mets-v112-structmap-audit",
+    "std-mods-to-marcxml-crosswalk",
+    "std-mods-v38-xml-validate",
+    "std-niso-ansi-z39-71-holdings",
+    "std-oa-license-sherpa-audit",
+    "std-oai-pmh-resumption-harvest",
+    "std-oclc-owi-work-cluster-dedupe",
+    "std-onix30-book-product-extract",
+    "std-openurl-kev-ctx-parse",
+    "std-orcid-iso7064-mod11-2",
+    "std-premis-v3-preservation-lint",
+    "std-ris-deduplicate-doi-title",
+    "std-roman-numeral-page-parse",
+    "std-ror-org-id-validate",
+    "std-sru-cql-search-query-lint",
+    "terms-arbitration-flag",
+    "trademark-watch-triage"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "legal-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nbom-cost-rollup (Maker parts list to cent-verified BOM JSON): needs unit_cents qty_n ship_cents. err=bad_input|bad_shape. out={parts_cents,total_cents,over_budget=boolean} dom:unit_cents in [1..1000000],qty_n in [1..10000],ship_cents in [0..500000] calc:{parts_cents=(unit_cents*qty_n),total_cents=((unit_cents*qty_n)+ship_cents),over_budget=(50000<((unit_cents*qty_n)+ship_cents))}\ncolor-palette-wcag-json (Brand hex colors to full foreground/background WCAG contrast matrix): needs colors. err=bad_input|bad_shape. out={color_count,pair_count,aa_pass_count,aaa_pass_count,min_ratio_x100,max_ratio_x100,palette_aa=boolean} dom:colors=str(1..220) '|'-delimited 2..8 unique name(1..24):'#RRGGBB' (6 hex digits) rules:compute WCAG 2.1 sRGB relative luminance L=0.2126*lr+0.7152*lg+0.0722*lb (c=ch/255, lin=c/12.92 if c<=0.04045 else ((c+0.055)/1.055)**2.4); for each unordered pair i<j compute ratio_x100=int(((max(L1,L2)+0.05)/(min(L1,L2)+0.05))*100+1e-9); aa_pass_count=count(ratio_x100>=450); aaa_pass_count=count(ratio_x100>=700); palette_aa=(aa_pass_count==pair_count)\nffmpeg-cmd-builder (Media transform spec to safe verified ffmpeg args): needs src_file dst_file vcodec crf dst_kbps dur_sec. err=bad_codec|bad_file|bad_input|bad_shape. out={argv=[string],est_kb,safe_rate=boolean} dom:src_file,dst_file distinct safe filenames(<=60c,no leading '-',no '..',no '/',only alnum/._-,must contain '.',else bad_file),vcodec in {libx264,libx265,libvpx-vp9,copy}(else bad_codec),crf in [0..51],dst_kbps in [64..50000],dur_sec in [1..86400] rules:argv=['ffmpeg','-y','-i',src_file,'-c:v',vcodec] plus (['-crf',str(crf),'-b:v',f'{dst_kbps}k'] if vcodec!='copy' else []) plus [dst_file]; est_kb=div_he(dst_kbps*dur_sec,8); safe_rate=(dst_kbps<=25000).\nstd-mets-v112-structmap-audit (METS 1.12 preservation XML audited for fileSec IDREFs & structMap): needs mets_xml. err=bad_shape|bad_xml. out={file_ids,div_nodes,dangling_refs=[any],unreferenced_files=[string],dup_ids,mets_ok=boolean} dom:mets_xml str(<=220c) containing '<mets' and '</mets>',closed tags,with >=1 unique non-empty <file ID>(else bad_xml) rules:collect unique <file ID> (empty or duplicate ID increments dup_ids); inside <structMap> count <div> nodes(div_nodes) and <fptr FILEID> refs; file_ids=count(unique IDs), dangling_refs=sorted unique empty/unresolved FILEIDs, unreferenced_files=sorted file_ids unused by fptr, mets_ok=(len(dangling_refs)==0 and dup_ids==0 and div_nodes>=1).\nstd-mods-to-marcxml-crosswalk (MODS 3.8 XML mapped via LoC crosswalk to MARCXML <record> tags): needs mods_xml. err=bad_shape|bad_xml. out={mods_elems,mapped_n,drop_n,marc_tags=[string],map_bps,lossless=boolean} dom:mods_xml well-nested XML str(<=220c) with '<mods' and '</mods>' and >=1 top-level element inside <mods>(else bad_xml) rules:map top-level MODS elements (titleInfo->245,name->100,originInfo->264,language->041,subject->650,abstract->520,note->500,identifier type isbn->020/issn->022/lccn->010/other->024), count unmapped in drop_n; mods_elems=total top-level elems, mapped_n=mapped count, marc_tags=sorted unique tags, map_bps=div_he(10000*mapped_n,mods_elems), lossless=(drop_n==0).\nstd-mods-v38-xml-validate (Library of Congress MODS 3.8 XML bibliographic validator): needs mods_xml. err=bad_shape|bad_xml. out={version=string,elem_count,has_title=boolean,unknown_elems=[any],schema_ok=boolean} dom:mods_xml well-nested XML str(<=220c) with '<mods' and '</mods>' and >=1 top-level element(else bad_xml) rules:extract <mods version='v'> attribute (default 'none'), elem_count=count(top-level elems), has_title=('titleInfo' present), unknown_elems=sorted unique top-level elems outside MODS 3.8 set(titleInfo,name,typeOfResource,genre,originInfo,language,physicalDescription,abstract,tableOfContents,targetAudience,note,subject,classification,relatedItem,identifier,location,accessCondition,part,extension,recordInfo), schema_ok=(version=='3.8' and has_title and not unknown_elems).\nstd-niso-ansi-z39-71-holdings (MARC21 852/853/863 & ANSI Z39.71 serial holdings gap & range parser): needs vol_start vol_end held_cnt. err=bad_input|bad_shape. out={span_vols,gap_vols,complete_run=boolean} dom:vol_start in [1..5000],vol_end in [1..5000],held_cnt in [0..5000] inv_if:(vol_end<vol_start)|(held_cnt>((vol_end-vol_start) plus 1)) calc:{span_vols=((vol_end-vol_start) plus 1),gap_vols=(((vol_end-vol_start) plus 1)-held_cnt),complete_run=(0==(((vol_end-vol_start) plus 1)-held_cnt))}\nstd-oa-license-sherpa-audit (Scholarly repository items audited for CC license URI & embargo end): needs items_n cc_uri_n embargo_mo. err=bad_input|bad_shape. out={no_uri_n,cc_bps,open_now=boolean} dom:items_n in [1..50000],cc_uri_n in [0..50000],embargo_mo in [0..120] inv_if:(cc_uri_n>items_n) calc:{no_uri_n=(items_n-cc_uri_n),cc_bps=div_he((10000*cc_uri_n),items_n),open_now=((0==(items_n-cc_uri_n)) and (0==embargo_mo))}\nstd-oai-pmh-resumption-harvest (OAI-PMH ListRecords XML batch parsed with resumptionToken tracking): needs oai_xml. err=bad_shape|bad_xml. out={batch_count,deleted_count,complete_size,cursor,rem_recs,has_token=boolean,harvest_done=boolean} dom:oai_xml str(<=220c) with '<OAI-PMH>','</OAI-PMH>','<ListRecords>',>=1 <record>,and <resumptionToken> with completeListSize in [1..1000000] and cursor in [0..completeListSize](else bad_xml) rules:batch_count=count(<record>), deleted_count=count(<header status='deleted'>), complete_size=completeListSize, cursor=cursor, rem_recs=max(0,complete_size-(cursor+batch_count)), has_token=non-empty token text, harvest_done=(not has_token).\nstd-oclc-owi-work-cluster-dedupe (Library catalog dump grouped into FRBR work clusters & holdings sum): needs raw_recs clusters holdings_n. err=bad_input|bad_shape. out={merged_n,avg_hold,deduped=boolean} dom:raw_recs in [1..500000],clusters in [1..500000],holdings_n in [0..5000000] inv_if:(clusters>raw_recs) calc:{merged_n=(raw_recs-clusters),avg_hold=div_he(holdings_n,clusters),deduped=(0<(raw_recs-clusters))}\nstd-onix30-book-product-extract (EDItEUR ONIX for Books 3.0 XML <Product> feed to metadata JSON): needs onix_xml. err=bad_shape|bad_xml. out={products,isbn_ok,price_ok,isbn_gaps,price_gaps,feed_ready=boolean} dom:onix_xml str(<=220c) with '<ONIXMessage>','</ONIXMessage>',and >=1 closed <Product> block(else bad_xml) rules:per <Product>, isbn_ok increments if <IDValue> is 13-digit 978/979 passing EAN-13 Mod-10 checksum and <TitleText> non-empty; price_ok increments if <PriceAmount> int in [1..1000000] and <CurrencyCode> in {USD,EUR,GBP,CAD,AUD,JPY}; products=count(<Product>), isbn_gaps=products-isbn_ok, price_gaps=products-price_ok, feed_ready=(isbn_ok==products and price_ok==products).\nstd-openurl-kev-ctx-parse (ANSI/NISO Z39.88 OpenURL Key/Encoded-Value (KEV) link resolver): needs kev. err=bad_input|bad_shape. out={param_count,ctx_ver=string,genre=string,unknown_keys=[string],missing_required=[string],kev_ok=boolean} dom:kev=str(1..360) optional '?' + '&'-delimited 1..25 key(1..40)=val pairs with valid '+'/%XX ASCII printable percent-encoding rules:known keys are url_ver,url_ctx_fmt,ctx_ver,ctx_enc,rft_val_fmt,rft_id,rfr_id or rft.<atitle|jtitle|btitle|title|au|aulast|date|volume|issue|spage|epage|issn|isbn|genre>; ctx_ver/genre=first decoded value of ctx_ver/rft.genre (or ''); unknown_keys=sorted unrecognized keys; missing_required=sorted from [ctx_ver,rft_val_fmt] absent/empty; kev_ok=(ctx_ver=='Z39.88-2004' and not missing_required and not unknown_keys)\nstd-orcid-iso7064-mod11-2 (16-digit ORCID researcher ID normalizer & ISO 7064 Mod 11-2 check): needs ids_cnt chk_pass norm_cnt. err=bad_input|bad_shape. out={chk_fail,pass_bps,all_valid=boolean} dom:ids_cnt in [1..50000],chk_pass in [0..50000],norm_cnt in [0..50000] inv_if:(chk_pass>ids_cnt)|(norm_cnt>ids_cnt) calc:{chk_fail=(ids_cnt-chk_pass),pass_bps=div_he((10000*chk_pass),ids_cnt),all_valid=(0==(ids_cnt-chk_pass))}\nstd-premis-v3-preservation-lint (PREMIS 3.0 preservation metadata XML audit (fixity & event links)): needs premis_xml. err=bad_shape|bad_xml. out={objs_n,fixity_ok,unfixed_n,events_n,dangling_events,fixity_bps,premis_ok=boolean} dom:premis_xml str(<=220c) with '<premis' and '</premis>',closed tags,and >=1 unique non-empty <object id>(else bad_xml) rules:object has strong fixity if nested <fixity alg in {SHA-256,SHA-384,SHA-512}> has >=8 hex chars; objs_n=count(objects), fixity_ok=count(fixed objects), unfixed_n=objs_n-fixity_ok, events_n=count(<event>), dangling_events=count(<event obj> not in objects), fixity_bps=div_he(10000*fixity_ok,objs_n), premis_ok=(fixity_ok==objs_n and dangling_events==0 and events_n>=objs_n).\nstd-ris-deduplicate-doi-title (Merged .ris exports deduped by DOI, PMID or (year, author, title)): needs ris_rows dup_doi dup_title. err=bad_input|bad_shape. out={unique_rows,dup_bps,has_dups=boolean} dom:ris_rows in [1..100000],dup_doi in [0..100000],dup_title in [0..100000] inv_if:((dup_doi+dup_title)>=ris_rows) calc:{unique_rows=(ris_rows-(dup_doi+dup_title)),dup_bps=div_he((10000*(dup_doi+dup_title)),ris_rows),has_dups=(0<(dup_doi+dup_title))}\nstd-roman-numeral-page-parse (Front-matter & archival Roman numerals (i..mmmcmxcix) <-> integer): needs pages. err=bad_input|bad_shape. out={front_pages,body_pages,total_pages,max_roman=string,has_overlap=boolean,has_front=boolean} dom:pages=str(1..220) ','-delimited 1..20 tokens each a canonical Roman numeral (i..mmmcmxcix, 1..3999) or positive Arabic int (1..10000, no leading zero) or same-kind range lo-hi with lo<=hi rules:merge sorted intervals per kind (flag has_overlap if any lo<=prev_hi); front_pages=unique Roman page count; body_pages=unique Arabic page count; total_pages=front_pages+body_pages; max_roman=canonical lowercase Roman of max Roman page ('' if none); has_front=(front_pages>0)\nstd-ror-org-id-validate (Research Organization Registry (ROR) ID Crockford Base32 & Mod-97): needs orgs_n mod97_ok b32_ok. err=bad_input|bad_shape. out={mod97_bad,valid_bps,ror_clean=boolean} dom:orgs_n in [1..50000],mod97_ok in [0..50000],b32_ok in [0..50000] inv_if:(mod97_ok>orgs_n)|(b32_ok>orgs_n) calc:{mod97_bad=(orgs_n-mod97_ok),valid_bps=div_he((10000*mod97_ok),orgs_n),ror_clean=((0==(orgs_n-mod97_ok)) and (b32_ok==orgs_n))}\nstd-sru-cql-search-query-lint (SRU / Z39.50 Contextual Query Language (CQL) AST parser & linter): needs cql_query. err=bad_cql|bad_input|bad_shape. out={clauses,valid_clauses,bad_ops,bool_ops,depth,deep_query=boolean,cql_ok=boolean} dom:cql_query non-empty str(<=220c,bad_input otherwise) with balanced parens and single quotes,split into 3-token (index relation term) clauses separated by and/or/not/prox(else bad_cql) rules:valid relations={=,==,<>,<,>,<=,>=,all,any,exact,adj,within}(case-insensitive); clauses=count(clauses), bad_ops=count(invalid relation), valid_clauses=clauses-bad_ops, bool_ops=count(boolean separators), depth=max(1,max_paren_depth), deep_query=(depth>5), cql_ok=(bad_ops==0 and depth<=8).\nterms-arbitration-flag (Consumer/SaaS Terms of Service text to clause-presence risk card): needs clauses_n arb_flags optout_days. err=bad_input|bad_shape. out={risk_bps,has_optout=boolean,low_risk=boolean} dom:clauses_n in [1..500],arb_flags in [0..500],optout_days in [0..365] inv_if:(arb_flags>clauses_n) calc:{risk_bps=div_he((10000*arb_flags),clauses_n),has_optout=(30<=optout_days),low_risk=(0==arb_flags)}\ntrademark-watch-triage (USPTO/Nice class watch notices to class-overlap & deadline JSON): needs watch_hits class_ovlp days_left. err=bad_input|bad_shape. out={ovlp_bps,urgent=boolean} dom:watch_hits in [1..10000],class_ovlp in [0..10000],days_left in [0..365] inv_if:(class_ovlp>watch_hits) calc:{ovlp_bps=div_he((10000*class_ovlp),watch_hits),urgent=((0<class_ovlp) and (15>=days_left))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      },
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "bom-cost-rollup",
+          "color-palette-wcag-json",
+          "ffmpeg-cmd-builder",
+          "std-mets-v112-structmap-audit",
+          "std-mods-to-marcxml-crosswalk",
+          "std-mods-v38-xml-validate",
+          "std-niso-ansi-z39-71-holdings",
+          "std-oa-license-sherpa-audit",
+          "std-oai-pmh-resumption-harvest",
+          "std-oclc-owi-work-cluster-dedupe",
+          "std-onix30-book-product-extract",
+          "std-openurl-kev-ctx-parse",
+          "std-orcid-iso7064-mod11-2",
+          "std-premis-v3-preservation-lint",
+          "std-ris-deduplicate-doi-title",
+          "std-roman-numeral-page-parse",
+          "std-ror-org-id-validate",
+          "std-sru-cql-search-query-lint",
+          "terms-arbitration-flag",
+          "trademark-watch-triage"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"bom-cost-rollup\",\"fields\":{}}",
+    "{\"workflow\":\"trademark-watch-triage\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Consumer/SaaS Terms of Service text to clause-presence risk card\nReference parameters:\n- clauses_n: 30\n- arb_flags: 1\n- optout_days: 15"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: OAI-PMH ListRecords XML batch parsed with resumptionToken tracking\nReference parameters:\n- oai_xml: \"<OAI-PMH><ListRecords><record><header/></record><resumptionToken completeListSize='20' cursor='5'>p2</resumptionToken></ListRecords></OAI-PMH>\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bom-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "parts_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "over_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "parts_cents",
+          "total_cents",
+          "over_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bom-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bom-cost-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "color-palette-wcag-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "color_count": {
+            "type": "integer"
+          },
+          "pair_count": {
+            "type": "integer"
+          },
+          "aa_pass_count": {
+            "type": "integer"
+          },
+          "aaa_pass_count": {
+            "type": "integer"
+          },
+          "min_ratio_x100": {
+            "type": "integer"
+          },
+          "max_ratio_x100": {
+            "type": "integer"
+          },
+          "palette_aa": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "color_count",
+          "pair_count",
+          "aa_pass_count",
+          "aaa_pass_count",
+          "min_ratio_x100",
+          "max_ratio_x100",
+          "palette_aa"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "color-palette-wcag-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "color-palette-wcag-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ffmpeg-cmd-builder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "est_kb": {
+            "type": "integer"
+          },
+          "safe_rate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "argv",
+          "est_kb",
+          "safe_rate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ffmpeg-cmd-builder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_codec",
+              "bad_file",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ffmpeg-cmd-builder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mets-v112-structmap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "file_ids": {
+            "type": "integer"
+          },
+          "div_nodes": {
+            "type": "integer"
+          },
+          "dangling_refs": {
+            "type": "array"
+          },
+          "unreferenced_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dup_ids": {
+            "type": "integer"
+          },
+          "mets_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "file_ids",
+          "div_nodes",
+          "dangling_refs",
+          "unreferenced_files",
+          "dup_ids",
+          "mets_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mets-v112-structmap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mets-v112-structmap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mods-to-marcxml-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mods_elems": {
+            "type": "integer"
+          },
+          "mapped_n": {
+            "type": "integer"
+          },
+          "drop_n": {
+            "type": "integer"
+          },
+          "marc_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "map_bps": {
+            "type": "integer"
+          },
+          "lossless": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mods_elems",
+          "mapped_n",
+          "drop_n",
+          "marc_tags",
+          "map_bps",
+          "lossless"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mods-to-marcxml-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mods-to-marcxml-crosswalk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mods-v38-xml-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "elem_count": {
+            "type": "integer"
+          },
+          "has_title": {
+            "type": "boolean"
+          },
+          "unknown_elems": {
+            "type": "array"
+          },
+          "schema_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "version",
+          "elem_count",
+          "has_title",
+          "unknown_elems",
+          "schema_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mods-v38-xml-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mods-v38-xml-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-niso-ansi-z39-71-holdings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "span_vols": {
+            "type": "integer"
+          },
+          "gap_vols": {
+            "type": "integer"
+          },
+          "complete_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "span_vols",
+          "gap_vols",
+          "complete_run"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-niso-ansi-z39-71-holdings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-niso-ansi-z39-71-holdings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oa-license-sherpa-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "no_uri_n": {
+            "type": "integer"
+          },
+          "cc_bps": {
+            "type": "integer"
+          },
+          "open_now": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "no_uri_n",
+          "cc_bps",
+          "open_now"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oa-license-sherpa-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oa-license-sherpa-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oai-pmh-resumption-harvest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "batch_count": {
+            "type": "integer"
+          },
+          "deleted_count": {
+            "type": "integer"
+          },
+          "complete_size": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "integer"
+          },
+          "rem_recs": {
+            "type": "integer"
+          },
+          "has_token": {
+            "type": "boolean"
+          },
+          "harvest_done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "batch_count",
+          "deleted_count",
+          "complete_size",
+          "cursor",
+          "rem_recs",
+          "has_token",
+          "harvest_done"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oai-pmh-resumption-harvest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oai-pmh-resumption-harvest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oclc-owi-work-cluster-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "merged_n": {
+            "type": "integer"
+          },
+          "avg_hold": {
+            "type": "integer"
+          },
+          "deduped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "merged_n",
+          "avg_hold",
+          "deduped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oclc-owi-work-cluster-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oclc-owi-work-cluster-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-onix30-book-product-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "products": {
+            "type": "integer"
+          },
+          "isbn_ok": {
+            "type": "integer"
+          },
+          "price_ok": {
+            "type": "integer"
+          },
+          "isbn_gaps": {
+            "type": "integer"
+          },
+          "price_gaps": {
+            "type": "integer"
+          },
+          "feed_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "products",
+          "isbn_ok",
+          "price_ok",
+          "isbn_gaps",
+          "price_gaps",
+          "feed_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-onix30-book-product-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-onix30-book-product-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-openurl-kev-ctx-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "param_count": {
+            "type": "integer"
+          },
+          "ctx_ver": {
+            "type": "string"
+          },
+          "genre": {
+            "type": "string"
+          },
+          "unknown_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_required": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kev_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "param_count",
+          "ctx_ver",
+          "genre",
+          "unknown_keys",
+          "missing_required",
+          "kev_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-openurl-kev-ctx-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-openurl-kev-ctx-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-orcid-iso7064-mod11-2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chk_fail": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "all_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chk_fail",
+          "pass_bps",
+          "all_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-orcid-iso7064-mod11-2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-orcid-iso7064-mod11-2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-premis-v3-preservation-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "objs_n": {
+            "type": "integer"
+          },
+          "fixity_ok": {
+            "type": "integer"
+          },
+          "unfixed_n": {
+            "type": "integer"
+          },
+          "events_n": {
+            "type": "integer"
+          },
+          "dangling_events": {
+            "type": "integer"
+          },
+          "fixity_bps": {
+            "type": "integer"
+          },
+          "premis_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "objs_n",
+          "fixity_ok",
+          "unfixed_n",
+          "events_n",
+          "dangling_events",
+          "fixity_bps",
+          "premis_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-premis-v3-preservation-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-premis-v3-preservation-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ris-deduplicate-doi-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unique_rows": {
+            "type": "integer"
+          },
+          "dup_bps": {
+            "type": "integer"
+          },
+          "has_dups": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unique_rows",
+          "dup_bps",
+          "has_dups"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ris-deduplicate-doi-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ris-deduplicate-doi-title"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-roman-numeral-page-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "front_pages": {
+            "type": "integer"
+          },
+          "body_pages": {
+            "type": "integer"
+          },
+          "total_pages": {
+            "type": "integer"
+          },
+          "max_roman": {
+            "type": "string"
+          },
+          "has_overlap": {
+            "type": "boolean"
+          },
+          "has_front": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "front_pages",
+          "body_pages",
+          "total_pages",
+          "max_roman",
+          "has_overlap",
+          "has_front"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-roman-numeral-page-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-roman-numeral-page-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ror-org-id-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mod97_bad": {
+            "type": "integer"
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "ror_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mod97_bad",
+          "valid_bps",
+          "ror_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ror-org-id-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ror-org-id-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sru-cql-search-query-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clauses": {
+            "type": "integer"
+          },
+          "valid_clauses": {
+            "type": "integer"
+          },
+          "bad_ops": {
+            "type": "integer"
+          },
+          "bool_ops": {
+            "type": "integer"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "deep_query": {
+            "type": "boolean"
+          },
+          "cql_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clauses",
+          "valid_clauses",
+          "bad_ops",
+          "bool_ops",
+          "depth",
+          "deep_query",
+          "cql_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sru-cql-search-query-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cql",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sru-cql-search-query-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "terms-arbitration-flag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risk_bps": {
+            "type": "integer"
+          },
+          "has_optout": {
+            "type": "boolean"
+          },
+          "low_risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risk_bps",
+          "has_optout",
+          "low_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "terms-arbitration-flag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "terms-arbitration-flag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trademark-watch-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ovlp_bps": {
+            "type": "integer"
+          },
+          "urgent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ovlp_bps",
+          "urgent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trademark-watch-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trademark-watch-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
