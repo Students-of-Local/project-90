@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 8,097 canonical workflows packaged & verified (470 skills) · 2,949 awaiting tests
+- **Status:** P90 Certified: 8,217 canonical workflows packaged & verified (476 skills) · 2,829 awaiting tests
 - **Cataloged repetitive tasks:** 11,046 across 74 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 470
-- **Unique blind held-out cases (certified skills):** 19,356
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 58,068 (0 failures on held-out gates)
+- **Verified skills (Zero-Failure Release Bar):** 476
+- **Unique blind held-out cases (certified skills):** 19,600
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 58,800 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 334 | 5,769 | 13,320 | 39,960 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 340 | 5,889 | 13,564 | 40,692 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **470** | **8,097** | **19,356** | **58,068** | **0** |
+| **Total Monorepo Certified** | **476** | **8,217** | **19,600** | **58,800** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -147,6 +147,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `leg-pci-asv-quarterly-scan` | `legal-compliance-security` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 24.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-prompt-payment-interest` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +81.7 pp (vs bare+schema) | 0 | 1.00 | 183.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-sec-proxy-cyber-item1c-qa` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 101.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-small-claims-cap-venue` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +90.8 pp (vs bare+schema) | 0 | 1.00 | 59.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-source-escrow-triggers` | `legal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +84.2 pp (vs bare+schema) | 0 | 1.00 | 43.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-subpoena-cloud-tenant-audit` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +91.1 pp (vs bare+schema) | 0 | 1.00 | 93.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-subpoena-request-matrix` | `legal-admin` | `lfm-3-1.7b` | - | 41 | 3 | 16/123 (13.0%) | 123/123 (100.0%) | +87.0 pp (vs bare+schema) | 0 | 1.00 | 245.8 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -279,6 +280,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `onet-9351-estimate-measure-light-levels-distances` | `content-docs` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +91.1 pp (vs bare+schema) | 0 | 1.00 | 116.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-9458-duty-taxes-paid-goods` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 5/123 (4.1%) | 123/123 (100.0%) | +89.4 pp (vs bare+schema) | 0 | 1.00 | 130.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-951-identify-develop-evaluate-marketing-strategy` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 113.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-9696-develop-sales-plans-introduce-products` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 3/123 (2.4%) | 123/123 (100.0%) | +88.6 pp (vs bare+schema) | 0 | 1.02 | 96.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-comms-meeting-action-carry` | `comms-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 239.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-email-autoresponder-loop-guard` | `email-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.02 | 168.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-email-travel-confirm-ics` | `email-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 134.1 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -310,6 +312,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sbom-license-policy` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +92.7 pp (vs bare+schema) | 0 | 1.00 | 126.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-age-encrypt-decrypt-argv` | `cli-shell-automation` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 82.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-blackbox-exporter-yml` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +84.2 pp (vs bare+schema) | 0 | 1.00 | 32.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sec-cfn-iam-changeset-diff` | `cloud-infra-net` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 3/120 (2.5%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.05 | 215.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-cis-etcd-flag-audit` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 97.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-codecov-yaml-lint` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 31.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-cpu-numa-thread-pin` | `ml-ai-local-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 95 | 3 | 0/285 (0.0%) | 285/285 (100.0%) | +88.1 pp (vs bare+schema) | 0 | 1.00 | 85.6 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -322,6 +325,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sec-macos-pkgbuild-scripts` | `desktop-os-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 39 | 3 | 4/117 (3.4%) | 117/117 (100.0%) | +91.5 pp (vs bare+schema) | 0 | 1.02 | 56.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-npm-lockfile-integrity` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 3/123 (2.4%) | 123/123 (100.0%) | +75.6 pp (vs bare+schema) | 0 | 1.00 | 23.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-ollama-systemd-env-lint` | `ml-ai-local-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 124.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sec-poe-switch-cable-drop` | `home-iot-local` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +78.0 pp (vs bare+schema) | 0 | 1.01 | 95.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-semantic-release-cfg` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 100 | 3 | 3/300 (1.0%) | 300/300 (100.0%) | +92.0 pp (vs bare+schema) | 0 | 1.01 | 79.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-shell-alias-shadow-audit` | `cli-shell-automation` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 39 | 3 | 0/117 (0.0%) | 117/117 (100.0%) | +97.4 pp (vs bare+schema) | 0 | 1.00 | 228.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-sops-config-rule-lint` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +91.1 pp (vs bare+schema) | 0 | 1.00 | 54.1 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -353,6 +357,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sw-git-monorepo-pkg-changelog` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +94.3 pp (vs bare+schema) | 0 | 1.00 | 89.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-jvm-slf4j-concat-fix` | `code-maint` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +92.7 pp (vs bare+schema) | 0 | 1.00 | 51.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-mob-ios-bg-modes-audit` | `mobile-app-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 101.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sw-py-pydantic-v1-to-v2` | `code-maint` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.05 | 75.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sw-qa-crypto-export-flag-gate` | `qa-testing-release` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +71.5 pp (vs bare+schema) | 0 | 1.00 | 214.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-ui-fetch-abort-signal-audit` | `web-frontend-ui` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +98.4 pp (vs bare+schema) | 0 | 1.00 | 94.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-ui-popover-anchor-a11y-check` | `web-frontend-ui` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.05 | 20.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `tax-1099-extract` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 12 | 3 | 0/36 (0.0%) | 36/36 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 210.8 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -590,6 +596,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `leg-payment-terms-deviation` | 0/120 (0.0%) | 15/120 (12.5%) | 120/120 (100.0%) | +12.5 pp | +87.5 pp |
 | `leg-prompt-payment-interest` | 0/120 (0.0%) | 22/120 (18.3%) | 120/120 (100.0%) | +18.3 pp | +81.7 pp |
 | `leg-sec-proxy-cyber-item1c-qa` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
+| `leg-small-claims-cap-venue` | 0/120 (0.0%) | 11/120 (9.2%) | 120/120 (100.0%) | +9.2 pp | +90.8 pp |
 | `leg-source-escrow-triggers` | 0/120 (0.0%) | 19/120 (15.8%) | 120/120 (100.0%) | +15.8 pp | +84.2 pp |
 | `leg-subpoena-cloud-tenant-audit` | 0/123 (0.0%) | 11/123 (8.9%) | 123/123 (100.0%) | +8.9 pp | +91.1 pp |
 | `leg-subpoena-request-matrix` | 16/123 (13.0%) | 16/123 (13.0%) | 123/123 (100.0%) | +0.0 pp | +87.0 pp |
@@ -721,6 +728,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `onet-9351-estimate-measure-light-levels-distances` | 1/123 (0.8%) | 11/123 (8.9%) | 123/123 (100.0%) | +8.1 pp | +91.1 pp |
 | `onet-9458-duty-taxes-paid-goods` | 5/123 (4.1%) | 13/123 (10.6%) | 123/123 (100.0%) | +6.5 pp | +89.4 pp |
 | `onet-951-identify-develop-evaluate-marketing-strategy` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
+| `onet-9696-develop-sales-plans-introduce-products` | 3/123 (2.4%) | 14/123 (11.4%) | 123/123 (100.0%) | +8.9 pp | +88.6 pp |
 | `ops-comms-meeting-action-carry` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
 | `ops-email-autoresponder-loop-guard` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `ops-email-travel-confirm-ics` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
@@ -736,6 +744,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sbom-license-policy` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
 | `sec-age-encrypt-decrypt-argv` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `sec-blackbox-exporter-yml` | 0/120 (0.0%) | 19/120 (15.8%) | 120/120 (100.0%) | +15.8 pp | +84.2 pp |
+| `sec-cfn-iam-changeset-diff` | 3/120 (2.5%) | 6/120 (5.0%) | 120/120 (100.0%) | +2.5 pp | +95.0 pp |
 | `sec-cis-etcd-flag-audit` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
 | `sec-codecov-yaml-lint` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
 | `sec-cpu-numa-thread-pin` | 0/285 (0.0%) | 34/285 (11.9%) | 285/285 (100.0%) | +11.9 pp | +88.1 pp |
@@ -748,6 +757,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sec-macos-pkgbuild-scripts` | 4/117 (3.4%) | 10/117 (8.6%) | 117/117 (100.0%) | +5.1 pp | +91.5 pp |
 | `sec-npm-lockfile-integrity` | 3/123 (2.4%) | 30/123 (24.4%) | 123/123 (100.0%) | +21.9 pp | +75.6 pp |
 | `sec-ollama-systemd-env-lint` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
+| `sec-poe-switch-cable-drop` | 1/123 (0.8%) | 27/123 (21.9%) | 123/123 (100.0%) | +21.1 pp | +78.0 pp |
 | `sec-semantic-release-cfg` | 3/300 (1.0%) | 24/300 (8.0%) | 300/300 (100.0%) | +7.0 pp | +92.0 pp |
 | `sec-shell-alias-shadow-audit` | 0/117 (0.0%) | 3/117 (2.6%) | 117/117 (100.0%) | +2.6 pp | +97.4 pp |
 | `sec-sops-config-rule-lint` | 0/123 (0.0%) | 11/123 (8.9%) | 123/123 (100.0%) | +8.9 pp | +91.1 pp |
@@ -772,6 +782,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sw-git-monorepo-pkg-changelog` | 0/123 (0.0%) | 7/123 (5.7%) | 123/123 (100.0%) | +5.7 pp | +94.3 pp |
 | `sw-jvm-slf4j-concat-fix` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
 | `sw-mob-ios-bg-modes-audit` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
+| `sw-py-pydantic-v1-to-v2` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
+| `sw-qa-crypto-export-flag-gate` | 1/123 (0.8%) | 35/123 (28.5%) | 123/123 (100.0%) | +27.7 pp | +71.5 pp |
 | `sw-ui-fetch-abort-signal-audit` | 0/123 (0.0%) | 2/123 (1.6%) | 123/123 (100.0%) | +1.6 pp | +98.4 pp |
 | `sw-ui-popover-anchor-a11y-check` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `terms-arbitration-flag` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |

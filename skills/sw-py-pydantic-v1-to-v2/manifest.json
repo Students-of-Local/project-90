@@ -1,0 +1,2170 @@
+{
+  "id": "sw-py-pydantic-v1-to-v2",
+  "name": "sw-py-pydantic-v1-to-v2",
+  "title": "Code Maint Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "code-maint",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-py-pydantic-v1-to-v2",
+    "sw-py-pytest-fixture-scope-audit",
+    "sw-py-req-vs-lock-hash-audit",
+    "sw-py-sql-string-to-query-const",
+    "sw-py-star-import-expand",
+    "sw-py-tox-pyproject-matrix-sync",
+    "sw-regex-redos-safety-scan",
+    "sw-runtime-pin-files-sync",
+    "sw-rust-buildrs-rerun-check",
+    "sw-rust-cargo-lock-dup-audit",
+    "sw-rust-doc-intralink-audit",
+    "sw-rust-edition-2024-idioms",
+    "sw-rust-feature-flag-unify",
+    "sw-rust-lib-unwrap-audit",
+    "sw-rust-msrv-toolchain-sync",
+    "sw-rust-public-api-must-use",
+    "sw-rust-serde-default-rename-audit",
+    "sw-rust-unsafe-safety-comment",
+    "sw-sbom-cyclonedx-lock-parity",
+    "sw-spdx-license-compat-matrix"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "code-maint",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-py-pydantic-v1-to-v2 (Pydantic v1 BaseModel AST to v2 ConfigDict & field_validator patch): needs src. err=bad_input|bad_shape. out={config_entries=[string],validator_rewrites,method_rewrites,v2_patch=[string],ready_v2=boolean} dom:src=str(1..220) with '|' lines containing 'class ...BaseModel' rules:map class Config keys (orm_mode=True->from_attributes=True,allow_mutation=False->frozen=True,anystr_strip_whitespace=True->str_strip_whitespace=True,allow_population_by_field_name=True->populate_by_name=True,extra='forbid'->extra='forbid') to ConfigDict, rewrite @validator/@root_validator and .dict/.json/.parse_obj/.schema/.copy; ready_v2 when 0 v1 items\nsw-py-pytest-fixture-scope-audit (conftest.py & test files AST to unused & scope-mismatch fixture audit): needs conftest tests. err=bad_input|bad_shape. out={fixture_count,unused_fixtures=[string],scope_mismatches=[string],unknown_deps=[any],clean=boolean} dom:conftest,tests=str(1..220) '|'-lines name=scope(deps) and test(args) rules:scope ranks function<class<module<package<session; flag unused fixtures (unreachable from tests), scope_mismatches (broader>narrower dep), unknown_deps; clean when all empty\nsw-py-req-vs-lock-hash-audit (requirements.txt + uv.lock / poetry.lock to unpinned & hashless audit): needs pkgs unpinned no_hash. err=bad_input|bad_shape. out={risky_cnt,risk_bps,locked=boolean} dom:pkgs in [1..10**6],unpinned in [0..10**6],no_hash in [0..10**6] inv_if:(unpinned>pkgs)|(no_hash>pkgs) calc:{risky_cnt=(unpinned+no_hash),risk_bps=div_he((10000*(unpinned+no_hash)),pkgs),locked=(0==(unpinned+no_hash))}\nsw-py-sql-string-to-query-const (Inline multiline SQL strings in Python functions to typed .sql loader): needs py_src. err=bad_input|bad_shape. out={query_count,loader_names=[string],const_names=[string],param_count,unsafe_interp,extract_ok=boolean} dom:py_src=str(1..220) '|'-lines 'def fn(...)' + 'sql=<SELECT|INSERT|UPDATE|DELETE>' rules:emit <fn>.sql and <FN>_SQL, count %s/?/:name/$N params, flag f'/format/concat as unsafe_interp; extract_ok when unsafe_interp==0\nsw-py-star-import-expand (from mod import * Python AST + target module exports to explicit imports): needs mod_name exports src. err=bad_input|bad_shape. out={used_symbols=[string],unused_exports=[string],explicit_import=string,used_count,expanded_ok=boolean} dom:mod_name=str(1..60),exports=csv(1..200),src=str(1..220) containing 'from <mod> import *' rules:tokenize code identifiers excluding comments and single-quoted strings, intersect with exports, emit sorted used_symbols, unused_exports, explicit_import\nsw-py-tox-pyproject-matrix-sync (pyproject.toml requires-python vs tox.ini / noxfile.py to version drift): needs pyproject tox_envlist. err=bad_input|bad_shape. out={pyproject_versions=[string],tox_versions=[string],missing_in_tox=[string],unsupported_in_tox=[string],in_sync=boolean} dom:pyproject='requires-python=<specs>'(1..120),tox_envlist=csv py3X/3.X/ranges(1..120) rules:evaluate Python 3.8..3.14 against pyproject clauses vs tox_envlist; emit missing_in_tox, unsupported_in_tox, in_sync\nsw-regex-redos-safety-scan (Source repo regex literals to nested-quantifier ReDoS vulnerability scan): needs patterns. err=bad_input|bad_shape. out={pattern_count,vulnerable_ids=[string],nested_quant_count,backref_count,overlap_alt_count,safe=boolean} dom:patterns=str(1..220) ';'-delimited id=regex with balanced ()/[] rules:flag nested unbounded quantifiers, quantified alternations, and quantified backrefs \\1..\\9; safe when vulnerable_ids empty\nsw-runtime-pin-files-sync (.tool-versions, mise.toml, .nvmrc & .python-version to drift audit): needs tool_versions mise_toml dot_files. err=bad_input|bad_shape. out={tool_count,synced_tools=[string],drifted_tools=[string],sync_bps,all_synced=boolean} dom:tool_versions,mise_toml,dot_files=str(1..160) ';'-delimited k=v rules:strip leading 'v', alias nvmrc->node,python_version->python,ruby_version->ruby,go_version->go; compare versions per tool, sync_bps=div_he(10000*synced,tools), all_synced when drifted_tools empty\nsw-rust-buildrs-rerun-check (Rust build.rs file reads & env lookups to missing cargo:rerun-if-changed): needs reads env_look rerun_emit. err=bad_input|bad_shape. out={needed_emit,missing_emit,clean=boolean} dom:reads in [0..10000],env_look in [0..10000],rerun_emit in [0..20000] calc:{needed_emit=(reads+env_look),missing_emit=max(0,((reads+env_look)-rerun_emit)),clean=(0==max(0,((reads+env_look)-rerun_emit)))}\nsw-rust-cargo-lock-dup-audit (Cargo.lock package graph to multi-version duplicate crate bloat report): needs crates dup_crates extra_vers max_dups. err=bad_input|bad_shape. out={dup_bps,over_cap,extra_vers,pass_cap=boolean} dom:crates in [1..10**5],dup_crates in [0..10**5],extra_vers in [0..10**5],max_dups in [0..10**5] inv_if:(dup_crates>crates) calc:{dup_bps=div_he((10000*dup_crates),crates),over_cap=max(0,(dup_crates-max_dups)),extra_vers=extra_vers,pass_cap=(dup_crates<=max_dups)}\nsw-rust-doc-intralink-audit (Rust crate public items + doc comments to broken intra-doc link report): needs links broken pub_items. err=bad_input|bad_shape. out={valid_links,valid_bps,doc_clean=boolean} dom:links in [1..10**6],broken in [0..10**6],pub_items in [1..10**6] inv_if:(broken>links) calc:{valid_links=(links-broken),valid_bps=div_he((10000*(links-broken)),links),doc_clean=(0==broken)}\nsw-rust-edition-2024-idioms (Rust 2018/2021 module AST to let-else & RPITIT 2024 idiom suggestions): needs rs_src. err=bad_input|bad_shape. out={let_else_hits,rpitit_hits,gen_kw_hits,suggestions=[string],migrated=boolean} dom:rs_src=str(1..220) '|'-lines with fn/trait/#[async_trait] rules:count let-else match candidates, RPITIT (#[async_trait]/Pin<Box<dyn Future/Box<dyn Iterator), and unescaped 'gen' keyword; emit suggestions and migrated=(total==0)\nsw-rust-feature-flag-unify (Workspace Cargo.toml feature declarations to no_std & additive lint): needs features. err=bad_input|bad_shape. out={crate_count,feature_count,non_additive=[string],std_leaks=[string],clean=boolean} dom:features=str(1..220) '|'-delimited crate.feat=deps rules:flag non_additive (no_/disable_/without_/skip_) and std_leaks (non-default/std depending on std or */std); clean when both empty\nsw-rust-lib-unwrap-audit (Rust library crate AST (excluding tests) to panic/unwrap hotspot list): needs rs_src. err=bad_input|bad_shape. out={unwrap_count,expect_count,panic_macro_count,total_hotspots,hotspot_fns=[string],ignored_in_tests,clean=boolean} dom:rs_src=str(1..220) '|'-lines with at least one fn rules:skip #[cfg(test)] brace-balanced block (count ignored_in_tests), count .unwrap()/.expect(/panic!/todo!/unimplemented! in library fns, emit sorted hotspot_fns and clean=(total==0)\nsw-rust-msrv-toolchain-sync (Cargo.toml rust-version vs rust-toolchain.toml & CI YAML to MSRV drift): needs cargo_toml toolchain_toml ci_yaml. err=bad_input|bad_shape. out={cargo_minor,toolchain_minor,ci_min_minor,drift_minor,ci_tests_msrv=boolean,aligned=boolean} dom:cargo_toml='rust-version=1.X',toolchain_toml='channel=1.X',ci_yaml='toolchains=csv 1.X' (minor 50..150) rules:extract minor versions, drift_minor=max-min, ci_tests_msrv=(cargo in ci), aligned=(drift_minor==0)\nsw-rust-public-api-must-use (Rust public library signatures to missing #[must_use] & #[non_exhaustive]): needs pub_fns miss_must miss_nonex. err=bad_input|bad_shape. out={api_gaps,gap_bps,complete=boolean} dom:pub_fns in [1..10**5],miss_must in [0..10**5],miss_nonex in [0..10**5] calc:{api_gaps=(miss_must+miss_nonex),gap_bps=div_he((10000*(miss_must+miss_nonex)),pub_fns),complete=(0==(miss_must+miss_nonex))}\nsw-rust-serde-default-rename-audit (Rust #[derive(Serialize, Deserialize)] structs to casing & flatten lint): needs structs case_err flat_err. err=bad_input|bad_shape. out={issues,issue_bps,clean=boolean} dom:structs in [1..10**5],case_err in [0..10**5],flat_err in [0..10**5] calc:{issues=(case_err+flat_err),issue_bps=div_he((10000*(case_err+flat_err)),structs),clean=(0==(case_err+flat_err))}\nsw-rust-unsafe-safety-comment (Rust unsafe blocks & impls to missing // SAFETY: invariant audit JSON): needs unsafe_blk with_doc impl_unsf. err=bad_input|bad_shape. out={total_unsafe,missing_doc,cov_bps} dom:unsafe_blk in [1..10**5],with_doc in [0..2*10**5],impl_unsf in [0..10**5] inv_if:(with_doc>(unsafe_blk+impl_unsf)) calc:{total_unsafe=(unsafe_blk+impl_unsf),missing_doc=((unsafe_blk+impl_unsf)-with_doc),cov_bps=div_he((10000*with_doc),(unsafe_blk+impl_unsf))}\nsw-sbom-cyclonedx-lock-parity (Package lockfile + CycloneDX SBOM JSON to missing-component & PURL check): needs lock_pkgs sbom_purls. err=bad_input|bad_shape. out={lock_count,missing_in_sbom=[string],extra_in_sbom=[any],bad_purls=[string],cov_bps,parity_ok=boolean} dom:lock_pkgs=str(1..220) '|'-delimited eco/name@ver, sbom_purls=str(1..220) '|'-delimited pkg:eco/name@ver rules:flag malformed bad_purls, missing_in_sbom, extra_in_sbom, cov_bps=div_he(10000*matched,lock_count), parity_ok when all 3 empty\nsw-spdx-license-compat-matrix (Project SPDX license + dependency license list to linking compat table): needs deps compat_cnt conflict_cnt. err=bad_input|bad_shape. out={unknown_cnt,compat_bps,cleared=boolean} dom:deps in [1..10**6],compat_cnt in [0..10**6],conflict_cnt in [0..10**6] inv_if:((compat_cnt+conflict_cnt)>deps) calc:{unknown_cnt=((deps-compat_cnt)-conflict_cnt),compat_bps=div_he((10000*compat_cnt),deps),cleared=((0==conflict_cnt) and (0==((deps-compat_cnt)-conflict_cnt)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-py-pydantic-v1-to-v2",
+          "sw-py-pytest-fixture-scope-audit",
+          "sw-py-req-vs-lock-hash-audit",
+          "sw-py-sql-string-to-query-const",
+          "sw-py-star-import-expand",
+          "sw-py-tox-pyproject-matrix-sync",
+          "sw-regex-redos-safety-scan",
+          "sw-runtime-pin-files-sync",
+          "sw-rust-buildrs-rerun-check",
+          "sw-rust-cargo-lock-dup-audit",
+          "sw-rust-doc-intralink-audit",
+          "sw-rust-edition-2024-idioms",
+          "sw-rust-feature-flag-unify",
+          "sw-rust-lib-unwrap-audit",
+          "sw-rust-msrv-toolchain-sync",
+          "sw-rust-public-api-must-use",
+          "sw-rust-serde-default-rename-audit",
+          "sw-rust-unsafe-safety-comment",
+          "sw-sbom-cyclonedx-lock-parity",
+          "sw-spdx-license-compat-matrix"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-py-pydantic-v1-to-v2\",\"fields\":{}}",
+    "{\"workflow\":\"sw-spdx-license-compat-matrix\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Inline multiline SQL strings in Python functions to typed .sql loader\nReference parameters:\n- py_src: \"def fetch_row(rid)|sql=SELECT id FROM rows WHERE id=%s\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Source repo regex literals to nested-quantifier ReDoS vulnerability scan\nReference parameters:\n- patterns: \"tok=^[a-z0-9_]+$;bad=(x*)+$\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pydantic-v1-to-v2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "config_entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "validator_rewrites": {
+            "type": "integer"
+          },
+          "method_rewrites": {
+            "type": "integer"
+          },
+          "v2_patch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ready_v2": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "config_entries",
+          "validator_rewrites",
+          "method_rewrites",
+          "v2_patch",
+          "ready_v2"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pydantic-v1-to-v2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pydantic-v1-to-v2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pytest-fixture-scope-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fixture_count": {
+            "type": "integer"
+          },
+          "unused_fixtures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope_mismatches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unknown_deps": {
+            "type": "array"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fixture_count",
+          "unused_fixtures",
+          "scope_mismatches",
+          "unknown_deps",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pytest-fixture-scope-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-pytest-fixture-scope-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-req-vs-lock-hash-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risky_cnt": {
+            "type": "integer"
+          },
+          "risk_bps": {
+            "type": "integer"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risky_cnt",
+          "risk_bps",
+          "locked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-req-vs-lock-hash-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-req-vs-lock-hash-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-sql-string-to-query-const"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "query_count": {
+            "type": "integer"
+          },
+          "loader_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "const_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "param_count": {
+            "type": "integer"
+          },
+          "unsafe_interp": {
+            "type": "integer"
+          },
+          "extract_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "query_count",
+          "loader_names",
+          "const_names",
+          "param_count",
+          "unsafe_interp",
+          "extract_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-sql-string-to-query-const"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-sql-string-to-query-const"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-star-import-expand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "used_symbols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unused_exports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "explicit_import": {
+            "type": "string"
+          },
+          "used_count": {
+            "type": "integer"
+          },
+          "expanded_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "used_symbols",
+          "unused_exports",
+          "explicit_import",
+          "used_count",
+          "expanded_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-star-import-expand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-star-import-expand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-tox-pyproject-matrix-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pyproject_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tox_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_in_tox": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unsupported_in_tox": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "in_sync": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pyproject_versions",
+          "tox_versions",
+          "missing_in_tox",
+          "unsupported_in_tox",
+          "in_sync"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-tox-pyproject-matrix-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-py-tox-pyproject-matrix-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-regex-redos-safety-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pattern_count": {
+            "type": "integer"
+          },
+          "vulnerable_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nested_quant_count": {
+            "type": "integer"
+          },
+          "backref_count": {
+            "type": "integer"
+          },
+          "overlap_alt_count": {
+            "type": "integer"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pattern_count",
+          "vulnerable_ids",
+          "nested_quant_count",
+          "backref_count",
+          "overlap_alt_count",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-regex-redos-safety-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-regex-redos-safety-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-runtime-pin-files-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tool_count": {
+            "type": "integer"
+          },
+          "synced_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "drifted_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sync_bps": {
+            "type": "integer"
+          },
+          "all_synced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tool_count",
+          "synced_tools",
+          "drifted_tools",
+          "sync_bps",
+          "all_synced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-runtime-pin-files-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-runtime-pin-files-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-buildrs-rerun-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "needed_emit": {
+            "type": "integer"
+          },
+          "missing_emit": {
+            "type": "integer"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "needed_emit",
+          "missing_emit",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-buildrs-rerun-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-buildrs-rerun-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-cargo-lock-dup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dup_bps": {
+            "type": "integer"
+          },
+          "over_cap": {
+            "type": "integer"
+          },
+          "extra_vers": {
+            "type": "integer"
+          },
+          "pass_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dup_bps",
+          "over_cap",
+          "extra_vers",
+          "pass_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-cargo-lock-dup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-cargo-lock-dup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-doc-intralink-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valid_links": {
+            "type": "integer"
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "doc_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valid_links",
+          "valid_bps",
+          "doc_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-doc-intralink-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-doc-intralink-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-edition-2024-idioms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "let_else_hits": {
+            "type": "integer"
+          },
+          "rpitit_hits": {
+            "type": "integer"
+          },
+          "gen_kw_hits": {
+            "type": "integer"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "migrated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "let_else_hits",
+          "rpitit_hits",
+          "gen_kw_hits",
+          "suggestions",
+          "migrated"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-edition-2024-idioms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-edition-2024-idioms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-feature-flag-unify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "crate_count": {
+            "type": "integer"
+          },
+          "feature_count": {
+            "type": "integer"
+          },
+          "non_additive": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "std_leaks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "crate_count",
+          "feature_count",
+          "non_additive",
+          "std_leaks",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-feature-flag-unify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-feature-flag-unify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-lib-unwrap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unwrap_count": {
+            "type": "integer"
+          },
+          "expect_count": {
+            "type": "integer"
+          },
+          "panic_macro_count": {
+            "type": "integer"
+          },
+          "total_hotspots": {
+            "type": "integer"
+          },
+          "hotspot_fns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ignored_in_tests": {
+            "type": "integer"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unwrap_count",
+          "expect_count",
+          "panic_macro_count",
+          "total_hotspots",
+          "hotspot_fns",
+          "ignored_in_tests",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-lib-unwrap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-lib-unwrap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-msrv-toolchain-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cargo_minor": {
+            "type": "integer"
+          },
+          "toolchain_minor": {
+            "type": "integer"
+          },
+          "ci_min_minor": {
+            "type": "integer"
+          },
+          "drift_minor": {
+            "type": "integer"
+          },
+          "ci_tests_msrv": {
+            "type": "boolean"
+          },
+          "aligned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cargo_minor",
+          "toolchain_minor",
+          "ci_min_minor",
+          "drift_minor",
+          "ci_tests_msrv",
+          "aligned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-msrv-toolchain-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-msrv-toolchain-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-public-api-must-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "api_gaps": {
+            "type": "integer"
+          },
+          "gap_bps": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "api_gaps",
+          "gap_bps",
+          "complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-public-api-must-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-public-api-must-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-serde-default-rename-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "issues": {
+            "type": "integer"
+          },
+          "issue_bps": {
+            "type": "integer"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "issues",
+          "issue_bps",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-serde-default-rename-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-serde-default-rename-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-unsafe-safety-comment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_unsafe": {
+            "type": "integer"
+          },
+          "missing_doc": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_unsafe",
+          "missing_doc",
+          "cov_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-unsafe-safety-comment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-rust-unsafe-safety-comment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-sbom-cyclonedx-lock-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lock_count": {
+            "type": "integer"
+          },
+          "missing_in_sbom": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extra_in_sbom": {
+            "type": "array"
+          },
+          "bad_purls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "parity_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lock_count",
+          "missing_in_sbom",
+          "extra_in_sbom",
+          "bad_purls",
+          "cov_bps",
+          "parity_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-sbom-cyclonedx-lock-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-sbom-cyclonedx-lock-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-spdx-license-compat-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unknown_cnt": {
+            "type": "integer"
+          },
+          "compat_bps": {
+            "type": "integer"
+          },
+          "cleared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unknown_cnt",
+          "compat_bps",
+          "cleared"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-spdx-license-compat-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-spdx-license-compat-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,1963 @@
+{
+  "id": "onet-9696-develop-sales-plans-introduce-products",
+  "name": "onet-9696-develop-sales-plans-introduce-products",
+  "title": "Sales Revops Crm Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "sales-revops-crm",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-9222-maintain-databases-mailing-lists-telephone",
+    "onet-9226-develop-prepare-coordinate-grant-applications",
+    "onet-9229-develop-conduct-coordinate-health-needs",
+    "onet-9696-develop-sales-plans-introduce-products",
+    "onet-9697-identify-resale-opportunities-support-them",
+    "onet-9698-document-account-generate-reports-keep",
+    "onet-9700-maintain-sales-forecasting-reports",
+    "onet-9702-report-about-prospective-firms-credit",
+    "sales-funnel-velocity-calc",
+    "sales-order-to-crm-sync",
+    "sales-sdr-cadence-tz-check",
+    "std-thermocouple-its90-nist-poly",
+    "std-topojson-arc-quantize-decode",
+    "std-tz-boundary-solar-noon-calc",
+    "std-unlocode-port-airport-parse",
+    "std-us-fips-county-state-map",
+    "std-utm-ups-to-wgs84-latlon",
+    "std-wind-vector-u-v-speed-dir",
+    "std-wkt-topology-ring-repair",
+    "thermal-heatsink-budget"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "sales-revops-crm",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-9222-maintain-databases-mailing-lists-telephone (Maintain databases, mailing lists, telephone networks): needs recs_n valid_n bounced_n. err=bad_input|bad_shape. out={stale_n,valid_bps,list_clean=boolean} dom:recs_n in [1..500000],valid_n in [0..500000],bounced_n in [0..500000] inv_if:(valid_n>recs_n)|(bounced_n>recs_n) calc:{stale_n=(recs_n-valid_n),valid_bps=div_he((10000*valid_n),recs_n),list_clean=((0==(recs_n-valid_n)) and (0==bounced_n))}\nonet-9226-develop-prepare-coordinate-grant-applications (Develop, prepare, and coordinate grant applications and grant-related activities to obtain funding): needs apps_n funded_n ask_kusd. err=bad_input|bad_shape. out={win_bps,avg_ask,strong_win=boolean} dom:apps_n in [1..2000],funded_n in [0..2000],ask_kusd in [1..500000] inv_if:(funded_n>apps_n) calc:{win_bps=div_he((10000*funded_n),apps_n),avg_ask=div_he(ask_kusd,apps_n),strong_win=(3000<=div_he((10000*funded_n),apps_n))}\nonet-9229-develop-conduct-coordinate-health-needs (Develop, conduct, or coordinate health needs assessments and other public health surveys): needs sent_n resp_n need_n. err=bad_input|bad_shape. out={resp_bps,need_bps,valid_sample=boolean} dom:sent_n in [1..100000],resp_n in [1..100000],need_n in [0..100000] inv_if:(resp_n>sent_n)|(need_n>resp_n) calc:{resp_bps=div_he((10000*resp_n),sent_n),need_bps=div_he((10000*need_n),resp_n),valid_sample=(2500<=div_he((10000*resp_n),sent_n))}\nonet-9696-develop-sales-plans-introduce-products (Develop sales plans to introduce products in new markets): needs markets_n budg_kusd tgt_kusd. err=bad_input|bad_shape. out={roi_bps,per_mkt,strong_roi=boolean} dom:markets_n in [1..200],budg_kusd in [1..500000],tgt_kusd in [1..2000000] calc:{roi_bps=div_he((10000*tgt_kusd),budg_kusd),per_mkt=div_he(tgt_kusd,markets_n),strong_roi=(30000<=div_he((10000*tgt_kusd),budg_kusd))}\nonet-9697-identify-resale-opportunities-support-them (Identify resale opportunities and support them to achieve sales plans): needs leads_n qual_n avg_usd. err=bad_input|bad_shape. out={qual_bps,pipe_usd,healthy_pipe=boolean} dom:leads_n in [1..10000],qual_n in [0..10000],avg_usd in [100..1000000] inv_if:(qual_n>leads_n) calc:{qual_bps=div_he((10000*qual_n),leads_n),pipe_usd=(qual_n*avg_usd),healthy_pipe=(50000<=(qual_n*avg_usd))}\nonet-9698-document-account-generate-reports-keep (Document account activities, generate reports): needs accts_n logged_n stale_n. err=bad_input|bad_shape. out={unlogged,log_bps,crm_clean=boolean} dom:accts_n in [1..50000],logged_n in [0..50000],stale_n in [0..50000] inv_if:(logged_n>accts_n)|(stale_n>accts_n) calc:{unlogged=(accts_n-logged_n),log_bps=div_he((10000*logged_n),accts_n),crm_clean=((0==(accts_n-logged_n)) and (0==stale_n))}\nonet-9700-maintain-sales-forecasting-reports (Maintain sales forecasting reports): needs pipe_kusd win_bps quota_kusd. err=bad_input|bad_shape. out={wt_kusd,gap_kusd,covers_quota=boolean} dom:pipe_kusd in [1..5000000],win_bps in [0..10000],quota_kusd in [1..5000000] calc:{wt_kusd=div_he((pipe_kusd*win_bps) by 10000),gap_kusd=(quota_kusd-div_he((pipe_kusd*win_bps) by 10000)),covers_quota=(div_he((pipe_kusd*win_bps) by 10000)>=quota_kusd)}\nonet-9702-report-about-prospective-firms-credit (Report to supervisors about prospective firms' credit ratings): needs score_val limit_usd delinq_n. err=bad_input|bad_shape. out={approved_usd,low_risk=boolean} dom:score_val in [300..850],limit_usd in [1000..10000000],delinq_n in [0..50] calc:{approved_usd=(limit_usd if ((700<=score_val) and (0==delinq_n)) else div_he(limit_usd by 2)),low_risk=((700<=score_val) and (0==delinq_n))}\nsales-funnel-velocity-calc (Qualified opps, win rate, ACV & cycle days to exact sales velocity JSON): needs opps_n win_bps acv_usd. err=bad_input|bad_shape. out={exp_usd,daily_30,high_vel=boolean} dom:opps_n in [1..5000],win_bps in [0..10000],acv_usd in [100..5000000] calc:{exp_usd=div_he(((opps_n*win_bps)*acv_usd) by 10000),daily_30=div_he(div_he(((opps_n*win_bps)*acv_usd) by 10000) by 30),high_vel=(5000<=div_he(div_he(((opps_n*win_bps)*acv_usd) by 10000) by 30))}\nsales-order-to-crm-sync (Signed order form PDF text to verified CRM closed-won field payload): needs fields_n matched_n acv_usd. err=bad_input|bad_shape. out={gaps_n,sync_ok=boolean} dom:fields_n in [1..200],matched_n in [0..200],acv_usd in [0..10000000] inv_if:(matched_n>fields_n) calc:{gaps_n=(fields_n-matched_n),sync_ok=((0==(fields_n-matched_n)) and (100<=acv_usd))}\nsales-sdr-cadence-tz-check (Outbound sequence steps + prospect timezones to business-hour send windows): needs steps_n send_hr tz_off. err=bad_input|bad_shape. out={local_hr,biz_hours=boolean} dom:steps_n in [1..50],send_hr in [0..23],tz_off in [-12..14] calc:{local_hr=mod((send_hr+tz_off) by 24),biz_hours=(8<=mod((send_hr+tz_off) by 24)<=17)}\nstd-thermocouple-its90-nist-poly (Type K/J/T/E thermocouple mV + CJC temp to ITS-90 NIST Celsius): needs meas_uv cjc_dc sens_uv. err=bad_input|bad_shape. out={delta_dc,tip_dc,hot_tip=boolean} dom:meas_uv in [-10000..60000],cjc_dc in [-400..1000],sens_uv in [10..100] calc:{delta_dc=div_he((10*meas_uv),sens_uv),tip_dc=(cjc_dc+div_he((10*meas_uv),sens_uv)),hot_tip=(1000<=(cjc_dc+div_he((10*meas_uv),sens_uv)))}\nstd-topojson-arc-quantize-decode (TopoJSON delta-encoded quantized arcs decoded to RFC 7946 GeoJSON): needs arcs_n pts_n scale_inv. err=bad_input|bad_shape. out={avg_pts,high_res=boolean} dom:arcs_n in [1..100000],pts_n in [2..10000000],scale_inv in [100..1000000] inv_if:(pts_n<(2*arcs_n)) calc:{avg_pts=div_he(pts_n,arcs_n),high_res=(10000<=scale_inv)}\nstd-tz-boundary-solar-noon-calc (Lat/lon + ISO date to NOAA sunrise, solar noon, sunset & twilight UTC): needs lon_deg tz_hr eqt_min. err=bad_input|bad_shape. out={utc_min,loc_min,near_noon=boolean} dom:lon_deg in [-180..180],tz_hr in [-12..14],eqt_min in [-20..20] calc:{utc_min=((720-(4*lon_deg))-eqt_min),loc_min=(((720-(4*lon_deg))-eqt_min)+(60*tz_hr)),near_noon=(45>=(((((720-(4*lon_deg))-eqt_min)+(60*tz_hr)) minus 720) if (720<=(((720-(4*lon_deg))-eqt_min)+(60*tz_hr))) else (720-(((720-(4*lon_deg))-eqt_min)+(60*tz_hr)))))}\nstd-unlocode-port-airport-parse (5-char UN/LOCODE (USNYC/NLRTM) port & transport function decoder): needs codes_n valid_n ports_n. err=bad_input|bad_shape. out={bad_n,port_bps,all_valid=boolean} dom:codes_n in [1..50000],valid_n in [0..50000],ports_n in [0..50000] inv_if:(valid_n>codes_n)|(ports_n>valid_n) calc:{bad_n=(codes_n-valid_n),port_bps=div_he((10000*ports_n),codes_n),all_valid=(0==(codes_n-valid_n))}\nstd-us-fips-county-state-map (US 2-digit State & 5-digit County FIPS / ANSI codes normalizer): needs rows_n state_ok cnty_ok. err=bad_input|bad_shape. out={state_bad,cnty_bad,fips_clean=boolean} dom:rows_n in [1..50000],state_ok in [0..50000],cnty_ok in [0..50000] inv_if:(state_ok>rows_n)|(cnty_ok>state_ok) calc:{state_bad=(rows_n-state_ok),cnty_bad=(rows_n-cnty_ok),fips_clean=((0==(rows_n-state_ok)) and (0==(rows_n-cnty_ok)))}\nstd-utm-ups-to-wgs84-latlon (UTM Zone Easting/Northing <-> WGS84 decimal lat/lon (<1mm Karney)): needs zone_n east_m north_m. err=bad_input|bad_shape. out={offset_m,in_band=boolean,high_lat=boolean} dom:zone_n in [1..60],east_m in [100000..900000],north_m in [0..10000000] calc:{offset_m=(east_m minus 500000),in_band=(160000<=east_m<=840000),high_lat=(5000000<=north_m)}\nstd-wind-vector-u-v-speed-dir (Meteorological (u, v) wind vectors <-> speed & from-compass degrees): needs u_cms v_cms gust_cms. err=bad_input|bad_shape. out={sq_spd,gale_flag=boolean,calm_wind=boolean} dom:u_cms in [-10000..10000],v_cms in [-10000..10000],gust_cms in [0..15000] calc:{sq_spd=((u_cms*u_cms)+(v_cms*v_cms)),gale_flag=((2958400<=((u_cms*u_cms)+(v_cms*v_cms))) or (1720<=gust_cms)),calm_wind=(2500>=((u_cms*u_cms)+(v_cms*v_cms)))}\nstd-wkt-topology-ring-repair (Invalid OGC polygons (unclosed/bowtie/winding) repaired cleanly): needs rings_n closed_n cw_n. err=bad_input|bad_shape. out={unclosed,topo_ok=boolean} dom:rings_n in [1..50000],closed_n in [0..50000],cw_n in [0..50000] inv_if:(closed_n>rings_n)|(cw_n>rings_n) calc:{unclosed=(rings_n-closed_n),topo_ok=((0==(rings_n-closed_n)) and (0==cw_n))}\nthermal-heatsink-budget (IC power watts, T_j max & ambient C to required max heatsink R_th (C/W)): needs power_mw tj_max_c amb_c. err=bad_input|bad_shape. out={delta_c,rth_mcw,needs_fan=boolean} dom:power_mw in [100..1000000],tj_max_c in [50..200],amb_c in [-40..120] inv_if:(tj_max_c<=amb_c) calc:{delta_c=(tj_max_c-amb_c),rth_mcw=div_he((1000000*(tj_max_c-amb_c)),power_mw),needs_fan=(5000>div_he((1000000*(tj_max_c-amb_c)),power_mw))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-9222-maintain-databases-mailing-lists-telephone",
+          "onet-9226-develop-prepare-coordinate-grant-applications",
+          "onet-9229-develop-conduct-coordinate-health-needs",
+          "onet-9696-develop-sales-plans-introduce-products",
+          "onet-9697-identify-resale-opportunities-support-them",
+          "onet-9698-document-account-generate-reports-keep",
+          "onet-9700-maintain-sales-forecasting-reports",
+          "onet-9702-report-about-prospective-firms-credit",
+          "sales-funnel-velocity-calc",
+          "sales-order-to-crm-sync",
+          "sales-sdr-cadence-tz-check",
+          "std-thermocouple-its90-nist-poly",
+          "std-topojson-arc-quantize-decode",
+          "std-tz-boundary-solar-noon-calc",
+          "std-unlocode-port-airport-parse",
+          "std-us-fips-county-state-map",
+          "std-utm-ups-to-wgs84-latlon",
+          "std-wind-vector-u-v-speed-dir",
+          "std-wkt-topology-ring-repair",
+          "thermal-heatsink-budget"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-9222-maintain-databases-mailing-lists-telephone\",\"fields\":{}}",
+    "{\"workflow\":\"thermal-heatsink-budget\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Maintain sales forecasting reports\nReference parameters:\n- pipe_kusd: 3000\n- win_bps: 3000\n- quota_kusd: 800"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Type K/J/T/E thermocouple mV + CJC temp to ITS-90 NIST Celsius\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9222-maintain-databases-mailing-lists-telephone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stale_n": {
+            "type": "integer"
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "list_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stale_n",
+          "valid_bps",
+          "list_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9222-maintain-databases-mailing-lists-telephone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9222-maintain-databases-mailing-lists-telephone"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9226-develop-prepare-coordinate-grant-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "win_bps": {
+            "type": "integer"
+          },
+          "avg_ask": {
+            "type": "integer"
+          },
+          "strong_win": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "win_bps",
+          "avg_ask",
+          "strong_win"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9226-develop-prepare-coordinate-grant-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9226-develop-prepare-coordinate-grant-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9229-develop-conduct-coordinate-health-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resp_bps": {
+            "type": "integer"
+          },
+          "need_bps": {
+            "type": "integer"
+          },
+          "valid_sample": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resp_bps",
+          "need_bps",
+          "valid_sample"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9229-develop-conduct-coordinate-health-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9229-develop-conduct-coordinate-health-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9696-develop-sales-plans-introduce-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "roi_bps": {
+            "type": "integer"
+          },
+          "per_mkt": {
+            "type": "integer"
+          },
+          "strong_roi": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "roi_bps",
+          "per_mkt",
+          "strong_roi"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9696-develop-sales-plans-introduce-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9696-develop-sales-plans-introduce-products"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9697-identify-resale-opportunities-support-them"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qual_bps": {
+            "type": "integer"
+          },
+          "pipe_usd": {
+            "type": "integer"
+          },
+          "healthy_pipe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qual_bps",
+          "pipe_usd",
+          "healthy_pipe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9697-identify-resale-opportunities-support-them"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9697-identify-resale-opportunities-support-them"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9698-document-account-generate-reports-keep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlogged": {
+            "type": "integer"
+          },
+          "log_bps": {
+            "type": "integer"
+          },
+          "crm_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlogged",
+          "log_bps",
+          "crm_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9698-document-account-generate-reports-keep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9698-document-account-generate-reports-keep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9700-maintain-sales-forecasting-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wt_kusd": {
+            "type": "integer"
+          },
+          "gap_kusd": {
+            "type": "integer"
+          },
+          "covers_quota": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wt_kusd",
+          "gap_kusd",
+          "covers_quota"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9700-maintain-sales-forecasting-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9700-maintain-sales-forecasting-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9702-report-about-prospective-firms-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "approved_usd": {
+            "type": "integer"
+          },
+          "low_risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "approved_usd",
+          "low_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9702-report-about-prospective-firms-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9702-report-about-prospective-firms-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-funnel-velocity-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_usd": {
+            "type": "integer"
+          },
+          "daily_30": {
+            "type": "integer"
+          },
+          "high_vel": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_usd",
+          "daily_30",
+          "high_vel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-funnel-velocity-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-funnel-velocity-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-order-to-crm-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gaps_n": {
+            "type": "integer"
+          },
+          "sync_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gaps_n",
+          "sync_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-order-to-crm-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-order-to-crm-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-sdr-cadence-tz-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "local_hr": {
+            "type": "integer"
+          },
+          "biz_hours": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "local_hr",
+          "biz_hours"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-sdr-cadence-tz-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-sdr-cadence-tz-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-thermocouple-its90-nist-poly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_dc": {
+            "type": "integer"
+          },
+          "tip_dc": {
+            "type": "integer"
+          },
+          "hot_tip": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_dc",
+          "tip_dc",
+          "hot_tip"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-thermocouple-its90-nist-poly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-thermocouple-its90-nist-poly"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-topojson-arc-quantize-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_pts": {
+            "type": "integer"
+          },
+          "high_res": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_pts",
+          "high_res"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-topojson-arc-quantize-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-topojson-arc-quantize-decode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-tz-boundary-solar-noon-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "utc_min": {
+            "type": "integer"
+          },
+          "loc_min": {
+            "type": "integer"
+          },
+          "near_noon": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "utc_min",
+          "loc_min",
+          "near_noon"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-tz-boundary-solar-noon-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-tz-boundary-solar-noon-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-unlocode-port-airport-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_n": {
+            "type": "integer"
+          },
+          "port_bps": {
+            "type": "integer"
+          },
+          "all_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_n",
+          "port_bps",
+          "all_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-unlocode-port-airport-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-unlocode-port-airport-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-us-fips-county-state-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "state_bad": {
+            "type": "integer"
+          },
+          "cnty_bad": {
+            "type": "integer"
+          },
+          "fips_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "state_bad",
+          "cnty_bad",
+          "fips_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-us-fips-county-state-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-us-fips-county-state-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-utm-ups-to-wgs84-latlon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "offset_m": {
+            "type": "integer"
+          },
+          "in_band": {
+            "type": "boolean"
+          },
+          "high_lat": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "offset_m",
+          "in_band",
+          "high_lat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-utm-ups-to-wgs84-latlon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-utm-ups-to-wgs84-latlon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wind-vector-u-v-speed-dir"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sq_spd": {
+            "type": "integer"
+          },
+          "gale_flag": {
+            "type": "boolean"
+          },
+          "calm_wind": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sq_spd",
+          "gale_flag",
+          "calm_wind"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wind-vector-u-v-speed-dir"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wind-vector-u-v-speed-dir"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wkt-topology-ring-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unclosed": {
+            "type": "integer"
+          },
+          "topo_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unclosed",
+          "topo_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wkt-topology-ring-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wkt-topology-ring-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "thermal-heatsink-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_c": {
+            "type": "integer"
+          },
+          "rth_mcw": {
+            "type": "integer"
+          },
+          "needs_fan": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_c",
+          "rth_mcw",
+          "needs_fan"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "thermal-heatsink-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "thermal-heatsink-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

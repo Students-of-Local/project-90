@@ -1,0 +1,2066 @@
+{
+  "id": "sw-qa-crypto-export-flag-gate",
+  "name": "sw-qa-crypto-export-flag-gate",
+  "title": "Qa Testing Release Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "qa-testing-release",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-qa-crypto-export-flag-gate",
+    "sw-qa-cve-reachability-triage",
+    "sw-qa-db-query-plan-regression-gate",
+    "sw-qa-db-rollback-roundtrip-test",
+    "sw-qa-deser-nminus1-compat-suite",
+    "sw-qa-docs-code-snippet-compile",
+    "sw-qa-dst-leapday-date-vectors",
+    "sw-qa-expand-contract-migration-qa",
+    "sw-qa-feature-flag-combo-matrix",
+    "sw-qa-float-ulp-boundary-vectors",
+    "sw-qa-fsm-transition-coverage",
+    "sw-qa-orphan-test-fixture-prune",
+    "sw-qa-path-traversal-fuzz-vectors",
+    "sw-qa-perf-flame-diff-hotspot",
+    "sw-qa-playwright-trace-flaky-diff",
+    "sw-qa-release-checksum-gpg-verify",
+    "sw-qa-release-cherrypick-parity",
+    "sw-qa-release-notes-breaking-audit",
+    "sw-qa-rollback-runbook-verify",
+    "sw-qa-schema-fuzz-corrupt-corpus"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "qa-testing-release",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-qa-crypto-export-flag-gate (Dependency crypto inventory + release manifest to export-compliance gate): needs deps_n enc_cnt exm_cnt max_enc. err=bad_input|bad_shape. out={net_enc,enc_bps,gate_pass=boolean} dom:deps_n in [1..50000],enc_cnt in [0..50000],exm_cnt in [0..50000],max_enc in [0..50000] inv_if:(enc_cnt>deps_n)|(exm_cnt>enc_cnt) calc:{net_enc=(enc_cnt-exm_cnt),enc_bps=div_he((10000*(enc_cnt-exm_cnt)),deps_n),gate_pass=((enc_cnt-exm_cnt)<=max_enc)}\nsw-qa-cve-reachability-triage (OSV/npm-audit JSON + source import graph to reachable-CVE priority queue): needs cves_n reach_n crit_n max_crit. err=bad_input|bad_shape. out={reach_bps,unreach_n,block_rel=boolean} dom:cves_n in [1..10000],reach_n in [0..10000],crit_n in [0..10000],max_crit in [0..10000] inv_if:(reach_n>cves_n)|(crit_n>reach_n) calc:{reach_bps=div_he((10000*reach_n),cves_n),unreach_n=(cves_n-reach_n),block_rel=(crit_n>max_crit)}\nsw-qa-db-query-plan-regression-gate (Baseline vs PR SQLite/Postgres query EXPLAIN costs to plan-flip alert): needs base_ms pr_ms scans_n lim_bps. err=bad_input|bad_shape. out={delta_ms,delta_bps,plan_alert=boolean} dom:base_ms in [1..10**6],pr_ms in [1..10**6],scans_n in [0..5000],lim_bps in [100..50000] calc:{delta_ms=(pr_ms-base_ms),delta_bps=div_he((10000*(pr_ms-base_ms)),base_ms),plan_alert=((div_he((10000*(pr_ms-base_ms)),base_ms)>lim_bps) or (0<scans_n))}\nsw-qa-db-rollback-roundtrip-test (SQL up/down migration directory to clean up->down->up idempotency check): needs migrations. err=bad_input|bad_shape. out={version_count,unpaired_vers=[any],non_idempotent_vers=[any],idempotent=boolean} dom:migrations ';'-separated 1..40 unique-(ver,dir) ASCII [1..2000] records '<ver_digits>|up/down|<SQL>' where SQL is CREATE TABLE <t>, DROP TABLE [IF EXISTS] <t>, ADD COLUMN <t.c>, or DROP COLUMN <t.c>. rules: count version_count; collect sorted unpaired_vers (missing up or down) and sorted non_idempotent_vers (down does not invert up on same target); idempotent=(both lists empty).\nsw-qa-deser-nminus1-compat-suite (vN and vN-1 wire payload schemas to rolling-deploy skew test fixtures): needs cases_n fwd_ok bwd_ok min_bps. err=bad_input|bad_shape. out={min_ok,compat_bps,skew_pass=boolean} dom:cases_n in [1..20000],fwd_ok in [0..20000],bwd_ok in [0..20000],min_bps in [100..10000] inv_if:(fwd_ok>cases_n)|(bwd_ok>cases_n) calc:{min_ok=min(fwd_ok,bwd_ok),compat_bps=div_he((10000*min(fwd_ok,bwd_ok)),cases_n),skew_pass=(div_he((10000*min(fwd_ok,bwd_ok)),cases_n)>=min_bps)}\nsw-qa-docs-code-snippet-compile (README/docs fenced code blocks (py/rs/ts/json/sh) to syntax-check report): needs snips_n pass_n skip_n min_bps. err=bad_input|bad_shape. out={run_n,pass_bps,docs_ok=boolean} dom:snips_n in [1..50000],pass_n in [0..50000],skip_n in [0..50000],min_bps in [100..10000] inv_if:((pass_n+skip_n)>snips_n)|(snips_n==skip_n) calc:{run_n=(snips_n-skip_n),pass_bps=div_he((10000*pass_n),(snips_n-skip_n)),docs_ok=(div_he((10000*pass_n),(snips_n-skip_n))>=min_bps)}\nsw-qa-dst-leapday-date-vectors (Date/scheduler utility spec to DST, leap-day & epoch boundary vectors): needs dst_n leap_n epch_n min_tot. err=bad_input|bad_shape. out={total_vec,short_n,cov_ok=boolean} dom:dst_n in [0..5000],leap_n in [0..5000],epch_n in [0..5000],min_tot in [1..15000] calc:{total_vec=((dst_n+leap_n)+epch_n),short_n=max(0,(min_tot-((dst_n+leap_n)+epch_n))),cov_ok=((0==max(0,(min_tot-((dst_n+leap_n)+epch_n)))) and (0<dst_n) and (0<leap_n) and (0<epch_n))}\nsw-qa-expand-contract-migration-qa (Multi-phase DB migration PRs to expand/backfill/switch/contract order check): needs exp_n bf_n sw_n ctr_n. err=bad_input|bad_shape. out={steps_n,rem_ctr,order_ok=boolean} dom:exp_n in [1..5000],bf_n in [0..5000],sw_n in [0..5000],ctr_n in [0..5000] calc:{steps_n=(((exp_n+bf_n)+sw_n)+ctr_n),rem_ctr=max(0,(sw_n-ctr_n)),order_ok=(exp_n>=bf_n>=sw_n>=ctr_n)}\nsw-qa-feature-flag-combo-matrix (Active feature flags + mutex/dep constraints to valid combo test matrix): needs flags_n mux_n dep_n max_cmb. err=bad_input|bad_shape. out={raw_cmb,net_cmb,within_cap=boolean} dom:flags_n in [1..16],mux_n in [0..500],dep_n in [0..500],max_cmb in [1..100000] calc:{raw_cmb=(1<<flags_n),net_cmb=max(1,(((1<<flags_n)-mux_n)-dep_n)),within_cap=(max(1,(((1<<flags_n)-mux_n)-dep_n))<=max_cmb)}\nsw-qa-float-ulp-boundary-vectors (Numeric math/pricing function spec to NaN, Inf, -0.0 & rounding vectors): needs vecs_n nan_n inf_n ulp_max. err=bad_input|bad_shape. out={spec_n,spec_bps,ulp_ok=boolean} dom:vecs_n in [1..50000],nan_n in [0..50000],inf_n in [0..50000],ulp_max in [0..1000] inv_if:((nan_n+inf_n)>vecs_n) calc:{spec_n=(nan_n+inf_n),spec_bps=div_he((10000*(nan_n+inf_n)),vecs_n),ulp_ok=((2>=ulp_max) and (4<=(nan_n+inf_n)))}\nsw-qa-fsm-transition-coverage (State machine JSON spec (states/events/guards) to full edge-cover suite): needs edges_n hit_n grds_n min_bps. err=bad_input|bad_shape. out={cov_bps,uncov_n,full_cov=boolean} dom:edges_n in [1..50000],hit_n in [0..50000],grds_n in [0..10000],min_bps in [100..10000] inv_if:(hit_n>edges_n) calc:{cov_bps=div_he((10000*hit_n),edges_n),uncov_n=(edges_n-hit_n),full_cov=(div_he((10000*hit_n),edges_n)>=min_bps)}\nsw-qa-orphan-test-fixture-prune (tests/fixtures tree + test AST file refs to unreferenced fixture list): needs fixture_tree test_refs. err=bad_input|bad_shape. out={fixture_count,orphan_files=[string],dangling_refs=[any],orphan_kb,save_bps,prune_req=boolean} dom:fixture_tree ';'-separated 1..40 unique-path ASCII [1..2000] records 'path=<rel_path>|kb=<1..100000>' (no leading '/' or '..'); test_refs ';'-separated 1..40 unique-test ASCII [1..2000] records 'test=<rel_path>|refs=<comma rel_paths or none>'. rules: compute fixture_count, sorted orphan_files (in tree not refs), sorted dangling_refs (in refs not tree), orphan_kb, save_bps=div_he(orphan_kb*10000,total_kb), prune_req=(len(orphan_files)>0).\nsw-qa-path-traversal-fuzz-vectors (File-path / archive-extractor parser spec to traversal & symlink vectors): needs dot_n sym_n blk_n tot_n. err=bad_input|bad_shape. out={escape_n,block_bps,safe_all=boolean} dom:dot_n in [0..10000],sym_n in [0..10000],blk_n in [0..20000],tot_n in [1..20000] inv_if:((dot_n+sym_n)>tot_n)|(blk_n>tot_n) calc:{escape_n=(tot_n-blk_n),block_bps=div_he((10000*blk_n),tot_n),safe_all=(0==(tot_n-blk_n))}\nsw-qa-perf-flame-diff-hotspot (Base vs PR folded CPU/alloc profile stacks to top regression frames): needs base_stacks pr_stacks cap_bps. err=bad_input|bad_shape. out={base_total,pr_total,delta_samples,delta_bps,top_hotspot=string,hotspot_delta,regressed=boolean} dom:base_stacks,pr_stacks=str(1..360) '|'-delimited 1..20 folded lines '<f1;f2;...> <samples(1..10000000)>' (1..12 frames); cap_bps in [100..50000] rules:sum samples per leaf frame (last ';'-part) and totals; delta_samples=pr_total-base_total; delta_bps=div_he(10000*delta_samples,base_total); top_hotspot=leaf with largest positive (pr-base) delta (tie-break alphabetically) else 'none'; hotspot_delta=max(0,best_delta); regressed=(delta_bps>cap_bps)\nsw-qa-playwright-trace-flaky-diff (Pass vs fail Playwright trace network & console JSONL to first diverged call): needs pass_trace fail_trace. err=bad_input|bad_shape. out={pass_events,fail_events,first_div_idx,diverged_target=string,fail_outcome=string,fail_net_errors,fail_console_errors,diverged=boolean} dom:pass_trace,fail_trace=str(1..360) '|'-delimited 1..20 events kind(net|console|action);target(1..80);outcome(1..40) rules:find first 0-based index where pass[i]!=fail[i] (or min_len if lengths differ, else -1); if diverged at i<fail_events set diverged_target=fail[i].target and fail_outcome=fail[i].outcome, else if fail shorter set diverged_target=pass[i].target and fail_outcome='missing', else both 'none'; fail_net_errors=count fail net events with outcome=='timeout' or numeric>=400; fail_console_errors=count fail console events with outcome=='err'; diverged=(first_div_idx!=-1)\nsw-qa-release-checksum-gpg-verify (Release dist/ artifacts + SHA256SUMS + .asc verify log to publish gate): needs sha_log gpg_log. err=bad_input|bad_shape. out={artifact_count,sha_failed=[string],gpg_failed=[string],extra_sigs=[string],revoked_count,pub_ok=boolean} dom:sha_log=str(1..360) '|'-delimited 1..20 unique '<artifact>: <OK|FAILED|MISSING>'; gpg_log=str(1..360) '|'-delimited 1..20 unique '<artifact>;<GOODSIG|BADSIG|ERRSIG>;<VALID|EXPIRED|REVOKED>' rules:artifact_count=len(sha_log); sha_failed=sorted sha status!='OK'; gpg_failed=sorted sha artifacts missing from gpg_log or !=(GOODSIG,VALID); extra_sigs=sorted gpg artifacts not in sha_log; revoked_count=count key_state=='REVOKED' in gpg_log; pub_ok=(all 3 lists empty and revoked_count==0)\nsw-qa-release-cherrypick-parity (Release-blocker issue list vs release branch git log to unmerged gap JSON): needs blk_n mrg_n cfl_n max_gap. err=bad_input|bad_shape. out={gap_n,parity_bps,cut_ok=boolean} dom:blk_n in [1..5000],mrg_n in [0..5000],cfl_n in [0..5000],max_gap in [0..5000] inv_if:(mrg_n>blk_n)|(cfl_n>blk_n) calc:{gap_n=(blk_n-mrg_n),parity_bps=div_he((10000*mrg_n),blk_n),cut_ok=(((blk_n-mrg_n)<=max_gap) and (0==cfl_n))}\nsw-qa-release-notes-breaking-audit (SemVer major bump PRs + draft release notes to undocumented breaking diff): needs prs_n doc_n maj_n min_bps. err=bad_input|bad_shape. out={undoc_n,doc_bps,notes_ok=boolean} dom:prs_n in [1..5000],doc_n in [0..5000],maj_n in [1..5000],min_bps in [100..10000] inv_if:(doc_n>prs_n)|(maj_n>prs_n) calc:{undoc_n=(prs_n-doc_n),doc_bps=div_he((10000*doc_n),prs_n),notes_ok=(div_he((10000*doc_n),prs_n)>=min_bps)}\nsw-qa-rollback-runbook-verify (Release ticket + deployment artifacts to rollback readiness gate JSON): needs steps_n ver_n rto_min sla_min. err=bad_input|bad_shape. out={ver_bps,sla_buf,ready_ok=boolean} dom:steps_n in [1..500],ver_n in [0..500],rto_min in [1..1440],sla_min in [1..1440] inv_if:(ver_n>steps_n) calc:{ver_bps=div_he((10000*ver_n),steps_n),sla_buf=(sla_min-rto_min),ready_ok=((ver_n==steps_n) and (0<=(sla_min-rto_min)))}\nsw-qa-schema-fuzz-corrupt-corpus (JSON Schema / Proto descriptor to parser crash-resistance fuzz corpus): needs schema_spec. err=bad_input|bad_shape. out={field_count,required_count,vector_count,vectors=[string]} dom:schema_spec ';'-separated 1..15 unique-field ASCII [1..2000] records 'field=<ident<=40>|type=int/str/bool|req=true/false'. rules: count field_count and required_count; synthesize sorted vectors starting with 'empty_obj','truncated_eof' plus per-field 'wrong_type:<f>', 'missing_req:<f>' if req, 'int_overflow:<f>' if int, 'oversize_str:<f>' if str; set vector_count=len(vectors).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-qa-crypto-export-flag-gate",
+          "sw-qa-cve-reachability-triage",
+          "sw-qa-db-query-plan-regression-gate",
+          "sw-qa-db-rollback-roundtrip-test",
+          "sw-qa-deser-nminus1-compat-suite",
+          "sw-qa-docs-code-snippet-compile",
+          "sw-qa-dst-leapday-date-vectors",
+          "sw-qa-expand-contract-migration-qa",
+          "sw-qa-feature-flag-combo-matrix",
+          "sw-qa-float-ulp-boundary-vectors",
+          "sw-qa-fsm-transition-coverage",
+          "sw-qa-orphan-test-fixture-prune",
+          "sw-qa-path-traversal-fuzz-vectors",
+          "sw-qa-perf-flame-diff-hotspot",
+          "sw-qa-playwright-trace-flaky-diff",
+          "sw-qa-release-checksum-gpg-verify",
+          "sw-qa-release-cherrypick-parity",
+          "sw-qa-release-notes-breaking-audit",
+          "sw-qa-rollback-runbook-verify",
+          "sw-qa-schema-fuzz-corrupt-corpus"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-qa-crypto-export-flag-gate\",\"fields\":{}}",
+    "{\"workflow\":\"sw-qa-schema-fuzz-corrupt-corpus\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Dependency crypto inventory + release manifest to export-compliance gate\nReference parameters:\n- deps_n: 160\n- enc_cnt: 16\n- exm_cnt: 14\n- max_enc: 4"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: README/docs fenced code blocks (py/rs/ts/json/sh) to syntax-check report\nReference parameters:\n- snips_n: 64\n- pass_n: 60\n- skip_n: 2\n- min_bps: 9400"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-crypto-export-flag-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_enc": {
+            "type": "integer"
+          },
+          "enc_bps": {
+            "type": "integer"
+          },
+          "gate_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_enc",
+          "enc_bps",
+          "gate_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-crypto-export-flag-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-crypto-export-flag-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-cve-reachability-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reach_bps": {
+            "type": "integer"
+          },
+          "unreach_n": {
+            "type": "integer"
+          },
+          "block_rel": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reach_bps",
+          "unreach_n",
+          "block_rel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-cve-reachability-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-cve-reachability-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-db-query-plan-regression-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_ms": {
+            "type": "integer"
+          },
+          "delta_bps": {
+            "type": "integer"
+          },
+          "plan_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_ms",
+          "delta_bps",
+          "plan_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-db-query-plan-regression-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-db-query-plan-regression-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-db-rollback-roundtrip-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "version_count": {
+            "type": "integer"
+          },
+          "unpaired_vers": {
+            "type": "array"
+          },
+          "non_idempotent_vers": {
+            "type": "array"
+          },
+          "idempotent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "version_count",
+          "unpaired_vers",
+          "non_idempotent_vers",
+          "idempotent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-db-rollback-roundtrip-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-db-rollback-roundtrip-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-deser-nminus1-compat-suite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_ok": {
+            "type": "integer"
+          },
+          "compat_bps": {
+            "type": "integer"
+          },
+          "skew_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_ok",
+          "compat_bps",
+          "skew_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-deser-nminus1-compat-suite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-deser-nminus1-compat-suite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-docs-code-snippet-compile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "run_n": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "docs_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "run_n",
+          "pass_bps",
+          "docs_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-docs-code-snippet-compile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-docs-code-snippet-compile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-dst-leapday-date-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_vec": {
+            "type": "integer"
+          },
+          "short_n": {
+            "type": "integer"
+          },
+          "cov_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_vec",
+          "short_n",
+          "cov_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-dst-leapday-date-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-dst-leapday-date-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-expand-contract-migration-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "steps_n": {
+            "type": "integer"
+          },
+          "rem_ctr": {
+            "type": "integer"
+          },
+          "order_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "steps_n",
+          "rem_ctr",
+          "order_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-expand-contract-migration-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-expand-contract-migration-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-feature-flag-combo-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "raw_cmb": {
+            "type": "integer"
+          },
+          "net_cmb": {
+            "type": "integer"
+          },
+          "within_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "raw_cmb",
+          "net_cmb",
+          "within_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-feature-flag-combo-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-feature-flag-combo-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-float-ulp-boundary-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spec_n": {
+            "type": "integer"
+          },
+          "spec_bps": {
+            "type": "integer"
+          },
+          "ulp_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spec_n",
+          "spec_bps",
+          "ulp_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-float-ulp-boundary-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-float-ulp-boundary-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-fsm-transition-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "uncov_n": {
+            "type": "integer"
+          },
+          "full_cov": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "uncov_n",
+          "full_cov"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-fsm-transition-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-fsm-transition-coverage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-orphan-test-fixture-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fixture_count": {
+            "type": "integer"
+          },
+          "orphan_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dangling_refs": {
+            "type": "array"
+          },
+          "orphan_kb": {
+            "type": "integer"
+          },
+          "save_bps": {
+            "type": "integer"
+          },
+          "prune_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fixture_count",
+          "orphan_files",
+          "dangling_refs",
+          "orphan_kb",
+          "save_bps",
+          "prune_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-orphan-test-fixture-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-orphan-test-fixture-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-path-traversal-fuzz-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "escape_n": {
+            "type": "integer"
+          },
+          "block_bps": {
+            "type": "integer"
+          },
+          "safe_all": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "escape_n",
+          "block_bps",
+          "safe_all"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-path-traversal-fuzz-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-path-traversal-fuzz-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-perf-flame-diff-hotspot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_total": {
+            "type": "integer"
+          },
+          "pr_total": {
+            "type": "integer"
+          },
+          "delta_samples": {
+            "type": "integer"
+          },
+          "delta_bps": {
+            "type": "integer"
+          },
+          "top_hotspot": {
+            "type": "string"
+          },
+          "hotspot_delta": {
+            "type": "integer"
+          },
+          "regressed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_total",
+          "pr_total",
+          "delta_samples",
+          "delta_bps",
+          "top_hotspot",
+          "hotspot_delta",
+          "regressed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-perf-flame-diff-hotspot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-perf-flame-diff-hotspot"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-playwright-trace-flaky-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_events": {
+            "type": "integer"
+          },
+          "fail_events": {
+            "type": "integer"
+          },
+          "first_div_idx": {
+            "type": "integer"
+          },
+          "diverged_target": {
+            "type": "string"
+          },
+          "fail_outcome": {
+            "type": "string"
+          },
+          "fail_net_errors": {
+            "type": "integer"
+          },
+          "fail_console_errors": {
+            "type": "integer"
+          },
+          "diverged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_events",
+          "fail_events",
+          "first_div_idx",
+          "diverged_target",
+          "fail_outcome",
+          "fail_net_errors",
+          "fail_console_errors",
+          "diverged"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-playwright-trace-flaky-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-playwright-trace-flaky-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-checksum-gpg-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "artifact_count": {
+            "type": "integer"
+          },
+          "sha_failed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gpg_failed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extra_sigs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "revoked_count": {
+            "type": "integer"
+          },
+          "pub_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "artifact_count",
+          "sha_failed",
+          "gpg_failed",
+          "extra_sigs",
+          "revoked_count",
+          "pub_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-checksum-gpg-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-checksum-gpg-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-cherrypick-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_n": {
+            "type": "integer"
+          },
+          "parity_bps": {
+            "type": "integer"
+          },
+          "cut_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_n",
+          "parity_bps",
+          "cut_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-cherrypick-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-cherrypick-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-notes-breaking-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "undoc_n": {
+            "type": "integer"
+          },
+          "doc_bps": {
+            "type": "integer"
+          },
+          "notes_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "undoc_n",
+          "doc_bps",
+          "notes_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-notes-breaking-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-release-notes-breaking-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-rollback-runbook-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "sla_buf": {
+            "type": "integer"
+          },
+          "ready_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "sla_buf",
+          "ready_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-rollback-runbook-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-rollback-runbook-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-schema-fuzz-corrupt-corpus"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "required_count": {
+            "type": "integer"
+          },
+          "vector_count": {
+            "type": "integer"
+          },
+          "vectors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "field_count",
+          "required_count",
+          "vector_count",
+          "vectors"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-schema-fuzz-corrupt-corpus"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-qa-schema-fuzz-corrupt-corpus"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
