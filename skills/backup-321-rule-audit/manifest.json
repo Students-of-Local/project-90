@@ -1,0 +1,2096 @@
+{
+  "id": "backup-321-rule-audit",
+  "name": "backup-321-rule-audit",
+  "title": "Home Iot Local Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "home-iot-local",
+  "version": "1.0.0",
+  "fulfills": [
+    "backup-321-rule-audit",
+    "home-assistant-yaml",
+    "home-maint-ics-pack",
+    "homelab-ip-vlan-map",
+    "local-llm-flags-lint",
+    "mqtt-topic-schema",
+    "nas-raid-usable-capacity",
+    "rclone-backup-manifest",
+    "sec-adguard-home-yaml-lint",
+    "sec-aprs-igate-filter-lint",
+    "sec-arr-hardlink-path-audit",
+    "sec-caddy-homelab-lan-tls",
+    "sec-cloudflared-homelab-acl",
+    "sec-ddns-ddclient-conf-lint",
+    "sec-dhcp-static-lease-sync",
+    "sec-dnsmasq-conf-lint",
+    "sec-esphome-deep-sleep-calc",
+    "sec-esphome-yaml-pin-lint",
+    "sec-ev-home-charger-amps",
+    "sec-frigate-nvr-config-lint"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "home-iot-local",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nbackup-321-rule-audit (Personal device & backup destination JSON to 3-2-1 rule compliance card): needs copies_n media_n offs_n age_hr. err=bad_input|bad_shape. out={def_cnt,rule_ok=boolean} dom:copies_n in [0..50],media_n in [0..20],offs_n in [0..20],age_hr in [0..10000] calc:{def_cnt=((max(0,(3-copies_n))+max(0,(2-media_n)))+max(0,(1-offs_n))),rule_ok=((0==((max(0,(3-copies_n))+max(0,(2-media_n)))+max(0,(1-offs_n)))) and (24>=age_hr))}\nhome-assistant-yaml (Plain-English smart-home rule to valid Home Assistant automation YAML): needs alias trigger action mode. err=bad_act|bad_input|bad_shape|bad_trig. out={platform=string,yaml_text=string,ha_ok=boolean} dom:alias(<=60c),mode in {single|restart|queued|parallel},action='service|entity_id'(<=100c,both matching [A-Za-z0-9_]+\\.[A-Za-z0-9_]+),trigger(<=100c)='state|entity_id|to' (entity_id matching [A-Za-z0-9_]+\\.[A-Za-z0-9_]+) OR 'time|HH:MM' (HH 00..23,MM 00..59) rules:{escape single quotes in alias and state 'to' as ''; platform='state' or 'time'; t_lines=['  - platform: state','    entity_id: <entity_id>','    to: '<to_escaped>''] for state or ['  - platform: time','    at: '<HH:MM>:00''] for time; yaml_text=newline-joined ['alias: '<alias_escaped>'','mode: <mode>','trigger:',...t_lines,'action:','  - service: <service>','    target:','      entity_id: <entity_id>']; ha_ok=True}\nhome-maint-ics-pack (Home appliances & seasonal intervals to recurring maintenance .ics pack): needs start_date tasks. err=bad_input|bad_shape|bad_task. out={event_count,ics_text=string,mnt_ok=boolean} dom:start_date=YYYY-MM-DD; tasks=list of 1..10 strings '<name>|<FREQ>|<interval>'(<=80c,non-empty name,FREQ in {WEEKLY|MONTHLY|YEARLY},interval int in [1..12]) rules:{event_count=len(tasks); dt_s=YYYYMMDD; ics_text=newline-joined ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//HomeMaint//EN', for idx=1..N: 'BEGIN:VEVENT','UID:maint-<idx>@home','DTSTART;VALUE=DATE:<dt_s>','RRULE:FREQ=<FREQ>;INTERVAL=<interval>','SUMMARY:<name>','END:VEVENT', 'END:VCALENDAR']; mnt_ok=True}\nhomelab-ip-vlan-map (Device inventory + subnets to collision-free static IP & VLAN table): needs devs_n uniq_ok dup_ip bad_vl. err=bad_input|bad_shape. out={confl_n,uniq_bps,map_ok=boolean} dom:devs_n in [1..5000],uniq_ok in [0..5000],dup_ip in [0..5000],bad_vl in [0..5000] inv_if:(uniq_ok>devs_n) calc:{confl_n=(devs_n-uniq_ok),uniq_bps=div_he((10000*uniq_ok),devs_n),map_ok=((0==(devs_n-uniq_ok)) and (0==dup_ip) and (0==bad_vl))}\nlocal-llm-flags-lint (GPU VRAM + GGUF model specs to verified llama-server flags & KV budget): needs vram_mb wt_mb kv_mb ctx_k. err=bad_input|bad_shape. out={need_mb,free_mb,vram_bps,fit_ok=boolean} dom:vram_mb in [1024..262144],wt_mb in [256..200000],kv_mb in [1..4096],ctx_k in [1..256] calc:{need_mb=(wt_mb+(kv_mb*ctx_k)),free_mb=(vram_mb-(wt_mb+(kv_mb*ctx_k))),vram_bps=div_he((10000*(wt_mb+(kv_mb*ctx_k))),vram_mb),fit_ok=(512<=(vram_mb-(wt_mb+(kv_mb*ctx_k))))}\nmqtt-topic-schema (IoT sensor spec to hierarchical MQTT topics & JSON payload schema): needs sensors. err=bad_input|bad_shape. out={sensor_count,topics=[string],dup_topics=[string],low_qos_alerts=[string],schema_ok=boolean} dom:sensors=str(1..220) '|'-delimited site;room;dev;metric;qos(0|1|2);retain(0|1) rules:reject wildcards +/#/$ or / or .. or leading - in segments; canonical topic=site/room/dev/metric; flag duplicate topics in dup_topics, flag qos==0 on alarm|door|smoke in low_qos_alerts; schema_ok when dup_topics and low_qos_alerts empty\nnas-raid-usable-capacity (Drive sizes + RAID/ZFS topology (RAIDZ1/2/mirror) to exact TiB usable): needs drv_n dsk_gb par_n req_gb. err=bad_input|bad_shape. out={use_gb,eff_bps,cap_ok=boolean} dom:drv_n in [2..64],dsk_gb in [100..32000],par_n in [0..8],req_gb in [100..1000000] inv_if:(par_n>=drv_n) calc:{use_gb=((drv_n-par_n)*dsk_gb),eff_bps=div_he((10000*((drv_n-par_n)*dsk_gb)),(drv_n*dsk_gb)),cap_ok=(((drv_n-par_n)*dsk_gb)>=req_gb)}\nrclone-backup-manifest (Local folders + 3-2-1 backup rules to verified rclone filter & schedule): needs folders excludes remotes cron_hour. err=bad_input|bad_shape. out={folder_count,filter_rules=[string],total_copies,distinct_media,offsite_count,schedule=string,rule_321_ok=boolean} dom:folders=str(1..160) '|'-delimited safe rel paths, excludes=str(1..100) csv globs|'none', remotes=str(1..160) '|'-delimited name;media(local|nas|cloud);offsite(0|1), cron_hour in [0..23] rules:reject leading / or - or .. or shell metachars; filter_rules=['- <excl>'..., '+ /<folder>/**'..., '- *']; total_copies=1+len(remotes), distinct_media=len({'local'}|remote_media), offsite_count=count(offsite==1), schedule='0 H * * *'; rule_321_ok when total_copies>=3 and distinct_media>=2 and offsite_count>=1\nsec-adguard-home-yaml-lint (AdGuardHome.yaml to DoH/DoT upstream & bind port lint): needs conf. err=bad_conf|bad_input|bad_shape. out={upstream_count,plain_count,findings=[string],adg_ok=boolean} dom:conf len<=240 '|'-sep k=v with dns_port in [1..65535],non-empty bind_host and csv upstreams rules: plain_count counts upstreams not starting https://|tls://|quic://|sdns://; sorted findings: plain_upstream (plain_count>0), no_bootstrap (missing bootstrap_dns), no_dnssec (dnssec!='true'), open_bind (bind_host in 0.0.0.0/:: without allow_clients); adg_ok=(len(findings)==0).\nsec-aprs-igate-filter-lint (Amateur radio APRS-IS iGate config to callsign & filter lint): needs config. err=bad_input|bad_shape. out={callsign=string,filter_terms,findings=[string],apr_ok=boolean} dom:config=str(1..220) '|'-delimited k=v with required callsign,passcode,server,filter,tx_enable(0|1) rules:callsign 3..6 upper alnum (letter+digit) optional -SSID(0..15) else bad_callsign; passcode -1 or 1..32767 (tx_enable==1 and passcode==-1 -> tx_without_passcode); server host:port(1024..65535) else bad_server; filter space-separated terms starting r/|p/|b/|t/ (r/lat/lon/km with km>500 -> excessive_radius); apr_ok when findings empty\nsec-arr-hardlink-path-audit (Radarr/Sonarr/qBittorrent Compose mounts to hardlink proof): needs mounts. err=bad_input|bad_mnt|bad_shape. out={service_count,distinct_roots,uid_match=boolean,findings=[string],hardlink_ok=boolean} dom:mounts len [2..12] of 'svc|/host_path|/cont_path|uid' (<=100c, numeric uid) rules: collect unique normalized host roots, container roots, and uids; sorted findings: split_host_vol (>1 host root), split_cont_vol (>1 container root), uid_mismatch (>1 uid); uid_match=(len(uids)==1), hardlink_ok=(len(findings)==0).\nsec-caddy-homelab-lan-tls (Homelab Caddyfile (*.home.arpa / DNS-01) to LAN-only TLS lint): needs sites. err=bad_input|bad_shape. out={site_count,public_hosts=[string],bad_tls=[string],open_cidrs=[string],caddy_ok=boolean} dom:sites=str(1..220) '|'-delimited host;tls_mode(dns01|internal|http01|off);lan_cidr(a.b.c.d/p);upstream(host:port) rules:flag host not ending .home.arpa/.lan/.internal in public_hosts, tls_mode in http01|off in bad_tls, non-RFC1918 or /0 lan_cidr in open_cidrs; caddy_ok when all 3 lists empty\nsec-cloudflared-homelab-acl (Cloudflare Tunnel + Access policy JSON to admin-app auth check): needs app_n acl_ok pub_n byps_n. err=bad_input|bad_shape. out={exp_n,acl_bps,cfd_ok=boolean} dom:app_n in [1..2000],acl_ok in [0..2000],pub_n in [0..2000],byps_n in [0..2000] inv_if:(acl_ok>app_n) calc:{exp_n=(app_n-acl_ok),acl_bps=div_he((10000*acl_ok),app_n),cfd_ok=((0==(app_n-acl_ok)) and (0==pub_n) and (0==byps_n))}\nsec-ddns-ddclient-conf-lint (ddclient.conf / DDNS YAML to token scope & check-URL lint): needs conf. err=bad_conf|bad_input|bad_shape. out={protocol=string,findings=[string],ddn_ok=boolean} dom:conf len<=240 '|'-sep k=v with protocol in {cloudflare|route53|duckdns|dyndns2} rules: sorted findings: ssl_off (ssl!='yes'), bad_check_url (web not starting https://), broad_scope (token_scope!='zone_dns_edit'), no_zone (missing zone); ddn_ok=(len(findings)==0).\nsec-dhcp-static-lease-sync (Router DHCP static leases + local DNS hosts to conflict sync): needs lse_n syn_ok dup_mac drf_ip. err=bad_input|bad_shape. out={bad_n,syn_bps,dhc_ok=boolean} dom:lse_n in [1..5000],syn_ok in [0..5000],dup_mac in [0..5000],drf_ip in [0..5000] inv_if:(syn_ok>lse_n) calc:{bad_n=(lse_n-syn_ok),syn_bps=div_he((10000*syn_ok),lse_n),dhc_ok=((0==(lse_n-syn_ok)) and (0==dup_mac) and (0==drf_ip))}\nsec-dnsmasq-conf-lint (/etc/dnsmasq.conf to dhcp-range, bogus-priv & option lint): needs conf. err=bad_conf|bad_input|bad_shape. out={pool_size,findings=[string],dsm_ok=boolean} dom:conf len<=240 '|'-sep lines with >=1 dhcp-range=ip1,ip2,... line rules: pool_size=ip2[3]-ip1[3]+1 if same /24 and ip2[3]>=ip1[3] else 0 (flagging bad_range); sorted findings also add no_dom_need (missing domain-needed), no_bogus_prv (missing bogus-priv), no_bind_ifc (missing bind-interfaces/bind-dynamic), no_router (missing dhcp-option= with router or 3,); dsm_ok=(len(findings)==0).\nsec-esphome-deep-sleep-calc (ESPHome deep-sleep interval, WiFi awake ms & battery to days): needs bat_mah slp_s wak_s wak_ma. err=bad_input|bad_shape. out={avg_ua,est_day,bat_ok=boolean} dom:bat_mah in [100..50000],slp_s in [10..86400],wak_s in [1..300],wak_ma in [10..500] calc:{avg_ua=div_he(((1000*(wak_s*wak_ma))+(50*slp_s)),(slp_s+wak_s)),est_day=div_he(div_he((1000*bat_mah),div_he(((1000*(wak_s*wak_ma))+(50*slp_s)),(slp_s+wak_s))) by 24),bat_ok=(30<=div_he(div_he((1000*bat_mah),div_he(((1000*(wak_s*wak_ma))+(50*slp_s)),(slp_s+wak_s))) by 24))}\nsec-esphome-yaml-pin-lint (ESPHome device YAML to GPIO conflict, strapping & API key lint): needs spec. err=bad_input|bad_shape|bad_spec. out={pin_count,dup_pins=[integer],strapping_pins=[integer],findings=[string],pin_ok=boolean} dom:spec len<=240 '|'-sep k=v with board in {esp32|esp8266} and csv pins 'name:GPIO<0..48>' rules: strapping pins esp32 {0,2,5,12,15} / esp8266 {0,2,15}, esp32 flash {6..11}; sorted findings: dup_gpio, strapping_pin, flash_pin, no_api_key (api_key!='set'), no_ota_pass (ota_pass!='set'); return pin_count, sorted dup_pins/strapping_pins, findings, pin_ok=(len(findings)==0).\nsec-ev-home-charger-amps (Main panel breaker amps + continuous loads to NEC 80% EVSE amp): needs pnl_a cnt_a oth_a evs_a. err=bad_input|bad_shape. out={lim_a,ev_max,nec_ok=boolean} dom:pnl_a in [60..400],cnt_a in [0..300],oth_a in [0..300],evs_a in [8..80] calc:{lim_a=div_he((80*pnl_a) by 100),ev_max=max(0,((div_he((80*pnl_a) by 100)-cnt_a)-oth_a)),nec_ok=(evs_a<=max(0,((div_he((80*pnl_a) by 100)-cnt_a)-oth_a)))}\nsec-frigate-nvr-config-lint (Frigate NVR config.yml to stream split, zones & retention lint): needs cams. err=bad_cam|bad_input|bad_shape. out={cam_count,findings=[string],frg_ok=boolean} dom:cams=list of 1..16 strings '<name>|<detect_w>|<record_w>|<zones>|<retain_days>'(<=80c,non-empty name,4 non-negative ints with detect_w>=160,record_w>=320,retain_days<=365) rules:{for each cam add 'no_substream' if detect_w>=record_w or detect_w>1280; add 'no_zones' if zones==0; add 'bad_retain' if retain_days==0 or retain_days>30; cam_count=len(cams),findings=sorted unique findings,frg_ok=(len(findings)==0)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "backup-321-rule-audit",
+          "home-assistant-yaml",
+          "home-maint-ics-pack",
+          "homelab-ip-vlan-map",
+          "local-llm-flags-lint",
+          "mqtt-topic-schema",
+          "nas-raid-usable-capacity",
+          "rclone-backup-manifest",
+          "sec-adguard-home-yaml-lint",
+          "sec-aprs-igate-filter-lint",
+          "sec-arr-hardlink-path-audit",
+          "sec-caddy-homelab-lan-tls",
+          "sec-cloudflared-homelab-acl",
+          "sec-ddns-ddclient-conf-lint",
+          "sec-dhcp-static-lease-sync",
+          "sec-dnsmasq-conf-lint",
+          "sec-esphome-deep-sleep-calc",
+          "sec-esphome-yaml-pin-lint",
+          "sec-ev-home-charger-amps",
+          "sec-frigate-nvr-config-lint"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"backup-321-rule-audit\",\"fields\":{}}",
+    "{\"workflow\":\"sec-frigate-nvr-config-lint\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Personal device & backup destination JSON to 3-2-1 rule compliance card\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: IoT sensor spec to hierarchical MQTT topics & JSON payload schema\nReference parameters:\n- sensors: \"home;hall;s1;temp;1;0|home;entry;d1;door;1;1\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "backup-321-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "def_cnt": {
+            "type": "integer"
+          },
+          "rule_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "def_cnt",
+          "rule_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "backup-321-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "backup-321-rule-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-assistant-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "platform": {
+            "type": "string"
+          },
+          "yaml_text": {
+            "type": "string"
+          },
+          "ha_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "platform",
+          "yaml_text",
+          "ha_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-assistant-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_act",
+              "bad_input",
+              "bad_shape",
+              "bad_trig"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-assistant-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-maint-ics-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "event_count": {
+            "type": "integer"
+          },
+          "ics_text": {
+            "type": "string"
+          },
+          "mnt_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "event_count",
+          "ics_text",
+          "mnt_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-maint-ics-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_task"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-maint-ics-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "homelab-ip-vlan-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "confl_n": {
+            "type": "integer"
+          },
+          "uniq_bps": {
+            "type": "integer"
+          },
+          "map_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "confl_n",
+          "uniq_bps",
+          "map_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "homelab-ip-vlan-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "homelab-ip-vlan-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "local-llm-flags-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "need_mb": {
+            "type": "integer"
+          },
+          "free_mb": {
+            "type": "integer"
+          },
+          "vram_bps": {
+            "type": "integer"
+          },
+          "fit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "need_mb",
+          "free_mb",
+          "vram_bps",
+          "fit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "local-llm-flags-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "local-llm-flags-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mqtt-topic-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dup_topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "low_qos_alerts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "schema_ok": {
+            "type": "boolean"
+          },
+          "sensor_count": {
+            "type": "integer"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dup_topics",
+          "low_qos_alerts",
+          "schema_ok",
+          "sensor_count",
+          "topics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mqtt-topic-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mqtt-topic-schema"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "nas-raid-usable-capacity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "use_gb": {
+            "type": "integer"
+          },
+          "eff_bps": {
+            "type": "integer"
+          },
+          "cap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "use_gb",
+          "eff_bps",
+          "cap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "nas-raid-usable-capacity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "nas-raid-usable-capacity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rclone-backup-manifest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "distinct_media": {
+            "type": "integer"
+          },
+          "filter_rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "folder_count": {
+            "type": "integer"
+          },
+          "offsite_count": {
+            "type": "integer"
+          },
+          "rule_321_ok": {
+            "type": "boolean"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "total_copies": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "distinct_media",
+          "filter_rules",
+          "folder_count",
+          "offsite_count",
+          "rule_321_ok",
+          "schedule",
+          "total_copies"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rclone-backup-manifest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rclone-backup-manifest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-adguard-home-yaml-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "upstream_count": {
+            "type": "integer"
+          },
+          "plain_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "adg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "upstream_count",
+          "plain_count",
+          "findings",
+          "adg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-adguard-home-yaml-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_conf",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-adguard-home-yaml-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aprs-igate-filter-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "apr_ok": {
+            "type": "boolean"
+          },
+          "callsign": {
+            "type": "string"
+          },
+          "filter_terms": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "apr_ok",
+          "callsign",
+          "filter_terms",
+          "findings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aprs-igate-filter-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-aprs-igate-filter-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-arr-hardlink-path-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "service_count": {
+            "type": "integer"
+          },
+          "distinct_roots": {
+            "type": "integer"
+          },
+          "uid_match": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hardlink_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "service_count",
+          "distinct_roots",
+          "uid_match",
+          "findings",
+          "hardlink_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-arr-hardlink-path-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_mnt",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-arr-hardlink-path-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-caddy-homelab-lan-tls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_tls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "caddy_ok": {
+            "type": "boolean"
+          },
+          "open_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "public_hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "site_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_tls",
+          "caddy_ok",
+          "open_cidrs",
+          "public_hosts",
+          "site_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-caddy-homelab-lan-tls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-caddy-homelab-lan-tls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudflared-homelab-acl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_n": {
+            "type": "integer"
+          },
+          "acl_bps": {
+            "type": "integer"
+          },
+          "cfd_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_n",
+          "acl_bps",
+          "cfd_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudflared-homelab-acl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudflared-homelab-acl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ddns-ddclient-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ddn_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "protocol",
+          "findings",
+          "ddn_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ddns-ddclient-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_conf",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ddns-ddclient-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dhcp-static-lease-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_n": {
+            "type": "integer"
+          },
+          "syn_bps": {
+            "type": "integer"
+          },
+          "dhc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_n",
+          "syn_bps",
+          "dhc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dhcp-static-lease-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dhcp-static-lease-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dnsmasq-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pool_size": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dsm_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pool_size",
+          "findings",
+          "dsm_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dnsmasq-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_conf",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dnsmasq-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-esphome-deep-sleep-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_ua": {
+            "type": "integer"
+          },
+          "est_day": {
+            "type": "integer"
+          },
+          "bat_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_ua",
+          "est_day",
+          "bat_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-esphome-deep-sleep-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-esphome-deep-sleep-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-esphome-yaml-pin-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pin_count": {
+            "type": "integer"
+          },
+          "dup_pins": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "strapping_pins": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pin_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pin_count",
+          "dup_pins",
+          "strapping_pins",
+          "findings",
+          "pin_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-esphome-yaml-pin-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_spec"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-esphome-yaml-pin-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ev-home-charger-amps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lim_a": {
+            "type": "integer"
+          },
+          "ev_max": {
+            "type": "integer"
+          },
+          "nec_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lim_a",
+          "ev_max",
+          "nec_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ev-home-charger-amps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ev-home-charger-amps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-frigate-nvr-config-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cam_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "frg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cam_count",
+          "findings",
+          "frg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-frigate-nvr-config-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cam",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-frigate-nvr-config-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
