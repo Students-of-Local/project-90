@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 7,754 canonical workflows packaged & verified (451 skills) · 3,266 awaiting tests
-- **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 451
-- **Unique blind held-out cases (certified skills):** 18,598
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 55,794 (0 failures on held-out gates)
+- **Status:** P90 Certified: 7,780 canonical workflows packaged & verified (454 skills) · 3,266 awaiting tests
+- **Cataloged repetitive tasks:** 11,046 across 74 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
+- **Verified skills (Zero-Failure Release Bar):** 454
+- **Unique blind held-out cases (certified skills):** 18,713
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 56,139 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 315 | 5,426 | 12,562 | 37,686 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 318 | 5,452 | 12,677 | 38,031 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **451** | **7,754** | **18,598** | **55,794** | **0** |
+| **Total Monorepo Certified** | **454** | **7,780** | **18,713** | **56,139** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -30,6 +30,9 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | Skill | Domain | Student Model | Size | Unique Cases | Seeds | Bare (Held-out) | Distilled (Held-out) | Delta | Gate Failures | Avg Attempts | Speed | Release Gate |
 | --- | --- | --- | --- | ---: | ---: | --- | --- | --- | ---: | ---: | --- | --- |
 | `ab-test-stats-card` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 115.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `academic-bibliography-manage` | `academic-research-writing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 86.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `academic-citation-format` | `academic-research-writing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 43 | 3 | 3/129 (2.3%) | 129/129 (100.0%) | +97.7 pp (vs bare+schema) | 0 | 1.02 | 112.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `academic-grammar-mechanics-lint` | `academic-research-writing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 32 | 3 | 0/96 (0.0%) | 96/96 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.02 | 69.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `access-log-bot-cluster` | `devops-security` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.02 | 27.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `address-parse` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 100 | 3 | 0/300 (0.0%) | 300/300 (100.0%) | +92.3 pp (vs bare+schema) | 0 | 1.00 | 78.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `agenda-to-minutes-diff` | `comms-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +91.1 pp (vs bare+schema) | 0 | 1.00 | 95.3 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -494,6 +497,9 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | Skill | Bare (Held-out) | Bare+Schema (Held-out) | Distilled (Held-out) | Schema Gain | Skill+Checker Gain |
 | --- | --- | --- | --- | --- | --- |
 | `ab-test-stats-card` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
+| `academic-bibliography-manage` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
+| `academic-citation-format` | 3/129 (2.3%) | 3/129 (2.3%) | 129/129 (100.0%) | +0.0 pp | +97.7 pp |
+| `academic-grammar-mechanics-lint` | 0/96 (0.0%) | 0/96 (0.0%) | 96/96 (100.0%) | +0.0 pp | +100.0 pp |
 | `address-parse` | 0/300 (0.0%) | 23/300 (7.7%) | 300/300 (100.0%) | +7.7 pp | +92.3 pp |
 | `agenda-to-minutes-diff` | 1/123 (0.8%) | 11/123 (8.9%) | 123/123 (100.0%) | +8.1 pp | +91.1 pp |
 | `alt-text-captions` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
