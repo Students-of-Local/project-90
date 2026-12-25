@@ -1,0 +1,2064 @@
+{
+  "id": "sw-fw-c-header-abi-size-asserts",
+  "name": "sw-fw-c-header-abi-size-asserts",
+  "title": "Embedded Firmware Hw Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "embedded-firmware-hw",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-fw-c-header-abi-size-asserts",
+    "sw-fw-canfd-bit-timing-solve",
+    "sw-fw-canopen-cobid-audit",
+    "sw-fw-clock-tree-pll-bounds",
+    "sw-fw-cmsis-svd-bitfield-audit",
+    "sw-fw-dac-wavetable-harmonic",
+    "sw-fw-decoupling-cap-pin-audit",
+    "sw-fw-devicetree-dts-conflict",
+    "sw-fw-dma-cacheline-align-check",
+    "sw-fw-dma-prio-arbiter-audit",
+    "sw-fw-eeprom-endian-crc-layout",
+    "sw-fw-elf-ram-bloat-audit",
+    "sw-fw-emc-clock-harmonics-table",
+    "sw-fw-encoder-rpm-timer-calc",
+    "sw-fw-hwrev-adc-strap-ladder",
+    "sw-fw-i2c-rise-time-pullup-calc",
+    "sw-fw-ihex-srec-verify-convert",
+    "sw-fw-kicad-netlist-erc-audit",
+    "sw-fw-ld-linker-overlap-audit",
+    "sw-fw-ldo-dropout-ripple-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "embedded-firmware-hw",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-fw-c-header-abi-size-asserts (Wire/EEPROM C struct definitions to _Static_assert sizeof & offset checks): needs payload_b align_b wire_b. err=bad_input|bad_shape. out={padded_bytes,pad_bytes,abi_match=boolean} dom:payload_b in [1..65536],align_b in [1..64],wire_b in [1..65536] inv_if:(0!=(align_b&(align_b minus 1))) calc:{padded_bytes=((((payload_b+align_b) minus 1)//align_b)*align_b),pad_bytes=(((((payload_b+align_b) minus 1)//align_b)*align_b)-payload_b),abi_match=(((((payload_b+align_b) minus 1)//align_b)*align_b)==wire_b)}\nsw-fw-canfd-bit-timing-solve (CAN clock MHz + nominal/data kbps + target 80% sample-point to BTR): needs clk_khz bitrate prescaler. err=bad_input|bad_shape. out={tq_total,tseg1,tseg2,sample_bps,timing_ok=boolean} dom:clk_khz in [1000..160000],bitrate in [10..8000],prescaler in [1..256] calc:{tq_total=div_he(clk_khz,(bitrate*prescaler)),tseg1=((div_he((8*div_he(clk_khz,(bitrate*prescaler))) by 10) minus 1) if (4<=div_he(clk_khz,(bitrate*prescaler))) else 0),tseg2=(((div_he(clk_khz,(bitrate*prescaler)) minus 1)-((div_he((8*div_he(clk_khz,(bitrate*prescaler))) by 10) minus 1) if (4<=div_he(clk_khz,(bitrate*prescaler))) else 0)) if (4<=div_he(clk_khz,(bitrate*prescaler))) else 0),sample_bps=(div_he((10000*(1+((div_he((8*div_he(clk_khz,(bitrate*prescaler))) by 10) minus 1) if (4<=div_he(clk_khz,(bitrate*prescaler))) else 0))),div_he(clk_khz,(bitrate*prescaler))) if (0<div_he(clk_khz,(bitrate*prescaler))) else 0),timing_ok=((8<=div_he(clk_khz,(bitrate*prescaler))) and (7500<=(div_he((10000*(1+((div_he((8*div_he(clk_khz,(bitrate*prescaler))) by 10) minus 1) if (4<=div_he(clk_khz,(bitrate*prescaler))) else 0))),div_he(clk_khz,(bitrate*prescaler))) if (0<div_he(clk_khz,(bitrate*prescaler))) else 0)<=8750))}\nsw-fw-canopen-cobid-audit (CANopen EDS/DCF node PDO/SDO mapping to COB-ID collision & 8B audit): needs pdos collisions over_8b. err=bad_input|bad_shape. out={fault_count,clean_bps,eds_pass=boolean} dom:pdos in [1..256],collisions in [0..256],over_8b in [0..256] inv_if:(collisions>pdos)|(over_8b>pdos) calc:{fault_count=(collisions+over_8b),clean_bps=div_he((10000*max(0,(pdos-(collisions+over_8b)))),pdos),eds_pass=(0==(collisions+over_8b))}\nsw-fw-clock-tree-pll-bounds (HSE MHz + MCU PLL M/N/P/Q/R dividers + datasheet bounds to clock proof): needs hse_mhz pll_m pll_n pll_p. err=bad_input|bad_shape. out={vco_in_khz,vco_mhz,sysclk_mhz,pll_in_spec=boolean} dom:hse_mhz in [4..64],pll_m in [1..63],pll_n in [50..512],pll_p in [2..16] calc:{vco_in_khz=div_he((1000*hse_mhz),pll_m),vco_mhz=div_he((hse_mhz*pll_n),pll_m),sysclk_mhz=div_he(div_he((hse_mhz*pll_n),pll_m),pll_p),pll_in_spec=((1000<=div_he((1000*hse_mhz),pll_m)<=2000) and (192<=div_he((hse_mhz*pll_n),pll_m)<=432) and (180>=div_he(div_he((hse_mhz*pll_n),pll_m),pll_p)))}\nsw-fw-cmsis-svd-bitfield-audit (CMSIS-SVD XML peripheral registers to bit-overlap & mask header gen): needs svd_spec. err=bad_input|bad_shape. out={field_count,overlap_fields=[string],oob_fields=[string],mask_macros=[string],svd_clean=boolean} dom:svd_spec ';'-separated 'reg=name|width=8|16|32' then >=1 'field|fname|lsb(0..63)|width(1..32)' ASCII [1..2000]. rules: reject dup field names; oob_fields=sorted fields with lsb+width>reg_width; overlap_fields=sorted fields whose [lsb,lsb+width-1] intersects another; mask_macros='#define REG_FNAME_MASK 0x{((1<<w)-1)<<lsb:08X}U' in input order; svd_clean=(overlap_fields and oob_fields empty).\nsw-fw-dac-wavetable-harmonic (DAC bits (8/12/16), LUT length & DMA timer Hz to THD & tone freq math): needs dac_bits lut_len timer_hz. err=bad_input|bad_shape. out={tone_hz,sqnr_db,audio_ok=boolean} dom:dac_bits in [8..16],lut_len in [8..4096],timer_hz in [1000..10000000] inv_if:(dac_bits not in (8,12,16)) calc:{tone_hz=div_he(timer_hz,lut_len),sqnr_db=((6*dac_bits) plus 2),audio_ok=((16<=lut_len) and (20000>=div_he(timer_hz,lut_len)))}\nsw-fw-decoupling-cap-pin-audit (MCU/FPGA datasheet power-pin list vs schematic cap table to gap report): needs vdd_pins caps_100n bulk_uf. err=bad_input|bad_shape. out={missing_caps,cov_bps,rail_pass=boolean} dom:vdd_pins in [1..500],caps_100n in [0..500],bulk_uf in [0..10000] calc:{missing_caps=max(0,(vdd_pins-caps_100n)),cov_bps=div_he((10000*min(caps_100n,vdd_pins)),vdd_pins),rail_pass=((0==max(0,(vdd_pins-caps_100n))) and (10<=bulk_uf))}\nsw-fw-devicetree-dts-conflict (Zephyr/Linux .dts devicetree overlay to reg, IRQ & phandle check): needs nodes reg_ovlp irq_dup bad_ph. err=bad_input|bad_shape. out={conflict_total,clean_bps,dts_clean=boolean} dom:nodes in [1..5000],reg_ovlp in [0..5000],irq_dup in [0..5000],bad_ph in [0..5000] inv_if:(reg_ovlp>nodes)|(irq_dup>nodes)|(bad_ph>nodes) calc:{conflict_total=((reg_ovlp+irq_dup)+bad_ph),clean_bps=div_he((10000*max(0,(nodes-((reg_ovlp+irq_dup)+bad_ph)))),nodes),dts_clean=(0==((reg_ovlp+irq_dup)+bad_ph))}\nsw-fw-dma-cacheline-align-check (Cortex-M7/A53 DMA buffer structs & linker attrs to 32-byte align audit): needs buf_addr buf_len line_b. err=bad_input|bad_shape. out={addr_aligned=boolean,len_aligned=boolean,cache_lines,dma_safe=boolean} dom:buf_addr in [0..4294967295],buf_len in [1..1048576],line_b in [16..128] inv_if:(0!=(line_b&(line_b minus 1))) calc:{addr_aligned=(0==(buf_addr%line_b)),len_aligned=(0==(buf_len%line_b)),cache_lines=(((buf_len+line_b) minus 1)//line_b),dma_safe=((0==(buf_addr%line_b)) and (0==(buf_len%line_b)))}\nsw-fw-dma-prio-arbiter-audit (Concurrent MCU DMA stream channels, bursts & rates to AHB starvation QA): needs ahb_mbps hi_mbps lo_mbps. err=bad_input|bad_shape. out={total_mbps,util_bps,hi_prio_bps,starve_risk=boolean} dom:ahb_mbps in [10..10000],hi_mbps in [0..10000],lo_mbps in [0..10000] calc:{total_mbps=(hi_mbps+lo_mbps),util_bps=div_he((10000*(hi_mbps+lo_mbps)),ahb_mbps),hi_prio_bps=div_he((10000*hi_mbps),ahb_mbps),starve_risk=((8500<div_he((10000*(hi_mbps+lo_mbps)),ahb_mbps)) or (7000<div_he((10000*hi_mbps),ahb_mbps)))}\nsw-fw-eeprom-endian-crc-layout (Non-volatile config field schema + EEPROM page bytes to versioned layout): needs payload_b page_b crc_b. err=bad_input|bad_shape. out={record_bytes,pages_used,spare_bytes,single_page=boolean} dom:payload_b in [1..65536],page_b in [16..512],crc_b in [2..4] inv_if:(crc_b not in (2,4)) calc:{record_bytes=((payload_b plus 4)+crc_b),pages_used=(((((payload_b plus 4)+crc_b)+page_b) minus 1)//page_b),spare_bytes=(((((((payload_b plus 4)+crc_b)+page_b) minus 1)//page_b)*page_b)-((payload_b plus 4)+crc_b)),single_page=(1==(((((payload_b plus 4)+crc_b)+page_b) minus 1)//page_b))}\nsw-fw-elf-ram-bloat-audit (arm-none-eabi-nm -S ELF symbol dump to non-const SRAM array bloat audit): needs nm_dump sram_kb bloat_min_b. err=bad_input|bad_shape. out={symbol_count,ram_bytes,free_bytes,bloat_symbols=[string],ram_healthy=boolean} dom:sram_kb in [4..4096], bloat_min_b in [64..65536], nm_dump ';'-separated 'addr_hex|size_hex|B/b/D/d/R/r/T/t|name' ASCII [1..2000]. rules: reject dup names; ram_bytes=sum hex sizes of B/b/D/d symbols; free_bytes=sram_kb*1024-ram_bytes; bloat_symbols=sorted B/b/D/d names with size>=bloat_min_b; ram_healthy=(ram_bytes<=cap and free_bytes*5>=cap and bloat_symbols empty).\nsw-fw-emc-clock-harmonics-table (Board clock/PWM/DC-DC frequencies MHz to odd-harmonic FCC band hits): needs clk_mhz band_lo band_hi. err=bad_input|bad_shape. out={odd_hits,harm3_mhz,harm5_mhz,band_clear=boolean} dom:clk_mhz in [1..500],band_lo in [30..1000],band_hi in [30..1000] inv_if:(band_lo>=band_hi) calc:{odd_hits=sum((1 for k in (1,3,5,7,9) if (band_lo<=(clk_mhz*k)<=band_hi))),harm3_mhz=(3*clk_mhz),harm5_mhz=(5*clk_mhz),band_clear=(0==sum((1 for k in (1,3,5,7,9) if (band_lo<=(clk_mhz*k)<=band_hi))))}\nsw-fw-encoder-rpm-timer-calc (Quadrature encoder PPR, max RPM & 16/32-bit timer Hz to overflow math): needs ppr max_rpm tmr_hz. err=bad_input|bad_shape. out={quad_edge_hz,ticks_per_edge,timer16_ok=boolean} dom:ppr in [10..20000],max_rpm in [10..60000],tmr_hz in [10000..200000000] calc:{quad_edge_hz=div_he(((4*ppr)*max_rpm) by 60),ticks_per_edge=(div_he(tmr_hz,div_he(((4*ppr)*max_rpm) by 60)) if (0<div_he(((4*ppr)*max_rpm) by 60)) else 0),timer16_ok=((65535>=(div_he(tmr_hz,div_he(((4*ppr)*max_rpm) by 60)) if (0<div_he(((4*ppr)*max_rpm) by 60)) else 0)) and (div_he(((4*ppr)*max_rpm) by 60)<=floor(tmr_hz by 10)))}\nsw-fw-hwrev-adc-strap-ladder (N hardware revisions + 1% resistor ladder + ADC bits to band LUT): needs revs adc_bits guard_cnt. err=bad_input|bad_shape. out={full_scale,band_step,usable_band,ladder_safe=boolean} dom:revs in [2..16],adc_bits in [8..16],guard_cnt in [1..500] inv_if:(adc_bits not in (8,10,12,16)) calc:{full_scale=((1<<adc_bits) minus 1),band_step=div_he(((1<<adc_bits) minus 1),revs),usable_band=(div_he(((1<<adc_bits) minus 1),revs)-(2*guard_cnt)),ladder_safe=(20<=(div_he(((1<<adc_bits) minus 1),revs)-(2*guard_cnt)))}\nsw-fw-i2c-rise-time-pullup-calc (I2C bus capacitance pF, Vdd & speed (100/400/1000kHz) to Rp min/max): needs vdd_mv cbus_pf tr_ns. err=bad_input|bad_shape. out={rp_min_ohm,rp_max_ohm,window_valid=boolean} dom:vdd_mv in [1800..5500],cbus_pf in [10..400],tr_ns in [100..1000] calc:{rp_min_ohm=div_he((1000*(vdd_mv minus 400)) by 3000),rp_max_ohm=div_he((1000000*tr_ns),(847*cbus_pf)),window_valid=(div_he((1000*(vdd_mv minus 400)) by 3000)<div_he((1000000*tr_ns),(847*cbus_pf)))}\nsw-fw-ihex-srec-verify-convert (Intel HEX (.hex) / Motorola S-Record (.srec) dump to checksum & gap JSON): needs records bad_csum gaps. err=bad_input|bad_shape. out={good_records,good_bps,image_clean=boolean} dom:records in [1..500000],bad_csum in [0..500000],gaps in [0..500000] inv_if:(bad_csum>records)|(gaps>records) calc:{good_records=(records-bad_csum),good_bps=div_he((10000*(records-bad_csum)),records),image_clean=((0==bad_csum) and (0==gaps))}\nsw-fw-kicad-netlist-erc-audit (KiCad schematic/netlist XML/S-expr to single-pin net & power-rail audit): needs netlist_spec. err=bad_input|bad_shape. out={net_count,single_pin_nets=[string],unpowered_rails=[string],output_conflicts=[string],erc_pass=boolean} dom:netlist_spec ';'-separated 'net|name|signal/power|ref.pin/dir,...' (dir in in/out/bi/pwr_in/pwr_out/pas) ASCII [1..2000]. rules: reject dup net or dup ref.pin in net; single_pin_nets=sorted nets with 1 pin; unpowered_rails=sorted power nets with >=1 pwr_in and 0 pwr_out; output_conflicts=sorted nets with >=2 out/pwr_out pins; erc_pass=(all 3 empty).\nsw-fw-ld-linker-overlap-audit (GNU ld linker script MEMORY blocks to region overlap & align proof): needs start_a len_a start_b len_b. err=bad_input|bad_shape. out={overlap_bytes,regions_disjoint=boolean,aligned_4k=boolean} dom:start_a in [0..4000000000],len_a in [1..100000000],start_b in [0..4000000000],len_b in [1..100000000] calc:{overlap_bytes=max(0,(min((start_a+len_a),(start_b+len_b))-max(start_a,start_b))),regions_disjoint=(0==max(0,(min((start_a+len_a),(start_b+len_b))-max(start_a,start_b)))),aligned_4k=((0==mod(start_a by 4096)) and (0==mod(start_b by 4096)))}\nsw-fw-ldo-dropout-ripple-audit (LDO V_in_min, V_out, I_max, dropout mV & PSRR to stability & dissipation): needs vin_mv vout_mv imax_ma drop_mv. err=bad_input|bad_shape. out={headroom_mv,dropout_margin_mv,diss_mw,ldo_stable=boolean} dom:vin_mv in [1000..36000],vout_mv in [500..24000],imax_ma in [1..5000],drop_mv in [10..3000] inv_if:(vout_mv>=vin_mv) calc:{headroom_mv=(vin_mv-vout_mv),dropout_margin_mv=((vin_mv-vout_mv)-drop_mv),diss_mw=div_he(((vin_mv-vout_mv)*imax_ma) by 1000),ldo_stable=((0<=((vin_mv-vout_mv)-drop_mv)) and (1000>=div_he(((vin_mv-vout_mv)*imax_ma) by 1000)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-fw-c-header-abi-size-asserts",
+          "sw-fw-canfd-bit-timing-solve",
+          "sw-fw-canopen-cobid-audit",
+          "sw-fw-clock-tree-pll-bounds",
+          "sw-fw-cmsis-svd-bitfield-audit",
+          "sw-fw-dac-wavetable-harmonic",
+          "sw-fw-decoupling-cap-pin-audit",
+          "sw-fw-devicetree-dts-conflict",
+          "sw-fw-dma-cacheline-align-check",
+          "sw-fw-dma-prio-arbiter-audit",
+          "sw-fw-eeprom-endian-crc-layout",
+          "sw-fw-elf-ram-bloat-audit",
+          "sw-fw-emc-clock-harmonics-table",
+          "sw-fw-encoder-rpm-timer-calc",
+          "sw-fw-hwrev-adc-strap-ladder",
+          "sw-fw-i2c-rise-time-pullup-calc",
+          "sw-fw-ihex-srec-verify-convert",
+          "sw-fw-kicad-netlist-erc-audit",
+          "sw-fw-ld-linker-overlap-audit",
+          "sw-fw-ldo-dropout-ripple-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-fw-c-header-abi-size-asserts\",\"fields\":{}}",
+    "{\"workflow\":\"sw-fw-ldo-dropout-ripple-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Wire/EEPROM C struct definitions to _Static_assert sizeof & offset checks\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: DAC bits (8/12/16), LUT length & DMA timer Hz to THD & tone freq math\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-c-header-abi-size-asserts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "padded_bytes": {
+            "type": "integer"
+          },
+          "pad_bytes": {
+            "type": "integer"
+          },
+          "abi_match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "padded_bytes",
+          "pad_bytes",
+          "abi_match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-c-header-abi-size-asserts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-c-header-abi-size-asserts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-canfd-bit-timing-solve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tq_total": {
+            "type": "integer"
+          },
+          "tseg1": {
+            "type": "integer"
+          },
+          "tseg2": {
+            "type": "integer"
+          },
+          "sample_bps": {
+            "type": "integer"
+          },
+          "timing_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tq_total",
+          "tseg1",
+          "tseg2",
+          "sample_bps",
+          "timing_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-canfd-bit-timing-solve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-canfd-bit-timing-solve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-canopen-cobid-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fault_count": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "eds_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fault_count",
+          "clean_bps",
+          "eds_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-canopen-cobid-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-canopen-cobid-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-clock-tree-pll-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vco_in_khz": {
+            "type": "integer"
+          },
+          "vco_mhz": {
+            "type": "integer"
+          },
+          "sysclk_mhz": {
+            "type": "integer"
+          },
+          "pll_in_spec": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vco_in_khz",
+          "vco_mhz",
+          "sysclk_mhz",
+          "pll_in_spec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-clock-tree-pll-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-clock-tree-pll-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-cmsis-svd-bitfield-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "overlap_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "oob_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mask_macros": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "svd_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "field_count",
+          "overlap_fields",
+          "oob_fields",
+          "mask_macros",
+          "svd_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-cmsis-svd-bitfield-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-cmsis-svd-bitfield-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dac-wavetable-harmonic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tone_hz": {
+            "type": "integer"
+          },
+          "sqnr_db": {
+            "type": "integer"
+          },
+          "audio_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tone_hz",
+          "sqnr_db",
+          "audio_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dac-wavetable-harmonic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dac-wavetable-harmonic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-decoupling-cap-pin-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_caps": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "rail_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_caps",
+          "cov_bps",
+          "rail_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-decoupling-cap-pin-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-decoupling-cap-pin-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-devicetree-dts-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conflict_total": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "dts_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conflict_total",
+          "clean_bps",
+          "dts_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-devicetree-dts-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-devicetree-dts-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dma-cacheline-align-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "addr_aligned": {
+            "type": "boolean"
+          },
+          "len_aligned": {
+            "type": "boolean"
+          },
+          "cache_lines": {
+            "type": "integer"
+          },
+          "dma_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "addr_aligned",
+          "len_aligned",
+          "cache_lines",
+          "dma_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dma-cacheline-align-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dma-cacheline-align-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dma-prio-arbiter-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_mbps": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "hi_prio_bps": {
+            "type": "integer"
+          },
+          "starve_risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_mbps",
+          "util_bps",
+          "hi_prio_bps",
+          "starve_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dma-prio-arbiter-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-dma-prio-arbiter-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-eeprom-endian-crc-layout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "record_bytes": {
+            "type": "integer"
+          },
+          "pages_used": {
+            "type": "integer"
+          },
+          "spare_bytes": {
+            "type": "integer"
+          },
+          "single_page": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "record_bytes",
+          "pages_used",
+          "spare_bytes",
+          "single_page"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-eeprom-endian-crc-layout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-eeprom-endian-crc-layout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-elf-ram-bloat-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "symbol_count": {
+            "type": "integer"
+          },
+          "ram_bytes": {
+            "type": "integer"
+          },
+          "free_bytes": {
+            "type": "integer"
+          },
+          "bloat_symbols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ram_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "symbol_count",
+          "ram_bytes",
+          "free_bytes",
+          "bloat_symbols",
+          "ram_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-elf-ram-bloat-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-elf-ram-bloat-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-emc-clock-harmonics-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "odd_hits": {
+            "type": "integer"
+          },
+          "harm3_mhz": {
+            "type": "integer"
+          },
+          "harm5_mhz": {
+            "type": "integer"
+          },
+          "band_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "odd_hits",
+          "harm3_mhz",
+          "harm5_mhz",
+          "band_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-emc-clock-harmonics-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-emc-clock-harmonics-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-encoder-rpm-timer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quad_edge_hz": {
+            "type": "integer"
+          },
+          "ticks_per_edge": {
+            "type": "integer"
+          },
+          "timer16_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quad_edge_hz",
+          "ticks_per_edge",
+          "timer16_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-encoder-rpm-timer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-encoder-rpm-timer-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-hwrev-adc-strap-ladder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "full_scale": {
+            "type": "integer"
+          },
+          "band_step": {
+            "type": "integer"
+          },
+          "usable_band": {
+            "type": "integer"
+          },
+          "ladder_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "full_scale",
+          "band_step",
+          "usable_band",
+          "ladder_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-hwrev-adc-strap-ladder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-hwrev-adc-strap-ladder"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-i2c-rise-time-pullup-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rp_min_ohm": {
+            "type": "integer"
+          },
+          "rp_max_ohm": {
+            "type": "integer"
+          },
+          "window_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rp_min_ohm",
+          "rp_max_ohm",
+          "window_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-i2c-rise-time-pullup-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-i2c-rise-time-pullup-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ihex-srec-verify-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "good_records": {
+            "type": "integer"
+          },
+          "good_bps": {
+            "type": "integer"
+          },
+          "image_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "good_records",
+          "good_bps",
+          "image_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ihex-srec-verify-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ihex-srec-verify-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-kicad-netlist-erc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_count": {
+            "type": "integer"
+          },
+          "single_pin_nets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unpowered_rails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "output_conflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "erc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_count",
+          "single_pin_nets",
+          "unpowered_rails",
+          "output_conflicts",
+          "erc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-kicad-netlist-erc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-kicad-netlist-erc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ld-linker-overlap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "overlap_bytes": {
+            "type": "integer"
+          },
+          "regions_disjoint": {
+            "type": "boolean"
+          },
+          "aligned_4k": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "overlap_bytes",
+          "regions_disjoint",
+          "aligned_4k"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ld-linker-overlap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ld-linker-overlap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ldo-dropout-ripple-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "headroom_mv": {
+            "type": "integer"
+          },
+          "dropout_margin_mv": {
+            "type": "integer"
+          },
+          "diss_mw": {
+            "type": "integer"
+          },
+          "ldo_stable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "headroom_mv",
+          "dropout_margin_mv",
+          "diss_mw",
+          "ldo_stable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ldo-dropout-ripple-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ldo-dropout-ripple-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

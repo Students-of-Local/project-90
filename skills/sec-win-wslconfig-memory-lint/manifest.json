@@ -1,0 +1,1868 @@
+{
+  "id": "sec-win-wslconfig-memory-lint",
+  "name": "sec-win-wslconfig-memory-lint",
+  "title": "Desktop Os Ops Deterministic Suite (19 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "desktop-os-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-win-wslconfig-memory-lint",
+    "sec-xplat-browser-ext-manifest",
+    "sec-xplat-chezmoi-tmpl-lint",
+    "sec-xplat-desktop-ram-upgrade",
+    "sec-xplat-disk-partition-align",
+    "sec-xplat-display-edid-parse",
+    "sec-xplat-espanso-yaml-lint",
+    "sec-xplat-font-duplicate-audit",
+    "sec-xplat-git-config-audit",
+    "sec-xplat-local-hosts-adblock",
+    "sec-xplat-neovim-lazy-lock",
+    "sec-xplat-obsidian-plugin-audit",
+    "sec-xplat-os-backup-verify",
+    "sec-xplat-raid-smart-tbw-calc",
+    "sec-xplat-raycast-alfred-json",
+    "sec-xplat-stow-symlink-audit",
+    "sec-xplat-thunderbird-sieve",
+    "sec-xplat-usb-lsusb-power-plan",
+    "sec-xplat-vscode-ext-bloat"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 19 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "desktop-os-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsec-win-wslconfig-memory-lint (Windows .wslconfig & /etc/wsl.conf to RAM cap & systemd lint): needs host_gb wslconfig_ini wslconf_ini. err=bad_input|bad_shape. out={wsl_gb,ram_bps,systemd_on=boolean,cap_ok=boolean,wsl_ready=boolean} dom:host_gb in [4..1024]; wslconfig_ini,wslconf_ini ';'-separated 'section.key=value' ASCII [1..2000] with unique keys per section; wslconfig_ini requires wsl2.memory=<1..1024>GB (optional wsl2.swap=<0..1024>GB); wslconf_ini optional boot.systemd=true|false (default false). rules: extract wsl_gb and systemd_on; ram_bps=div_he(wsl_gb*10000,host_gb); cap_ok=(wsl_gb*2<=host_gb); wsl_ready=(cap_ok and systemd_on).\nsec-xplat-browser-ext-manifest (Browser extension MV3 manifest.json list to permission audit): needs mv all_urls perm_cnt. err=bad_input|bad_shape. out={is_mv3=boolean,risk=string,least_priv=boolean} dom:mv in [2..3],perm_cnt in [0..50] calc:{is_mv3=(3==mv),risk=('high' if (all_urls or (2==mv)) else ('med' if (5<perm_cnt) else 'low')),least_priv=((3==mv) and (not all_urls) and (5>=perm_cnt))}\nsec-xplat-chezmoi-tmpl-lint (chezmoi dotfiles repo & .tmpl files to template var & OS lint): needs tmpls undef_vars os_guards. err=bad_input|bad_shape. out={unguarded,tmpl_ok=boolean} dom:tmpls in [1..500],undef_vars in [0..500],os_guards in [0..500] inv_if:(os_guards>tmpls) calc:{unguarded=(tmpls-os_guards),tmpl_ok=((0==undef_vars) and (os_guards==tmpls))}\nsec-xplat-desktop-ram-upgrade (dmidecode -t memory dump to DIMM slot, speed & upgrade plan): needs slots used_slots stick_gb max_gb. err=bad_input|bad_shape. out={cur_gb,free_slots,headroom_gb,can_add=boolean} dom:slots in [1..16],used_slots in [1..16],stick_gb in [2..128],max_gb in [8..2048] inv_if:(used_slots>slots) calc:{cur_gb=(used_slots*stick_gb),free_slots=(slots-used_slots),headroom_gb=max(0,(max_gb-(used_slots*stick_gb))),can_add=((0<(slots-used_slots)) and (max(0,(max_gb-(used_slots*stick_gb)))>=stick_gb))}\nsec-xplat-disk-partition-align (parted / fdisk / diskutil partition table to 1MiB align check): needs start_sec sec_bytes. err=bad_input|bad_shape. out={offset_kib,aligned_1mib=boolean} dom:start_sec in [1..10**10],sec_bytes in [512..4096] inv_if:(sec_bytes not in (512,4096)) calc:{offset_kib=floor((start_sec*sec_bytes) by 1024),aligned_1mib=(0==mod((start_sec*sec_bytes) by 1048576))}\nsec-xplat-display-edid-parse (Monitor edid-decode / xrandr dump to bandwidth & Hz check): needs width height hz bpc link_gbps_x10. err=bad_input|bad_shape. out={req_gbps_x10,fits_link=boolean} dom:width in [640..15360],height in [480..8640],hz in [24..540],bpc in [6..12],link_gbps_x10 in [10..800] calc:{req_gbps_x10=div_he((3*(((width*height)*hz)*bpc)) by 100000000),fits_link=(div_he((3*(((width*height)*hz)*bpc)) by 100000000)<=link_gbps_x10)}\nsec-xplat-espanso-yaml-lint (Espanso text-expander match YAML to duplicate trigger lint): needs matches_yaml. err=bad_input|bad_shape. out={rule_count,dup_triggers=[any],empty_triggers=[any],yaml_clean=boolean} dom:matches_yaml ';'-separated 1..50 ASCII [1..2000] items 'trigger=<non-empty no-space <=40>|replace=<text>'. rules: count rule_count; collect sorted dup_triggers (seen >=2 times) and sorted empty_triggers (blank replace); yaml_clean=(dup_triggers and empty_triggers both empty).\nsec-xplat-font-duplicate-audit (User & system font file listing to duplicate family/weight map): needs files uniq_face sys_dups. err=bad_input|bad_shape. out={total_dups,user_dups,clean_fonts=boolean} dom:files in [1..10000],uniq_face in [1..10000],sys_dups in [0..10000] inv_if:(uniq_face>files)|(sys_dups>(files-uniq_face)) calc:{total_dups=(files-uniq_face),user_dups=((files-uniq_face)-sys_dups),clean_fonts=(0==(files-uniq_face))}\nsec-xplat-git-config-audit (~/.gitconfig & includeIf files to GPG signing & URL lint): needs gpg_sign has_email http_urls. err=bad_input|bad_shape. out={tls_clean=boolean,git_secure=boolean} dom:http_urls in [0..200] calc:{tls_clean=(0==http_urls),git_secure=(gpg_sign and has_email and (0==http_urls))}\nsec-xplat-local-hosts-adblock (Multiple blocklist & allowlist files to clean hosts file merge): needs block_cnt allow_cnt dup_cnt. err=bad_input|bad_shape. out={uniq_blocked,final_entries} dom:block_cnt in [1..5000000],allow_cnt in [0..500000],dup_cnt in [0..5000000] inv_if:(dup_cnt>=block_cnt) calc:{uniq_blocked=(block_cnt-dup_cnt),final_entries=max(0,((block_cnt-dup_cnt)-allow_cnt))}\nsec-xplat-neovim-lazy-lock (Neovim lazy-lock.json + plugin specs to SHA & orphan audit): needs locked spec_cnt bad_sha. err=bad_input|bad_shape. out={orphans,unlocked,lock_clean=boolean} dom:locked in [1..500],spec_cnt in [1..500],bad_sha in [0..500] inv_if:(bad_sha>locked) calc:{orphans=max(0,(locked-spec_cnt)),unlocked=max(0,(spec_cnt-locked)),lock_clean=((0==max(0,(locked-spec_cnt))) and (0==max(0,(spec_cnt-locked))) and (0==bad_sha))}\nsec-xplat-obsidian-plugin-audit (Obsidian community-plugins.json & manifests to sync & bloat): needs enabled sync_risk max_plg. err=bad_input|bad_shape. out={bloated=boolean,vault_clean=boolean} dom:enabled in [0..200],sync_risk in [0..200],max_plg in [1..100] inv_if:(sync_risk>enabled) calc:{bloated=(enabled>max_plg),vault_clean=((enabled<=max_plg) and (0==sync_risk))}\nsec-xplat-os-backup-verify (Home-dir snapshot tree + critical dotfile checklist to verify): needs req_files found_files age_hrs max_hrs. err=bad_input|bad_shape. out={missing_files,fresh=boolean,backup_ok=boolean} dom:req_files in [1..1000],found_files in [0..1000],age_hrs in [0..10000],max_hrs in [1..1000] inv_if:(found_files>req_files) calc:{missing_files=(req_files-found_files),fresh=(age_hrs<=max_hrs),backup_ok=((0==(req_files-found_files)) and (age_hrs<=max_hrs))}\nsec-xplat-raid-smart-tbw-calc (NVMe Data Units Written & warranty TBW spec to endurance %): needs duw_k tbw_spec. err=bad_input|bad_shape. out={written_tb_x10,used_bps,warn_wear=boolean} dom:duw_k in [1..10**8],tbw_spec in [50..50000] calc:{written_tb_x10=div_he((512*duw_k) by 100000),used_bps=div_he((1000*div_he((512*duw_k) by 100000)),tbw_spec),warn_wear=(8000<=div_he((1000*div_he((512*duw_k) by 100000)),tbw_spec))}\nsec-xplat-raycast-alfred-json (Raycast / Alfred script command headers to schema & arg lint): needs cmds schema_ok_cnt bad_args. err=bad_input|bad_shape. out={bad_schema,scripts_ok=boolean} dom:cmds in [1..500],schema_ok_cnt in [0..500],bad_args in [0..500] inv_if:(schema_ok_cnt>cmds) calc:{bad_schema=(cmds-schema_ok_cnt),scripts_ok=((0==(cmds-schema_ok_cnt)) and (0==bad_args))}\nsec-xplat-stow-symlink-audit (GNU Stow package tree + target home listing to collision plan): needs pkg_files collisions broken_lnk. err=bad_input|bad_shape. out={safe_links,stow_ready=boolean} dom:pkg_files in [1..5000],collisions in [0..5000],broken_lnk in [0..5000] inv_if:(collisions>pkg_files) calc:{safe_links=(pkg_files-collisions),stow_ready=((0==collisions) and (0==broken_lnk))}\nsec-xplat-thunderbird-sieve (Thunderbird msgFilterRules.dat to RFC 5228 Sieve script): needs filters mapped regex_cnt. err=bad_input|bad_shape. out={unmapped,needs_regex_ext=boolean,full_export=boolean} dom:filters in [1..500],mapped in [0..500],regex_cnt in [0..500] inv_if:(mapped>filters)|(regex_cnt>mapped) calc:{unmapped=(filters-mapped),needs_regex_ext=(0<regex_cnt),full_export=(mapped==filters)}\nsec-xplat-usb-lsusb-power-plan (lsusb -v / ioreg USB hub tree to bus mA & USB2 bottleneck): needs draw_ma budget_ma usb2_devs. err=bad_input|bad_shape. out={margin_ma,power_ok=boolean,has_usb2_limit=boolean} dom:draw_ma in [0..10000],budget_ma in [100..10000],usb2_devs in [0..32] calc:{margin_ma=(budget_ma-draw_ma),power_ok=(draw_ma<=budget_ma),has_usb2_limit=(0<usb2_devs)}\nsec-xplat-vscode-ext-bloat (VS Code extensions list + settings.json to bloat & telemetry): needs ext_cnt max_ext telem_off. err=bad_input|bad_shape. out={over_cap,ide_clean=boolean} dom:ext_cnt in [0..300],max_ext in [1..200] calc:{over_cap=max(0,(ext_cnt-max_ext)),ide_clean=((ext_cnt<=max_ext) and telem_off)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-win-wslconfig-memory-lint",
+          "sec-xplat-browser-ext-manifest",
+          "sec-xplat-chezmoi-tmpl-lint",
+          "sec-xplat-desktop-ram-upgrade",
+          "sec-xplat-disk-partition-align",
+          "sec-xplat-display-edid-parse",
+          "sec-xplat-espanso-yaml-lint",
+          "sec-xplat-font-duplicate-audit",
+          "sec-xplat-git-config-audit",
+          "sec-xplat-local-hosts-adblock",
+          "sec-xplat-neovim-lazy-lock",
+          "sec-xplat-obsidian-plugin-audit",
+          "sec-xplat-os-backup-verify",
+          "sec-xplat-raid-smart-tbw-calc",
+          "sec-xplat-raycast-alfred-json",
+          "sec-xplat-stow-symlink-audit",
+          "sec-xplat-thunderbird-sieve",
+          "sec-xplat-usb-lsusb-power-plan",
+          "sec-xplat-vscode-ext-bloat"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-win-wslconfig-memory-lint\",\"fields\":{}}",
+    "{\"workflow\":\"sec-xplat-vscode-ext-bloat\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: parted / fdisk / diskutil partition table to 1MiB align check\nReference parameters:\n- start_sec: 256\n- sec_bytes: 4096"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Monitor edid-decode / xrandr dump to bandwidth & Hz check\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-wslconfig-memory-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wsl_gb": {
+            "type": "integer"
+          },
+          "ram_bps": {
+            "type": "integer"
+          },
+          "systemd_on": {
+            "type": "boolean"
+          },
+          "cap_ok": {
+            "type": "boolean"
+          },
+          "wsl_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wsl_gb",
+          "ram_bps",
+          "systemd_on",
+          "cap_ok",
+          "wsl_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-wslconfig-memory-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-win-wslconfig-memory-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-browser-ext-manifest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "is_mv3": {
+            "type": "boolean"
+          },
+          "risk": {
+            "type": "string"
+          },
+          "least_priv": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "is_mv3",
+          "risk",
+          "least_priv"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-browser-ext-manifest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-browser-ext-manifest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-chezmoi-tmpl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unguarded": {
+            "type": "integer"
+          },
+          "tmpl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unguarded",
+          "tmpl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-chezmoi-tmpl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-chezmoi-tmpl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-desktop-ram-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cur_gb": {
+            "type": "integer"
+          },
+          "free_slots": {
+            "type": "integer"
+          },
+          "headroom_gb": {
+            "type": "integer"
+          },
+          "can_add": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cur_gb",
+          "free_slots",
+          "headroom_gb",
+          "can_add"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-desktop-ram-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-desktop-ram-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-disk-partition-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "offset_kib": {
+            "type": "integer"
+          },
+          "aligned_1mib": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "offset_kib",
+          "aligned_1mib"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-disk-partition-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-disk-partition-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-display-edid-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_gbps_x10": {
+            "type": "integer"
+          },
+          "fits_link": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_gbps_x10",
+          "fits_link"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-display-edid-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-display-edid-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-espanso-yaml-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "dup_triggers": {
+            "type": "array"
+          },
+          "empty_triggers": {
+            "type": "array"
+          },
+          "yaml_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "dup_triggers",
+          "empty_triggers",
+          "yaml_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-espanso-yaml-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-espanso-yaml-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-font-duplicate-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_dups": {
+            "type": "integer"
+          },
+          "user_dups": {
+            "type": "integer"
+          },
+          "clean_fonts": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_dups",
+          "user_dups",
+          "clean_fonts"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-font-duplicate-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-font-duplicate-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-git-config-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tls_clean": {
+            "type": "boolean"
+          },
+          "git_secure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tls_clean",
+          "git_secure"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-git-config-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-git-config-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-local-hosts-adblock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uniq_blocked": {
+            "type": "integer"
+          },
+          "final_entries": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uniq_blocked",
+          "final_entries"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-local-hosts-adblock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-local-hosts-adblock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-neovim-lazy-lock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orphans": {
+            "type": "integer"
+          },
+          "unlocked": {
+            "type": "integer"
+          },
+          "lock_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "orphans",
+          "unlocked",
+          "lock_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-neovim-lazy-lock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-neovim-lazy-lock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-obsidian-plugin-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bloated": {
+            "type": "boolean"
+          },
+          "vault_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bloated",
+          "vault_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-obsidian-plugin-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-obsidian-plugin-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-os-backup-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_files": {
+            "type": "integer"
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "backup_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_files",
+          "fresh",
+          "backup_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-os-backup-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-os-backup-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-raid-smart-tbw-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "written_tb_x10": {
+            "type": "integer"
+          },
+          "used_bps": {
+            "type": "integer"
+          },
+          "warn_wear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "written_tb_x10",
+          "used_bps",
+          "warn_wear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-raid-smart-tbw-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-raid-smart-tbw-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-raycast-alfred-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_schema": {
+            "type": "integer"
+          },
+          "scripts_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_schema",
+          "scripts_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-raycast-alfred-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-raycast-alfred-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-stow-symlink-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "safe_links": {
+            "type": "integer"
+          },
+          "stow_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "safe_links",
+          "stow_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-stow-symlink-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-stow-symlink-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-thunderbird-sieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmapped": {
+            "type": "integer"
+          },
+          "needs_regex_ext": {
+            "type": "boolean"
+          },
+          "full_export": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmapped",
+          "needs_regex_ext",
+          "full_export"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-thunderbird-sieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-thunderbird-sieve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-usb-lsusb-power-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "margin_ma": {
+            "type": "integer"
+          },
+          "power_ok": {
+            "type": "boolean"
+          },
+          "has_usb2_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "margin_ma",
+          "power_ok",
+          "has_usb2_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-usb-lsusb-power-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-usb-lsusb-power-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-vscode-ext-bloat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_cap": {
+            "type": "integer"
+          },
+          "ide_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_cap",
+          "ide_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-vscode-ext-bloat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-vscode-ext-bloat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

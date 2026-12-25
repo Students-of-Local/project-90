@@ -1,0 +1,2035 @@
+{
+  "id": "ops-omni-podcast-edit-cut-cues",
+  "name": "ops-omni-podcast-edit-cut-cues",
+  "title": "Audio Omni Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "audio-omni",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-7200-record-collect-pay-off-bets",
+    "onet-972-review-approve-charts-programs-prior",
+    "onet-973-evaluate-organization-technology-use-needs",
+    "onet-979-evaluate-data-processing-proposals-assess",
+    "onet-980-prepare-review-operational-reports-project",
+    "onet-993-maintain-records-compile-statistical-reports",
+    "onet-994-analyze-statistical-data-reports-identify",
+    "ops-omni-podcast-edit-cut-cues",
+    "ops-omni-sales-discovery-meddpicc",
+    "ops-omni-spoken-3dprint-settings",
+    "ops-omni-spoken-book-club-notes",
+    "ops-omni-spoken-bug-narration",
+    "ops-omni-spoken-depo-proper-noun",
+    "ops-omni-spoken-podcast-ad-read",
+    "ops-omni-spoken-recipe-dictate",
+    "ops-omni-spoken-vendor-quote",
+    "ops-omni-spoken-wetlab-protocol",
+    "ops-omni-support-call-wrapup",
+    "ops-omni-voicemail-callback-router",
+    "voicemail-triage-json"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "audio-omni",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-7200-record-collect-pay-off-bets (Record, collect, or pay off bets, issuing receipts as necessary): needs handle_c paid_c tickets. err=bad_input|bad_shape. out={net_hold_cents,hold_bps,avg_ticket_cents,house_positive=boolean} dom:handle_c in [100..1000000000],paid_c in [0..1000000000],tickets in [1..500000] calc:{net_hold_cents=(handle_c-paid_c),hold_bps=div_he((10000*(handle_c-paid_c)),handle_c),avg_ticket_cents=div_he(handle_c,tickets),house_positive=(0<=(handle_c-paid_c))}\nonet-972-review-approve-charts-programs-prior (Review and approve all systems charts and programs prior to their implementation): needs modules approved blockers. err=bad_input|bad_shape. out={pending_modules,approved_bps,go_live_ok=boolean} dom:modules in [1..5000],approved in [0..5000],blockers in [0..5000] inv_if:(approved>modules) calc:{pending_modules=(modules-approved),approved_bps=div_he((10000*approved),modules),go_live_ok=((0==(modules-approved)) and (0==blockers))}\nonet-973-evaluate-organization-technology-use-needs (Evaluate the organization's technology use and needs and recommend improvements): needs seats active seat_usd. err=bad_input|bad_shape. out={idle_seats,util_bps,waste_usd,rightsize=boolean} dom:seats in [1..100000],active in [0..100000],seat_usd in [1..10000] inv_if:(active>seats) calc:{idle_seats=(seats-active),util_bps=div_he((10000*active),seats),waste_usd=((seats-active)*seat_usd),rightsize=(7500>div_he((10000*active),seats))}\nonet-979-evaluate-data-processing-proposals-assess (Evaluate data processing proposals to assess project feasibility and requirements): needs cost_usd ann_save cap_mo. err=bad_input|bad_shape. out={payback_months,net_3yr_usd,proposal_feasible=boolean} dom:cost_usd in [100..100000000],ann_save in [1..100000000],cap_mo in [1..120] calc:{payback_months=div_he((12*cost_usd),ann_save),net_3yr_usd=((3*ann_save)-cost_usd),proposal_feasible=(div_he((12*cost_usd),ann_save)<=cap_mo)}\nonet-980-prepare-review-operational-reports-project (Prepare and review operational reports or project progress reports): needs planned_h earned_h actual_h. err=bad_input|bad_shape. out={spi_bps,cpi_bps,on_track=boolean} dom:planned_h in [1..500000],earned_h in [0..500000],actual_h in [1..500000] calc:{spi_bps=div_he((10000*earned_h),planned_h),cpi_bps=div_he((10000*earned_h),actual_h),on_track=((9500<=div_he((10000*earned_h),planned_h)) and (9500<=div_he((10000*earned_h),actual_h)))}\nonet-993-maintain-records-compile-statistical-reports (Maintain records and compile statistical reports concerning personnel-related data such as hires, transfers): needs start_hc hires exits. err=bad_input|bad_shape. out={end_headcount,net_change,turnover_bps} dom:start_hc in [1..500000],hires in [0..100000],exits in [0..500000] inv_if:(exits>(start_hc+hires)) calc:{end_headcount=((start_hc+hires)-exits),net_change=(hires-exits),turnover_bps=(div_he((10000*exits),div_he((start_hc+((start_hc+hires)-exits)) by 2)) if (0<div_he((start_hc+((start_hc+hires)-exits)) by 2)) else 0)}\nonet-994-analyze-statistical-data-reports-identify (Analyze statistical data and reports): needs base_val curr_val alert_bps. err=bad_input|bad_shape. out={delta_val,change_bps,anomaly_flag=boolean} dom:base_val in [1..100000000],curr_val in [0..100000000],alert_bps in [50..5000] calc:{delta_val=(curr_val-base_val),change_bps=div_he((10000*(curr_val-base_val)),base_val),anomaly_flag=(abs(div_he((10000*(curr_val-base_val)),base_val))>=alert_bps)}\nops-omni-podcast-edit-cut-cues (Podcast raw ASR with retake cues ('scratch that') to EDL cut timestamps): needs raw_sec cut_sec cues. err=bad_input|bad_shape. out={final_sec,trim_bps,avg_cut_sec} dom:raw_sec in [60..36000],cut_sec in [0..36000],cues in [0..1000] inv_if:(cut_sec>=raw_sec) calc:{final_sec=(raw_sec-cut_sec),trim_bps=div_he((10000*cut_sec),raw_sec),avg_cut_sec=(div_he(cut_sec,cues) if (0<cues) else 0)}\nops-omni-sales-discovery-meddpicc (Sales discovery call transcript to quote-grounded qualification JSON): needs evid_cnt quote_cnt deal_usd. err=bad_input|bad_shape. out={missing_pillars,cov_bps,deal_qualified=boolean,deal_usd} dom:evid_cnt in [0..8],quote_cnt in [0..8],deal_usd in [1000..50000000] inv_if:(quote_cnt>evid_cnt) calc:{missing_pillars=(8-evid_cnt),cov_bps=div_he((10000*evid_cnt) by 8),deal_qualified=((6<=evid_cnt) and (4<=quote_cnt)),deal_usd=deal_usd}\nops-omni-spoken-3dprint-settings (Spoken 3D-print tuning memo to temp, layer mm & retraction log JSON): needs nozzle_c bed_c layer_um retract_x10. err=bad_input|bad_shape. out={delta_nozzle_bed_c,pla_profile_ok=boolean,fine_layer=boolean,direct_drive_retract=boolean} dom:nozzle_c in [160..320],bed_c in [20..130],layer_um in [40..400],retract_x10 in [0..100] calc:{delta_nozzle_bed_c=(nozzle_c-bed_c),pla_profile_ok=((190<=nozzle_c<=225) and (45<=bed_c<=65)),fine_layer=(160>=layer_um),direct_drive_retract=(20>=retract_x10)}\nops-omni-spoken-book-club-notes (Spoken chapter reflection transcript to Markdown note with page/quote ref): needs transcript. err=bad_input|bad_shape. out={chapter,quote_cnt,unpaged_quotes,page_count,md_note=string} dom:transcript ';'-separated ASCII [1..2000] starting 'book=<title(1..80c)>; ch=<1..200>' followed by >=1 '[p=<1..2000>|]quote=<text>' or '[p=<1..2000>|]note=<text>'. rules: chapter=ch; quote_cnt=len(quotes); unpaged_quotes=count(quotes lacking p=); page_count=len(unique pages); q_s=', '.join(\"p.<p> '<q>'\" if paged else \"'<q>'\") or 'none'; n_s=', '.join('p.<p> <n>' if paged else '<n>') or 'none'; md_note=f'# {book} (Ch.{ch}) | Quotes: {q_s} | Notes: {n_s}'.\nops-omni-spoken-bug-narration (Screen-cast bug narration transcript to Steps/Expected/Actual Markdown): needs narration. err=bad_input|bad_shape. out={step_count,duration_sec,missing_sections,triage_ready=boolean,bug_md=string} dom:narration ';'-separated 1..30 ASCII [1..2000] segments 'MM:SS|TAG|text' with non-decreasing timestamps (00..59:00..59) and TAG in STEP|EXPECTED|ACTUAL|NOTE. rules: step_count=len(steps); duration_sec=last_ts-first_ts; missing_sections=(0 if expected else 1)+(0 if actual else 1); triage_ready=(step_count>=2 and missing_sections==0); st_s=' / '.join(f'{i+1}. {v}' for i,v in enumerate(steps)) or 'none'; ex_s='; '.join(expected) or 'none'; ac_s='; '.join(actual) or 'none'; bug_md=f'## Steps: {st_s} | ## Expected: {ex_s} | ## Actual: {ac_s}'.\nops-omni-spoken-depo-proper-noun (Panel/legal ASR transcript vs participant glossary to proper-noun fix): needs mentions fixed ambig. err=bad_input|bad_shape. out={unchanged_mentions,fixed_bps,depo_clean=boolean} dom:mentions in [1..50000],fixed in [0..50000],ambig in [0..50000] inv_if:((fixed+ambig)>mentions) calc:{unchanged_mentions=((mentions-fixed)-ambig),fixed_bps=div_he((10000*fixed),mentions),depo_clean=(0==ambig)}\nops-omni-spoken-podcast-ad-read (Recorded host-read ad ASR vs sponsor copy sheet to required-CTA audit): needs req_ctas hit_ctas dur_sec. err=bad_input|bad_shape. out={missing_ctas,cta_bps,sponsor_pass=boolean} dom:req_ctas in [1..20],hit_ctas in [0..20],dur_sec in [10..300] inv_if:(hit_ctas>req_ctas) calc:{missing_ctas=(req_ctas-hit_ctas),cta_bps=div_he((10000*hit_ctas),req_ctas),sponsor_pass=((0==(req_ctas-hit_ctas)) and (45<=dur_sec))}\nops-omni-spoken-recipe-dictate (Spoken family recipe dictation to timed step sequence & metric JSON): needs steps prep_min cook_min servings. err=bad_input|bad_shape. out={total_min,min_per_step,active_bps,servings} dom:steps in [1..100],prep_min in [1..600],cook_min in [0..1440],servings in [1..100] calc:{total_min=(prep_min+cook_min),min_per_step=div_he((prep_min+cook_min),steps),active_bps=div_he((10000*prep_min),(prep_min+cook_min)),servings=servings}\nops-omni-spoken-vendor-quote (Vendor phone call recap transcript to quote cents, deposit & due JSON): needs quote_c dep_bps net_days. err=bad_input|bad_shape. out={deposit_cents,balance_cents,net_days,has_deposit=boolean} dom:quote_c in [100..100000000],dep_bps in [0..10000],net_days in [1..180] calc:{deposit_cents=div_he((quote_c*dep_bps) by 10000),balance_cents=(quote_c-div_he((quote_c*dep_bps) by 10000)),net_days=net_days,has_deposit=(0<div_he((quote_c*dep_bps) by 10000))}\nops-omni-spoken-wetlab-protocol (Hands-free lab bench dictation to sample ID, uL volume & timer JSON): needs samples vol_ul over_bps. err=bad_input|bad_shape. out={net_ul,mastermix_ul,plates_96} dom:samples in [1..384],vol_ul in [1..5000],over_bps in [0..3000] calc:{net_ul=(samples*vol_ul),mastermix_ul=div_he(((samples*vol_ul)*(10000+over_bps)) by 10000),plates_96=floor((samples plus 95) by 96)}\nops-omni-support-call-wrapup (Support call ASR transcript + taxonomy to wrap-up code & follow-up JSON): needs calls coded fup_due. err=bad_input|bad_shape. out={uncoded_calls,coded_bps,followup_bps,queue_clean=boolean} dom:calls in [1..50000],coded in [0..50000],fup_due in [0..50000] inv_if:(coded>calls)|(fup_due>calls) calc:{uncoded_calls=(calls-coded),coded_bps=div_he((10000*coded),calls),followup_bps=div_he((10000*fup_due),calls),queue_clean=(0==(calls-coded))}\nops-omni-voicemail-callback-router (Shared office voicemail ASR batch to department queue & E.164 callback): needs msgs e164_ok routed. err=bad_input|bad_shape. out={bad_callbacks,unrouted,routed_bps,batch_routed=boolean} dom:msgs in [1..10000],e164_ok in [0..10000],routed in [0..10000] inv_if:(e164_ok>msgs)|(routed>msgs) calc:{bad_callbacks=(msgs-e164_ok),unrouted=(msgs-routed),routed_bps=div_he((10000*routed),msgs),batch_routed=((0==(msgs-e164_ok)) and (0==(msgs-routed)))}\nvoicemail-triage-json (Voicemail WAV to caller, callback number & urgency JSON (LFM3-Omni-2B)): needs msgs urgent sla_min. err=bad_input|bad_shape. out={normal_msgs,urgent_bps,urgent_sla_min,has_urgent=boolean} dom:msgs in [1..10000],urgent in [0..10000],sla_min in [5..1440] inv_if:(urgent>msgs) calc:{normal_msgs=(msgs-urgent),urgent_bps=div_he((10000*urgent),msgs),urgent_sla_min=div_he(sla_min by 4),has_urgent=(0<urgent)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-7200-record-collect-pay-off-bets",
+          "onet-972-review-approve-charts-programs-prior",
+          "onet-973-evaluate-organization-technology-use-needs",
+          "onet-979-evaluate-data-processing-proposals-assess",
+          "onet-980-prepare-review-operational-reports-project",
+          "onet-993-maintain-records-compile-statistical-reports",
+          "onet-994-analyze-statistical-data-reports-identify",
+          "ops-omni-podcast-edit-cut-cues",
+          "ops-omni-sales-discovery-meddpicc",
+          "ops-omni-spoken-3dprint-settings",
+          "ops-omni-spoken-book-club-notes",
+          "ops-omni-spoken-bug-narration",
+          "ops-omni-spoken-depo-proper-noun",
+          "ops-omni-spoken-podcast-ad-read",
+          "ops-omni-spoken-recipe-dictate",
+          "ops-omni-spoken-vendor-quote",
+          "ops-omni-spoken-wetlab-protocol",
+          "ops-omni-support-call-wrapup",
+          "ops-omni-voicemail-callback-router",
+          "voicemail-triage-json"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-7200-record-collect-pay-off-bets\",\"fields\":{}}",
+    "{\"workflow\":\"voicemail-triage-json\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Podcast raw ASR with retake cues ('scratch that') to EDL cut timestamps\nReference parameters:\n- raw_sec: 2400\n- cut_sec: 120\n- cues: 8"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Panel/legal ASR transcript vs participant glossary to proper-noun fix\nReference parameters:\n- mentions: 60\n- fixed: 6\n- ambig: 0"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7200-record-collect-pay-off-bets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_hold_cents": {
+            "type": "integer"
+          },
+          "hold_bps": {
+            "type": "integer"
+          },
+          "avg_ticket_cents": {
+            "type": "integer"
+          },
+          "house_positive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_hold_cents",
+          "hold_bps",
+          "avg_ticket_cents",
+          "house_positive"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7200-record-collect-pay-off-bets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7200-record-collect-pay-off-bets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-972-review-approve-charts-programs-prior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_modules": {
+            "type": "integer"
+          },
+          "approved_bps": {
+            "type": "integer"
+          },
+          "go_live_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_modules",
+          "approved_bps",
+          "go_live_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-972-review-approve-charts-programs-prior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-972-review-approve-charts-programs-prior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-973-evaluate-organization-technology-use-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "idle_seats": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "waste_usd": {
+            "type": "integer"
+          },
+          "rightsize": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "idle_seats",
+          "util_bps",
+          "waste_usd",
+          "rightsize"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-973-evaluate-organization-technology-use-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-973-evaluate-organization-technology-use-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-979-evaluate-data-processing-proposals-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payback_months": {
+            "type": "integer"
+          },
+          "net_3yr_usd": {
+            "type": "integer"
+          },
+          "proposal_feasible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payback_months",
+          "net_3yr_usd",
+          "proposal_feasible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-979-evaluate-data-processing-proposals-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-979-evaluate-data-processing-proposals-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-980-prepare-review-operational-reports-project"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spi_bps": {
+            "type": "integer"
+          },
+          "cpi_bps": {
+            "type": "integer"
+          },
+          "on_track": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spi_bps",
+          "cpi_bps",
+          "on_track"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-980-prepare-review-operational-reports-project"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-980-prepare-review-operational-reports-project"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-993-maintain-records-compile-statistical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "end_headcount": {
+            "type": "integer"
+          },
+          "net_change": {
+            "type": "integer"
+          },
+          "turnover_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "end_headcount",
+          "net_change",
+          "turnover_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-993-maintain-records-compile-statistical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-993-maintain-records-compile-statistical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-994-analyze-statistical-data-reports-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_val": {
+            "type": "integer"
+          },
+          "change_bps": {
+            "type": "integer"
+          },
+          "anomaly_flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_val",
+          "change_bps",
+          "anomaly_flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-994-analyze-statistical-data-reports-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-994-analyze-statistical-data-reports-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-podcast-edit-cut-cues"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "final_sec": {
+            "type": "integer"
+          },
+          "trim_bps": {
+            "type": "integer"
+          },
+          "avg_cut_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "final_sec",
+          "trim_bps",
+          "avg_cut_sec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-podcast-edit-cut-cues"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-podcast-edit-cut-cues"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-sales-discovery-meddpicc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_pillars": {
+            "type": "integer"
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "deal_qualified": {
+            "type": "boolean"
+          },
+          "deal_usd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_pillars",
+          "cov_bps",
+          "deal_qualified",
+          "deal_usd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-sales-discovery-meddpicc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-sales-discovery-meddpicc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-3dprint-settings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_nozzle_bed_c": {
+            "type": "integer"
+          },
+          "pla_profile_ok": {
+            "type": "boolean"
+          },
+          "fine_layer": {
+            "type": "boolean"
+          },
+          "direct_drive_retract": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_nozzle_bed_c",
+          "pla_profile_ok",
+          "fine_layer",
+          "direct_drive_retract"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-3dprint-settings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-3dprint-settings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-book-club-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chapter": {
+            "type": "integer"
+          },
+          "quote_cnt": {
+            "type": "integer"
+          },
+          "unpaged_quotes": {
+            "type": "integer"
+          },
+          "page_count": {
+            "type": "integer"
+          },
+          "md_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chapter",
+          "quote_cnt",
+          "unpaged_quotes",
+          "page_count",
+          "md_note"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-book-club-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-book-club-notes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-bug-narration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "step_count": {
+            "type": "integer"
+          },
+          "duration_sec": {
+            "type": "integer"
+          },
+          "missing_sections": {
+            "type": "integer"
+          },
+          "triage_ready": {
+            "type": "boolean"
+          },
+          "bug_md": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "step_count",
+          "duration_sec",
+          "missing_sections",
+          "triage_ready",
+          "bug_md"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-bug-narration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-bug-narration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-depo-proper-noun"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unchanged_mentions": {
+            "type": "integer"
+          },
+          "fixed_bps": {
+            "type": "integer"
+          },
+          "depo_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unchanged_mentions",
+          "fixed_bps",
+          "depo_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-depo-proper-noun"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-depo-proper-noun"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-podcast-ad-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_ctas": {
+            "type": "integer"
+          },
+          "cta_bps": {
+            "type": "integer"
+          },
+          "sponsor_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_ctas",
+          "cta_bps",
+          "sponsor_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-podcast-ad-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-podcast-ad-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-recipe-dictate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_min": {
+            "type": "integer"
+          },
+          "min_per_step": {
+            "type": "integer"
+          },
+          "active_bps": {
+            "type": "integer"
+          },
+          "servings": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_min",
+          "min_per_step",
+          "active_bps",
+          "servings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-recipe-dictate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-recipe-dictate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-vendor-quote"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deposit_cents": {
+            "type": "integer"
+          },
+          "balance_cents": {
+            "type": "integer"
+          },
+          "net_days": {
+            "type": "integer"
+          },
+          "has_deposit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deposit_cents",
+          "balance_cents",
+          "net_days",
+          "has_deposit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-vendor-quote"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-vendor-quote"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-wetlab-protocol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_ul": {
+            "type": "integer"
+          },
+          "mastermix_ul": {
+            "type": "integer"
+          },
+          "plates_96": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_ul",
+          "mastermix_ul",
+          "plates_96"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-wetlab-protocol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-wetlab-protocol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-support-call-wrapup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncoded_calls": {
+            "type": "integer"
+          },
+          "coded_bps": {
+            "type": "integer"
+          },
+          "followup_bps": {
+            "type": "integer"
+          },
+          "queue_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncoded_calls",
+          "coded_bps",
+          "followup_bps",
+          "queue_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-support-call-wrapup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-support-call-wrapup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicemail-callback-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_callbacks": {
+            "type": "integer"
+          },
+          "unrouted": {
+            "type": "integer"
+          },
+          "routed_bps": {
+            "type": "integer"
+          },
+          "batch_routed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_callbacks",
+          "unrouted",
+          "routed_bps",
+          "batch_routed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicemail-callback-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicemail-callback-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "voicemail-triage-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "normal_msgs": {
+            "type": "integer"
+          },
+          "urgent_bps": {
+            "type": "integer"
+          },
+          "urgent_sla_min": {
+            "type": "integer"
+          },
+          "has_urgent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "normal_msgs",
+          "urgent_bps",
+          "urgent_sla_min",
+          "has_urgent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "voicemail-triage-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "voicemail-triage-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

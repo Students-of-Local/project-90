@@ -1,0 +1,2047 @@
+{
+  "id": "onet-15803-analyze-retail-data-identify-current",
+  "name": "onet-15803-analyze-retail-data-identify-current",
+  "title": "Business Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "business-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-15803-analyze-retail-data-identify-current",
+    "onet-15806-identify-potential-loss-develop-strategies",
+    "onet-15829-review-evaluate-proposals-bids-make",
+    "onet-15833-prepare-wind-project-documentation-diagrams",
+    "onet-15837-prepare-assist-preparation-applications-environme",
+    "onet-15845-prepare-submit-permit-applications-demolition",
+    "onet-15846-maintain-records-decisions-actions-progress",
+    "onet-15860-develop-implement-plans-sustainable-regeneration",
+    "onet-15941-classify-goods-according-tariff-coding",
+    "onet-15942-calculate-duty-tariff-payments-owed",
+    "onet-16176-identify-methods-interfacing-web-application",
+    "onet-16181-prepare-electronic-commerce-designs-prototypes",
+    "onet-16183-identify-develop-commercial-technical-specificati",
+    "onet-16184-develop-transactional-web-applications-web",
+    "onet-17-assess-marketing-potential-new-existing",
+    "onet-19520-develop-implement-environmental-protection-progra",
+    "onet-19525-develop-implement-programs-improve-sustainability",
+    "onet-2-monitor-customer-preferences-focus-sales",
+    "onet-20137-develop-coordinate-educational-programs-residents",
+    "onet-20326-identify-key-performance-indicators-kpis"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "business-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-15803-analyze-retail-data-identify-current (Analyze retail data to identify current or emerging trends in theft or fraud): needs period_start period_end shrink_cents sales_cents prior_shrink_cents prior_sales_cents. err=bad_input|bad_shape. out={shrink_rate_bps,prior_rate_bps,delta_bps,emerging} dom:shrink_cents in [0..10**12],sales_cents in [1..10**12],prior_shrink_cents in [0..10**12],prior_sales_cents in [1..10**12] inv_if:(date(period_start)>date(period_end)) calc:{shrink_rate_bps=div_he((10000*shrink_cents),sales_cents),prior_rate_bps=div_he((10000*prior_shrink_cents),prior_sales_cents),delta_bps=(div_he((10000*shrink_cents),sales_cents)-div_he((10000*prior_shrink_cents),prior_sales_cents)),emerging=(1 if (50<(div_he((10000*shrink_cents),sales_cents)-div_he((10000*prior_shrink_cents),prior_sales_cents))) else 0)}\nonet-15806-identify-potential-loss-develop-strategies (Identify potential for loss and develop strategies to eliminate it): needs exposure_cents control_cost_cents residual_risk_bps mitigation_bps. err=bad_input|bad_shape. out={expected_loss_cents,mitigated_loss_cents,net_benefit_cents,recommend} dom:exposure_cents in [0..10**12],control_cost_cents in [0..10**12],residual_risk_bps in [0..10000],mitigation_bps in [0..10000] calc:{expected_loss_cents=div_he((exposure_cents*residual_risk_bps) by 10000),mitigated_loss_cents=div_he((div_he((exposure_cents*residual_risk_bps) by 10000)*(10000-mitigation_bps)) by 10000),net_benefit_cents=((div_he((exposure_cents*residual_risk_bps) by 10000)-div_he((div_he((exposure_cents*residual_risk_bps) by 10000)*(10000-mitigation_bps)) by 10000))-control_cost_cents),recommend=(1 if (0<((div_he((exposure_cents*residual_risk_bps) by 10000)-div_he((div_he((exposure_cents*residual_risk_bps) by 10000)*(10000-mitigation_bps)) by 10000))-control_cost_cents)) else 0)}\nonet-15829-review-evaluate-proposals-bids-make (Review or evaluate proposals or bids to make recommendations regarding awarding of contracts): needs bid_a_cents bid_b_cents bid_c_cents quality_a_bps quality_b_bps quality_c_bps. err=bad_input|bad_shape. out={best_bid,best_score,score_spread} dom:bid_a_cents in [1..10**12],bid_b_cents in [1..10**12],bid_c_cents in [1..10**12],quality_a_bps in [0..10000],quality_b_bps in [0..10000],quality_c_bps in [0..10000] rules: compute sa=div_he(1000000*quality_a_bps,bid_a_cents), sb=div_he(1000000*quality_b_bps,bid_b_cents), sc=div_he(1000000*quality_c_bps,bid_c_cents); pick bid 1/2/3 with highest score (ties broken by lower bid_*_cents, then lower index 1<2<3); best_bid=winning index, best_score=max(sa,sb,sc), score_spread=max(sa,sb,sc)-min(sa,sb,sc).\nonet-15833-prepare-wind-project-documentation-diagrams (Prepare wind project documentation, including diagrams or layouts): needs turbine_count turbine_mw capacity_factor_bps hours layout_area_sqm. err=bad_input|bad_shape. out={annual_mwh,layout_density} dom:turbine_count in [1..1000],turbine_mw in [1..100],capacity_factor_bps in [0..10000],hours in [1..8784],layout_area_sqm in [1..10**12] calc:{annual_mwh=div_he((((turbine_count*turbine_mw)*hours)*capacity_factor_bps) by 10000),layout_density=div_he((1000000*turbine_count),layout_area_sqm)}\nonet-15837-prepare-assist-preparation-applications-environme (Prepare or assist in the preparation of applications for environmental, building, or other required permits): needs application_fee_cents review_days expedite_flag dept_count document_pages. err=bad_input|bad_shape. out={total_fee_cents,total_review_days,pages_per_dept,expedited} dom:application_fee_cents in [0..10**12],review_days in [1..3650],expedite_flag in [0..1],dept_count in [1..100],document_pages in [1..100000] calc:{total_fee_cents=(application_fee_cents*dept_count),total_review_days=(div_he((review_days*dept_count) by 2) if (1==expedite_flag) else (review_days*dept_count)),pages_per_dept=div_he(document_pages,dept_count),expedited=expedite_flag}\nonet-15845-prepare-submit-permit-applications-demolition (Prepare and submit permit applications for demolition, cleanup, remediation, or construction projects): needs permit_id project_type site_area_sqm submitted_date applicant_id opt=expedited. err=bad_input|bad_shape. out={fee_cents,surcharge_cents} def:expedited=False dom:site_area_sqm in [1..10000000] inv_if:(project_type not in {demolition|cleanup|remediation|construction}) calc:{fee_cents=((('demolition':50000,'cleanup':30000,'remediation':40000,'construction':60000)[project_type]+(site_area_sqm*('demolition':25,'cleanup':15,'remediation':20,'construction':35)[project_type]))+(div_he((('demolition':50000,'cleanup':30000,'remediation':40000,'construction':60000)[project_type]+(site_area_sqm*('demolition':25,'cleanup':15,'remediation':20,'construction':35)[project_type])) by 4) if expedited else 0)),surcharge_cents=(div_he((('demolition':50000,'cleanup':30000,'remediation':40000,'construction':60000)[project_type]+(site_area_sqm*('demolition':25,'cleanup':15,'remediation':20,'construction':35)[project_type])) by 4) if expedited else 0)}\nonet-15846-maintain-records-decisions-actions-progress (Maintain records of decisions, actions, and progress related to environmental redevelopment projects): needs record_id project_id decision action progress_pct record_date cost_cents. err=bad_input|bad_shape. out={remaining_pct,remaining_cost_cents} dom:progress_pct in [0..100],cost_cents in [0..1000000000] inv_if:(decision not in {approved|rejected|deferred|revised})|(action not in {site_assessment|remediation_plan|permit_filing|construction_start|monitoring}) calc:{remaining_pct=(100-progress_pct),remaining_cost_cents=div_he((cost_cents*(100-progress_pct)) by 100)}\nonet-15860-develop-implement-plans-sustainable-regeneration (Develop or implement plans for the sustainable regeneration of brownfield sites): needs plan_id site_id area_sqm budget_cents spent_cents phase target_date. err=bad_input|bad_shape. out={remaining_budget_cents,cost_per_sqm_cents} dom:area_sqm in [1..10000000],budget_cents in [0..10000000000],spent_cents in [0..10000000000] inv_if:(phase not in {assessment|design|remediation|construction|monitoring})|(spent_cents>budget_cents) calc:{remaining_budget_cents=(budget_cents-spent_cents),cost_per_sqm_cents=div_he(spent_cents,area_sqm)}\nonet-15941-classify-goods-according-tariff-coding (Classify goods according to tariff coding system): needs goods_id hs_code origin_code destination_code value_cents weight_kg. err=bad_input|bad_shape. out={chapter,value_per_kg_cents} dom:value_cents in [0..100000000000],weight_kg in [0..1000000000] inv_if:(not (all((('0'<=c<='9') for c in hs_code)) and (len(hs_code) in (6,8))))|(not (all((('A'<=c<='Z') for c in origin_code)) and (2==len(origin_code))))|(not (all((('A'<=c<='Z') for c in destination_code)) and (2==len(destination_code))))|(1>int(hs_code[:2]))|(97<int(hs_code[:2])) calc:{chapter=int(hs_code[:2]),value_per_kg_cents=(div_he(value_cents,weight_kg) if weight_kg else 0)}\nonet-15942-calculate-duty-tariff-payments-owed (Calculate duty and tariff payments owed on shipments): needs shipment_id hs_code origin_code destination_code value_cents weight_kg rate_bps. err=bad_input|bad_shape. out={duty_cents,total_payable_cents} dom:value_cents in [0..100000000000],weight_kg in [0..1000000000],rate_bps in [0..10000] inv_if:(not (all((('0'<=c<='9') for c in hs_code)) and (len(hs_code) in (6,8))))|(not (all((('A'<=c<='Z') for c in origin_code)) and (2==len(origin_code))))|(not (all((('A'<=c<='Z') for c in destination_code)) and (2==len(destination_code)))) calc:{duty_cents=div_he((value_cents*rate_bps) by 10000),total_payable_cents=div_he((value_cents*rate_bps) by 10000)}\nonet-16176-identify-methods-interfacing-web-application (Identify methods for interfacing Web application technologies): needs method_count latency_ms secure. err=bad_input|bad_shape. out={method_count,latency_ms,secure,score_bps} dom:method_count in [1..100],latency_ms in [0..100000],secure in [0..1] calc:{method_count=method_count,latency_ms=latency_ms,secure=secure,score_bps=div_he(((10000*method_count)+(500*secure)),(1+latency_ms))}\nonet-16181-prepare-electronic-commerce-designs-prototypes (Prepare electronic commerce designs or prototypes): needs prototype_count page_count budget_cents revision_rounds. err=bad_input|bad_shape. out={prototype_count,page_count,budget_cents,revision_rounds,estimated_cents} dom:prototype_count in [1..20],page_count in [1..500],budget_cents in [0..1000000000],revision_rounds in [0..50] calc:{prototype_count=prototype_count,page_count=page_count,budget_cents=budget_cents,revision_rounds=revision_rounds,estimated_cents=div_he((budget_cents*prototype_count),(page_count+revision_rounds))}\nonet-16183-identify-develop-commercial-technical-specificati (Identify and develop commercial or technical specifications): needs spec_count requirement_count review_hours approved. err=bad_input|bad_shape. out={spec_count,requirement_count,review_hours,approved,coverage_bps} dom:spec_count in [1..100],requirement_count in [1..10000],review_hours in [0..10000],approved in [0..1] calc:{spec_count=spec_count,requirement_count=requirement_count,review_hours=review_hours,approved=approved,coverage_bps=div_he((10000*requirement_count),(((100*spec_count)+review_hours) plus 1))}\nonet-16184-develop-transactional-web-applications-web (Develop transactional Web applications, using Web programming software and knowledge of programming languages): needs endpoint_count transaction_count bug_count test_hours. err=bad_input|bad_shape. out={endpoint_count,transaction_count,bug_count,test_hours,defect_bps,throughput} dom:endpoint_count in [1..1000],transaction_count in [1..1000000],bug_count in [0..100000],test_hours in [0..100000] calc:{endpoint_count=endpoint_count,transaction_count=transaction_count,bug_count=bug_count,test_hours=test_hours,defect_bps=div_he((10000*bug_count),transaction_count),throughput=div_he(transaction_count,((endpoint_count+test_hours) plus 1))}\nonet-17-assess-marketing-potential-new-existing (Assess marketing potential of new and existing store locations, considering statistics and expenditures): needs store_count population expenditure_cents competitor_count. err=bad_input|bad_shape. out={store_count,population,expenditure_cents,competitor_count,potential_bps,population_per_store} dom:store_count in [1..1000],population in [0..1000000000],expenditure_cents in [0..1000000000000],competitor_count in [0..10000] calc:{store_count=store_count,population=population,expenditure_cents=expenditure_cents,competitor_count=competitor_count,potential_bps=div_he((10000*population),(((store_count+competitor_count) plus 1)*(1+floor(expenditure_cents by 100000)))),population_per_store=div_he(population,store_count)}\nonet-19520-develop-implement-environmental-protection-progra (Develop or implement environmental protection programs): needs program_id budget_cents households_served waste_diverted_lbs as_of deadline. err=bad_input|bad_shape. out={program_id=string,cost_per_household_cents,diversion_per_household_lbs,days_to_deadline} dom:budget_cents in [0..10**12],households_served in [1..10**7],waste_diverted_lbs in [0..10**9] rules: program_id is valid ID; as_of and deadline are ISO dates with deadline>=as_of; cost_per_household_cents=div_he(budget_cents, households_served), diversion_per_household_lbs=div_he(waste_diverted_lbs, households_served), days_to_deadline=(deadline-as_of) in days; echo program_id.\nonet-19525-develop-implement-programs-improve-sustainability (Develop or implement programs): needs program_id cost_cents energy_saved_kwh co2_avoided_grams start_date as_of. err=bad_input|bad_shape. out={program_id=string,cost_per_kwh_cents,co2_per_kwh_grams,days_elapsed} dom:cost_cents in [0..10**12],energy_saved_kwh in [1..10**9],co2_avoided_grams in [0..10**12] rules: program_id is valid ID; start_date and as_of are ISO dates with as_of>=start_date; cost_per_kwh_cents=div_he(cost_cents, energy_saved_kwh), co2_per_kwh_grams=div_he(co2_avoided_grams, energy_saved_kwh), days_elapsed=(as_of-start_date) in days; echo program_id.\nonet-2-monitor-customer-preferences-focus-sales (Monitor customer preferences to determine focus of sales efforts): needs segment_id total_customers pref_a pref_b pref_c. err=bad_input|bad_shape. out={segment_id=string,share_a_bps,share_b_bps,share_c_bps,top_preference_index,top_share_bps} dom:total_customers in [1..10**8],pref_a in [0..10**8],pref_b in [0..10**8],pref_c in [0..10**8] rules: pref_a+pref_b+pref_c==total_customers; share_{a,b,c}_bps=div_he(10000*pref_{a,b,c}, total_customers); top_preference_index=0 if pref_a>=pref_b and pref_a>=pref_c else (1 if pref_b>=pref_c else 2) with matching top_share_bps; echo segment_id.\nonet-20137-develop-coordinate-educational-programs-residents (Develop and coordinate educational programs for residents): needs program_id sessions_planned attendees_total budget_cents start_date end_date. err=bad_input|bad_shape. out={program_id=string,avg_attendees_per_session,cost_per_attendee_cents,duration_days} dom:sessions_planned in [1..10**6],attendees_total in [1..10**8],budget_cents in [0..10**12] rules: program_id is valid ID; start_date and end_date are ISO dates with end_date>=start_date; avg_attendees_per_session=div_he(attendees_total, sessions_planned), cost_per_attendee_cents=div_he(budget_cents, attendees_total), duration_days=(end_date-start_date) in days; echo program_id.\nonet-20326-identify-key-performance-indicators-kpis (Identify appropriate Key Performance Indicators (KPIs) and report key metrics from digital campaigns): needs campaign_id impressions clicks conversions spend_cents revenue_cents. err=bad_input|bad_shape. out={campaign_id=string,ctr_bps,cvr_bps,cpa_cents,roas_bps} dom:impressions in [1..10**12],clicks in [1..10**12],conversions in [1..10**12],spend_cents in [1..10**12],revenue_cents in [0..10**12] calc:{campaign_id=campaign_id,ctr_bps=div_he((10000*clicks),impressions),cvr_bps=div_he((10000*conversions),clicks),cpa_cents=div_he(spend_cents,conversions),roas_bps=div_he((10000*revenue_cents),spend_cents)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-15803-analyze-retail-data-identify-current",
+          "onet-15806-identify-potential-loss-develop-strategies",
+          "onet-15829-review-evaluate-proposals-bids-make",
+          "onet-15833-prepare-wind-project-documentation-diagrams",
+          "onet-15837-prepare-assist-preparation-applications-environme",
+          "onet-15845-prepare-submit-permit-applications-demolition",
+          "onet-15846-maintain-records-decisions-actions-progress",
+          "onet-15860-develop-implement-plans-sustainable-regeneration",
+          "onet-15941-classify-goods-according-tariff-coding",
+          "onet-15942-calculate-duty-tariff-payments-owed",
+          "onet-16176-identify-methods-interfacing-web-application",
+          "onet-16181-prepare-electronic-commerce-designs-prototypes",
+          "onet-16183-identify-develop-commercial-technical-specificati",
+          "onet-16184-develop-transactional-web-applications-web",
+          "onet-17-assess-marketing-potential-new-existing",
+          "onet-19520-develop-implement-environmental-protection-progra",
+          "onet-19525-develop-implement-programs-improve-sustainability",
+          "onet-2-monitor-customer-preferences-focus-sales",
+          "onet-20137-develop-coordinate-educational-programs-residents",
+          "onet-20326-identify-key-performance-indicators-kpis"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-15803-analyze-retail-data-identify-current\",\"fields\":{}}",
+    "{\"workflow\":\"onet-20326-identify-key-performance-indicators-kpis\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Analyze retail data to identify current or emerging trends in theft or fraud\nReference parameters:\n- period_start: 2025-01-01\n- period_end: 2025-03-31\n- shrink_cents: 70000\n- sales_cents: 20000000\n- prior_shrink_cents: 60000\n- prior_sales_cents: 20000000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Prepare and submit permit applications for demolition, cleanup, remediation, or construction projects\nReference parameters:\n- permit_id: PMX\n- project_type: construction\n- site_area_sqm: 3000\n- submitted_date: 2024-07-07\n- applicant_id: APX"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15803-analyze-retail-data-identify-current"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shrink_rate_bps": {
+            "type": "integer"
+          },
+          "prior_rate_bps": {
+            "type": "integer"
+          },
+          "delta_bps": {
+            "type": "integer"
+          },
+          "emerging": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shrink_rate_bps",
+          "prior_rate_bps",
+          "delta_bps",
+          "emerging"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15803-analyze-retail-data-identify-current"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15803-analyze-retail-data-identify-current"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15806-identify-potential-loss-develop-strategies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expected_loss_cents": {
+            "type": "integer"
+          },
+          "mitigated_loss_cents": {
+            "type": "integer"
+          },
+          "net_benefit_cents": {
+            "type": "integer"
+          },
+          "recommend": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expected_loss_cents",
+          "mitigated_loss_cents",
+          "net_benefit_cents",
+          "recommend"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15806-identify-potential-loss-develop-strategies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15806-identify-potential-loss-develop-strategies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15829-review-evaluate-proposals-bids-make"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "best_bid": {
+            "type": "integer"
+          },
+          "best_score": {
+            "type": "integer"
+          },
+          "score_spread": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "best_bid",
+          "best_score",
+          "score_spread"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15829-review-evaluate-proposals-bids-make"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15829-review-evaluate-proposals-bids-make"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15833-prepare-wind-project-documentation-diagrams"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "annual_mwh": {
+            "type": "integer"
+          },
+          "layout_density": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "annual_mwh",
+          "layout_density"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15833-prepare-wind-project-documentation-diagrams"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15833-prepare-wind-project-documentation-diagrams"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15837-prepare-assist-preparation-applications-environme"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_fee_cents": {
+            "type": "integer"
+          },
+          "total_review_days": {
+            "type": "integer"
+          },
+          "pages_per_dept": {
+            "type": "integer"
+          },
+          "expedited": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_fee_cents",
+          "total_review_days",
+          "pages_per_dept",
+          "expedited"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15837-prepare-assist-preparation-applications-environme"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15837-prepare-assist-preparation-applications-environme"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15845-prepare-submit-permit-applications-demolition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fee_cents": {
+            "type": "integer"
+          },
+          "surcharge_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fee_cents",
+          "surcharge_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15845-prepare-submit-permit-applications-demolition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15845-prepare-submit-permit-applications-demolition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15846-maintain-records-decisions-actions-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining_pct": {
+            "type": "integer"
+          },
+          "remaining_cost_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining_pct",
+          "remaining_cost_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15846-maintain-records-decisions-actions-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15846-maintain-records-decisions-actions-progress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15860-develop-implement-plans-sustainable-regeneration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "remaining_budget_cents": {
+            "type": "integer"
+          },
+          "cost_per_sqm_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "remaining_budget_cents",
+          "cost_per_sqm_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15860-develop-implement-plans-sustainable-regeneration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15860-develop-implement-plans-sustainable-regeneration"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15941-classify-goods-according-tariff-coding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chapter": {
+            "type": "integer"
+          },
+          "value_per_kg_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chapter",
+          "value_per_kg_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15941-classify-goods-according-tariff-coding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15941-classify-goods-according-tariff-coding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15942-calculate-duty-tariff-payments-owed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "duty_cents": {
+            "type": "integer"
+          },
+          "total_payable_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "duty_cents",
+          "total_payable_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15942-calculate-duty-tariff-payments-owed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15942-calculate-duty-tariff-payments-owed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16176-identify-methods-interfacing-web-application"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "method_count": {
+            "type": "integer"
+          },
+          "latency_ms": {
+            "type": "integer"
+          },
+          "secure": {
+            "type": "integer"
+          },
+          "score_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "method_count",
+          "latency_ms",
+          "secure",
+          "score_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16176-identify-methods-interfacing-web-application"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16176-identify-methods-interfacing-web-application"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16181-prepare-electronic-commerce-designs-prototypes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prototype_count": {
+            "type": "integer"
+          },
+          "page_count": {
+            "type": "integer"
+          },
+          "budget_cents": {
+            "type": "integer"
+          },
+          "revision_rounds": {
+            "type": "integer"
+          },
+          "estimated_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prototype_count",
+          "page_count",
+          "budget_cents",
+          "revision_rounds",
+          "estimated_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16181-prepare-electronic-commerce-designs-prototypes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16181-prepare-electronic-commerce-designs-prototypes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16183-identify-develop-commercial-technical-specificati"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spec_count": {
+            "type": "integer"
+          },
+          "requirement_count": {
+            "type": "integer"
+          },
+          "review_hours": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": "integer"
+          },
+          "coverage_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spec_count",
+          "requirement_count",
+          "review_hours",
+          "approved",
+          "coverage_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16183-identify-develop-commercial-technical-specificati"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16183-identify-develop-commercial-technical-specificati"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16184-develop-transactional-web-applications-web"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "endpoint_count": {
+            "type": "integer"
+          },
+          "transaction_count": {
+            "type": "integer"
+          },
+          "bug_count": {
+            "type": "integer"
+          },
+          "test_hours": {
+            "type": "integer"
+          },
+          "defect_bps": {
+            "type": "integer"
+          },
+          "throughput": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "endpoint_count",
+          "transaction_count",
+          "bug_count",
+          "test_hours",
+          "defect_bps",
+          "throughput"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16184-develop-transactional-web-applications-web"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16184-develop-transactional-web-applications-web"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17-assess-marketing-potential-new-existing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "store_count": {
+            "type": "integer"
+          },
+          "population": {
+            "type": "integer"
+          },
+          "expenditure_cents": {
+            "type": "integer"
+          },
+          "competitor_count": {
+            "type": "integer"
+          },
+          "potential_bps": {
+            "type": "integer"
+          },
+          "population_per_store": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "store_count",
+          "population",
+          "expenditure_cents",
+          "competitor_count",
+          "potential_bps",
+          "population_per_store"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17-assess-marketing-potential-new-existing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17-assess-marketing-potential-new-existing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19520-develop-implement-environmental-protection-progra"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "program_id": {
+            "type": "string"
+          },
+          "cost_per_household_cents": {
+            "type": "integer"
+          },
+          "diversion_per_household_lbs": {
+            "type": "integer"
+          },
+          "days_to_deadline": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "program_id",
+          "cost_per_household_cents",
+          "diversion_per_household_lbs",
+          "days_to_deadline"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19520-develop-implement-environmental-protection-progra"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19520-develop-implement-environmental-protection-progra"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19525-develop-implement-programs-improve-sustainability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "program_id": {
+            "type": "string"
+          },
+          "cost_per_kwh_cents": {
+            "type": "integer"
+          },
+          "co2_per_kwh_grams": {
+            "type": "integer"
+          },
+          "days_elapsed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "program_id",
+          "cost_per_kwh_cents",
+          "co2_per_kwh_grams",
+          "days_elapsed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19525-develop-implement-programs-improve-sustainability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-19525-develop-implement-programs-improve-sustainability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2-monitor-customer-preferences-focus-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "segment_id": {
+            "type": "string"
+          },
+          "share_a_bps": {
+            "type": "integer"
+          },
+          "share_b_bps": {
+            "type": "integer"
+          },
+          "share_c_bps": {
+            "type": "integer"
+          },
+          "top_preference_index": {
+            "type": "integer"
+          },
+          "top_share_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "segment_id",
+          "share_a_bps",
+          "share_b_bps",
+          "share_c_bps",
+          "top_preference_index",
+          "top_share_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2-monitor-customer-preferences-focus-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2-monitor-customer-preferences-focus-sales"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20137-develop-coordinate-educational-programs-residents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "program_id": {
+            "type": "string"
+          },
+          "avg_attendees_per_session": {
+            "type": "integer"
+          },
+          "cost_per_attendee_cents": {
+            "type": "integer"
+          },
+          "duration_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "program_id",
+          "avg_attendees_per_session",
+          "cost_per_attendee_cents",
+          "duration_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20137-develop-coordinate-educational-programs-residents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20137-develop-coordinate-educational-programs-residents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20326-identify-key-performance-indicators-kpis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "campaign_id": {
+            "type": "string"
+          },
+          "ctr_bps": {
+            "type": "integer"
+          },
+          "cvr_bps": {
+            "type": "integer"
+          },
+          "cpa_cents": {
+            "type": "integer"
+          },
+          "roas_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "campaign_id",
+          "ctr_bps",
+          "cvr_bps",
+          "cpa_cents",
+          "roas_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20326-identify-key-performance-indicators-kpis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20326-identify-key-performance-indicators-kpis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
