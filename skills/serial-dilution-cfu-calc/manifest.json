@@ -1,0 +1,2020 @@
+{
+  "id": "serial-dilution-cfu-calc",
+  "name": "serial-dilution-cfu-calc",
+  "title": "Healthcare Bio Lab Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-3356-prepare-occupational-classifications-job-descripti",
+    "onet-3358-prepare-reports-organization-flow-charts",
+    "onet-3364-analyze-organizational-occupational-industrial-dat",
+    "onet-7250-salvage-value-total-loss-vehicle",
+    "onet-7251-prepare-insurance-forms-indicate-repair",
+    "onet-728-perform-administrative-tasks-maintaining-records",
+    "onet-98-monitor-evaluate-record-training-program",
+    "sec-wireguard-roadwarrior",
+    "sec-wled-led-amp-budget",
+    "sec-zfs-arc-memory-cap",
+    "sec-zigbee-lqi-route-audit",
+    "sec-zigbee2mqtt-config-lint",
+    "sec-zwave-js-node-health",
+    "selfhost-compose-audit",
+    "serial-dilution-cfu-calc",
+    "smart-energy-schedule",
+    "solar-panel-string-sizing",
+    "solar-payback-net-meter",
+    "ups-power-log-rollup",
+    "western-blot-gel-load"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "healthcare-bio-lab",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-3356-prepare-occupational-classifications-job-descripti (Prepare occupational classifications, job descriptions, and salary scales): needs roles_n band_lo_usd band_hi_usd. err=bad_input|bad_shape. out={band_mid_usd,spread_bps} dom:roles_n in [1..5000],band_lo_usd in [20000..500000],band_hi_usd in [20000..1000000] inv_if:(band_hi_usd<=band_lo_usd) calc:{band_mid_usd=div_he((band_lo_usd+band_hi_usd) by 2),spread_bps=div_he((10000*(band_hi_usd-band_lo_usd)),band_lo_usd)}\nonet-3358-prepare-reports-organization-flow-charts (Prepare reports, such as organization and flow charts and career path reports): needs headcount managers_n layers_n. err=bad_input|bad_shape. out={ic_count,span_x10,flat_org=boolean} dom:headcount in [2..100000],managers_n in [1..20000],layers_n in [1..20] inv_if:(managers_n>=headcount) calc:{ic_count=(headcount-managers_n),span_x10=div_he((10*(headcount-managers_n)),managers_n),flat_org=((5>=layers_n) and (50<=div_he((10*(headcount-managers_n)),managers_n)))}\nonet-3364-analyze-organizational-occupational-industrial-dat (Analyze organizational, occupational): needs headcount exits_yr hires_yr. err=bad_input|bad_shape. out={attrition_bps,net_change} dom:headcount in [1..100000],exits_yr in [0..100000],hires_yr in [0..100000] inv_if:(exits_yr>headcount) calc:{attrition_bps=div_he((10000*exits_yr),headcount),net_change=(hires_yr-exits_yr)}\nonet-7250-salvage-value-total-loss-vehicle (Determine salvage value on total-loss vehicle): needs acv_usd repair_usd salvage_usd. err=bad_input|bad_shape. out={net_payout_usd,repair_ratio_bps,total_loss=boolean} dom:acv_usd in [500..500000],repair_usd in [0..500000],salvage_usd in [0..500000] inv_if:(salvage_usd>acv_usd) calc:{net_payout_usd=(acv_usd-salvage_usd),repair_ratio_bps=div_he((10000*repair_usd),acv_usd),total_loss=((repair_usd+salvage_usd)>=acv_usd)}\nonet-7251-prepare-insurance-forms-indicate-repair (Prepare insurance forms to indicate repair cost estimates and recommendations): needs parts_usd labor_hr rate_usd deduct_usd. err=bad_input|bad_shape. out={estimate_usd,insurer_pay_usd} dom:parts_usd in [0..500000],labor_hr in [0..1000],rate_usd in [20..500],deduct_usd in [0..25000] calc:{estimate_usd=(parts_usd+(labor_hr*rate_usd)),insurer_pay_usd=max(0,((parts_usd+(labor_hr*rate_usd))-deduct_usd))}\nonet-728-perform-administrative-tasks-maintaining-records (Perform administrative tasks, such as maintaining records and handling policy renewals): needs policies_due renewed_n lapsed_n. err=bad_input|bad_shape. out={pending_n,renew_bps} dom:policies_due in [1..100000],renewed_n in [0..100000],lapsed_n in [0..100000] inv_if:((renewed_n+lapsed_n)>policies_due) calc:{pending_n=((policies_due-renewed_n)-lapsed_n),renew_bps=div_he((10000*renewed_n),policies_due)}\nonet-98-monitor-evaluate-record-training-program (Monitor, evaluate, or record training activities or program effectiveness): needs enrolled passed_n avg_score. err=bad_input|bad_shape. out={pass_bps,effective_prog=boolean} dom:enrolled in [1..100000],passed_n in [0..100000],avg_score in [0..100] inv_if:(passed_n>enrolled) calc:{pass_bps=div_he((10000*passed_n),enrolled),effective_prog=((8000<=div_he((10000*passed_n),enrolled)) and (75<=avg_score))}\nsec-wireguard-roadwarrior (WireGuard home server + mobile peers to /32 & keepalive lint): needs wg_spec. err=bad_input|bad_shape. out={peer_count,failed_checks=[string],flagged_peers=[string],wg_hardened=boolean} dom:wg_spec=single-line ASCII (<=2000 chars) with >=2 ';'-separated rows: exactly one 'iface|port=1..65535|cidr=IPv4/0..32' and >=1 unique-name 'peer|<name>|allowed=IPv4/0..32|keepalive=0..300|psk=bool'. rules:flag peer and add check: 'non_host_peer' if prefix!=32, 'bad_keepalive' if keepalive not in 15..30, 'missing_psk' if not psk, 'dup_peer_ip' if IP repeats (flagging both peers); sort failed_checks & flagged_peers; wg_hardened=(len(failed_checks)==0).\nsec-wled-led-amp-budget (WLED strip LED count, voltage & mA/LED to PSU Amp & injection): needs leds_n ma_per_led psu_amps. err=bad_input|bad_shape. out={peak_ma,req_amps_x10,psu_safe=boolean} dom:leds_n in [1..10000],ma_per_led in [10..100],psu_amps in [1..200] calc:{peak_ma=(leds_n*ma_per_led),req_amps_x10=div_he((leds_n*ma_per_led) by 100),psu_safe=((leds_n*ma_per_led)<=(800*psu_amps))}\nsec-zfs-arc-memory-cap (Host RAM GB + hypervisor workload to zfs_arc_max modprobe cap): needs ram_gb vm_res_gb arc_cap_gb. err=bad_input|bad_shape. out={host_avail_gb,rec_arc_gb,cap_safe=boolean} dom:ram_gb in [8..2048],vm_res_gb in [0..2000],arc_cap_gb in [1..1024] inv_if:(vm_res_gb>=ram_gb) calc:{host_avail_gb=(ram_gb-vm_res_gb),rec_arc_gb=max(2,floor((ram_gb-vm_res_gb) by 2)),cap_safe=(arc_cap_gb<=max(2,floor((ram_gb-vm_res_gb) by 2)))}\nsec-zigbee-lqi-route-audit (Zigbee mesh link-quality JSON to weak LQI & SPOF router map): needs routers_n weak_links min_lqi. err=bad_input|bad_shape. out={spof_risk=boolean,mesh_strong=boolean} dom:routers_n in [1..200],weak_links in [0..1000],min_lqi in [0..255] calc:{spof_risk=(2>routers_n),mesh_strong=((2<=routers_n) and (0==weak_links) and (100<=min_lqi))}\nsec-zigbee2mqtt-config-lint (Zigbee2MQTT configuration.yaml to channel, pan_id & key audit): needs z2m_conf. err=bad_input|bad_shape. out={quiet_channel=boolean,failed_checks=[string],cfg_secure=boolean} dom:z2m_conf=single-line ASCII (<=2000 chars) ';'-separated unique k=v pairs with exact keys {channel (11..26), pan_id (0x+4 hex), network_key ('GENERATE' or 32 hex), permit_join (bool), frontend_auth (bool)}. rules:quiet_channel=(channel in {15,20,25}); failed_checks=sorted subset of {'wifi_overlap_channel' if not quiet_channel, 'default_pan_id' if pan_id.lower()=='0x1a62', 'default_network_key' if network_key.lower() in {'01030507090b0d0f00020406080a0c0d','0'*32}, 'permit_join_enabled' if permit_join, 'frontend_no_auth' if not frontend_auth}; cfg_secure=(len(failed_checks)==0).\nsec-zwave-js-node-health (Z-Wave JS node export JSON to dead node, S0-vs-S2 & error card): needs nodes_n dead_nodes s2_nodes. err=bad_input|bad_shape. out={alive_nodes,s2_bps,zwave_healthy=boolean} dom:nodes_n in [1..232],dead_nodes in [0..232],s2_nodes in [0..232] inv_if:(dead_nodes>nodes_n)|(s2_nodes>nodes_n) calc:{alive_nodes=(nodes_n-dead_nodes),s2_bps=div_he((10000*s2_nodes),nodes_n),zwave_healthy=(0==dead_nodes)}\nselfhost-compose-audit (Multi-service homelab Docker Compose to port-collision & volume map): needs compose_spec. err=bad_input|bad_shape. out={service_count,port_collisions=[integer],unpinned_services=[string],shared_volumes=[string],compose_ready=boolean} dom:compose_spec=single-line ASCII (<=2000 chars) ';'-separated rows 'svc|image|ports|vols' (unique alnum/_/- svc, non-whitespace image, ports='-' or comma-sep unique ints 1..65535, vols='-' or comma-sep unique '/'-prefixed paths). rules:unpinned_services=sorted svcs whose image lacks ':' or ends with ':latest'/':'; port_collisions=sorted ports used by >=2 svcs; shared_volumes=sorted vols used by >=2 svcs; compose_ready=(len(port_collisions)==0 and len(unpinned_services)==0).\nserial-dilution-cfu-calc (Agar plate colony counts (30-300 TNTC/TFTC) to exact CFU/mL table): needs colonies_n dil_factor plated_ul. err=bad_input|bad_shape. out={cfu_per_ml,countable_plate=boolean} dom:colonies_n in [0..1000],dil_factor in [1..1000000],plated_ul in [10..1000] calc:{cfu_per_ml=div_he((1000*(colonies_n*dil_factor)),plated_ul),countable_plate=(30<=colonies_n<=300)}\nsmart-energy-schedule (Time-of-use tariff table + appliance loads to cheapest kWh run windows): needs load_wh peak_c_kwh offpk_c_kwh. err=bad_input|bad_shape. out={peak_cost_c,offpk_cost_c,savings_c} dom:load_wh in [100..1000000],peak_c_kwh in [1..200],offpk_c_kwh in [1..200] calc:{peak_cost_c=div_he((load_wh*peak_c_kwh) by 1000),offpk_cost_c=div_he((load_wh*offpk_c_kwh) by 1000),savings_c=(div_he((load_wh*peak_c_kwh) by 1000)-div_he((load_wh*offpk_c_kwh) by 1000))}\nsolar-panel-string-sizing (Panel Voc/Vmp/temp-coeff + cold-temp C + inverter limits to valid string): needs panels_n voc_cold_x10 inv_max_v. err=bad_input|bad_shape. out={string_voc_x10,max_panels,string_safe=boolean} dom:panels_n in [1..40],voc_cold_x10 in [200..1000],inv_max_v in [100..1500] calc:{string_voc_x10=(panels_n*voc_cold_x10),max_panels=((10*inv_max_v)//voc_cold_x10),string_safe=((panels_n*voc_cold_x10)<=(10*inv_max_v))}\nsolar-payback-net-meter (System quote, 30% tax credit, kWh offset & rate to exact payback year): needs quote_usd annual_sav_usd credit_pct. err=bad_input|bad_shape. out={net_cost_usd,payback_yr_x10,under_10yr=boolean} dom:quote_usd in [1000..500000],annual_sav_usd in [100..100000],credit_pct in [0..50] calc:{net_cost_usd=div_he((quote_usd*(100-credit_pct)) by 100),payback_yr_x10=div_he((10*div_he((quote_usd*(100-credit_pct)) by 100)),annual_sav_usd),under_10yr=(100>=div_he((10*div_he((quote_usd*(100-credit_pct)) by 100)),annual_sav_usd))}\nups-power-log-rollup (NUT/apcupsd UPS event logs to outage duration & battery-health JSON): needs log_lines. err=bad_input|bad_order|bad_shape. out={events_n,outages_n,tot_out_s,max_out_s,min_charge_pct,lowbatt_n,replbatt=boolean,open_outage=boolean,batt_healthy=boolean} dom:log_lines=single-line printable ASCII (1..2000 chars) with 1..40 non-decreasing ';'-separated rows 'YYYY-MM-DDTHH:MM:SS|EVENT[|charge=0..100|runtime_s=0..86400]' (EVENT in {ONBATT,ONLINE,LOWBATT,REPLBATT,COMMOK,COMMLOST}; decreasing ts -> bad_order). rules:pair first ONBATT with next ONLINE to increment outages_n, tot_out_s+=dur, max_out_s=max(max_out_s,dur); track min_charge_pct (default 100), lowbatt_n, replbatt, open_outage=(unclosed ONBATT); batt_healthy=(min_charge_pct>=80 and not replbatt and lowbatt_n==0).\nwestern-blot-gel-load (BCA protein conc (ug/uL) + target ug/lane to sample/buffer/water uL table): needs conc_ug_ml target_ug total_ul. err=bad_input|bad_shape. out={sample_ul,buffer_4x_ul,water_ul,fits_well=boolean} dom:conc_ug_ml in [100..100000],target_ug in [1..200],total_ul in [10..100] calc:{sample_ul=div_he((1000*target_ug),conc_ug_ml),buffer_4x_ul=floor(total_ul by 4),water_ul=((total_ul-div_he((1000*target_ug),conc_ug_ml))-floor(total_ul by 4)),fits_well=(0<=((total_ul-div_he((1000*target_ug),conc_ug_ml))-floor(total_ul by 4)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-3356-prepare-occupational-classifications-job-descripti",
+          "onet-3358-prepare-reports-organization-flow-charts",
+          "onet-3364-analyze-organizational-occupational-industrial-dat",
+          "onet-7250-salvage-value-total-loss-vehicle",
+          "onet-7251-prepare-insurance-forms-indicate-repair",
+          "onet-728-perform-administrative-tasks-maintaining-records",
+          "onet-98-monitor-evaluate-record-training-program",
+          "sec-wireguard-roadwarrior",
+          "sec-wled-led-amp-budget",
+          "sec-zfs-arc-memory-cap",
+          "sec-zigbee-lqi-route-audit",
+          "sec-zigbee2mqtt-config-lint",
+          "sec-zwave-js-node-health",
+          "selfhost-compose-audit",
+          "serial-dilution-cfu-calc",
+          "smart-energy-schedule",
+          "solar-panel-string-sizing",
+          "solar-payback-net-meter",
+          "ups-power-log-rollup",
+          "western-blot-gel-load"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-3356-prepare-occupational-classifications-job-descripti\",\"fields\":{}}",
+    "{\"workflow\":\"western-blot-gel-load\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: BCA protein conc (ug/uL) + target ug/lane to sample/buffer/water uL table\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Time-of-use tariff table + appliance loads to cheapest kWh run windows\nReference parameters:\n- load_wh: 6000\n- peak_c_kwh: 30\n- offpk_c_kwh: 10"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3356-prepare-occupational-classifications-job-descripti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "band_mid_usd": {
+            "type": "integer"
+          },
+          "spread_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "band_mid_usd",
+          "spread_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3356-prepare-occupational-classifications-job-descripti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3356-prepare-occupational-classifications-job-descripti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3358-prepare-reports-organization-flow-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ic_count": {
+            "type": "integer"
+          },
+          "span_x10": {
+            "type": "integer"
+          },
+          "flat_org": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ic_count",
+          "span_x10",
+          "flat_org"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3358-prepare-reports-organization-flow-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3358-prepare-reports-organization-flow-charts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3364-analyze-organizational-occupational-industrial-dat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "attrition_bps": {
+            "type": "integer"
+          },
+          "net_change": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "attrition_bps",
+          "net_change"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3364-analyze-organizational-occupational-industrial-dat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-3364-analyze-organizational-occupational-industrial-dat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7250-salvage-value-total-loss-vehicle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_payout_usd": {
+            "type": "integer"
+          },
+          "repair_ratio_bps": {
+            "type": "integer"
+          },
+          "total_loss": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_payout_usd",
+          "repair_ratio_bps",
+          "total_loss"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7250-salvage-value-total-loss-vehicle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7250-salvage-value-total-loss-vehicle"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7251-prepare-insurance-forms-indicate-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "estimate_usd": {
+            "type": "integer"
+          },
+          "insurer_pay_usd": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "estimate_usd",
+          "insurer_pay_usd"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7251-prepare-insurance-forms-indicate-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7251-prepare-insurance-forms-indicate-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-728-perform-administrative-tasks-maintaining-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_n": {
+            "type": "integer"
+          },
+          "renew_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_n",
+          "renew_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-728-perform-administrative-tasks-maintaining-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-728-perform-administrative-tasks-maintaining-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-98-monitor-evaluate-record-training-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "effective_prog": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "effective_prog"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-98-monitor-evaluate-record-training-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-98-monitor-evaluate-record-training-program"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wireguard-roadwarrior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "peer_count": {
+            "type": "integer"
+          },
+          "failed_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flagged_peers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wg_hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "peer_count",
+          "failed_checks",
+          "flagged_peers",
+          "wg_hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wireguard-roadwarrior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wireguard-roadwarrior"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wled-led-amp-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "peak_ma": {
+            "type": "integer"
+          },
+          "req_amps_x10": {
+            "type": "integer"
+          },
+          "psu_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "peak_ma",
+          "req_amps_x10",
+          "psu_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wled-led-amp-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wled-led-amp-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zfs-arc-memory-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "host_avail_gb": {
+            "type": "integer"
+          },
+          "rec_arc_gb": {
+            "type": "integer"
+          },
+          "cap_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "host_avail_gb",
+          "rec_arc_gb",
+          "cap_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zfs-arc-memory-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zfs-arc-memory-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zigbee-lqi-route-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spof_risk": {
+            "type": "boolean"
+          },
+          "mesh_strong": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spof_risk",
+          "mesh_strong"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zigbee-lqi-route-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zigbee-lqi-route-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zigbee2mqtt-config-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quiet_channel": {
+            "type": "boolean"
+          },
+          "failed_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cfg_secure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quiet_channel",
+          "failed_checks",
+          "cfg_secure"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zigbee2mqtt-config-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zigbee2mqtt-config-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zwave-js-node-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "alive_nodes": {
+            "type": "integer"
+          },
+          "s2_bps": {
+            "type": "integer"
+          },
+          "zwave_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "alive_nodes",
+          "s2_bps",
+          "zwave_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zwave-js-node-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-zwave-js-node-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "selfhost-compose-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "service_count": {
+            "type": "integer"
+          },
+          "port_collisions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "unpinned_services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shared_volumes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "compose_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "service_count",
+          "port_collisions",
+          "unpinned_services",
+          "shared_volumes",
+          "compose_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "selfhost-compose-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "selfhost-compose-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "serial-dilution-cfu-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cfu_per_ml": {
+            "type": "integer"
+          },
+          "countable_plate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cfu_per_ml",
+          "countable_plate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "serial-dilution-cfu-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "serial-dilution-cfu-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "smart-energy-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "peak_cost_c": {
+            "type": "integer"
+          },
+          "offpk_cost_c": {
+            "type": "integer"
+          },
+          "savings_c": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "peak_cost_c",
+          "offpk_cost_c",
+          "savings_c"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "smart-energy-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "smart-energy-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "solar-panel-string-sizing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "string_voc_x10": {
+            "type": "integer"
+          },
+          "max_panels": {
+            "type": "integer"
+          },
+          "string_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "string_voc_x10",
+          "max_panels",
+          "string_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "solar-panel-string-sizing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "solar-panel-string-sizing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "solar-payback-net-meter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_cost_usd": {
+            "type": "integer"
+          },
+          "payback_yr_x10": {
+            "type": "integer"
+          },
+          "under_10yr": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_cost_usd",
+          "payback_yr_x10",
+          "under_10yr"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "solar-payback-net-meter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "solar-payback-net-meter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ups-power-log-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "events_n": {
+            "type": "integer"
+          },
+          "outages_n": {
+            "type": "integer"
+          },
+          "tot_out_s": {
+            "type": "integer"
+          },
+          "max_out_s": {
+            "type": "integer"
+          },
+          "min_charge_pct": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lowbatt_n": {
+            "type": "integer"
+          },
+          "replbatt": {
+            "type": "boolean"
+          },
+          "open_outage": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "batt_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "events_n",
+          "outages_n",
+          "tot_out_s",
+          "max_out_s",
+          "min_charge_pct",
+          "lowbatt_n",
+          "replbatt",
+          "open_outage",
+          "batt_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ups-power-log-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_order",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ups-power-log-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "western-blot-gel-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_ul": {
+            "type": "integer"
+          },
+          "buffer_4x_ul": {
+            "type": "integer"
+          },
+          "water_ul": {
+            "type": "integer"
+          },
+          "fits_well": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_ul",
+          "buffer_4x_ul",
+          "water_ul",
+          "fits_well"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "western-blot-gel-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "western-blot-gel-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

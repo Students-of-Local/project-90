@@ -1,0 +1,1206 @@
+{
+  "id": "cx-partner-app-cert-gate",
+  "name": "cx-partner-app-cert-gate",
+  "title": "Product Pm Ops Deterministic Suite (10 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "product-pm-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-partner-app-cert-gate",
+    "cx-paywall-role-gate-matrix",
+    "cx-persona-survey-grounded",
+    "cx-platform-parity-gap-audit",
+    "cx-pm-weekly-digest-format",
+    "experiment-srm-check",
+    "feature-request-arr-tally",
+    "interview-quote-matrix",
+    "northstar-metric-tree",
+    "prd-acceptance-criteria"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 10 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "product-pm-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads, unknown keys, or providing both JSON and CSV alternatives).\ncx-partner-app-cert-gate (Third-party integration app submission manifest to OAuth/webhook/test QA gate): needs app_id scopes callback_urls webhook_url uninstall_url tests_total tests_passed. err=bad_cb|bad_id|bad_scopes|bad_shape|bad_url|tests_fail. out={app_id=string,scope_count,callback_count,tests_passed,gate=string} dom:app_id<=80,len(scopes) in [1..8],len(callback_urls) in [1..5],tests_total in [1..10000],tests_passed in [0..10000] rules: bad_id on bad app_id; bad_scopes unless unique subset of {read:profile|read:issues|write:issues|read:metrics}; URLs must be printable ASCII https://<host-with-dot> len>=12 (bad_cb if callback>120, bad_url if webhook/uninstall>200); tests_fail if tests_total!=tests_passed; output counts and gate='approved'.\ncx-paywall-role-gate-matrix (Plan-tier x Feature-gate QA fixture suite to unauthorized 200 leak & block QA): needs suite_id cases. err=auth_leak|bad_cases|bad_id|bad_prompt|bad_shape|no_prompt|over_block. out={suite_id=string,cases,allowed,blocked,verdict=string} dom:suite_id<=80,len(cases) in [1..50],each status in {200|403} rules: each case has exact keys {plan,role,feature,status,upgrade:bool}; plan ranks free:0/pro:1/enterprise:2, feature mins core:0/export:1/api:1/sso:2/audit:2, roles {owner|admin|member|viewer}; entitled iff rank>=min and not (feature in {sso|audit} and role not in {owner|admin}); 200+entitled+upgrade->bad_prompt, 200+not entitled->auth_leak, 403+entitled->over_block, 403+not entitled+no upgrade->no_prompt; else verdict='pass' with allowed/blocked counts.\ncx-persona-survey-grounded (User-persona summary cards + user-survey CSV to frequency-grounded stats QA): needs cards respondents_csv opt=respondents alt=respondents/respondents_csv. err=bad_cards|bad_csv|bad_rows|bad_shape|card_mis|pct_mis. out={respondents,persona_count,ai_yes,math=string} dom:len(cards) in [1..50],each card s/tp in [0..100],len(respondents) in [1..50],csv rows [1..50],each r in [1..999999] rules: missing both -> need ['respondents_csv'], both -> bad_shape; cards have unique p with exact keys {p,s,t,tp,w} (bad_cards); respondents/respondents_csv rows {r,p,t,w,a:bool} (bad_csv/bad_rows); card_mis if card personas!=observed personas or card w!=top workflow (tie-break alpha); pct_mis if s!=div_he(persona_cnt*100,n) or t!=top tool (tie-break alpha) or tp!=div_he(top_tool_cnt*100,persona_cnt); output respondents=n, persona_count=len(cards), ai_yes=count(a==true), math='grounded'.\ncx-platform-parity-gap-audit (Feature availability matrix across Web/iOS/Android/API to parity-gap score): needs audit_id features. err=bad_id|bad_matrix|bad_shape. out={audit_id=string,features,covered,cells,parity_pct,enterprise_gaps,verdict=string} dom:audit_id<=80,len(features) in [1..20],each w/i/a/p/e in [0..1] rules: features have unique k<=40 and exact keys {k,w,i,a,p,e} (bad_matrix); covered=sum(w+i+a+p); cells=4*len(features); parity_pct=div_he(covered*100,cells); enterprise_gaps=count(e==1 and (i==0 or a==0 or p==0)); verdict='parity_ok' if enterprise_gaps==0 and parity_pct==100 else 'parity_gap'.\ncx-pm-weekly-digest-format (Squad Jira sprint ships, slip alerts & metric table to executive PM digest): needs squad shipped inflight blocked metrics. err=bad_digest|bad_id|bad_shape. out={squad=string,sections=[string],shipped,inflight,blocked,metrics,net_delta} dom:squad<=80,len(shipped/inflight/blocked) in [0..50],len(metrics) in [0..30],each delta in [-100000..100000] rules: ticket keys across shipped/inflight/blocked must be globally unique '<ALNUM1..10>-<DIGITS1..10>' len<=20 (bad_digest); metrics have unique name<=40 and delta (bad_digest); sections=['Shipped','In-Flight','Blocked','Metric Highlights']; output list lengths and net_delta=sum(delta).\nexperiment-srm-check (A/B assignment counts + expected split to Sample Ratio Mismatch chi2): needs control treatment expected_control_pct. err=bad_field|bad_shape. out={total,expected_control,expected_treatment,chi2_milli,srm=boolean} dom:control in [0..10**12],treatment in [0..10**12],expected_control_pct in [1..99] rules: total=control+treatment (bad_field if 0); expected_control=div_he(total*expected_control_pct,100); expected_treatment=total-expected_control; let p=expected_control_pct, a=100*control-total*p, b=100*treatment-total*(100-p), num=a^2*(100-p)+b^2*p, den=100*total*p*(100-p); chi2_milli=div_he(num*1000,den); srm iff num*10^15 > den*10827566170662733 (chi2>10.827566).\nfeature-request-arr-tally (Customer feedback CSV + account ARR to deduplicated ARR-weighted ranking): needs arr opt=feedback feedback_csv alt=feedback/feedback_csv. err=bad_field|bad_shape. out={rows,ranking=[{theme=string,arr_sum,accounts}]} dom:each arr value in [0..10**12],len(feedback) in [0..50],csv rows [0..50] rules: require arr dict and exactly one of feedback/feedback_csv (missing both -> need ['feedback','feedback_csv']; both -> bad_shape; rows {account,theme} with account in arr); deduplicate accounts per theme; ranking=[{theme,arr_sum=sum(arr[a]),accounts=len(accts)}] sorted by (-arr_sum,theme); rows=len(input rows).\ninterview-quote-matrix (User-research transcripts to theme-frequency & verbatim-quote CSV): needs study opt=interviews interviews_csv alt=interviews/interviews_csv. err=bad_field|bad_shape. out={study=string,quotes=[{pid=string,theme=string,quote=string}],themes=[{theme=string,count,participants=[string]}]} dom:len(interviews) in [0..50],csv rows [0..50],non-empty study/pid/theme/quote rules: require study and exactly one of interviews/interviews_csv (missing both -> need ['interviews','interviews_csv']; both -> bad_shape; rows {pid,theme,text,quote,consent:bool} with non-empty quote substring of text); keep unique (pid,theme,quote) where consent is true, sorted ascending for quotes; group themes with count and sorted unique participants, sorted by (-count,theme).\nnorthstar-metric-tree (Input driver metrics CSV to multiplicative KPI tree exact reconciliation): needs period tolerance_cents opt=drivers drivers_csv alt=drivers/drivers_csv. err=bad_field|bad_shape. out={period=string,expected_cents,reported_cents,delta_cents,tie_out=boolean} dom:tolerance_cents in [0..10**9],traffic/arpu_cents in [0..10**9],signup_bp/activation_bp in [0..10000],reported_cents in [0..10**15],csv rows [1..50] rules: require period, tolerance_cents, and exactly one of drivers/drivers_csv (missing both -> need ['drivers','drivers_csv']; both -> bad_shape) containing exact 5 metrics {traffic,signup_bp,activation_bp,arpu_cents,reported_cents}; exp_num=traffic*signup_bp*activation_bp*arpu_cents, den=10^8; expected_cents=div_he(exp_num,den); delta_num=abs(exp_num-reported_cents*den); delta_cents=div_he(delta_num,den); tie_out iff delta_num<=tolerance_cents*den.\nprd-acceptance-criteria (Feature PRD prose to numbered testable acceptance-criteria JSON): needs feature prd opt=ticket. err=bad_field|bad_shape. out={feature=string,criteria=[{id=string,section=string,precondition=string,trigger=string,outcome=string}],count} dom:non-empty feature/prd,opt ticket str_id rules: split prd on ';' ignoring blank segments; each segment must be '<section>:<precondition>><trigger>><outcome>' with valid str_id section and 3 non-empty parts (at least 1 segment); assign sequential ids 'AC-01', 'AC-02', and so on, and return criteria list and count.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-partner-app-cert-gate",
+          "cx-paywall-role-gate-matrix",
+          "cx-persona-survey-grounded",
+          "cx-platform-parity-gap-audit",
+          "cx-pm-weekly-digest-format",
+          "experiment-srm-check",
+          "feature-request-arr-tally",
+          "interview-quote-matrix",
+          "northstar-metric-tree",
+          "prd-acceptance-criteria"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-partner-app-cert-gate\",\"fields\":{}}",
+    "{\"workflow\":\"prd-acceptance-criteria\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Feature availability matrix across Web/iOS/Android/API to parity-gap score\nReference parameters:\n- audit_id: par-p\n- features: [{\"k\":\"api\",\"w\":1,\"i\":0,\"a\":0,\"p\":1,\"e\":0},{\"k\":\"core\",\"w\":1,\"i\":1,\"a\":1,\"p\":1,\"e\":1}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: A/B assignment counts + expected split to Sample Ratio Mismatch chi2\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-app-cert-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "scope_count": {
+            "type": "integer"
+          },
+          "callback_count": {
+            "type": "integer"
+          },
+          "tests_passed": {
+            "type": "integer"
+          },
+          "gate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "app_id",
+          "scope_count",
+          "callback_count",
+          "tests_passed",
+          "gate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-app-cert-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cb",
+              "bad_id",
+              "bad_scopes",
+              "bad_shape",
+              "bad_url",
+              "tests_fail"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-app-cert-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-paywall-role-gate-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "suite_id": {
+            "type": "string"
+          },
+          "cases": {
+            "type": "integer"
+          },
+          "allowed": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "suite_id",
+          "cases",
+          "allowed",
+          "blocked",
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-paywall-role-gate-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "auth_leak",
+              "bad_cases",
+              "bad_id",
+              "bad_prompt",
+              "bad_shape",
+              "no_prompt",
+              "over_block"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-paywall-role-gate-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-persona-survey-grounded"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "respondents": {
+            "type": "integer"
+          },
+          "persona_count": {
+            "type": "integer"
+          },
+          "ai_yes": {
+            "type": "integer"
+          },
+          "math": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "respondents",
+          "persona_count",
+          "ai_yes",
+          "math"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-persona-survey-grounded"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cards",
+              "bad_csv",
+              "bad_rows",
+              "bad_shape",
+              "card_mis",
+              "pct_mis"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-persona-survey-grounded"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-platform-parity-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audit_id": {
+            "type": "string"
+          },
+          "features": {
+            "type": "integer"
+          },
+          "covered": {
+            "type": "integer"
+          },
+          "cells": {
+            "type": "integer"
+          },
+          "parity_pct": {
+            "type": "integer"
+          },
+          "enterprise_gaps": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "audit_id",
+          "features",
+          "covered",
+          "cells",
+          "parity_pct",
+          "enterprise_gaps",
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-platform-parity-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_id",
+              "bad_matrix",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-platform-parity-gap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pm-weekly-digest-format"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "squad": {
+            "type": "string"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shipped": {
+            "type": "integer"
+          },
+          "inflight": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "integer"
+          },
+          "metrics": {
+            "type": "integer"
+          },
+          "net_delta": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "squad",
+          "sections",
+          "shipped",
+          "inflight",
+          "blocked",
+          "metrics",
+          "net_delta"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pm-weekly-digest-format"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_digest",
+              "bad_id",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pm-weekly-digest-format"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "experiment-srm-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "expected_control": {
+            "type": "integer"
+          },
+          "expected_treatment": {
+            "type": "integer"
+          },
+          "chi2_milli": {
+            "type": "integer"
+          },
+          "srm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "expected_control",
+          "expected_treatment",
+          "chi2_milli",
+          "srm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "experiment-srm-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "experiment-srm-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "feature-request-arr-tally"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "ranking": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "theme": {
+                  "type": "string"
+                },
+                "arr_sum": {
+                  "type": "integer"
+                },
+                "accounts": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "theme",
+                "arr_sum",
+                "accounts"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows",
+          "ranking"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "feature-request-arr-tally"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "feature-request-arr-tally"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "interview-quote-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "study": {
+            "type": "string"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "string"
+                },
+                "theme": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pid",
+                "theme",
+                "quote"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "theme": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "participants": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "theme",
+                "count",
+                "participants"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "study",
+          "quotes",
+          "themes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "interview-quote-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "interview-quote-matrix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "northstar-metric-tree"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "period": {
+            "type": "string"
+          },
+          "expected_cents": {
+            "type": "integer"
+          },
+          "reported_cents": {
+            "type": "integer"
+          },
+          "delta_cents": {
+            "type": "integer"
+          },
+          "tie_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "period",
+          "expected_cents",
+          "reported_cents",
+          "delta_cents",
+          "tie_out"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "northstar-metric-tree"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "northstar-metric-tree"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "prd-acceptance-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "feature": {
+            "type": "string"
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "section": {
+                  "type": "string"
+                },
+                "precondition": {
+                  "type": "string"
+                },
+                "trigger": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "section",
+                "precondition",
+                "trigger",
+                "outcome"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "feature",
+          "criteria",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "prd-acceptance-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "prd-acceptance-criteria"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

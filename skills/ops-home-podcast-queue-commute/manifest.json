@@ -1,0 +1,1995 @@
+{
+  "id": "ops-home-podcast-queue-commute",
+  "name": "ops-home-podcast-queue-commute",
+  "title": "Personal Admin Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "personal-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-home-podcast-queue-commute",
+    "ops-home-pool-chemistry-dose",
+    "ops-home-rain-barrel-drip-timer",
+    "ops-home-recipe-servings-scale",
+    "ops-home-rv-weight-payload-check",
+    "ops-home-school-calendar-merge",
+    "ops-home-soil-compost-cn-ratio",
+    "ops-home-water-softener-salt-log",
+    "pet-vet-vaccine-ics",
+    "recurring-chores-ics",
+    "state-income-tax-prep",
+    "student-loan-plan-compare",
+    "subscription-audit",
+    "tax-form-intake-validate",
+    "todo-prioritize",
+    "travel-itinerary-json",
+    "trial-expiry-cancel-ics",
+    "us-1040-tax-worksheet",
+    "us-tax-authority-rule-refresh",
+    "warranty-register"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "personal-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nops-home-podcast-queue-commute (Commute minutes + playback speed + episode queue to exact-fit playlist): needs comm_min ep_min spd_pct. err=bad_input|bad_shape. out={play_min,slack_min,fits_trip=boolean} dom:comm_min in [5..600],ep_min in [1..1000],spd_pct in [50..300] calc:{play_min=div_he((100*ep_min),spd_pct),slack_min=(comm_min-div_he((100*ep_min),spd_pct)),fits_trip=(div_he((100*ep_min),spd_pct)<=comm_min)}\nops-home-pool-chemistry-dose (Pool gallons + FC/pH/TA/CYA water test JSON to exact chemical gram doses): needs gallons cur_ppm tgt_ppm. err=bad_input|bad_shape. out={need_ppm,dose_g,needs_dose=boolean} dom:gallons in [500..100000],cur_ppm in [0..50],tgt_ppm in [0..50] calc:{need_ppm=((tgt_ppm-cur_ppm) if (tgt_ppm>cur_ppm) else 0),dose_g=div_he((38*(gallons*((tgt_ppm-cur_ppm) if (tgt_ppm>cur_ppm) else 0))) by 10000),needs_dose=(0<((tgt_ppm-cur_ppm) if (tgt_ppm>cur_ppm) else 0))}\nops-home-rain-barrel-drip-timer (Garden bed GPH emitters + target weekly inches to timer runtime table): needs emit_gph area_sf tgt_gal. err=bad_input|bad_shape. out={run_min,long_run=boolean} dom:emit_gph in [1..500],area_sf in [4..10000],tgt_gal in [1..5000] calc:{run_min=div_he((60*tgt_gal),emit_gph),long_run=(120<div_he((60*tgt_gal),emit_gph))}\nops-home-recipe-servings-scale (Structured recipe JSON + target servings to scaled metric grams & mL): needs base_srv tgt_srv base_g. err=bad_input|bad_shape. out={scaled_g,scaled_up=boolean} dom:base_srv in [1..100],tgt_srv in [1..500],base_g in [1..50000] calc:{scaled_g=div_he((base_g*tgt_srv),base_srv),scaled_up=(tgt_srv>base_srv)}\nops-home-rv-weight-payload-check (Tow vehicle payload/GVWR/GCWR + trailer tongue & gear lbs to safety QA): needs pay_cap tongue_lb gear_lb. err=bad_input|bad_shape. out={used_lb,rem_lb,safe_load=boolean} dom:pay_cap in [500..10000],tongue_lb in [0..4000],gear_lb in [0..8000] calc:{used_lb=(tongue_lb+gear_lb),rem_lb=(pay_cap-(tongue_lb+gear_lb)),safe_load=((tongue_lb+gear_lb)<=pay_cap)}\nops-home-school-calendar-merge (Multiple school district schedules & family dates to conflict-free .ics): needs events. err=bad_input|bad_shape. out={input_n,merged_n,conflict_n,conflict_dates=[string],conflict_free=boolean,ics_text=string} dom:events=single-line printable ASCII with 1..30 ';'-separated rows 'source|YYYY-MM-DD|title' (non-empty source & title). rules:conflict_dates=sorted dates having >=2 distinct sources; merged=sorted unique (date,title) pairs; emit VCALENDAR with PRODID:-//P90//SCHOOL-MERGE//EN and VEVENTs UID:sch-{1..N}, DTSTART;VALUE=DATE:{YYYYMMDD}, SUMMARY:{title}; conflict_free=(conflict_n==0).\nops-home-soil-compost-cn-ratio (Yard/kitchen compost input lbs + C:N table to target 30:1 mix ratio): needs brown_lb green_lb tgt_ratio. err=bad_input|bad_shape. out={eff_ratio,balanced=boolean} dom:brown_lb in [1..5000],green_lb in [1..5000],tgt_ratio in [20..45] calc:{eff_ratio=div_he(((60*brown_lb)+(20*green_lb)),(brown_lb+green_lb)),balanced=(5>=((div_he(((60*brown_lb)+(20*green_lb)),(brown_lb+green_lb))-tgt_ratio) if (div_he(((60*brown_lb)+(20*green_lb)),(brown_lb+green_lb))>=tgt_ratio) else (tgt_ratio-div_he(((60*brown_lb)+(20*green_lb)),(brown_lb+green_lb)))))}\nops-home-water-softener-salt-log (Water hardness GPG, daily gallons & resin capacity to salt-refill date): needs grain_cap hard_gpg day_gal. err=bad_input|bad_shape. out={day_grains,regen_days,short_cycle=boolean} dom:grain_cap in [10000..120000],hard_gpg in [1..100],day_gal in [20..2000] calc:{day_grains=(hard_gpg*day_gal),regen_days=(grain_cap//(hard_gpg*day_gal)),short_cycle=(7>(grain_cap//(hard_gpg*day_gal)))}\npet-vet-vaccine-ics (Vet clinic invoice/records text to pet vaccine & heartworm .ics pack): needs pet_name as_of_date records. err=bad_input|bad_shape. out={shots_n,overdue_n,due_30d,all_current=boolean,ics_text=string} dom:pet_name=id(<=32), as_of_date=YYYY-MM-DD, records=single-line printable ASCII with 1..20 ';'-separated rows 'shot|YYYY-MM-DD|interval_days(7..1095)'. rules:for each row due=last_date+interval_days; delta=(due-as_of_date).days; overdue_n counts delta<0, due_30d counts 0<=delta<=30; all_current=(overdue_n==0); emit VCALENDAR with PRODID:-//P90//PET-VET//EN and VEVENTs UID:pet-{1..N}, DTSTART;VALUE=DATE:{YYYYMMDD}, SUMMARY:{pet_name} {shot} Due.\nrecurring-chores-ics (Household chore rules & assignees to balanced rotating .ics schedule): needs start_date weeks assignees chores. err=bad_input|bad_shape. out={events_n,min_load,max_load,balanced=boolean,ics_text=string} dom:start_date ISO YYYY-MM-DD, weeks in [1..12], assignees 1..12 unique '|'-separated names, chores 1..12 '|'-separated names rules:rotate assignees evenly across chores each week for weeks, emit RFC 5545 VCALENDAR ics_text, events_n=weeks*len(chores), min_load, max_load, and balanced=(max_load-min_load<=1).\nstate-income-tax-prep (State tax inputs (e.g. PA-40 classes) to verified state return JSON): needs taxable_usd rate_bps withheld_usd. err=bad_input|bad_shape. out={tax_due,net_owed,refund_due=boolean} dom:taxable_usd in [0..5000000],rate_bps in [0..1500],withheld_usd in [0..2000000] calc:{tax_due=div_he((taxable_usd*rate_bps) by 10000),net_owed=(div_he((taxable_usd*rate_bps) by 10000)-withheld_usd),refund_due=(0>(div_he((taxable_usd*rate_bps) by 10000)-withheld_usd))}\nstudent-loan-plan-compare (Federal student loan list + AGI to Standard vs IDR 10/20-yr cost table): needs bal_usd apr_bps agi_usd. err=bad_input|bad_shape. out={yr_int,idr_cap,idr_lower=boolean} dom:bal_usd in [100..1000000],apr_bps in [0..2000],agi_usd in [0..2000000] calc:{yr_int=div_he((bal_usd*apr_bps) by 10000),idr_cap=div_he((1000*((agi_usd minus 22500) if (22500<agi_usd) else 0)) by 10000),idr_lower=(div_he((1000*((agi_usd minus 22500) if (22500<agi_usd) else 0)) by 10000)<div_he((bal_usd*apr_bps) by 10000))}\nsubscription-audit (Transaction list to recurring subscription summary): needs subs_n mo_cents unused_n. err=bad_input|bad_shape. out={yr_cents,active_n,has_waste=boolean} dom:subs_n in [1..200],mo_cents in [100..5000000],unused_n in [0..200] inv_if:(unused_n>subs_n) calc:{yr_cents=(12*mo_cents),active_n=(subs_n-unused_n),has_waste=(0<unused_n)}\ntax-form-intake-validate (Raw W-2/1099/1098-T text to sanity-checked tax intake JSON): needs wages_usd fed_wh forms_n. err=bad_input|bad_shape. out={wh_bps,intake_ok=boolean} dom:wages_usd in [1..10000000],fed_wh in [0..5000000],forms_n in [1..100] inv_if:(fed_wh>wages_usd) calc:{wh_bps=div_he((10000*fed_wh),wages_usd),intake_ok=(4500>=div_he((10000*fed_wh),wages_usd))}\ntodo-prioritize (Brain-dump tasks to Eisenhower priority JSON): needs tasks_n urg_imp delegate_n. err=bad_input|bad_shape. out={do_now_bps,overloaded=boolean} dom:tasks_n in [1..500],urg_imp in [0..500],delegate_n in [0..500] inv_if:((urg_imp+delegate_n)>tasks_n) calc:{do_now_bps=div_he((10000*urg_imp),tasks_n),overloaded=(5<urg_imp)}\ntravel-itinerary-json (Flight & hotel confirmations to unified itinerary): needs legs_n nights_n gaps_n. err=bad_input|bad_shape. out={total_segs,itinerary_ok=boolean} dom:legs_n in [1..50],nights_n in [0..120],gaps_n in [0..50] calc:{total_segs=(legs_n+nights_n),itinerary_ok=(0==gaps_n)}\ntrial-expiry-cancel-ics (Free-trial signup emails to 48-hour-prior cancel-reminder .ics pack): needs as_of_date trials. err=bad_input|bad_shape. out={trials_n,annual_usd,urgent_n,cancel_now=boolean,ics_text=string} dom:as_of_date=YYYY-MM-DD, trials=single-line printable ASCII with 1..20 ';'-separated rows 'service|YYYY-MM-DD|trial_days(3..180)|monthly_usd(1..5000)'. rules:for each row exp=start+trial_days, rem=exp-2 days, annual_usd+=monthly_usd*12, urgent_n+=1 if rem<=as_of_date<=exp; cancel_now=(urgent_n>0); emit VCALENDAR with PRODID:-//P90//TRIAL-CANCEL//EN and VEVENTs UID:trl-{1..N}, DTSTART;VALUE=DATE:{rem YYYYMMDD}, SUMMARY:Cancel {service} Trial.\nus-1040-tax-worksheet (W-2/1099/1098-T facts to verified US Form 1040 & schedules JSON): needs gross_usd ded_usd cred_usd. err=bad_input|bad_shape. out={taxable_usd,net_tax,zero_tax=boolean} dom:gross_usd in [0..10000000],ded_usd in [0..5000000],cred_usd in [0..1000000] calc:{taxable_usd=((gross_usd-ded_usd) if (gross_usd>ded_usd) else 0),net_tax=((div_he((2200*((gross_usd-ded_usd) if (gross_usd>ded_usd) else 0)) by 10000)-cred_usd) if (div_he((2200*((gross_usd-ded_usd) if (gross_usd>ded_usd) else 0)) by 10000)>cred_usd) else 0),zero_tax=(0==((div_he((2200*((gross_usd-ded_usd) if (gross_usd>ded_usd) else 0)) by 10000)-cred_usd) if (div_he((2200*((gross_usd-ded_usd) if (gross_usd>ded_usd) else 0)) by 10000)>cred_usd) else 0))}\nus-tax-authority-rule-refresh (Official tax codes, corrections and instructions to a dated rule set for each authority): needs rules_n updated_n stale_n. err=bad_input|bad_shape. out={fresh_n,fresh_bps,rules_current=boolean} dom:rules_n in [1..5000],updated_n in [0..5000],stale_n in [0..5000] inv_if:(updated_n>rules_n)|(stale_n>rules_n) calc:{fresh_n=(rules_n-stale_n),fresh_bps=div_he((10000*(rules_n-stale_n)),rules_n),rules_current=(0==stale_n)}\nwarranty-register (Purchase receipt + terms to warranty record): needs term_mo used_mo item_usd. err=bad_input|bad_shape. out={rem_mo,rem_bps,active=boolean} dom:term_mo in [1..240],used_mo in [0..240],item_usd in [10..500000] inv_if:(used_mo>term_mo) calc:{rem_mo=(term_mo-used_mo),rem_bps=div_he((10000*(term_mo-used_mo)),term_mo),active=(0<(term_mo-used_mo))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-home-podcast-queue-commute",
+          "ops-home-pool-chemistry-dose",
+          "ops-home-rain-barrel-drip-timer",
+          "ops-home-recipe-servings-scale",
+          "ops-home-rv-weight-payload-check",
+          "ops-home-school-calendar-merge",
+          "ops-home-soil-compost-cn-ratio",
+          "ops-home-water-softener-salt-log",
+          "pet-vet-vaccine-ics",
+          "recurring-chores-ics",
+          "state-income-tax-prep",
+          "student-loan-plan-compare",
+          "subscription-audit",
+          "tax-form-intake-validate",
+          "todo-prioritize",
+          "travel-itinerary-json",
+          "trial-expiry-cancel-ics",
+          "us-1040-tax-worksheet",
+          "us-tax-authority-rule-refresh",
+          "warranty-register"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ops-home-podcast-queue-commute\",\"fields\":{}}",
+    "{\"workflow\":\"warranty-register\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Tow vehicle payload/GVWR/GCWR + trailer tongue & gear lbs to safety QA\nReference parameters:\n- pay_cap: 2200\n- tongue_lb: 850\n- gear_lb: 700"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Water hardness GPG, daily gallons & resin capacity to salt-refill date\nReference parameters:\n- grain_cap: 40000\n- hard_gpg: 12\n- day_gal: 250"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-podcast-queue-commute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "play_min": {
+            "type": "integer"
+          },
+          "slack_min": {
+            "type": "integer"
+          },
+          "fits_trip": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "play_min",
+          "slack_min",
+          "fits_trip"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-podcast-queue-commute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-podcast-queue-commute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-pool-chemistry-dose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "need_ppm": {
+            "type": "integer"
+          },
+          "dose_g": {
+            "type": "integer"
+          },
+          "needs_dose": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "need_ppm",
+          "dose_g",
+          "needs_dose"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-pool-chemistry-dose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-pool-chemistry-dose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-rain-barrel-drip-timer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "run_min": {
+            "type": "integer"
+          },
+          "long_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "run_min",
+          "long_run"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-rain-barrel-drip-timer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-rain-barrel-drip-timer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-recipe-servings-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scaled_g": {
+            "type": "integer"
+          },
+          "scaled_up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "scaled_g",
+          "scaled_up"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-recipe-servings-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-recipe-servings-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-rv-weight-payload-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "used_lb": {
+            "type": "integer"
+          },
+          "rem_lb": {
+            "type": "integer"
+          },
+          "safe_load": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "used_lb",
+          "rem_lb",
+          "safe_load"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-rv-weight-payload-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-rv-weight-payload-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-school-calendar-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "input_n": {
+            "type": "integer"
+          },
+          "merged_n": {
+            "type": "integer"
+          },
+          "conflict_n": {
+            "type": "integer"
+          },
+          "conflict_dates": {
+            "type": "array"
+          },
+          "conflict_free": {
+            "type": "boolean"
+          },
+          "ics_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "input_n",
+          "merged_n",
+          "conflict_n",
+          "conflict_dates",
+          "conflict_free",
+          "ics_text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-school-calendar-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-school-calendar-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-soil-compost-cn-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_ratio": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_ratio",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-soil-compost-cn-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-soil-compost-cn-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-water-softener-salt-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "day_grains": {
+            "type": "integer"
+          },
+          "regen_days": {
+            "type": "integer"
+          },
+          "short_cycle": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "day_grains",
+          "regen_days",
+          "short_cycle"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-water-softener-salt-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-water-softener-salt-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pet-vet-vaccine-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shots_n": {
+            "type": "integer"
+          },
+          "overdue_n": {
+            "type": "integer"
+          },
+          "due_30d": {
+            "type": "integer"
+          },
+          "all_current": {
+            "type": "boolean"
+          },
+          "ics_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shots_n",
+          "overdue_n",
+          "due_30d",
+          "all_current",
+          "ics_text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pet-vet-vaccine-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pet-vet-vaccine-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "recurring-chores-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "events_n": {
+            "type": "integer"
+          },
+          "min_load": {
+            "type": "integer"
+          },
+          "max_load": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "ics_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "events_n",
+          "min_load",
+          "max_load",
+          "balanced",
+          "ics_text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "recurring-chores-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "recurring-chores-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "state-income-tax-prep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_due": {
+            "type": "integer"
+          },
+          "net_owed": {
+            "type": "integer"
+          },
+          "refund_due": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_due",
+          "net_owed",
+          "refund_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "state-income-tax-prep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "state-income-tax-prep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "student-loan-plan-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yr_int": {
+            "type": "integer"
+          },
+          "idr_cap": {
+            "type": "integer"
+          },
+          "idr_lower": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yr_int",
+          "idr_cap",
+          "idr_lower"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "student-loan-plan-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "student-loan-plan-compare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "subscription-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yr_cents": {
+            "type": "integer"
+          },
+          "active_n": {
+            "type": "integer"
+          },
+          "has_waste": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yr_cents",
+          "active_n",
+          "has_waste"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "subscription-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "subscription-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tax-form-intake-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wh_bps": {
+            "type": "integer"
+          },
+          "intake_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wh_bps",
+          "intake_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tax-form-intake-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tax-form-intake-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "todo-prioritize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "do_now_bps": {
+            "type": "integer"
+          },
+          "overloaded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "do_now_bps",
+          "overloaded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "todo-prioritize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "todo-prioritize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "travel-itinerary-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_segs": {
+            "type": "integer"
+          },
+          "itinerary_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_segs",
+          "itinerary_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "travel-itinerary-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "travel-itinerary-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trial-expiry-cancel-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trials_n": {
+            "type": "integer"
+          },
+          "annual_usd": {
+            "type": "integer"
+          },
+          "urgent_n": {
+            "type": "integer"
+          },
+          "cancel_now": {
+            "type": "boolean"
+          },
+          "ics_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trials_n",
+          "annual_usd",
+          "urgent_n",
+          "cancel_now",
+          "ics_text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trial-expiry-cancel-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trial-expiry-cancel-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "us-1040-tax-worksheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "taxable_usd": {
+            "type": "integer"
+          },
+          "net_tax": {
+            "type": "integer"
+          },
+          "zero_tax": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "taxable_usd",
+          "net_tax",
+          "zero_tax"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "us-1040-tax-worksheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "us-1040-tax-worksheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "us-tax-authority-rule-refresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fresh_n": {
+            "type": "integer"
+          },
+          "fresh_bps": {
+            "type": "integer"
+          },
+          "rules_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fresh_n",
+          "fresh_bps",
+          "rules_current"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "us-tax-authority-rule-refresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "us-tax-authority-rule-refresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "warranty-register"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_mo": {
+            "type": "integer"
+          },
+          "rem_bps": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_mo",
+          "rem_bps",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "warranty-register"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "warranty-register"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

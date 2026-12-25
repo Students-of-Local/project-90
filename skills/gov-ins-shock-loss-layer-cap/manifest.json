@@ -1,0 +1,2004 @@
+{
+  "id": "gov-ins-shock-loss-layer-cap",
+  "name": "gov-ins-shock-loss-layer-cap",
+  "title": "Insurance Actuarial Claims Deterministic Suite (16 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "insurance-actuarial-claims",
+  "version": "1.0.0",
+  "fulfills": [
+    "gov-ins-shock-loss-layer-cap",
+    "gov-ins-sir-aggregate-erosion",
+    "gov-ins-siu-redflag-rule-score",
+    "gov-ins-sr22-bmc91x-filing-sla",
+    "gov-ins-stoploss-spec-agg-audit",
+    "gov-ins-surplus-lines-tax-stamp",
+    "gov-ins-totalloss-salvage-tax",
+    "gov-ins-treaty-qs-xol-cession",
+    "gov-ins-triangle-ay-dev-build",
+    "gov-ins-trust-account-sweep-tie",
+    "gov-ins-uepr-daily-prorata-tie",
+    "gov-ins-um-uim-stacking-offset",
+    "gov-ins-umbrella-underlying-gap",
+    "gov-ins-wc-froi-osha-intake",
+    "gov-ins-wc-payroll-audit-trueup",
+    "workers-comp-emr-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 16 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "insurance-actuarial-claims",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ngov-ins-shock-loss-layer-cap (Historical individual claims CSV to primary ($100k) vs excess-layer loss split): needs claims opt=basic_limit_cents claims_csv alt=claims/claims_csv. err=bad_claims|bad_limit|bad_payload|bad_shape. out={claim_count,basic_limit_cents,basic_loss_cents,excess_loss_cents,total_uncapped_loss_cents,split_balanced=boolean} dom:basic_limit_cents in [1..10**12] (default 10000000),each loss_cents in [0..10**12],claims_csv max 50 rows rules: parse claims list [{id,loss_cents}] or claims_csv (id,loss_cents); per claim basic+=min(loss,limit), excess+=max(0,loss-limit); total_uncapped_loss_cents=sum(loss); split_balanced=(basic+excess==total).\ngov-ins-sir-aggregate-erosion (Casualty loss payments CSV + per-claim & aggregate SIR caps to carrier excess due): needs payments per_occurrence_sir_cents aggregate_sir_cents opt=payments_csv alt=payments/payments_csv. err=bad_payload|bad_payments|bad_shape|bad_sir. out={payment_count,per_occurrence_sir_cents,aggregate_sir_cents,total_paid_cents,retained_total_cents,carrier_excess_due_cents,aggregate_remaining_cents} dom:per_occurrence_sir_cents,aggregate_sir_cents,each paid_cents in [0..10**12],payments_csv max 50 rows rules: parse payments [{id,paid_cents}] or payments_csv; iterate payments keeping remaining=aggregate_sir_cents, take=min(paid,per_occurrence_sir_cents,remaining), retained+=take, remaining-=take; carrier_excess_due_cents=total_paid_cents-retained_total_cents; aggregate_remaining_cents=remaining.\ngov-ins-siu-redflag-rule-score (Claim metadata + policy history JSON to deterministic SIU referral red-flag log): needs bind_date loss_date policy_type loss_type prior_same_vin_claim opt=limit_increase_date. err=bad_bool|bad_date|bad_enum|bad_payload|bad_shape. out={policy_type=string,loss_type=string,rules=[string],rule_count,referral_required=boolean} dom:valid ISO dates; policy_type in {commercial,personal},loss_type in {fire,water,theft},prior_same_vin_claim bool rules: flag LOSS_WITHIN_30D_POST_BIND if 0<=(loss_date-bind_date).days<30; RECENT_LIMIT_INCREASE if limit_increase_date set and 0<=(loss_date-limit_increase_date).days<=60; PRIOR_SAME_VIN_CLAIM if prior; WEEKEND_COMMERCIAL_FIRE if commercial+fire+loss_date Sat/Sun; sort rules; referral_required=(len(rules)>0).\ngov-ins-sr22-bmc91x-filing-sla (State SR-22 / FR-44 / BMC-91X financial-responsibility filings log to deadline QA): needs filing_id filing_type status req_min_cents filed_cents opt=cancel_date notice_date reinstated_date. err=bad_date|bad_enum|bad_id|bad_limit|bad_payload|bad_shape. out={filing_type=string,filing_status=string,alerts=[string],alert_count,ok=boolean} dom:req_min_cents,filed_cents in [0..10**12]; filing_type in {SR22,FR44,BMC91X},status in {active,cancelled,pending,reinstated} rules: alerts: FILING_NOT_ACTIVE if status!='active'; LIMIT_BELOW_MIN if filed_cents<req_min_cents; NOTICE_SLA_BREACH if cancel_date set and (notice_date missing or (cancel_date-notice_date).days<(30 if BMC91X else 15)); REINSTATEMENT_GAP if cancel_date and reinstated_date set with (reinstated_date-cancel_date).days>0; sort alerts, ok=(len==0).\ngov-ins-stoploss-spec-agg-audit (Self-funded health claims CSV + specific/aggregate attachment to stop-loss recovery): needs claims spec_ded_cents agg_attach_cents opt=claims_csv laser_ded_cents laser_member_ids alt=claims/claims_csv. err=bad_claims|bad_deductible|bad_laser|bad_payload|bad_shape. out={member_count,total_paid_cents,specific_deductible_cents,aggregate_attachment_cents,lasered_deductible_cents,lasered_applied_count,specific_recovery_cents,aggregate_excess_cents,total_stoploss_recovery_cents} dom:spec_ded_cents,agg_attach_cents,laser_ded_cents,each paid_cents in [0..10**12],claims_csv max 50 rows rules: aggregate paid_cents per member; lasered_deductible_cents=laser_ded_cents if given else spec_ded_cents; per member ded=lasered_ded if member in laser_member_ids else spec_ded, specific_recovery+=max(0,tot-ded); agg_raw=max(0,total_paid-agg_attach); aggregate_excess=max(0,agg_raw-specific_recovery); total_stoploss_recovery=specific_recovery+aggregate_excess; lasered_applied_count=count of laser_member_ids present in claims.\ngov-ins-surplus-lines-tax-stamp (Non-admitted surplus-lines binder + state tax table to tax, stamping fee & total): needs id state premium tax_bps stamp_bps fee billed diligent. err=bad_field|bad_payload|bad_shape. out={premium,tax,stamp,fee,total,diligent=boolean} dom:premium in [0..10**12],tax_bps in [0..10000],stamp_bps in [0..10000],fee in [0..10**9],billed in [0..10**12] inv_if:(not diligent)|((((premium+div_he((premium*tax_bps) by 10000))+div_he((premium*stamp_bps) by 10000))+fee)!=billed) calc:{premium=premium,tax=div_he((premium*tax_bps) by 10000),stamp=div_he((premium*stamp_bps) by 10000),fee=fee,total=(((premium+div_he((premium*tax_bps) by 10000))+div_he((premium*stamp_bps) by 10000))+fee),diligent=True}\ngov-ins-totalloss-salvage-tax (Auto total-loss CCC valuation + state tax/title + salvage bid to net claim cost): needs id acv tax_bps title tag ded salvage. err=bad_field|bad_payload|bad_shape. out={acv,tax,title,tag,deductible,salvage,net} dom:acv in [0..10**12],tax_bps in [0..10000],title in [0..10**12],tag in [0..10**12],ded in [0..10**12],salvage in [0..10**12] inv_if:(0>(((((acv+div_he((acv*tax_bps) by 10000))+title)+tag)-ded)-salvage)) calc:{acv=acv,tax=div_he((acv*tax_bps) by 10000),title=title,tag=tag,deductible=ded,salvage=salvage,net=(((((acv+div_he((acv*tax_bps) by 10000))+title)+tag)-ded)-salvage)}\ngov-ins-treaty-qs-xol-cession (Gross policy premiums & claims CSV + QS/XoL treaty terms to net ceded/retained): needs id qs_bps comm_bps ret lim opt=records records_csv alt=records/records_csv. err=bad_field|bad_payload|bad_shape. out={gross_premium,ceded_premium,commission,retained_premium,net_premium,gross_claim,ceded_claim,retained_claim,rows,tieout=boolean} dom:qs_bps,comm_bps in [0..10000],ret,lim,each p/c in [0..10**12],records 1..50 rows with ok=true rules: per row qpp=div_he(p*qs_bps,10000), qcc=div_he(c*qs_bps,10000), cm+=div_he(qpp*comm_bps,10000), xol+=min(lim,max(0,c-qcc-ret)); retained_premium=gross_premium-ceded_premium; net_premium=retained_premium+commission; ceded_claim=qc+xol; retained_claim=gross_claim-ceded_claim; tieout checks gp==ret_p+qp and gc==ret_c+ceded_c.\ngov-ins-triangle-ay-dev-build (Claim transaction history CSV to accident-year x 12/24/36m loss triangle matrix): needs id opt=tx tx_csv alt=tx/tx_csv. err=bad_field|bad_payload|bad_shape. out={cells=[{accident_year,eval_month,paid,incurred}],cell_count,total_paid,total_incurred,rows} dom:tx 1..50 rows, ay in [2000..2100], m in {12,24,36}, paid/inc in [0..10**15], rep=true rules: group rows by (ay,m) summing paid and incurred; output cells sorted by (accident_year,eval_month) with cell_count, total_paid, total_incurred, rows=input count.\ngov-ins-trust-account-sweep-tie (Insurance agency premium-trust bank ledger vs carrier payables to fiduciary tie): needs id cash payables retainers. err=bad_field|bad_payload|bad_shape. out={cash,payables,retainers,required,surplus,solvent=boolean} dom:cash in [0..10**15],payables in [0..10**15],retainers in [0..10**15] inv_if:(cash<(payables+retainers)) calc:{cash=cash,payables=payables,retainers=retainers,required=(payables+retainers),surplus=(cash-(payables+retainers)),solvent=True}\ngov-ins-uepr-daily-prorata-tie (Policy written-premium register + valuation date to earned vs unearned (UEPR) CSV): needs valuation_date opt=policies_csv policy_rows alt=policy_rows/policies_csv. err=bad_input|bad_shape. out={valuation_date=string,policies=[{policy_id=string,written_cents,in_force_days,policy_days,earned_cents,unearned_cents}],total_written_cents,total_earned_cents,total_unearned_cents,tie_ok=boolean} dom:valuation_date/start/end ISO dates YYYY-MM-DD (1900..2100); policy_id non-empty trimmed string<=80; written_cents in [0..100000000000000]; policy_rows list>=1 of {policy_id,start,end,written_cents} OR policies_csv strict CSV header policy_id,start,end,written_cents (1..50 rows); both present=>bad_shape rules: reject if any start>end or any duplicate policy_id with bad_input; policy_days=(end-start).days+1 (inclusive both endpoints); in_force_days=0 if valuation_date<start, policy_days if valuation_date>end, else (valuation_date-start).days+1 (inclusive); earned_cents=div_he(written_cents*in_force_days,policy_days); unearned_cents=written_cents-earned_cents; totals are sums over all policies; policies preserve input row order; tie_ok=(total_earned_cents+total_unearned_cents==total_written_cents); valuation_date output as ISO string.\ngov-ins-um-uim-stacking-offset (Multi-vehicle UM/UIM policy + at-fault BI payout to stacked & offset UIM cap): needs vehicles veh_uim_cents bi_payout_cents rule stacked. err=bad_input|bad_shape. out={vehicles,veh_uim_cents,rule=string,stacked=boolean,stacked_limit_cents,offset_cents,uim_payable_cents,total_recovery_cents} dom:vehicles in [1..20]; veh_uim_cents,bi_payout_cents in [0..100000000000000]; rule enum {difference_in_limits,add_on}; stacked boolean rules: stacked_limit_cents=veh_uim_cents*vehicles if stacked else veh_uim_cents; if rule='difference_in_limits' then offset_cents=min(bi_payout_cents,stacked_limit_cents) and uim_payable_cents=stacked_limit_cents-offset_cents; if rule='add_on' then offset_cents=0 and uim_payable_cents=stacked_limit_cents; total_recovery_cents=bi_payout_cents+uim_payable_cents; echo vehicles,veh_uim_cents,rule,stacked; any out-of-range or bad enum/type=>bad_input.\ngov-ins-umbrella-underlying-gap (Umbrella/Excess policy schedule vs underlying GL/AL/EL limits to coverage-gap): needs req_occ_cents req_agg_cents umb_expiry underlying. err=bad_input|bad_shape. out={req_occ_cents,req_agg_cents,umb_expiry=string,items=[{line=string,occ_cents,agg_cents,expiry=string,occ_ok=boolean,agg_ok=boolean,expiry_ok=boolean,gap=boolean}],gap_count,coverage_ok=boolean} dom:req_occ_cents,req_agg_cents,occ_cents,agg_cents in [0..100000000000000]; umb_expiry/expiry ISO dates YYYY-MM-DD (1900..2100); underlying non-empty list of objects with line enum {GL,AL,EL} rules: per underlying item occ_ok=(occ_cents>=req_occ_cents), agg_ok=(agg_cents>=req_agg_cents), expiry_ok=(expiry>=umb_expiry as dates), gap=not(occ_ok and agg_ok and expiry_ok); gap_count=count of items with gap=true; coverage_ok=(gap_count==0); items preserve input order with expiry as ISO string; echo req_occ_cents,req_agg_cents,umb_expiry as ISO string; bad enum/type/empty underlying=>bad_input.\ngov-ins-wc-froi-osha-intake (Workplace injury report text to FROI body-part/nature codes & OSHA 300 flag): needs report_text employer lost_days medical_treatment. err=bad_input|bad_shape. out={employer=string,injury_date=string,shift_time=string,body_part_code=string,cause_code=string,lost_days,medical_treatment=boolean,injury_type=string,osha_recordable=boolean,osha_300_flag=boolean} dom:report_text string length 1..5000; employer non-empty trimmed string<=80; lost_days in [0..365]; medical_treatment boolean; report_text must contain date regex (\\d{4}-\\d{2}-\\d{2}) and time regex \\b([01]\\d|2[0-3]):([0-5]\\d)\\b else bad_input rules: injury_date=parsed date ISO string; shift_time=matched HH:MM; body_part_code=first case-insensitive substring match in order back=>BACK,knee=>KNEE,hand=>HAND,eye=>EYE,shoulder=>SHOULDER,foot=>FOOT,head=>HEAD else OTHER; cause_code=first case-insensitive substring match in order lift=>LIFTING,fall=>FALL,struck=>STRUCK,cut=>CUT,burn=>BURN else OTHER; injury_type/osha_recordable: if lost_days>1 then injury_type='lost_time',osha_recordable=true elif medical_treatment=true then injury_type='medical_only',osha_recordable=true else injury_type='medical_only',osha_recordable=false; osha_300_flag=osha_recordable; echo employer,lost_days,medical_treatment.\ngov-ins-wc-payroll-audit-trueup (Estimated WC payroll vs actual year-end payroll CSV to premium audit true-up): needs class_code rate_cents est_payroll_cents cap_cents opt=payroll_csv payroll_rows alt=payroll_rows/payroll_csv. err=bad_input|bad_shape. out={class_code=string,rate_cents,classes=[{class_code=string,regular_cents,ot_cents,ot_excluded_cents,countable_payroll_cents,capped_payroll_cents,premium_cents}],total_capped_payroll_cents,estimated_premium_cents,audit_premium_cents,audit_delta_cents,outcome=string} dom:class_code non-empty trimmed string<=80; rate_cents in [0..1000000]; est_payroll_cents,cap_cents in [0..100000000000000]; payroll_rows list>=1 of {class_code,regular_cents,ot_cents} OR payroll_csv strict CSV header class_code,regular_cents,ot_cents (1..50 rows); row class_code non-empty trimmed string<=80; regular_cents,ot_cents in [0..100000000000000]; both list and csv present=>bad_shape rules: group rows by class_code summing regular_cents and ot_cents; output classes sorted by class_code ascending; per class ot_excluded_cents=div_he(ot_cents,3) (exclude 1/3 of OT), countable_payroll_cents=regular_cents+ot_cents-ot_excluded_cents, capped_payroll_cents=countable_payroll_cents unless cap_cents>0 and countable_payroll_cents>cap_cents then cap_cents (cap_cents==0 means uncapped), premium_cents=div_he(capped_payroll_cents*rate_cents,10000); total_capped_payroll_cents=sum capped_payroll_cents; estimated_premium_cents=div_he(est_payroll_cents*rate_cents,10000); audit_premium_cents=sum premium_cents; audit_delta_cents=audit_premium_cents-estimated_premium_cents; outcome enum {'additional' if audit_delta_cents>0,'return' if audit_delta_cents<0,'no_change' if 0}; echo class_code,rate_cents.\nworkers-comp-emr-audit (Payroll-by-NCCI-class CSV to exact manual premium & EMR-adjusted total): needs emr_bp classes_csv opt=expected_total_cents min_premium_cents rows alt=rows/classes_csv. err=bad_csv|bad_emr|bad_expected|bad_input|bad_min|bad_row|bad_rows|bad_shape|no_classes|premium_mismatch. out={manual_premium_cents,emr_adjusted_total_cents,class_count} dom:emr_bp in [1..30000],opt min_premium_cents/expected_total_cents in [0..10**15],classes_csv/rows (<=50 rows: class_code<=16,payroll_cents in [0..10**12],rate_cents in [0..10**9],active bool) rules: over active rows sum manual_sum+=div_he(payroll_cents*rate_cents,10000) and count class_count (must be >0 else no_classes); manual_premium_cents=max(manual_sum,min_premium_cents or 0); emr_adjusted_total_cents=div_he(manual_premium_cents*emr_bp,10000) (must equal expected_total_cents if provided else premium_mismatch).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "gov-ins-shock-loss-layer-cap",
+          "gov-ins-sir-aggregate-erosion",
+          "gov-ins-siu-redflag-rule-score",
+          "gov-ins-sr22-bmc91x-filing-sla",
+          "gov-ins-stoploss-spec-agg-audit",
+          "gov-ins-surplus-lines-tax-stamp",
+          "gov-ins-totalloss-salvage-tax",
+          "gov-ins-treaty-qs-xol-cession",
+          "gov-ins-triangle-ay-dev-build",
+          "gov-ins-trust-account-sweep-tie",
+          "gov-ins-uepr-daily-prorata-tie",
+          "gov-ins-um-uim-stacking-offset",
+          "gov-ins-umbrella-underlying-gap",
+          "gov-ins-wc-froi-osha-intake",
+          "gov-ins-wc-payroll-audit-trueup",
+          "workers-comp-emr-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"gov-ins-shock-loss-layer-cap\",\"fields\":{}}",
+    "{\"workflow\":\"workers-comp-emr-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Historical individual claims CSV to primary ($100k) vs excess-layer loss split\nReference parameters:\n- claims: [{\"id\":\"Z9\",\"loss_cents\":18000000}]\n- basic_limit_cents: 10000000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Non-admitted surplus-lines binder + state tax table to tax, stamping fee & total\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-shock-loss-layer-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "claim_count": {
+            "type": "integer"
+          },
+          "basic_limit_cents": {
+            "type": "integer"
+          },
+          "basic_loss_cents": {
+            "type": "integer"
+          },
+          "excess_loss_cents": {
+            "type": "integer"
+          },
+          "total_uncapped_loss_cents": {
+            "type": "integer"
+          },
+          "split_balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "claim_count",
+          "basic_limit_cents",
+          "basic_loss_cents",
+          "excess_loss_cents",
+          "total_uncapped_loss_cents",
+          "split_balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-shock-loss-layer-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_claims",
+              "bad_limit",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-shock-loss-layer-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-sir-aggregate-erosion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "payment_count": {
+            "type": "integer"
+          },
+          "per_occurrence_sir_cents": {
+            "type": "integer"
+          },
+          "aggregate_sir_cents": {
+            "type": "integer"
+          },
+          "total_paid_cents": {
+            "type": "integer"
+          },
+          "retained_total_cents": {
+            "type": "integer"
+          },
+          "carrier_excess_due_cents": {
+            "type": "integer"
+          },
+          "aggregate_remaining_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "payment_count",
+          "per_occurrence_sir_cents",
+          "aggregate_sir_cents",
+          "total_paid_cents",
+          "retained_total_cents",
+          "carrier_excess_due_cents",
+          "aggregate_remaining_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-sir-aggregate-erosion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_payments",
+              "bad_shape",
+              "bad_sir"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-sir-aggregate-erosion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-siu-redflag-rule-score"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "policy_type": {
+            "type": "string"
+          },
+          "loss_type": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "referral_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "policy_type",
+          "loss_type",
+          "rules",
+          "rule_count",
+          "referral_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-siu-redflag-rule-score"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_date",
+              "bad_enum",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-siu-redflag-rule-score"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-sr22-bmc91x-filing-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "filing_type": {
+            "type": "string"
+          },
+          "filing_status": {
+            "type": "string"
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "alert_count": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "filing_type",
+          "filing_status",
+          "alerts",
+          "alert_count",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-sr22-bmc91x-filing-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_enum",
+              "bad_id",
+              "bad_limit",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-sr22-bmc91x-filing-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-stoploss-spec-agg-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "member_count": {
+            "type": "integer"
+          },
+          "total_paid_cents": {
+            "type": "integer"
+          },
+          "specific_deductible_cents": {
+            "type": "integer"
+          },
+          "aggregate_attachment_cents": {
+            "type": "integer"
+          },
+          "lasered_deductible_cents": {
+            "type": "integer"
+          },
+          "lasered_applied_count": {
+            "type": "integer"
+          },
+          "specific_recovery_cents": {
+            "type": "integer"
+          },
+          "aggregate_excess_cents": {
+            "type": "integer"
+          },
+          "total_stoploss_recovery_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "member_count",
+          "total_paid_cents",
+          "specific_deductible_cents",
+          "aggregate_attachment_cents",
+          "lasered_deductible_cents",
+          "lasered_applied_count",
+          "specific_recovery_cents",
+          "aggregate_excess_cents",
+          "total_stoploss_recovery_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-stoploss-spec-agg-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_claims",
+              "bad_deductible",
+              "bad_laser",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-stoploss-spec-agg-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-surplus-lines-tax-stamp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "premium": {
+            "type": "integer"
+          },
+          "tax": {
+            "type": "integer"
+          },
+          "stamp": {
+            "type": "integer"
+          },
+          "fee": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "diligent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "premium",
+          "tax",
+          "stamp",
+          "fee",
+          "total",
+          "diligent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-surplus-lines-tax-stamp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-surplus-lines-tax-stamp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-totalloss-salvage-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acv": {
+            "type": "integer"
+          },
+          "tax": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "integer"
+          },
+          "tag": {
+            "type": "integer"
+          },
+          "deductible": {
+            "type": "integer"
+          },
+          "salvage": {
+            "type": "integer"
+          },
+          "net": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "acv",
+          "tax",
+          "title",
+          "tag",
+          "deductible",
+          "salvage",
+          "net"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-totalloss-salvage-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-totalloss-salvage-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-treaty-qs-xol-cession"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_premium": {
+            "type": "integer"
+          },
+          "ceded_premium": {
+            "type": "integer"
+          },
+          "commission": {
+            "type": "integer"
+          },
+          "retained_premium": {
+            "type": "integer"
+          },
+          "net_premium": {
+            "type": "integer"
+          },
+          "gross_claim": {
+            "type": "integer"
+          },
+          "ceded_claim": {
+            "type": "integer"
+          },
+          "retained_claim": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "tieout": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_premium",
+          "ceded_premium",
+          "commission",
+          "retained_premium",
+          "net_premium",
+          "gross_claim",
+          "ceded_claim",
+          "retained_claim",
+          "rows",
+          "tieout"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-treaty-qs-xol-cession"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-treaty-qs-xol-cession"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-triangle-ay-dev-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "accident_year": {
+                  "type": "integer"
+                },
+                "eval_month": {
+                  "type": "integer"
+                },
+                "paid": {
+                  "type": "integer"
+                },
+                "incurred": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "accident_year",
+                "eval_month",
+                "paid",
+                "incurred"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "cell_count": {
+            "type": "integer"
+          },
+          "total_paid": {
+            "type": "integer"
+          },
+          "total_incurred": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cells",
+          "cell_count",
+          "total_paid",
+          "total_incurred",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-triangle-ay-dev-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-triangle-ay-dev-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-trust-account-sweep-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cash": {
+            "type": "integer"
+          },
+          "payables": {
+            "type": "integer"
+          },
+          "retainers": {
+            "type": "integer"
+          },
+          "required": {
+            "type": "integer"
+          },
+          "surplus": {
+            "type": "integer"
+          },
+          "solvent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cash",
+          "payables",
+          "retainers",
+          "required",
+          "surplus",
+          "solvent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-trust-account-sweep-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-trust-account-sweep-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-uepr-daily-prorata-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valuation_date": {
+            "type": "string"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "policy_id": {
+                  "type": "string"
+                },
+                "written_cents": {
+                  "type": "integer"
+                },
+                "in_force_days": {
+                  "type": "integer"
+                },
+                "policy_days": {
+                  "type": "integer"
+                },
+                "earned_cents": {
+                  "type": "integer"
+                },
+                "unearned_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "policy_id",
+                "written_cents",
+                "in_force_days",
+                "policy_days",
+                "earned_cents",
+                "unearned_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_written_cents": {
+            "type": "integer"
+          },
+          "total_earned_cents": {
+            "type": "integer"
+          },
+          "total_unearned_cents": {
+            "type": "integer"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valuation_date",
+          "policies",
+          "total_written_cents",
+          "total_earned_cents",
+          "total_unearned_cents",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-uepr-daily-prorata-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-uepr-daily-prorata-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-um-uim-stacking-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vehicles": {
+            "type": "integer"
+          },
+          "veh_uim_cents": {
+            "type": "integer"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "stacked": {
+            "type": "boolean"
+          },
+          "stacked_limit_cents": {
+            "type": "integer"
+          },
+          "offset_cents": {
+            "type": "integer"
+          },
+          "uim_payable_cents": {
+            "type": "integer"
+          },
+          "total_recovery_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vehicles",
+          "veh_uim_cents",
+          "rule",
+          "stacked",
+          "stacked_limit_cents",
+          "offset_cents",
+          "uim_payable_cents",
+          "total_recovery_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-um-uim-stacking-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-um-uim-stacking-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-umbrella-underlying-gap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_occ_cents": {
+            "type": "integer"
+          },
+          "req_agg_cents": {
+            "type": "integer"
+          },
+          "umb_expiry": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "string"
+                },
+                "occ_cents": {
+                  "type": "integer"
+                },
+                "agg_cents": {
+                  "type": "integer"
+                },
+                "expiry": {
+                  "type": "string"
+                },
+                "occ_ok": {
+                  "type": "boolean"
+                },
+                "agg_ok": {
+                  "type": "boolean"
+                },
+                "expiry_ok": {
+                  "type": "boolean"
+                },
+                "gap": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "line",
+                "occ_cents",
+                "agg_cents",
+                "expiry",
+                "occ_ok",
+                "agg_ok",
+                "expiry_ok",
+                "gap"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "gap_count": {
+            "type": "integer"
+          },
+          "coverage_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_occ_cents",
+          "req_agg_cents",
+          "umb_expiry",
+          "items",
+          "gap_count",
+          "coverage_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-umbrella-underlying-gap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-umbrella-underlying-gap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-froi-osha-intake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employer": {
+            "type": "string"
+          },
+          "injury_date": {
+            "type": "string"
+          },
+          "shift_time": {
+            "type": "string"
+          },
+          "body_part_code": {
+            "type": "string"
+          },
+          "cause_code": {
+            "type": "string"
+          },
+          "lost_days": {
+            "type": "integer"
+          },
+          "medical_treatment": {
+            "type": "boolean"
+          },
+          "injury_type": {
+            "type": "string"
+          },
+          "osha_recordable": {
+            "type": "boolean"
+          },
+          "osha_300_flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employer",
+          "injury_date",
+          "shift_time",
+          "body_part_code",
+          "cause_code",
+          "lost_days",
+          "medical_treatment",
+          "injury_type",
+          "osha_recordable",
+          "osha_300_flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-froi-osha-intake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-froi-osha-intake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-payroll-audit-trueup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "class_code": {
+            "type": "string"
+          },
+          "rate_cents": {
+            "type": "integer"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "class_code": {
+                  "type": "string"
+                },
+                "regular_cents": {
+                  "type": "integer"
+                },
+                "ot_cents": {
+                  "type": "integer"
+                },
+                "ot_excluded_cents": {
+                  "type": "integer"
+                },
+                "countable_payroll_cents": {
+                  "type": "integer"
+                },
+                "capped_payroll_cents": {
+                  "type": "integer"
+                },
+                "premium_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "class_code",
+                "regular_cents",
+                "ot_cents",
+                "ot_excluded_cents",
+                "countable_payroll_cents",
+                "capped_payroll_cents",
+                "premium_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_capped_payroll_cents": {
+            "type": "integer"
+          },
+          "estimated_premium_cents": {
+            "type": "integer"
+          },
+          "audit_premium_cents": {
+            "type": "integer"
+          },
+          "audit_delta_cents": {
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "class_code",
+          "rate_cents",
+          "classes",
+          "total_capped_payroll_cents",
+          "estimated_premium_cents",
+          "audit_premium_cents",
+          "audit_delta_cents",
+          "outcome"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-payroll-audit-trueup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-ins-wc-payroll-audit-trueup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "workers-comp-emr-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "manual_premium_cents": {
+            "type": "integer"
+          },
+          "emr_adjusted_total_cents": {
+            "type": "integer"
+          },
+          "class_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "manual_premium_cents",
+          "emr_adjusted_total_cents",
+          "class_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "workers-comp-emr-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_emr",
+              "bad_expected",
+              "bad_input",
+              "bad_min",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "no_classes",
+              "premium_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "workers-comp-emr-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

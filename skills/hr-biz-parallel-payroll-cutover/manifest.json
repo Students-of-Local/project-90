@@ -1,0 +1,2192 @@
+{
+  "id": "hr-biz-parallel-payroll-cutover",
+  "name": "hr-biz-parallel-payroll-cutover",
+  "title": "Business Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "business-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-biz-parallel-payroll-cutover",
+    "hr-biz-payroll-audit-phantom-ee",
+    "hr-biz-payroll-bank-nacha-audit",
+    "hr-biz-payroll-tax-escrow-recon",
+    "hr-biz-peo-vs-inhouse-cost-model",
+    "hr-pto-cashout-constructive-rec",
+    "hr-pto-seattle-gig-app-sick",
+    "hr-safety-audiometric-sts-log",
+    "hr-safety-forklift-3yr-eval",
+    "hr-safety-loto-annual-inspect",
+    "hr-screen-union-apprentice-tier",
+    "hr-sep-deferred-comp-409a-6mo",
+    "hr-sep-laptop-asset-return-log",
+    "hr-sep-offboard-access-revoke",
+    "hr-sep-rif-budget-payback-model",
+    "hr-tax-imputed-auto-alvc-lease",
+    "hr-tax-ny-mctmt-zone-tier",
+    "hr-tax-payroll-gl-costcenter",
+    "hr-tax-s-corp-2pct-health-w2",
+    "hr-tax-sui-wage-base-transfer"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "business-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-biz-parallel-payroll-cutover (Legacy payroll register vs new HRIS parallel test CSV to penny diff QA): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_field|bad_payload|bad_shape. out={drift_count,max_drift_cents,net_delta_cents,clean=boolean} dom:rows/rows_csv columns id,side,gross,tax,k401,health,net; id non-empty string <=80c unique per side; side in {legacy|new}; tax string <=8c; gross/k401/health/net in [0..10**12]; legacy and new id sets must match inv_if:(set(leg.keys())!=set(new.keys())) rules:{for each matched id dmax=max(abs(new[idx]-legacy[idx]) for idx in (0,2,3,4)) across gross/k401/health/net; drift=true if legacy_tax!=new_tax or dmax!=0; drift_count=count(drift); max_drift_cents=max(dmax) over all matched ids (0 if none); net_delta_cents=sum(new_net-legacy_net) over matched ids; clean=(drift_count==0)}\nhr-biz-payroll-audit-phantom-ee (Payroll check register vs IT SSO logins & badge swipes to ghost check): needs paid sso badge loa. err=bad_field|bad_payload|bad_shape. out={ghost_count,clean=boolean} dom:valid non-empty strings/dates/records rules:{ghost_count=count(((x not in groups['sso']) and (x not in groups['badge']) and (x not in groups['loa'])) for x in groups['paid']),clean=(0==count(((x not in groups['sso']) and (x not in groups['badge']) and (x not in groups['loa'])) for x in groups['paid']))}\nhr-biz-payroll-bank-nacha-audit (NACHA ACH direct-deposit batch file vs approved payroll register to hash): needs e cc ch cd cr ad ac. err=bad_field|bad_payload|bad_shape. out={count_ok=boolean,hash_ok=boolean,debit_ok=boolean,credit_ok=boolean,aba_ok=boolean,reconciled=boolean} dom:cc in [0..10**6], ch in [0..9999999999], cd/cr/ad/ac and entry c in [0..10**12], entry k in {D|C}. rules:each entry checks 9-digit ASCII ABA with 3-7-1 weighted sum mod 10==0 (else aba_ok=false and first8=0); hash=sum(first8)%10**10, debit_total=sum(c for k=='D'), credit_total=sum(c for k=='C'); count_ok=(cc==len(e)), hash_ok=(ch==hash), debit_ok=(cd==debit_total and ad==debit_total), credit_ok=(cr==credit_total and ac==credit_total), reconciled=(all 5 flags true).\nhr-biz-payroll-tax-escrow-recon (Payroll provider tax-impound bank debits vs 941/state filings to tie): needs debits filings. err=bad_field|bad_payload|bad_shape. out={variance_cents,unremitted_cents,tied=boolean} dom:debits and filings lists of [jur, cents] pairs; jur non-empty string <=20c; cents in [0..10**12]; repeated jur values summed; keys=set(debits_totals.keys())|set(filings_totals.keys()); diff(jur)=debits_totals.get(jur,0)-filings_totals.get(jur,0) rules:{variance_cents=sum(abs(diff(jur)) for jur in keys),unremitted_cents=sum(diff(jur) for jur in keys if diff(jur)>0),tied=(variance_cents==0)}\nhr-biz-peo-vs-inhouse-cost-model (PEO admin PEPM + bundled SUI/WC rates vs standalone quotes to TCO diff): needs n pp ps pw pb sp ss sw sb. err=bad_field|bad_payload|bad_shape. out={peo_annual_cents,standalone_annual_cents,delta_cents,peo_cheaper=boolean,standalone_cheaper=boolean} dom:n in [1..1000000],d[k] in [0..1000000000000] rules:{peo_annual_cents=((((12*(vals['pp']*n))+vals['ps'])+vals['pw'])+vals['pb']),standalone_annual_cents=((((12*(vals['sp']*n))+vals['ss'])+vals['sw'])+vals['sb']),delta_cents=(((((12*(vals['sp']*n))+vals['ss'])+vals['sw'])+vals['sb'])-((((12*(vals['pp']*n))+vals['ps'])+vals['pw'])+vals['pb'])),peo_cheaper=(0<(((((12*(vals['sp']*n))+vals['ss'])+vals['sw'])+vals['sb'])-((((12*(vals['pp']*n))+vals['ps'])+vals['pw'])+vals['pb']))),standalone_cheaper=(0>(((((12*(vals['sp']*n))+vals['ss'])+vals['sw'])+vals['sb'])-((((12*(vals['pp']*n))+vals['ps'])+vals['pw'])+vals['pb'])))}\nhr-pto-cashout-constructive-rec (Optional annual PTO buyback election window JSON to IRS constructive-rec): needs emp elec_date tax_year hours rate_cents. err=bad_field|bad_shape|late_elec. out={emp=string,tax_year,irrevocable=boolean,cashout_cents} dom:tax_year in [1900..2100],hours in [1..10000],rate_cents in [0..10000000] inv_if:(date(elec_date).year>=tax_year) calc:{emp=emp,tax_year=tax_year,irrevocable=True,cashout_cents=(hours*rate_cents)}\nhr-pto-seattle-gig-app-sick (App-based courier/driver trip logs to Seattle PSST day-worked accrual): needs driver_id sea_days work_days comp_cents. err=bad_days|bad_field|bad_shape. out={driver_id=string,psst_days,daily_rate_cents} dom:sea_days in [0..366],work_days in [1..366],comp_cents in [0..100000000] inv_if:(sea_days>work_days) calc:{driver_id=driver_id,psst_days=floor(sea_days by 30),daily_rate_cents=div_he(comp_cents,work_days)}\nhr-safety-audiometric-sts-log (Hearing conservation audiogram CSV to OSHA 1910.95 STS 10dB shift QA): needs emp test_date notice_date rows opt=rows_csv alt=rows/rows_csv. err=bad_csv|bad_date|bad_field|bad_rows|bad_shape|late_notice|no_notice. out={emp=string,avg_shift,sts=boolean,notice_days,log300=boolean} dom:ISO dates test_date<=notice_date; 3 rows for 2000/3000/4000 Hz (current_db/baseline_db in [-20..140], notified bool). rules:notice_days=(notice_date-test_date).days; avg_shift=div_he(sum(current_db-baseline_db),3); sts=log300=(avg_shift>=10); if sts and notice_days>21 -> late_notice; if sts and not all notified -> no_notice.\nhr-safety-forklift-3yr-eval (Warehouse/plant operator roster to OSHA 1910.178 3-year PIT eval log): needs emp site last_eval as_of opt=inc_date reval_date. err=bad_date|bad_field|bad_reval|bad_shape|no_reval|stale_eval. out={emp=string,site=string,eval_ok=boolean,incident_ok=boolean} dom:ISO dates (1900..2100); last_eval<=as_of; optional inc_date/reval_date ISO dates inv_if:(date(last_eval)>date(as_of))|(tuple(last_eval)<tuple(as_of.year-3,as_of.month,as_of.day)) calc:{emp=emp,site=site,eval_ok=True,incident_ok=True} rules:{stale_eval if last_eval earlier than (as_of.year-3,as_of.month,as_of.day); if inc_date absent and reval_date present -> bad_reval; if inc_date present and invalid date -> bad_field; if inc_date present and reval_date absent -> no_reval; if both present and reval_date invalid -> bad_field; if both present and not (0<=(date(reval_date)-date(inc_date)).days<=1) -> bad_reval}\nhr-safety-loto-annual-inspect (Authorized maintenance tech roster to OSHA 1910.147 annual LOTO audit): needs emp reviewer insp_date as_of. err=bad_field|bad_shape|self_review|stale_loto. out={emp=string,reviewer=string,days_ago,compliant=boolean} dom:valid non-empty strings/dates/records inv_if:(emp==reviewer)|(0>(date(as_of)-date(insp_date)).days)|(365<(date(as_of)-date(insp_date)).days) calc:{emp=emp,reviewer=reviewer,days_ago=(date(as_of)-date(insp_date)).days,compliant=True}\nhr-screen-union-apprentice-tier (Union craft dispatch list + job req to apprentice/journeyman ratio check): needs site worker_ids apprentice_ids. err=bad_input|bad_shape. out={site=string,total_workers,journeymen,apprentices,ratio_limit,compliant=boolean} dom:site non-empty string <=80c; worker_ids and apprentice_ids each list of <=200 non-empty strings <=80c; envelope non-dict or unknown key -> bad_shape; missing field -> needs_more_data; site invalid -> bad_input. inv_if:(not isinstance(worker_ids,list))|(not isinstance(apprentice_ids,list))|(200<len(worker_ids))|(200<len(apprentice_ids))|(len(set(worker_ids))!=len(worker_ids))|(len(set(apprentice_ids))!=len(apprentice_ids))|(not set(apprentice_ids).issubset(set(worker_ids))) -> bad_input; apprentice_ids must be a subset of worker_ids. calc:{site=site,total_workers=len(worker_ids),journeymen=(len(worker_ids)-len(apprentice_ids)),apprentices=len(apprentice_ids),ratio_limit=3,compliant=(len(apprentice_ids)<=(3*(len(worker_ids)-len(apprentice_ids))))}\nhr-sep-deferred-comp-409a-6mo (Public-company specified-employee separations to IRC §409A 6-mo delay): needs employee_id separation_date payout_date top_50 owner_1pct. err=bad_input|bad_shape. out={employee_id=string,specified_employee=boolean,earliest_payout_date=string,payout_ok=boolean,days_early} dom:ISO dates separation_date/payout_date, booleans top_50/owner_1pct. rules:specified_employee=(top_50 or owner_1pct); earliest_payout_date=separation_date+6 calendar months (clamping day to month end) if specified_employee else separation_date; payout_ok=(payout_date>=earliest_payout_date); days_early=0 if payout_ok else (earliest_payout_date-payout_date).days.\nhr-sep-laptop-asset-return-log (Terminated staff IT asset ledger + FedEx return tracking to recovery QA): needs employee_id termination_date as_of_date assigned_serials delivered_serials. err=bad_input|bad_shape. out={employee_id=string,assigned_count,returned_count,unreturned=[string],days_since_termination,sla_days,overdue=boolean} dom:ISO dates as_of_date>=termination_date; assigned_serials/delivered_serials unique <=200 strings <=80c, delivered subset of assigned. rules:assigned_count=len(assigned_serials), returned_count=len(delivered_serials), unreturned=sorted(assigned-delivered), days_since_termination=(as_of_date-termination_date).days, sla_days=14, overdue=(len(unreturned)>0 and days_since_termination>14).\nhr-sep-offboard-access-revoke (Termination timestamps CSV + IAM/SSO/VPN deprovision logs to SLA audit): needs site opt=events events_csv alt=events/events_csv. err=bad_input|bad_shape. out={site=string,count,breach_count,results=[{emp_id=string,sso_lag_min,vpn_lag_min,badge_lag_min,breach=boolean}]} dom:site string, 0..50 unique emp_id rows (term_minute/sso_minute/vpn_minute/badge_minute in [0..10**9]). rules:per employee sso_lag_min=max(0,sso-term), vpn_lag_min=max(0,vpn-term), badge_lag_min=max(0,badge-term), breach=(sso_lag_min>15 or vpn_lag_min>240 or badge_lag_min>240); count=len(results), breach_count=sum(breach).\nhr-sep-rif-budget-payback-model (Proposed RIF roster + severance/COBRA costs to monthly payback-period): needs department roster_ids monthly_savings severance_cost cobra_cost. err=bad_input|bad_shape. out={department=string,headcount,one_time_outlay,monthly_savings,payback_month} dom:monthly_savings in [1..1000000000000],severance_cost in [0..1000000000000],cobra_cost in [0..1000000000000] inv_if:(200<len(roster_ids))|(len(set(roster_ids))!=len(roster_ids)) calc:{department=department,headcount=len(roster_ids),one_time_outlay=(severance_cost+cobra_cost),monthly_savings=monthly_savings,payback_month=((((severance_cost+cobra_cost)+monthly_savings) minus 1)//monthly_savings)}\nhr-tax-imputed-auto-alvc-lease (Company-car mileage logs + vehicle FMV to IRS Annual Lease Value W-2): needs employee_id fmv_dollars personal_miles total_miles. err=bad_input|bad_shape. out={alv_cents,personal_pct_bp,fuel_addon_cents,box1_cents,box3_cents,box5_cents} dom:fmv_dollars in [20000..99999],personal_miles in [0..1000000],total_miles in [1..1000000] inv_if:(personal_miles>total_miles) calc:{alv_cents=(100*(5400+(250*floor((fmv_dollars minus 20000) by 1000)))),personal_pct_bp=div_he((10000*personal_miles),total_miles),fuel_addon_cents=div_he((11*personal_miles) by 2),box1_cents=(div_he(((100*(5400+(250*floor((fmv_dollars minus 20000) by 1000))))*personal_miles),total_miles)+div_he((11*personal_miles) by 2)),box3_cents=(div_he(((100*(5400+(250*floor((fmv_dollars minus 20000) by 1000))))*personal_miles),total_miles)+div_he((11*personal_miles) by 2)),box5_cents=(div_he(((100*(5400+(250*floor((fmv_dollars minus 20000) by 1000))))*personal_miles),total_miles)+div_he((11*personal_miles) by 2))}\nhr-tax-ny-mctmt-zone-tier (NYC/suburban quarterly payroll totals to NY MCTMT Zone 1/2 tax tiers): needs quarter county payroll_cents. err=bad_input|bad_shape. out={zone,threshold_cents,taxable_cents,rate_bp,tax_cents} dom:payroll_cents in [0..10**13], county lowercase in Zone 1 {new_york|kings|queens|bronx|richmond} or Zone 2 {nassau|suffolk|westchester|rockland|orange|putnam|dutchess}. rules:threshold_cents=31250000, rate_bp=34, taxable_cents=max(0,payroll_cents-31250000), tax_cents=div_he(taxable_cents*34,10000).\nhr-tax-payroll-gl-costcenter (Multi-department payroll register CSV to balanced ERP GL journal entry): needs (none) opt=payroll_csv rows alt=rows/payroll_csv. err=bad_input|bad_shape. out={row_count,total_debits_cents,total_credits_cents,balanced=boolean,debit_wages_cents,debit_er_tax_cents,debit_benefits_cents,credit_net_cents,credit_withheld_cents,credit_er_tax_cents,credit_benefits_cents} dom:payload dict with only keys payroll_csv/rows (unknown key, non-dict, or both keys present -> bad_shape; neither key or null -> needs_more_data missing sorted names); payroll_csv strict CSV string with exact header dept,gross_cents,net_cents,withheld_cents,er_tax_cents,benefits_cents and 1..50 data rows; rows list of 1..50 objects with keys dept,gross_cents,net_cents,withheld_cents,er_tax_cents,benefits_cents; dept non-empty string <=80c trimmed no control chars; each cents field integer in [0..10**11]. inv_if:(len(recs)==0)|(row count outside 1..50)|(any dept invalid)|(any cents invalid)|(any gross_cents != net_cents + withheld_cents) -> bad_input. rules:{over all rows tg=sum(gross_cents),tn=sum(net_cents),tw=sum(withheld_cents),te=sum(er_tax_cents),tb=sum(benefits_cents); row_count=len(recs),total_debits_cents=((tg+te)+tb),total_credits_cents=(((tn+tw)+te)+tb),balanced=(((tg+te)+tb)==(((tn+tw)+te)+tb)),debit_wages_cents=tg,debit_er_tax_cents=te,debit_benefits_cents=tb,credit_net_cents=tn,credit_withheld_cents=tw,credit_er_tax_cents=te,credit_benefits_cents=tb}\nhr-tax-s-corp-2pct-health-w2 (S-Corp >2% shareholder health/HSA benefits CSV to W-2 Box 1/14/12): needs (none) opt=benefits_csv rows alt=rows/benefits_csv. err=bad_input|bad_shape. out={employee_count,box1_cents,box3_cents,box5_cents,box14_health_cents,box12_w_hsa_cents} dom:payload dict with only keys benefits_csv/rows (unknown key, non-dict, or both keys present -> bad_shape; neither key or null -> needs_more_data missing sorted names); benefits_csv strict CSV string with exact header employee,owner_gt2,wages_cents,health_cents,hsa_cents and 1..50 data rows (owner_gt2 CSV cell literal \"true\" or \"false\"); rows list of 1..50 objects with keys employee,owner_gt2,wages_cents,health_cents,hsa_cents; employee non-empty string <=80c trimmed no control chars; owner_gt2 in rows must be JSON boolean (type bool true/false); wages_cents/health_cents/hsa_cents integers in [0..10**11]. inv_if:(len(recs)==0)|(row count outside 1..50)|(any employee invalid)|(any owner_gt2 not boolean)|(any cents invalid) -> bad_input. rules:{over all rows wages_sum=sum(wages_cents), own_health=sum(health_cents for rows with owner_gt2 true), own_hsa=sum(hsa_cents for rows with owner_gt2 true); employee_count=len(recs), box1_cents=wages_sum+own_health+own_hsa, box3_cents=wages_sum, box5_cents=wages_sum, box14_health_cents=own_health, box12_w_hsa_cents=own_hsa}\nhr-tax-sui-wage-base-transfer (Multi-state mid-year transfer employee YTD wages to SUI credit rules): needs from_state to_state ytd_wages_cents new_wages_cents. err=bad_input|bad_shape. out={credit_allowed=boolean,to_base_cents,remaining_base_cents,to_taxable_cents,tax_cents} dom:distinct from_state/to_state in {CA:(4700000,420bp,true), NY:(1280000,490bp,true), TX:(900000,270bp,false), FL:(700000,270bp,false), WA:(7290000,530bp,true), CO:(1740000,170bp,true)}, ytd/new in [0..10**13]. rules:lookup to_state (to_base_cents,rate,credit_allowed); remaining_base_cents=max(0,to_base_cents-ytd_wages_cents) if credit_allowed else to_base_cents; to_taxable_cents=min(new_wages_cents,remaining_base_cents); tax_cents=div_he(to_taxable_cents*rate,10000).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-biz-parallel-payroll-cutover",
+          "hr-biz-payroll-audit-phantom-ee",
+          "hr-biz-payroll-bank-nacha-audit",
+          "hr-biz-payroll-tax-escrow-recon",
+          "hr-biz-peo-vs-inhouse-cost-model",
+          "hr-pto-cashout-constructive-rec",
+          "hr-pto-seattle-gig-app-sick",
+          "hr-safety-audiometric-sts-log",
+          "hr-safety-forklift-3yr-eval",
+          "hr-safety-loto-annual-inspect",
+          "hr-screen-union-apprentice-tier",
+          "hr-sep-deferred-comp-409a-6mo",
+          "hr-sep-laptop-asset-return-log",
+          "hr-sep-offboard-access-revoke",
+          "hr-sep-rif-budget-payback-model",
+          "hr-tax-imputed-auto-alvc-lease",
+          "hr-tax-ny-mctmt-zone-tier",
+          "hr-tax-payroll-gl-costcenter",
+          "hr-tax-s-corp-2pct-health-w2",
+          "hr-tax-sui-wage-base-transfer"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-biz-parallel-payroll-cutover\",\"fields\":{}}",
+    "{\"workflow\":\"hr-tax-sui-wage-base-transfer\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Legacy payroll register vs new HRIS parallel test CSV to penny diff QA\nReference parameters:\n- rows: [[\"p1\",\"legacy\",200000,\"F\",10000,4000,186000],[\"p1\",\"new\",200000,\"F\",10000,4000,185000]]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Hearing conservation audiogram CSV to OSHA 1910.95 STS 10dB shift QA\nReference parameters:\n- emp: P1\n- test_date: 2026-05-01\n- notice_date: 2026-05-10\n- rows: [[0,0,true],[14,0,true],[16,0,true]]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-parallel-payroll-cutover"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "drift_count": {
+            "type": "integer"
+          },
+          "max_drift_cents": {
+            "type": "integer"
+          },
+          "net_delta_cents": {
+            "type": "integer"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "drift_count",
+          "max_drift_cents",
+          "net_delta_cents",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-parallel-payroll-cutover"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-parallel-payroll-cutover"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-audit-phantom-ee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ghost_count": {
+            "type": "integer"
+          },
+          "clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ghost_count",
+          "clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-audit-phantom-ee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-audit-phantom-ee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-bank-nacha-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count_ok": {
+            "type": "boolean"
+          },
+          "hash_ok": {
+            "type": "boolean"
+          },
+          "debit_ok": {
+            "type": "boolean"
+          },
+          "credit_ok": {
+            "type": "boolean"
+          },
+          "aba_ok": {
+            "type": "boolean"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count_ok",
+          "hash_ok",
+          "debit_ok",
+          "credit_ok",
+          "aba_ok",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-bank-nacha-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-bank-nacha-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-tax-escrow-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "variance_cents": {
+            "type": "integer"
+          },
+          "unremitted_cents": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "variance_cents",
+          "unremitted_cents",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-tax-escrow-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-payroll-tax-escrow-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-peo-vs-inhouse-cost-model"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "peo_annual_cents": {
+            "type": "integer"
+          },
+          "standalone_annual_cents": {
+            "type": "integer"
+          },
+          "delta_cents": {
+            "type": "integer"
+          },
+          "peo_cheaper": {
+            "type": "boolean"
+          },
+          "standalone_cheaper": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "peo_annual_cents",
+          "standalone_annual_cents",
+          "delta_cents",
+          "peo_cheaper",
+          "standalone_cheaper"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-peo-vs-inhouse-cost-model"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-biz-peo-vs-inhouse-cost-model"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-cashout-constructive-rec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "emp": {
+            "type": "string"
+          },
+          "tax_year": {
+            "type": "integer"
+          },
+          "irrevocable": {
+            "type": "boolean"
+          },
+          "cashout_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "emp",
+          "tax_year",
+          "irrevocable",
+          "cashout_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-cashout-constructive-rec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape",
+              "late_elec"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-cashout-constructive-rec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-seattle-gig-app-sick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "driver_id": {
+            "type": "string"
+          },
+          "psst_days": {
+            "type": "integer"
+          },
+          "daily_rate_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "driver_id",
+          "psst_days",
+          "daily_rate_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-seattle-gig-app-sick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_days",
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-pto-seattle-gig-app-sick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-audiometric-sts-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "emp": {
+            "type": "string"
+          },
+          "avg_shift": {
+            "type": "integer"
+          },
+          "sts": {
+            "type": "boolean"
+          },
+          "notice_days": {
+            "type": "integer"
+          },
+          "log300": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "emp",
+          "avg_shift",
+          "sts",
+          "notice_days",
+          "log300"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-audiometric-sts-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_field",
+              "bad_rows",
+              "bad_shape",
+              "late_notice",
+              "no_notice"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-audiometric-sts-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-forklift-3yr-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "emp": {
+            "type": "string"
+          },
+          "site": {
+            "type": "string"
+          },
+          "eval_ok": {
+            "type": "boolean"
+          },
+          "incident_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "emp",
+          "site",
+          "eval_ok",
+          "incident_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-forklift-3yr-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_field",
+              "bad_reval",
+              "bad_shape",
+              "no_reval",
+              "stale_eval"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-forklift-3yr-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-loto-annual-inspect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "emp": {
+            "type": "string"
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "days_ago": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "emp",
+          "reviewer",
+          "days_ago",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-loto-annual-inspect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape",
+              "self_review",
+              "stale_loto"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-safety-loto-annual-inspect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-screen-union-apprentice-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "site": {
+            "type": "string"
+          },
+          "total_workers": {
+            "type": "integer"
+          },
+          "journeymen": {
+            "type": "integer"
+          },
+          "apprentices": {
+            "type": "integer"
+          },
+          "ratio_limit": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "site",
+          "total_workers",
+          "journeymen",
+          "apprentices",
+          "ratio_limit",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-screen-union-apprentice-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-screen-union-apprentice-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-deferred-comp-409a-6mo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "specified_employee": {
+            "type": "boolean"
+          },
+          "earliest_payout_date": {
+            "type": "string"
+          },
+          "payout_ok": {
+            "type": "boolean"
+          },
+          "days_early": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "specified_employee",
+          "earliest_payout_date",
+          "payout_ok",
+          "days_early"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-deferred-comp-409a-6mo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-deferred-comp-409a-6mo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-laptop-asset-return-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "assigned_count": {
+            "type": "integer"
+          },
+          "returned_count": {
+            "type": "integer"
+          },
+          "unreturned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "days_since_termination": {
+            "type": "integer"
+          },
+          "sla_days": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "assigned_count",
+          "returned_count",
+          "unreturned",
+          "days_since_termination",
+          "sla_days",
+          "overdue"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-laptop-asset-return-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-laptop-asset-return-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-offboard-access-revoke"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "site": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "breach_count": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emp_id": {
+                  "type": "string"
+                },
+                "sso_lag_min": {
+                  "type": "integer"
+                },
+                "vpn_lag_min": {
+                  "type": "integer"
+                },
+                "badge_lag_min": {
+                  "type": "integer"
+                },
+                "breach": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "emp_id",
+                "sso_lag_min",
+                "vpn_lag_min",
+                "badge_lag_min",
+                "breach"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "site",
+          "count",
+          "breach_count",
+          "results"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-offboard-access-revoke"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-offboard-access-revoke"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-rif-budget-payback-model"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "department": {
+            "type": "string"
+          },
+          "headcount": {
+            "type": "integer"
+          },
+          "one_time_outlay": {
+            "type": "integer"
+          },
+          "monthly_savings": {
+            "type": "integer"
+          },
+          "payback_month": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "department",
+          "headcount",
+          "one_time_outlay",
+          "monthly_savings",
+          "payback_month"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-rif-budget-payback-model"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-sep-rif-budget-payback-model"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-auto-alvc-lease"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "alv_cents": {
+            "type": "integer"
+          },
+          "personal_pct_bp": {
+            "type": "integer"
+          },
+          "fuel_addon_cents": {
+            "type": "integer"
+          },
+          "box1_cents": {
+            "type": "integer"
+          },
+          "box3_cents": {
+            "type": "integer"
+          },
+          "box5_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "alv_cents",
+          "personal_pct_bp",
+          "fuel_addon_cents",
+          "box1_cents",
+          "box3_cents",
+          "box5_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-auto-alvc-lease"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-imputed-auto-alvc-lease"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ny-mctmt-zone-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "zone": {
+            "type": "integer"
+          },
+          "threshold_cents": {
+            "type": "integer"
+          },
+          "taxable_cents": {
+            "type": "integer"
+          },
+          "rate_bp": {
+            "type": "integer"
+          },
+          "tax_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "zone",
+          "threshold_cents",
+          "taxable_cents",
+          "rate_bp",
+          "tax_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ny-mctmt-zone-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-ny-mctmt-zone-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-payroll-gl-costcenter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "total_debits_cents": {
+            "type": "integer"
+          },
+          "total_credits_cents": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "debit_wages_cents": {
+            "type": "integer"
+          },
+          "debit_er_tax_cents": {
+            "type": "integer"
+          },
+          "debit_benefits_cents": {
+            "type": "integer"
+          },
+          "credit_net_cents": {
+            "type": "integer"
+          },
+          "credit_withheld_cents": {
+            "type": "integer"
+          },
+          "credit_er_tax_cents": {
+            "type": "integer"
+          },
+          "credit_benefits_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "total_debits_cents",
+          "total_credits_cents",
+          "balanced",
+          "debit_wages_cents",
+          "debit_er_tax_cents",
+          "debit_benefits_cents",
+          "credit_net_cents",
+          "credit_withheld_cents",
+          "credit_er_tax_cents",
+          "credit_benefits_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-payroll-gl-costcenter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-payroll-gl-costcenter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-s-corp-2pct-health-w2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_count": {
+            "type": "integer"
+          },
+          "box1_cents": {
+            "type": "integer"
+          },
+          "box3_cents": {
+            "type": "integer"
+          },
+          "box5_cents": {
+            "type": "integer"
+          },
+          "box14_health_cents": {
+            "type": "integer"
+          },
+          "box12_w_hsa_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_count",
+          "box1_cents",
+          "box3_cents",
+          "box5_cents",
+          "box14_health_cents",
+          "box12_w_hsa_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-s-corp-2pct-health-w2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-s-corp-2pct-health-w2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-sui-wage-base-transfer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "credit_allowed": {
+            "type": "boolean"
+          },
+          "to_base_cents": {
+            "type": "integer"
+          },
+          "remaining_base_cents": {
+            "type": "integer"
+          },
+          "to_taxable_cents": {
+            "type": "integer"
+          },
+          "tax_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "credit_allowed",
+          "to_base_cents",
+          "remaining_base_cents",
+          "to_taxable_cents",
+          "tax_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-sui-wage-base-transfer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-tax-sui-wage-base-transfer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,1323 @@
+{
+  "id": "leg-fema-pa-project-worksheet",
+  "name": "leg-fema-pa-project-worksheet",
+  "title": "Public Admin Gov Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "public-admin-gov",
+  "version": "1.0.0",
+  "fulfills": [
+    "leg-fema-pa-project-worksheet",
+    "leg-ferc-tariff-intervention",
+    "leg-ferpa-directory-optout-chk",
+    "leg-fincen-boi-control-audit",
+    "leg-fips-140-cmvp-cert-audit",
+    "leg-foia-exemption6-pii-redact",
+    "leg-foia-fee-waiver-cost-calc",
+    "leg-foia-multiagency-referral",
+    "leg-foia-vaughn-index-audit",
+    "leg-foreign-qual-nexus-audit",
+    "leg-fsma-204-kde-tlc-audit",
+    "leg-fta-paratransit-otp-audit",
+    "leg-ftc-endorsement-disclosure",
+    "leg-gaming-self-exclude-audit",
+    "leg-good-standing-cert-fresh",
+    "leg-gov-closeout-release-audit",
+    "leg-gov-foia-carveout-clause",
+    "leg-gov-ip-data-rights-legend",
+    "leg-gov-lease-gsa-escalation",
+    "leg-gov-option-year-exercise"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "public-admin-gov",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nleg-fema-pa-project-worksheet (Disaster recovery force-account labor & equipment CSV to FEMA PA 75/25): needs project_date opt=lines lines_csv alt=lines/lines_csv. err=bad_csv|bad_date|bad_kind|bad_line|bad_lines|bad_payload|bad_row|bad_shape|both_sources|empty_rows. out={eligible_cents,federal_cents,nonfederal_cents,ineligible_count,line_count} dom:ISO project_date,len(lines) in [1..50],kind in {regular|overtime|equipment},hours in [0..10000],rate_cents in [0..10**8],approved bool rules: accept exactly one of lines/lines_csv; overtime with approved false counts in ineligible_count else adds hours*rate_cents to eligible_cents; federal_cents=div_he(75*eligible,100); nonfederal_cents=eligible-federal.\nleg-ferc-tariff-intervention (FERC electric/gas tariff filing notice log to 21d intervention & 60d .ics): needs filing_date opt=holidays. err=bad_date|bad_holiday|bad_holidays|bad_payload|bad_shape. out={comment_ordinal,effective_ordinal,comment_shift,effective_shift,comment_days,effective_days} dom:ISO filing_date,opt holidays list of <=50 ISO dates rules: comment date starts at filing_date+21d and effective at +60d; roll each forward past Sat/Sun and holidays counting comment_shift/effective_shift; return ordinals, shifts, and total days (21+cs, 60+es).\nleg-ferpa-directory-optout-chk (University student export CSV + FERPA opt-out flags to disclosure audit): needs audit_date opt=students students_csv alt=students/students_csv. err=bad_basis|bad_csv|bad_date|bad_export|bad_payload|bad_row|bad_shape|bad_student|bad_students|both_sources|empty_rows. out={leak_count,missing_basis_count,compliant=boolean,record_count,log_total} dom:ISO audit_date,len(students) in [1..50],id<=40,optout/consent bools,export in {public|alumni|internal},basis<=40,logs in [0..1000] rules: accept exactly one of students/students_csv; leak_count counts optout and export in {public|alumni}; missing_basis_count counts logs>0 and not consent and basis!='34 CFR 99.31'; sum log_total; compliant iff both counts 0.\nleg-fincen-boi-control-audit (Entity cap table + officer roster JSON to FinCEN BOI >=25% & control): needs as_of opt=people. err=bad_date|bad_expiry|bad_payload|bad_people|bad_person|bad_shape. out={reportable_count,expired_count,compliant=boolean,person_count} dom:ISO as_of,len(people) in [1..50],pct in [0..100],officer bool,ISO id_exp rules: reportable_count counts pct>=25 or officer true; expired_count counts reportable people with id_exp<as_of; compliant iff expired_count==0.\nleg-fips-140-cmvp-cert-audit (Crypto module config JSON + CMVP cert CSV to active FIPS 140-2/3 audit): needs audit_date opt=certs certs_csv modules alt=certs/certs_csv. err=bad_cert|bad_cert_row|bad_certs|bad_cipher|bad_csv|bad_date|bad_hist|bad_module|bad_modules|bad_os|bad_payload|bad_row|bad_shape|both_sources|dup_cert|empty_certs. out={module_count,failed_count,missing_count,historical_count,mismatch_count,compliant=boolean} dom:ISO audit_date,len(modules/certs) in [1..50],cert in [1..999999],os in {linux|windows|hardware},cipher in {aes_gcm|cbc|sha256},historical bool rules: accept modules plus exactly one of certs/certs_csv (unique cert); per module fail if cert missing (missing_count), historical true (historical_count), or os/cipher mismatch (mismatch_count); count failed_count and compliant=(failed==0).\nleg-foia-exemption6-pii-redact (FOIA release packet text + Exemption 6/7(C) rules to residual PII scan): needs packet_id release_text opt=official_titles. err=bad_shape|invalid_input. out={ssn,phone,address,medical_id,official_titles_preserved} dom:packet_id str_id,release_text<=50000,opt official_titles list of str_id<=120 rules: count regex matches for ssn (\\b\\d{3}-\\d{2}-\\d{4}\\b), phone ((?<!\\d)(?:\\(\\d{3}\\)\\s*|\\d{3}-)\\d{3}-\\d{4}(?!\\d)), address (\\b\\d+\\s+[A-Z][A-Za-z]*\\s+(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd)\\b), medical_id (\\bMED-\\d{5,8}\\b); count official_titles appearing in release_text.\nleg-foia-fee-waiver-cost-calc (FOIA search/review/duplication hours + requester tier to fee-estimate): needs requester_tier search_minutes review_minutes pages. err=bad_shape|invalid_input. out={search_cents,review_cents,duplication_cents,total_cents} dom:requester_tier in {commercial|news_edu|other},search_minutes/review_minutes/pages in [0..10**6] rules: commercial bills all (bs=sm,br=rm,bp=pages), others waive 120 search min, all review, and 100 pages (bs=max(0,sm-120),br=0,bp=max(0,pages-100)); search_cents=div_he(1000*bs,60), review_cents=div_he(1000*br,60), duplication_cents=25*bp, total_cents=sum.\nleg-foia-multiagency-referral (FOIA inter-agency consultation & referral log CSV to SLA tracking JSON): needs referrals opt=referrals_csv alt=referrals/referrals_csv. err=bad_shape|invalid_input. out={count,returned,pending} dom:len(referrals)<=50 unique doc_id,ISO referral_date,agency_code in {DOD|STATE|FBI},docket str_id,returned bool rules: accept referrals or referrals_csv; count total, returned (true), and pending (total-returned).\nleg-foia-vaughn-index-audit (FOIA withheld-document metadata CSV to Vaughn Index & Exemption audit): needs withheld_docs opt=withheld_docs_csv alt=withheld_docs/withheld_docs_csv. err=bad_shape|invalid_input. out={count,pages_total,partial} dom:len(withheld_docs)<=50 unique doc_id,ISO doc_date,author/recipient str_id,pages in [1..10**6],exemption in (b)(1)..(b)(9),segregability in {segregable|non_segregable|partial} rules: accept withheld_docs or withheld_docs_csv; return count, pages_total=sum(pages), and partial=count(segregability=='partial').\nleg-foreign-qual-nexus-audit (Payroll/sales state nexus CSV vs Secretary of State registrations audit): needs audit_id states opt=states_csv alt=states/states_csv. err=bad_shape|invalid_input. out={nexus_count,active_count,unregistered_count} dom:audit_id str_id,len(states)<=50 unique US state/DC,w2_employees in [0..10**7],physical_office bool,qualification_status in {active|pending|lapsed|none} rules: accept states or states_csv; nexus rows have w2_employees>0 or physical_office true; active_count counts nexus rows with status=='active'; unregistered_count=nexus_count-active_count.\nleg-fsma-204-kde-tlc-audit (Food supply-chain lot shipments CSV to FDA FSMA 204 KDE & TLC parity): needs shipments_csv opt=shipments alt=shipments/shipments_csv. err=bad_input|bad_shape. out={total,missing_fields,chain_breaks,compliant=boolean} dom:non-empty shipments (csv<=50),tlc/prior_ref<=80,quantity in [1..10**6],unit<=20,location<=40 rules: accept shipments_csv or shipments; missing_fields counts rows with any invalid/null field; chain_breaks counts rows with valid tlc & prior_ref where prior_ref!='ROOT' and not seen in prior rows' tlc; compliant iff both 0.\nleg-fta-paratransit-otp-audit (ADA paratransit trip pickup/dropoff CSV to FTA on-time & zero-denial JSON): needs trips_csv opt=trips alt=trips/trips_csv. err=bad_input|bad_shape. out={total,on_time,on_time_pct,missed,missed_pct,denied,denial_violation=boolean,compliant=boolean} dom:non-empty trips (csv<=50),trip_id<=60,scheduled_min/actual_min in [0..2000],status in {completed|missed|denied} rules: accept trips_csv or trips; on_time counts completed with |actual-scheduled|<=30; count missed and denied; pct=div_he(100*cnt,total); denial_violation=(denied>0); compliant=(denied==0).\nleg-ftc-endorsement-disclosure (Influencer/affiliate post copy & metadata JSON to FTC #ad clarity audit): needs posts. err=bad_input|bad_shape. out={total,paid,violations,compliant=boolean} dom:non-empty posts list of {platform in {instagram|tiktok|youtube|x|facebook},text<=500,material bool} rules: total=len(posts), paid=count(material true); for each paid post find earliest index of '#ad','#sponsored','paid partnership','sponsored','ad:' or ' ad ' in padded lowercase text; count violation if not found or index>=100; compliant=(violations==0).\nleg-gaming-self-exclude-audit (Gaming patron sign-up/promo CSV vs state Self-Exclusion list to block JSON): needs patrons_csv exclusions opt=patrons alt=patrons/patrons_csv. err=bad_input|bad_shape. out={total,excluded_matches,violations,compliant=boolean} dom:exclusions list of {name<=80,ISO dob,4-digit ssn4},non-empty patrons/patrons_csv (csv<=50) {pid<=40,name<=80,ISO dob,4-digit ssn4,active/payout/promo bools} rules: match (lower(strip(name)),ISO dob,ssn4) against exclusions; excluded_matches counts matches; violations counts matches where active or payout or promo is true; compliant iff violations==0.\nleg-good-standing-cert-fresh (Entity closing checklist + Certificates of Good Standing CSV to 30d age): needs entity_name closing_date certs_csv opt=certs alt=certs/certs_csv. err=bad_input|bad_shape. out={total,required,violations,compliant=boolean} dom:entity_name<=120,ISO closing_date,non-empty certs/certs_csv (<=50 rows: state<=20,entity_name<=120,ISO issued_date,required bool) rules: total=len(certs), required=count(required true); among required rows count violation if row entity_name!=entity_name, age=(closing_date-issued_date).days not in 0..30, or duplicate state; compliant=(violations==0).\nleg-gov-closeout-release-audit (Completed federal contract packet to FAR 4.804 closeout readiness JSON): needs contract rates_ok patent_ok prop_ok voucher release_ok. err=bad_bool|bad_date|bad_enum|bad_id|bad_int|bad_legend|bad_shape|bad_state. out={contract=string,ready=boolean,blockers,voucher_ok=boolean,rates_ok=boolean,patent_ok=boolean,prop_ok=boolean,release_ok=boolean,far=string} dom:contract<=40,4 bools,voucher in [-10**12..10**12] rules: voucher_ok=(voucher==0); blockers counts false flags among rates_ok/patent_ok/prop_ok/release_ok plus 1 if voucher!=0; ready=(blockers==0); far='4.804'.\nleg-gov-foia-carveout-clause (Public agency vendor contract to state open-records & confidentiality check): needs contract state clause marked. err=bad_bool|bad_date|bad_enum|bad_id|bad_int|bad_legend|bad_shape|bad_state. out={contract=string,state=string,statute=string,flag=string,conflict=boolean,marked=boolean} dom:contract<=40,state in {CA|TX|NY|FL|WA},clause in {blanket|marked|none},marked bool rules: statute map CA:'CA Gov 6254(k)', TX:'TX Gov 552.110', NY:'NY Pub Off 87(2)(d)', FL:'FL Stat 119.07(1)(c)', WA:'WA RCW 42.56.210'; if clause=='none' -> ('no_claim',false); elif clause=='blanket' -> ('conflict',true); elif marked -> ('marked_ok',false); else ('conflict',true).\nleg-gov-ip-data-rights-legend (Technical data deliverable packet to DFARS 252.227-7013 legend audit JSON): needs packet contract contractor rights legend. err=bad_bool|bad_date|bad_enum|bad_id|bad_int|bad_legend|bad_shape|bad_state. out={packet=string,rights=string,legend_ok=boolean,contract_ok=boolean,name_ok=boolean,pass=boolean,expected_len} dom:packet/contract<=40,contractor<=60,rights in {limited|restricted|gpr},legend<=240 rules: label is 'LIMITED RIGHTS'|'RESTRICTED RIGHTS'|'GOVERNMENT PURPOSE RIGHTS'; expected='<label>: <contract> / <contractor>'; legend_ok=(legend==expected), contract_ok=(contract in legend), name_ok=(contractor in legend), pass=(all 3), expected_len=len(expected).\nleg-gov-lease-gsa-escalation (Federal GSA building lease text + CPI tax bill to operating-cost escalation): needs lease base cpi0 cpi1 tax0 tax1 share. err=bad_bool|bad_date|bad_enum|bad_id|bad_int|bad_legend|bad_shape|bad_state. out={lease=string,ops,tax_adj,total,esc} dom:base in [0..10**12],cpi0 in [1..10**6],cpi1 in [1..10**6],tax0 in [0..10**12],tax1 in [0..10**12],share in [0..10000] inv_if:(not set(d.keys()).issubset(set(req))) calc:{lease=lease,ops=div_he((base*cpi1),cpi0),tax_adj=div_he(((tax1-tax0)*share) by 10000),total=(div_he((base*cpi1),cpi0)+div_he(((tax1-tax0)*share) by 10000)),esc=((div_he((base*cpi1),cpi0)+div_he(((tax1-tax0)*share) by 10000))-base)}\nleg-gov-option-year-exercise (Multi-year government contract option schedule to FAR 17.207 notice .ics): needs contract expires base uplift. err=bad_bool|bad_date|bad_enum|bad_id|bad_int|bad_legend|bad_shape|bad_state. out={contract=string,expires=string,notice30=string,notice60=string,p0,p1,p2,p3,p4} dom:contract<=40,ISO expires,base in [0..10**12],uplift in [0..5000] rules: notice30=expires-30d, notice60=expires-60d; p0=base, p[i]=div_he(p[i-1]*(10000+uplift),10000) for i=1..4.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "leg-fema-pa-project-worksheet",
+          "leg-ferc-tariff-intervention",
+          "leg-ferpa-directory-optout-chk",
+          "leg-fincen-boi-control-audit",
+          "leg-fips-140-cmvp-cert-audit",
+          "leg-foia-exemption6-pii-redact",
+          "leg-foia-fee-waiver-cost-calc",
+          "leg-foia-multiagency-referral",
+          "leg-foia-vaughn-index-audit",
+          "leg-foreign-qual-nexus-audit",
+          "leg-fsma-204-kde-tlc-audit",
+          "leg-fta-paratransit-otp-audit",
+          "leg-ftc-endorsement-disclosure",
+          "leg-gaming-self-exclude-audit",
+          "leg-good-standing-cert-fresh",
+          "leg-gov-closeout-release-audit",
+          "leg-gov-foia-carveout-clause",
+          "leg-gov-ip-data-rights-legend",
+          "leg-gov-lease-gsa-escalation",
+          "leg-gov-option-year-exercise"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"leg-fema-pa-project-worksheet\",\"fields\":{}}",
+    "{\"workflow\":\"leg-gov-option-year-exercise\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Disaster recovery force-account labor & equipment CSV to FEMA PA 75/25\nReference parameters:\n- project_date: 2026-11-11\n- lines: [{\"kind\":\"equipment\",\"hours\":1,\"rate_cents\":1000,\"approved\":true}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: FOIA search/review/duplication hours + requester tier to fee-estimate\nReference parameters:\n- requester_tier: other\n- search_minutes: 200\n- review_minutes: 45\n- pages: 150"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fema-pa-project-worksheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eligible_cents": {
+            "type": "integer"
+          },
+          "federal_cents": {
+            "type": "integer"
+          },
+          "nonfederal_cents": {
+            "type": "integer"
+          },
+          "ineligible_count": {
+            "type": "integer"
+          },
+          "line_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eligible_cents",
+          "federal_cents",
+          "nonfederal_cents",
+          "ineligible_count",
+          "line_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ferc-tariff-intervention"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "comment_ordinal": {
+            "type": "integer"
+          },
+          "effective_ordinal": {
+            "type": "integer"
+          },
+          "comment_shift": {
+            "type": "integer"
+          },
+          "effective_shift": {
+            "type": "integer"
+          },
+          "comment_days": {
+            "type": "integer"
+          },
+          "effective_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "comment_ordinal",
+          "effective_ordinal",
+          "comment_shift",
+          "effective_shift",
+          "comment_days",
+          "effective_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ferpa-directory-optout-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "leak_count": {
+            "type": "integer"
+          },
+          "missing_basis_count": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "record_count": {
+            "type": "integer"
+          },
+          "log_total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "leak_count",
+          "missing_basis_count",
+          "compliant",
+          "record_count",
+          "log_total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fincen-boi-control-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reportable_count": {
+            "type": "integer"
+          },
+          "expired_count": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "person_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reportable_count",
+          "expired_count",
+          "compliant",
+          "person_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fips-140-cmvp-cert-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "module_count": {
+            "type": "integer"
+          },
+          "failed_count": {
+            "type": "integer"
+          },
+          "missing_count": {
+            "type": "integer"
+          },
+          "historical_count": {
+            "type": "integer"
+          },
+          "mismatch_count": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "module_count",
+          "failed_count",
+          "missing_count",
+          "historical_count",
+          "mismatch_count",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-foia-exemption6-pii-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ssn": {
+            "type": "integer"
+          },
+          "phone": {
+            "type": "integer"
+          },
+          "address": {
+            "type": "integer"
+          },
+          "medical_id": {
+            "type": "integer"
+          },
+          "official_titles_preserved": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ssn",
+          "phone",
+          "address",
+          "medical_id",
+          "official_titles_preserved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-foia-fee-waiver-cost-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "search_cents": {
+            "type": "integer"
+          },
+          "review_cents": {
+            "type": "integer"
+          },
+          "duplication_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "search_cents",
+          "review_cents",
+          "duplication_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-foia-multiagency-referral"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "returned",
+          "pending"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-foia-vaughn-index-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "pages_total": {
+            "type": "integer"
+          },
+          "partial": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "pages_total",
+          "partial"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-foreign-qual-nexus-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nexus_count": {
+            "type": "integer"
+          },
+          "active_count": {
+            "type": "integer"
+          },
+          "unregistered_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nexus_count",
+          "active_count",
+          "unregistered_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fsma-204-kde-tlc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "missing_fields": {
+            "type": "integer"
+          },
+          "chain_breaks": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "missing_fields",
+          "chain_breaks",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fta-paratransit-otp-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "on_time": {
+            "type": "integer"
+          },
+          "on_time_pct": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "missed_pct": {
+            "type": "integer"
+          },
+          "denied": {
+            "type": "integer"
+          },
+          "denial_violation": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "on_time",
+          "on_time_pct",
+          "missed",
+          "missed_pct",
+          "denied",
+          "denial_violation",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ftc-endorsement-disclosure"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "paid": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "paid",
+          "violations",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gaming-self-exclude-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "excluded_matches": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "excluded_matches",
+          "violations",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-good-standing-cert-fresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "required": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "required",
+          "violations",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-closeout-release-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contract": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "integer"
+          },
+          "voucher_ok": {
+            "type": "boolean"
+          },
+          "rates_ok": {
+            "type": "boolean"
+          },
+          "patent_ok": {
+            "type": "boolean"
+          },
+          "prop_ok": {
+            "type": "boolean"
+          },
+          "release_ok": {
+            "type": "boolean"
+          },
+          "far": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contract",
+          "ready",
+          "blockers",
+          "voucher_ok",
+          "rates_ok",
+          "patent_ok",
+          "prop_ok",
+          "release_ok",
+          "far"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-foia-carveout-clause"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contract": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "statute": {
+            "type": "string"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "conflict": {
+            "type": "boolean"
+          },
+          "marked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contract",
+          "state",
+          "statute",
+          "flag",
+          "conflict",
+          "marked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-ip-data-rights-legend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "packet": {
+            "type": "string"
+          },
+          "rights": {
+            "type": "string"
+          },
+          "legend_ok": {
+            "type": "boolean"
+          },
+          "contract_ok": {
+            "type": "boolean"
+          },
+          "name_ok": {
+            "type": "boolean"
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "expected_len": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "packet",
+          "rights",
+          "legend_ok",
+          "contract_ok",
+          "name_ok",
+          "pass",
+          "expected_len"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-lease-gsa-escalation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lease": {
+            "type": "string"
+          },
+          "ops": {
+            "type": "integer"
+          },
+          "tax_adj": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "esc": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lease",
+          "ops",
+          "tax_adj",
+          "total",
+          "esc"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-option-year-exercise"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contract": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "string"
+          },
+          "notice30": {
+            "type": "string"
+          },
+          "notice60": {
+            "type": "string"
+          },
+          "p0": {
+            "type": "integer"
+          },
+          "p1": {
+            "type": "integer"
+          },
+          "p2": {
+            "type": "integer"
+          },
+          "p3": {
+            "type": "integer"
+          },
+          "p4": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contract",
+          "expires",
+          "notice30",
+          "notice60",
+          "p0",
+          "p1",
+          "p2",
+          "p3",
+          "p4"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fema-pa-project-worksheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_kind",
+              "bad_line",
+              "bad_lines",
+              "bad_payload",
+              "bad_row",
+              "bad_shape",
+              "both_sources",
+              "empty_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ferc-tariff-intervention"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_holiday",
+              "bad_holidays",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ferpa-directory-optout-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_basis",
+              "bad_csv",
+              "bad_date",
+              "bad_export",
+              "bad_payload",
+              "bad_row",
+              "bad_shape",
+              "bad_student",
+              "bad_students",
+              "both_sources",
+              "empty_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fincen-boi-control-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_expiry",
+              "bad_payload",
+              "bad_people",
+              "bad_person",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fips-140-cmvp-cert-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cert",
+              "bad_cert_row",
+              "bad_certs",
+              "bad_cipher",
+              "bad_csv",
+              "bad_date",
+              "bad_hist",
+              "bad_module",
+              "bad_modules",
+              "bad_os",
+              "bad_payload",
+              "bad_row",
+              "bad_shape",
+              "both_sources",
+              "dup_cert",
+              "empty_certs"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-foia-exemption6-pii-redact",
+              "leg-foia-fee-waiver-cost-calc",
+              "leg-foia-multiagency-referral",
+              "leg-foia-vaughn-index-audit",
+              "leg-foreign-qual-nexus-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fsma-204-kde-tlc-audit",
+              "leg-fta-paratransit-otp-audit",
+              "leg-ftc-endorsement-disclosure",
+              "leg-gaming-self-exclude-audit",
+              "leg-good-standing-cert-fresh"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-gov-closeout-release-audit",
+              "leg-gov-foia-carveout-clause",
+              "leg-gov-ip-data-rights-legend",
+              "leg-gov-lease-gsa-escalation",
+              "leg-gov-option-year-exercise"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_date",
+              "bad_enum",
+              "bad_id",
+              "bad_int",
+              "bad_legend",
+              "bad_shape",
+              "bad_state"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-fema-pa-project-worksheet",
+              "leg-ferc-tariff-intervention",
+              "leg-ferpa-directory-optout-chk",
+              "leg-fincen-boi-control-audit",
+              "leg-fips-140-cmvp-cert-audit",
+              "leg-foia-exemption6-pii-redact",
+              "leg-foia-fee-waiver-cost-calc",
+              "leg-foia-multiagency-referral",
+              "leg-foia-vaughn-index-audit",
+              "leg-foreign-qual-nexus-audit",
+              "leg-fsma-204-kde-tlc-audit",
+              "leg-fta-paratransit-otp-audit",
+              "leg-ftc-endorsement-disclosure",
+              "leg-gaming-self-exclude-audit",
+              "leg-good-standing-cert-fresh",
+              "leg-gov-closeout-release-audit",
+              "leg-gov-foia-carveout-clause",
+              "leg-gov-ip-data-rights-legend",
+              "leg-gov-lease-gsa-escalation",
+              "leg-gov-option-year-exercise"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
