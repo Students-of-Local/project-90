@@ -1,0 +1,2029 @@
+{
+  "id": "astronomy-obs-window-ics",
+  "name": "astronomy-obs-window-ics",
+  "title": "Science Gis Engineering Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "science-gis-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "astronomy-obs-window-ics",
+    "battery-pack-config-calc",
+    "beam-deflection-stress",
+    "chem-stoichiometry-balance",
+    "dna-primer-tm-gc-check",
+    "geojson-rfc7946-lint",
+    "gpx-track-elevation-stats",
+    "hazmat-hmt-lookup",
+    "iso6709-coord-convert",
+    "link-budget-rf-calc",
+    "netcdf-hdf5-meta-audit",
+    "nutrition-label-rounding",
+    "onet-10882-record-interpret-test-data-parts",
+    "onet-10885-identify-required-data-data-acquisition",
+    "onet-10902-develop-test-program-new-robots",
+    "onet-10903-perform-complex-calculations-part-analysis",
+    "onet-10905-analyze-data-research-conducted-detect",
+    "onet-10906-report-experimental-results-writing-papers",
+    "onet-16321-analyze-environmental-impact-statements-transport",
+    "onet-16324-write-technical-reports-publications-water"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "science-gis-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nastronomy-obs-window-ics (Observer lat/lon + target RA/Dec list to night-visibility .ics schedule): needs obs_spec. err=bad_input|bad_shape. out={target_count,visible_count,max_alt_deg,visible_targets=[string],ics_vevents=[string]} dom:obs_spec ASCII (no ctrl/newline) trimmed len [1..500] semicolon k=v with exact unique keys lat in [-90..90],lon in [-180..180],min_alt in [0..89],night ISO YYYY-MM-DD (1900..2100),targets 1..20 comma-separated unique name@ra/dec (name len [1..24] [A-Za-z0-9_-],ra in [0..23],dec in [-90..90]). rules: alt=90-abs(lat-dec); max_alt_deg=max(alt); visible=items with alt>=min_alt; target_count=len(targets); visible_count=len(visible); visible_targets=sorted visible names; ics_vevents=visible sorted by (ra,name) as BEGIN:VEVENT|DTSTART=YYYYMMDDTHH0000Z|SUMMARY=name|ALT=alt|END:VEVENT (HH zero-padded ra).\nbattery-pack-config-calc (Cell specs (V/Ah/C-rate) + target V/Wh to valid Series/Parallel pack JSON): needs cell_mv cell_mah tgt_mv tgt_wh. err=bad_input|bad_shape. out={series,parallel,total_cells,pack_mv} dom:cell_mv in [1000..5000],cell_mah in [100..50000],tgt_mv in [1000..1000000],tgt_wh in [1..10**6] calc:{series=(((tgt_mv+cell_mv) minus 1)//cell_mv),parallel=((((tgt_wh*(10**6))+(((((tgt_mv+cell_mv) minus 1)//cell_mv)*cell_mv)*cell_mah)) minus 1)//(((((tgt_mv+cell_mv) minus 1)//cell_mv)*cell_mv)*cell_mah)),total_cells=((((tgt_mv+cell_mv) minus 1)//cell_mv)*((((tgt_wh*(10**6))+(((((tgt_mv+cell_mv) minus 1)//cell_mv)*cell_mv)*cell_mah)) minus 1)//(((((tgt_mv+cell_mv) minus 1)//cell_mv)*cell_mv)*cell_mah))),pack_mv=((((tgt_mv+cell_mv) minus 1)//cell_mv)*cell_mv)}\nbeam-deflection-stress (Simply-supported/cantilever beam load & section to max bending stress & deflection): needs load_n span_mm mod_cm3 max_mpa. err=bad_input|bad_shape. out={moment_nm,stress_mpa,safe=boolean} dom:load_n in [1..10**8],span_mm in [100..100000],mod_cm3 in [1..10**6],max_mpa in [1..5000] calc:{moment_nm=div_he((load_n*span_mm) by 4000),stress_mpa=div_he(div_he((load_n*span_mm) by 4000),mod_cm3),safe=(div_he(div_he((load_n*span_mm) by 4000),mod_cm3)<=max_mpa)}\nchem-stoichiometry-balance (Unbalanced chemical equation + reactant grams to balanced & limiting-reagent JSON): needs mol_a mol_b coef_a coef_b coef_p. err=bad_input|bad_shape. out={limiting=string,prod_mol} dom:mol_a in [1..10**6],mol_b in [1..10**6],coef_a in [1..20],coef_b in [1..20],coef_p in [1..20] calc:{limiting=(\"A\" if mol_a*coef_b<mol_b*coef_a else (\"B\" if mol_b*coef_a<mol_a*coef_b else \"stoich\")),prod_mol=(div_he(mol_b*coef_p,coef_b) if mol_b*coef_a<mol_a*coef_b else div_he(mol_a*coef_p,coef_a))}\ndna-primer-tm-gc-check (Oligo primer pair sequences (A/T/C/G) to GC%, Tm, length & 3'-clamp audit): needs len_bp gc_cnt clamp_3p. err=bad_input|bad_shape. out={gc_pct,tm_c,primer_ok=boolean} dom:len_bp in [10..60],gc_cnt in [0..60] inv_if:(gc_cnt>len_bp) calc:{gc_pct=div_he((100*gc_cnt),len_bp),tm_c=((4*gc_cnt)+(2*(len_bp-gc_cnt))),primer_ok=((18<=len_bp<=25) and (40<=div_he((100*gc_cnt),len_bp)<=60) and clamp_3p)}\ngeojson-rfc7946-lint (Raw GeoJSON FeatureCollection to RFC 7946 winding, bbox & WGS84 audit): needs fc_spec. err=bad_geojson|bad_input|bad_shape. out={feature_count,ring_count,bad_winding,unclosed_rings,out_wgs84,bbox_mismatch,bbox_e4=[integer],rfc7946_ok=boolean} dom:fc_spec trimmed non-ctrl string len [1..210] (else bad_input) of '||'-separated non-empty features; each feature is '|'-separated non-empty id plus >=1 k=v segment with k in {ext,hole,bbox} and >=1 ring (ext/hole=';'-separated x,y signed decimals <=4dp; bbox='x1,y1,x2,y2') (else bad_geojson). rules: scale every coord by 10000 to int e4; feature_count=len(features); ring_count=total ext+hole rings; out_wgs84=count of ring vertices with x<-1800000 or x>1800000 or y<-900000 or y>900000; per ring if len(pts)<4 or pts[0]!=pts[-1] increment unclosed_rings, else s2=sum(x_i*y_{i+1}-x_{i+1}*y_i) over edges and increment bad_winding if (ext and s2<=0) or (hole and s2>=0); bbox_mismatch=count of features whose declared bbox!=feature [min_x,min_y,max_x,max_y]; bbox_e4=global [min_x,min_y,max_x,max_y]; rfc7946_ok=(bad_winding==0 and unclosed_rings==0 and out_wgs84==0 and bbox_mismatch==0).\ngpx-track-elevation-stats (GPS GPX/KML track XML to distance, elevation gain & pace summary JSON): needs elevs_m dist_m dur_sec. err=bad_input|bad_shape. out={elev_gain_m,max_elev_m,pace_sec_km} dom:dist_m in [100..10**7],dur_sec in [10..10**6],each elevs_m in [-500..9000] inv_if:(not (2<=len(elevs_m)<=40)) calc:{elev_gain_m=sum((max(0,(elevs_m[i]-elevs_m[(i minus 1)])) for i in range(1,len(elevs_m)))),max_elev_m=max(elevs_m),pace_sec_km=div_he((1000*dur_sec),dist_m)}\nhazmat-hmt-lookup (UN ID & shipping name to 49 CFR 172.101 Hazmat Table record): needs un_num pkg_grp qty_kg lim_kg. err=bad_input|bad_shape. out={un_num,danger_level=string,air_allowed=boolean} dom:un_num in [1000..3999],pkg_grp in [1..3],qty_kg in [1..100000],lim_kg in [1..100000] calc:{un_num=un_num,danger_level=(1:'high',2:'medium',3:'minor')[pkg_grp],air_allowed=(qty_kg<=lim_kg)}\niso6709-coord-convert (ISO 6709 sexagesimal coordinate strings to decimal WGS84 & GeoJSON): needs iso_str. err=bad_input|bad_iso6709|bad_shape. out={lat_e6,lon_e6,alt_m,has_alt=boolean,geojson_type=string,geojson_coords_e6=[integer]} dom:iso_str trimmed non-ctrl string len [8..60] ending with '/' and starting with + or -, body iso_str[:-1] split at +/- into 2 or 3 signed parts: lat (deg_len=2, max 90), lon (deg_len=3, max 180), optional alt (<=4dp, rounded alt_m in [-12000..100000]) (else bad_iso6709). rules: lat/lon integer digits len deg_len (DD/DDD), deg_len+2 (DDMM/DDDMM, min<60), or deg_len+4 (DDMMSS/DDDMMSS, min<60, sec<60) with optional frac <=6 digits (fnum/fden); mag_e6=deg*1000000+div_he(num*1000000,den) using fnum/fden (DD), (min*fden+fnum)/(60*fden) (DDMM), or ((min*60+sec)*fden+fnum)/(3600*fden) (DDMMSS), require mag_e6<=max*1000000 then apply sign for lat_e6/lon_e6; has_alt=(3 parts); alt_m=0 if not has_alt else sign*div_he(ai*10**len(af)+af,10**len(af)); geojson_type='Point'; geojson_coords_e6=[lon_e6,lat_e6] (always 2D).\nlink-budget-rf-calc (Tx dBm, antenna gains, frequency & distance to FSPL & RF fade-margin JSON): needs tx_dbm gain_db fspl_db rx_sens. err=bad_input|bad_shape. out={rx_dbm,fade_margin_db,link_up=boolean} dom:tx_dbm in [-30..60],gain_db in [0..80],fspl_db in [20..220],rx_sens in [-140..-30] calc:{rx_dbm=((tx_dbm+gain_db)-fspl_db),fade_margin_db=(((tx_dbm+gain_db)-fspl_db)-rx_sens),link_up=(10<=(((tx_dbm+gain_db)-fspl_db)-rx_sens))}\nnetcdf-hdf5-meta-audit (Scientific dataset header dump to CF-Convention units & coordinate audit): needs vars_cnt with_units with_coords. err=bad_input|bad_shape. out={missing_units,missing_coords,cf_valid=boolean} dom:vars_cnt in [1..10000],with_units in [0..10000],with_coords in [0..10000] inv_if:(with_units>vars_cnt)|(with_coords>vars_cnt) calc:{missing_units=(vars_cnt-with_units),missing_coords=(vars_cnt-with_coords),cf_valid=((0==(vars_cnt-with_units)) and (0==(vars_cnt-with_coords)))}\nnutrition-label-rounding (Raw lab nutrient grams to FDA 21 CFR 101.9 Nutrition Facts rounding): needs cal_raw fat_g_x10 sod_mg. err=bad_input|bad_shape. out={cal_label,fat_x10_label,sod_label} dom:cal_raw in [0..5000],fat_g_x10 in [0..2000],sod_mg in [0..10000] calc:{cal_label=(0 if (5>cal_raw) else ((5*div_he(cal_raw by 5)) if (50>=cal_raw) else (10*div_he(cal_raw by 10)))),fat_x10_label=(0 if (5>fat_g_x10) else ((5*div_he(fat_g_x10 by 5)) if (50>fat_g_x10) else (10*div_he(fat_g_x10 by 10)))),sod_label=(0 if (5>sod_mg) else ((5*div_he(sod_mg by 5)) if (140>=sod_mg) else (10*div_he(sod_mg by 10))))}\nonet-10882-record-interpret-test-data-parts (Record and interpret test data on parts, assemblies, and mechanisms): needs samples in_tol min_bps. err=bad_input|bad_shape. out={out_of_tol,yield_bps,lot_pass=boolean} dom:samples in [1..10**6],in_tol in [0..10**6],min_bps in [0..10000] inv_if:(in_tol>samples) calc:{out_of_tol=(samples-in_tol),yield_bps=div_he((10000*in_tol),samples),lot_pass=(div_he((10000*in_tol),samples)>=min_bps)}\nonet-10885-identify-required-data-data-acquisition (Identify required data, data acquisition plans, and test parameters): needs channels hz_rate sec_dur bytes_smp. err=bad_input|bad_shape. out={total_bytes,size_kib} dom:channels in [1..1024],hz_rate in [1..10**6],sec_dur in [1..86400],bytes_smp in [1..16] calc:{total_bytes=(((channels*hz_rate)*sec_dur)*bytes_smp),size_kib=floor(((((channels*hz_rate)*sec_dur)*bytes_smp) plus 1023) by 1024)}\nonet-10902-develop-test-program-new-robots (Develop, test, or program new robots): needs waypoints cycle_ms max_ms collisions. err=bad_input|bad_shape. out={ms_per_wp,slack_ms,qualified=boolean} dom:waypoints in [1..10000],cycle_ms in [1..10**6],max_ms in [1..10**6],collisions in [0..1000] calc:{ms_per_wp=div_he(cycle_ms,waypoints),slack_ms=(max_ms-cycle_ms),qualified=((cycle_ms<=max_ms) and (0==collisions))}\nonet-10903-perform-complex-calculations-part-analysis (Perform complex calculations as part of the analysis and evaluation of data, using computers): needs vals scale. err=bad_input|bad_shape. out={cnt,scaled_sum,mean_scaled} dom:scale in [1..10000],each vals in [-10**6..10**6] inv_if:(not (1<=len(vals)<=40)) calc:{cnt=len(vals),scaled_sum=(sum(vals)*scale),mean_scaled=div_he((sum(vals)*scale),len(vals))}\nonet-10905-analyze-data-research-conducted-detect (Analyze data from research conducted to detect and measure physical phenomena): needs signal noise min_snr_x10. err=bad_input|bad_shape. out={snr_x10,detected=boolean} dom:signal in [0..10**8],noise in [1..10**8],min_snr_x10 in [1..10000] calc:{snr_x10=div_he((10*signal),noise),detected=(div_he((10*signal),noise)>=min_snr_x10)}\nonet-10906-report-experimental-results-writing-papers (Report experimental results by writing papers for scientific journals or): needs trials replicated p_milli. err=bad_input|bad_shape. out={rep_bps,sig=boolean,publishable=boolean} dom:trials in [1..10000],replicated in [0..10000],p_milli in [0..1000] inv_if:(replicated>trials) calc:{rep_bps=div_he((10000*replicated),trials),sig=(50>=p_milli),publishable=((50>=p_milli) and (8000<=div_he((10000*replicated),trials)))}\nonet-16321-analyze-environmental-impact-statements-transport (Analyze environmental impact statements for transportation projects): needs noise_db cap_db wetland_m2. err=bad_input|bad_shape. out={noise_excess_db,mitigation_req=boolean} dom:noise_db in [20..140],cap_db in [20..140],wetland_m2 in [0..10**7] calc:{noise_excess_db=max(0,(noise_db-cap_db)),mitigation_req=((0<max(0,(noise_db-cap_db))) or (0<wetland_m2))}\nonet-16324-write-technical-reports-publications-water (Write technical reports or publications related to water resources development or water use efficiency): needs supply_ml demand_ml loss_bps. err=bad_input|bad_shape. out={loss_ml,net_supply_ml,surplus_ml,adequate=boolean} dom:supply_ml in [1..10**9],demand_ml in [0..10**9],loss_bps in [0..9000] calc:{loss_ml=div_he((supply_ml*loss_bps) by 10000),net_supply_ml=(supply_ml-div_he((supply_ml*loss_bps) by 10000)),surplus_ml=((supply_ml-div_he((supply_ml*loss_bps) by 10000))-demand_ml),adequate=((supply_ml-div_he((supply_ml*loss_bps) by 10000))>=demand_ml)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "astronomy-obs-window-ics",
+          "battery-pack-config-calc",
+          "beam-deflection-stress",
+          "chem-stoichiometry-balance",
+          "dna-primer-tm-gc-check",
+          "geojson-rfc7946-lint",
+          "gpx-track-elevation-stats",
+          "hazmat-hmt-lookup",
+          "iso6709-coord-convert",
+          "link-budget-rf-calc",
+          "netcdf-hdf5-meta-audit",
+          "nutrition-label-rounding",
+          "onet-10882-record-interpret-test-data-parts",
+          "onet-10885-identify-required-data-data-acquisition",
+          "onet-10902-develop-test-program-new-robots",
+          "onet-10903-perform-complex-calculations-part-analysis",
+          "onet-10905-analyze-data-research-conducted-detect",
+          "onet-10906-report-experimental-results-writing-papers",
+          "onet-16321-analyze-environmental-impact-statements-transport",
+          "onet-16324-write-technical-reports-publications-water"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"astronomy-obs-window-ics\",\"fields\":{}}",
+    "{\"workflow\":\"onet-16324-write-technical-reports-publications-water\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Oligo primer pair sequences (A/T/C/G) to GC%, Tm, length & 3'-clamp audit\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Tx dBm, antenna gains, frequency & distance to FSPL & RF fade-margin JSON\nReference parameters:\n- tx_dbm: 23\n- gain_db: 12\n- fspl_db: 105\n- rx_sens: -85"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "astronomy-obs-window-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "target_count": {
+            "type": "integer"
+          },
+          "visible_count": {
+            "type": "integer"
+          },
+          "max_alt_deg": {
+            "type": "integer"
+          },
+          "visible_targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ics_vevents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "target_count",
+          "visible_count",
+          "max_alt_deg",
+          "visible_targets",
+          "ics_vevents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "astronomy-obs-window-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "astronomy-obs-window-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "battery-pack-config-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "series": {
+            "type": "integer"
+          },
+          "parallel": {
+            "type": "integer"
+          },
+          "total_cells": {
+            "type": "integer"
+          },
+          "pack_mv": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "series",
+          "parallel",
+          "total_cells",
+          "pack_mv"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "battery-pack-config-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "battery-pack-config-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "beam-deflection-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "moment_nm": {
+            "type": "integer"
+          },
+          "stress_mpa": {
+            "type": "integer"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "moment_nm",
+          "stress_mpa",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "beam-deflection-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "beam-deflection-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "chem-stoichiometry-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "limiting": {
+            "type": "string"
+          },
+          "prod_mol": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "limiting",
+          "prod_mol"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "chem-stoichiometry-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "chem-stoichiometry-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dna-primer-tm-gc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gc_pct": {
+            "type": "integer"
+          },
+          "tm_c": {
+            "type": "integer"
+          },
+          "primer_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gc_pct",
+          "tm_c",
+          "primer_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dna-primer-tm-gc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dna-primer-tm-gc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "geojson-rfc7946-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "feature_count": {
+            "type": "integer"
+          },
+          "ring_count": {
+            "type": "integer"
+          },
+          "bad_winding": {
+            "type": "integer"
+          },
+          "unclosed_rings": {
+            "type": "integer"
+          },
+          "out_wgs84": {
+            "type": "integer"
+          },
+          "bbox_mismatch": {
+            "type": "integer"
+          },
+          "bbox_e4": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "rfc7946_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "feature_count",
+          "ring_count",
+          "bad_winding",
+          "unclosed_rings",
+          "out_wgs84",
+          "bbox_mismatch",
+          "bbox_e4",
+          "rfc7946_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "geojson-rfc7946-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_geojson",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "geojson-rfc7946-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gpx-track-elevation-stats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elev_gain_m": {
+            "type": "integer"
+          },
+          "max_elev_m": {
+            "type": "integer"
+          },
+          "pace_sec_km": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elev_gain_m",
+          "max_elev_m",
+          "pace_sec_km"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gpx-track-elevation-stats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gpx-track-elevation-stats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hazmat-hmt-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "un_num": {
+            "type": "integer"
+          },
+          "danger_level": {
+            "type": "string"
+          },
+          "air_allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "un_num",
+          "danger_level",
+          "air_allowed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hazmat-hmt-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hazmat-hmt-lookup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "iso6709-coord-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lat_e6": {
+            "type": "integer"
+          },
+          "lon_e6": {
+            "type": "integer"
+          },
+          "alt_m": {
+            "type": "integer"
+          },
+          "has_alt": {
+            "type": "boolean"
+          },
+          "geojson_type": {
+            "type": "string"
+          },
+          "geojson_coords_e6": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lat_e6",
+          "lon_e6",
+          "alt_m",
+          "has_alt",
+          "geojson_type",
+          "geojson_coords_e6"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "iso6709-coord-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_iso6709",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "iso6709-coord-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "link-budget-rf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rx_dbm": {
+            "type": "integer"
+          },
+          "fade_margin_db": {
+            "type": "integer"
+          },
+          "link_up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rx_dbm",
+          "fade_margin_db",
+          "link_up"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "link-budget-rf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "link-budget-rf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "netcdf-hdf5-meta-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_units": {
+            "type": "integer"
+          },
+          "missing_coords": {
+            "type": "integer"
+          },
+          "cf_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_units",
+          "missing_coords",
+          "cf_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "netcdf-hdf5-meta-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "netcdf-hdf5-meta-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "nutrition-label-rounding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cal_label": {
+            "type": "integer"
+          },
+          "fat_x10_label": {
+            "type": "integer"
+          },
+          "sod_label": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cal_label",
+          "fat_x10_label",
+          "sod_label"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "nutrition-label-rounding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "nutrition-label-rounding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10882-record-interpret-test-data-parts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "out_of_tol": {
+            "type": "integer"
+          },
+          "yield_bps": {
+            "type": "integer"
+          },
+          "lot_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "out_of_tol",
+          "yield_bps",
+          "lot_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10882-record-interpret-test-data-parts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10882-record-interpret-test-data-parts"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10885-identify-required-data-data-acquisition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "size_kib": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_bytes",
+          "size_kib"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10885-identify-required-data-data-acquisition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10885-identify-required-data-data-acquisition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10902-develop-test-program-new-robots"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ms_per_wp": {
+            "type": "integer"
+          },
+          "slack_ms": {
+            "type": "integer"
+          },
+          "qualified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ms_per_wp",
+          "slack_ms",
+          "qualified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10902-develop-test-program-new-robots"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10902-develop-test-program-new-robots"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10903-perform-complex-calculations-part-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cnt": {
+            "type": "integer"
+          },
+          "scaled_sum": {
+            "type": "integer"
+          },
+          "mean_scaled": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cnt",
+          "scaled_sum",
+          "mean_scaled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10903-perform-complex-calculations-part-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10903-perform-complex-calculations-part-analysis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10905-analyze-data-research-conducted-detect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "snr_x10": {
+            "type": "integer"
+          },
+          "detected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "snr_x10",
+          "detected"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10905-analyze-data-research-conducted-detect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10905-analyze-data-research-conducted-detect"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10906-report-experimental-results-writing-papers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rep_bps": {
+            "type": "integer"
+          },
+          "sig": {
+            "type": "boolean"
+          },
+          "publishable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rep_bps",
+          "sig",
+          "publishable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10906-report-experimental-results-writing-papers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-10906-report-experimental-results-writing-papers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16321-analyze-environmental-impact-statements-transport"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "noise_excess_db": {
+            "type": "integer"
+          },
+          "mitigation_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "noise_excess_db",
+          "mitigation_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16321-analyze-environmental-impact-statements-transport"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16321-analyze-environmental-impact-statements-transport"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16324-write-technical-reports-publications-water"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "loss_ml": {
+            "type": "integer"
+          },
+          "net_supply_ml": {
+            "type": "integer"
+          },
+          "surplus_ml": {
+            "type": "integer"
+          },
+          "adequate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "loss_ml",
+          "net_supply_ml",
+          "surplus_ml",
+          "adequate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16324-write-technical-reports-publications-water"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16324-write-technical-reports-publications-water"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

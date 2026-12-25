@@ -1,0 +1,2204 @@
+{
+  "id": "onet-9351-estimate-measure-light-levels-distances",
+  "name": "onet-9351-estimate-measure-light-levels-distances",
+  "title": "Content Docs Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "content-docs",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-9351-estimate-measure-light-levels-distances",
+    "onet-9355-project-goals-locations-equipment-needs",
+    "onet-9366-develop-visual-aids-charts-use",
+    "ops-docs-acronym-glossary-build",
+    "ops-docs-anchor-fragment-verify",
+    "ops-docs-api-error-code-table",
+    "ops-docs-asciidoc-include-check",
+    "ops-docs-bibtex-doi-format-lint",
+    "ops-docs-broken-relative-assets",
+    "ops-docs-changelog-semver-order",
+    "ops-docs-cli-manpage-roff-lint",
+    "ops-docs-codeblock-lang-lint",
+    "ops-docs-csl-bibliography-sort",
+    "ops-docs-docbook-xml-xref-check",
+    "ops-docs-docusaurus-sidebar-qa",
+    "ops-docs-envvar-reference-sync",
+    "ops-docs-epub-css-epubcheck-qa",
+    "ops-docs-glossary-circular-def",
+    "ops-docs-grant-proposal-page-cap",
+    "ops-docs-graphql-sdl-doc-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "content-docs",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-9351-estimate-measure-light-levels-distances (Estimate or measure light levels, distances, and numbers of exposures needed, using measuring devices and formulas): needs lux_val min_lux dist_cm max_cm. err=bad_input|bad_shape. out={lux_margin,dist_margin,shot_ok=boolean} dom:lux_val in [1..100000],min_lux in [1..100000],dist_cm in [10..50000],max_cm in [10..50000] calc:{lux_margin=(lux_val-min_lux),dist_margin=(max_cm-dist_cm),shot_ok=((0<=(lux_val-min_lux)) and (0<=(max_cm-dist_cm)))}\nonet-9355-project-goals-locations-equipment-needs (Determine project goals, locations): needs sites kits_req kits_av crew_n. err=bad_input|bad_shape. out={kit_gap,crew_site,gear_ok=boolean} dom:sites in [1..500],kits_req in [1..5000],kits_av in [0..5000],crew_n in [1..5000] calc:{kit_gap=(kits_av-kits_req),crew_site=div_he(crew_n,sites),gear_ok=(0<=(kits_av-kits_req))}\nonet-9366-develop-visual-aids-charts-use (Develop visual aids and charts for use in lectures or to present evidence in court): needs charts approved series font_pt. err=bad_input|bad_shape. out={app_bps,legible=boolean,aid_ok=boolean} dom:charts in [1..5000],approved in [0..5000],series in [1..500],font_pt in [6..72] inv_if:(approved>charts) calc:{app_bps=div_he((10000*approved),charts),legible=(12<=font_pt),aid_ok=((approved==charts) and (12<=font_pt))}\nops-docs-acronym-glossary-build (Multi-chapter docs text to sorted acronym -> first-definition glossary): needs acros expanded dups orphans. err=bad_input|bad_shape. out={exp_bps,missing,gls_ok=boolean} dom:acros in [1..50000],expanded in [0..50000],dups in [0..50000],orphans in [0..50000] inv_if:(expanded>acros) calc:{exp_bps=div_he((10000*expanded),acros),missing=(acros-expanded),gls_ok=((0==(acros-expanded)) and (0==dups) and (0==orphans))}\nops-docs-anchor-fragment-verify (Internal Markdown #heading-anchor links to broken GitHub-slug target QA): needs doc. err=bad_doc|bad_input|bad_shape. out={heading_count,link_count,broken_anchors=[string],dup_slugs=[string],frg_ok=boolean} dom:doc non-empty str(<=240c) split by '|' into non-empty lines with >=1 '#' heading(bad_doc otherwise) rules:each '#' heading generates GitHub slug (lowercase alnum/space/hyphen with spaces->'-'; first gets base, repeats get base-cnt); extract all '](#anchor)' link targets lowercased; heading_count=count(headings), link_count=len(links), broken_anchors=sorted unique links not in valid slugs, dup_slugs=sorted base slugs with count>1, frg_ok=(not broken_anchors and not dup_slugs).\nops-docs-api-error-code-table (Source error enum constants vs API reference docs to drift & gap table): needs codes doc_cnt undoc dup_c. err=bad_input|bad_shape. out={doc_bps,undoc_cnt,tbl_ok=boolean} dom:codes in [1..50000],doc_cnt in [0..50000],undoc in [0..50000],dup_c in [0..50000] inv_if:((doc_cnt+undoc)!=codes) calc:{doc_bps=div_he((10000*doc_cnt),codes),undoc_cnt=undoc,tbl_ok=((0==undoc) and (0==dup_c))}\nops-docs-asciidoc-include-check (AsciiDoc book chapters to missing include:: paths & broken xref anchors): needs incs found miss_n cycles. err=bad_input|bad_shape. out={found_bps,miss_cnt,inc_ok=boolean} dom:incs in [1..50000],found in [0..50000],miss_n in [0..50000],cycles in [0..50000] inv_if:((found+miss_n)!=incs) calc:{found_bps=div_he((10000*found),incs),miss_cnt=miss_n,inc_ok=((0==miss_n) and (0==cycles))}\nops-docs-bibtex-doi-format-lint (Academic .bib file to malformed DOI, missing year & duplicate-key audit): needs bibtex. err=bad_input|bad_shape. out={entry_count,duplicate_keys=[string],missing_year_keys=[string],bad_prefix_keys=[string],malformed_doi_keys=[string],duplicate_dois=[string],doi_ok=boolean} dom:bibtex=str(1..2000) 1..12 valid BibTeX @type{key, field = {val}|\"val\"|bare} entries rules:check case-insensitive duplicate citekeys (duplicate_keys), missing or non-4-digit year in 1450..2100 (missing_year_keys), URL/doi: prefix in doi field (bad_prefix_keys), invalid bare DOI after stripping prefix (not 10.<4..9 digits>[.<1..6 digits>]/<suffix>, malformed_doi_keys), and case-insensitive duplicate valid DOIs (duplicate_dois); doi_ok when all 5 lists empty\nops-docs-broken-relative-assets (Static site Markdown + public/ tree to case-mismatch & missing file audit): needs md_refs public_files. err=bad_input|bad_shape. out={ref_count,case_mismatches=[string],missing_files=[string],ast_ok=boolean} dom:len(md_refs) in [1..30](each str<=80c),len(public_files) in [0..50](each str<=80c) rules:for each ref in md_refs, exact match in public_files passes, lowercase-only match adds to case_mismatches, otherwise adds to missing_files; ref_count=len(md_refs), sort unique case_mismatches and missing_files, ast_ok=(not case_mismatches and not missing_files).\nops-docs-changelog-semver-order (CHANGELOG.md release sections to SemVer order, ISO date & link check): needs changelog. err=bad_input|bad_shape. out={release_count,versions=[string],bad_versions=[string],duplicate_versions=[string],out_of_order_versions=[string],bad_dates=[string],missing_links=[string],sem_ok=boolean} dom:changelog=str(1..2000) Keep-a-Changelog text with 1..30 '## [<ver>] - <YYYY-MM-DD>' release sections (ignoring Unreleased) and '[<ver>]: https://...' link defs rules:validate SemVer 2.0 (bad_versions), duplicate versions (duplicate_versions), strict descending SemVer precedence where stable > prerelease (out_of_order_versions when curr>prev), valid ISO YYYY-MM-DD date (bad_dates), and matching reference link (missing_links); sem_ok when all 5 error lists empty\nops-docs-cli-manpage-roff-lint (Unix manpage troff/mdoc source + CLI --help to missing-section & flag QA): needs roff cli_help. err=bad_input|bad_shape. out={macro_set=string,section_count,missing_sections=[string],undocumented_flags=[string],stale_doc_flags=[string],roff_warnings=[string],man_ok=boolean} dom:roff=str(1..2000) man(.TH NAME 1..9 + .SH) xor mdoc(.Dt NAME 1..9 + .Sh), cli_help=str(1..800) rules:require sections DESCRIPTION,NAME,OPTIONS,SYNOPSIS (missing_sections); warn trailing_whitespace, missing_name_separator (no '\\-' in man NAME or no '.Nd ' in mdoc NAME), unescaped_minus_flag (man non-comment line with bare --flag or -x); compare lowercased --long-flags in cli_help vs roff (with '\\-' unescaped) for undocumented_flags and stale_doc_flags; man_ok when all 4 issue lists empty\nops-docs-codeblock-lang-lint (Markdown fenced code blocks to missing info-string & JSON/YAML syntax QA): needs blocks. err=bad_blk|bad_input|bad_shape. out={block_count,missing_lang_idx=[integer],syntax_err_idx=[integer],cb_ok=boolean} dom:len(blocks) in [1..20],each str(<=140c) formatted 'lang|body'(bad_blk if missing '|') rules:valid langs={bash,sh,python,json,yaml,toml,sql,go,rust,ts,js,text}; for 0-based idx, unknown/empty lang goes to missing_lang_idx; for json invalid JSON or for yaml/toml empty or any ';'-part lacking '=' and ':' goes to syntax_err_idx; block_count=len(blocks), cb_ok=(not missing_lang_idx and not syntax_err_idx).\nops-docs-csl-bibliography-sort (CSL JSON references + citation-style spec to sorted formatted bib list): needs refs sorted_r swaps dup_r. err=bad_input|bad_shape. out={sort_bps,unsorted,csl_ok=boolean} dom:refs in [1..50000],sorted_r in [0..50000],swaps in [0..50000],dup_r in [0..50000] inv_if:(sorted_r>refs) calc:{sort_bps=div_he((10000*sorted_r),refs),unsorted=(refs-sorted_r),csl_ok=((sorted_r==refs) and (0==swaps) and (0==dup_r))}\nops-docs-docbook-xml-xref-check (DocBook 5 XML manuscript to broken linkend IDs & duplicate xml:id audit): needs xml. err=bad_input|bad_shape|bad_xml. out={id_count,xref_count,dup_ids=[string],dangling_refs=[string],dbk_ok=boolean} dom:xml non-empty str(<=240c) containing '<' and '>',well-quoted xml:id and linkend attributes,with >=1 xml:id or linkend(bad_xml otherwise) rules:id_count=len(xml:id values), xref_count=len(linkend values), dup_ids=sorted ids occurring >1 time, dangling_refs=sorted unique linkends not present in ids, dbk_ok=(not dup_ids and not dangling_refs).\nops-docs-docusaurus-sidebar-qa (Docusaurus sidebars JSON + MDX frontmatter to broken-id & dup-slug QA): needs sidebar_ids mdx_docs. err=bad_doc|bad_input|bad_shape. out={sidebar_count,broken_ids=[string],orphan_docs=[string],dup_slugs=[string],sbr_ok=boolean} dom:len(sidebar_ids) in [1..30](each str<=60c),len(mdx_docs) in [1..30](each str<=100c formatted 'doc_id|/slug',bad_doc if missing '|',empty id,or slug not starting with '/') rules:sidebar_count=len(sidebar_ids), broken_ids=sorted(sidebar_ids-doc_ids), orphan_docs=sorted(doc_ids-sidebar_ids), dup_slugs=sorted slugs occurring >1 time, sbr_ok=(not broken_ids and not orphan_docs and not dup_slugs).\nops-docs-envvar-reference-sync (.env.example / config keys vs configuration docs to undocumented var audit): needs vars_n doc_n undoc_n stale_n. err=bad_input|bad_shape. out={doc_bps,undoc_cnt,env_ok=boolean} dom:vars_n in [1..50000],doc_n in [0..50000],undoc_n in [0..50000],stale_n in [0..50000] inv_if:((doc_n+undoc_n)!=vars_n) calc:{doc_bps=div_he((10000*doc_n),vars_n),undoc_cnt=undoc_n,env_ok=((0==undoc_n) and (0==stale_n))}\nops-docs-epub-css-epubcheck-qa (Unpacked EPUB3 XHTML + OPF + CSS to unreferenced file & spine-order QA): needs opf_manifest spine_ids disk_files. err=bad_input|bad_opf|bad_shape. out={manifest_count,missing_files=[string],unreferenced_files=[string],bad_spine_ids=[string],epb_ok=boolean} dom:len(opf_manifest) in [1..30](each str<=80c 'id|href' with unique non-empty id & non-empty href,else bad_opf),len(spine_ids) in [1..30](str<=40c),len(disk_files) in [0..40](str<=60c) rules:manifest_count=len(opf_manifest), missing_files=sorted(manifest hrefs-disk_files), unreferenced_files=sorted(disk_files-manifest hrefs), bad_spine_ids=sorted unique spine_ids not in manifest ids, epb_ok=(not missing_files and not unreferenced_files and not bad_spine_ids).\nops-docs-glossary-circular-def (Technical glossary Markdown to circular-definition & undefined-ref audit): needs entries. err=bad_gls|bad_input|bad_shape. out={term_count,undefined_refs=[string],cyclic_terms=[string],dag_ok=boolean} dom:len(entries) in [1..20],each str(<=100c) formatted 'term|ref1,ref2'(bad_gls if missing '|',empty term,or duplicate lowercased term) rules:term_count=len(terms), undefined_refs=sorted unique lowercased refs not defined as terms, cyclic_terms=sorted terms that can reach themselves in >=1 directed step, dag_ok=(not undefined_refs and not cyclic_terms).\nops-docs-grant-proposal-page-cap (Grant proposal sections + sponsor rules to word, char & page-limit QA): needs pages cap_pg refs_pg figs. err=bad_input|bad_shape. out={body_pg,margin_pg,cap_ok=boolean} dom:pages in [1..2000],cap_pg in [1..2000],refs_pg in [0..1000],figs in [0..500] inv_if:(refs_pg>=pages) calc:{body_pg=(pages-refs_pg),margin_pg=(cap_pg-pages),cap_ok=(0<=(cap_pg-pages))}\nops-docs-graphql-sdl-doc-audit (GraphQL .graphql SDL schema to missing description & deprecation audit): needs sdl. err=bad_input|bad_sdl|bad_shape. out={type_count,field_count,undoc_types=[string],undoc_fields=[string],bare_deprecations=[string],sdl_ok=boolean} dom:sdl non-empty str(<=240c) split by '|' into non-empty lines with >=1 type and >=1 field(bad_sdl on invalid syntax or zero types/fields) rules:'#' line documents the immediately following 'type Name' or 'field: Type' line; collect sorted undoc_types, undoc_fields(Type.field), and bare_deprecations(Type.field having '@deprecated' without 'reason='); type_count=count(types), field_count=count(fields), sdl_ok=(not undoc_types and not undoc_fields and not bare_deprecations).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-9351-estimate-measure-light-levels-distances",
+          "onet-9355-project-goals-locations-equipment-needs",
+          "onet-9366-develop-visual-aids-charts-use",
+          "ops-docs-acronym-glossary-build",
+          "ops-docs-anchor-fragment-verify",
+          "ops-docs-api-error-code-table",
+          "ops-docs-asciidoc-include-check",
+          "ops-docs-bibtex-doi-format-lint",
+          "ops-docs-broken-relative-assets",
+          "ops-docs-changelog-semver-order",
+          "ops-docs-cli-manpage-roff-lint",
+          "ops-docs-codeblock-lang-lint",
+          "ops-docs-csl-bibliography-sort",
+          "ops-docs-docbook-xml-xref-check",
+          "ops-docs-docusaurus-sidebar-qa",
+          "ops-docs-envvar-reference-sync",
+          "ops-docs-epub-css-epubcheck-qa",
+          "ops-docs-glossary-circular-def",
+          "ops-docs-grant-proposal-page-cap",
+          "ops-docs-graphql-sdl-doc-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-9351-estimate-measure-light-levels-distances\",\"fields\":{}}",
+    "{\"workflow\":\"ops-docs-graphql-sdl-doc-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Estimate or measure light levels, distances, and numbers of exposures needed, using measuring devices and formulas\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Static site Markdown + public/ tree to case-mismatch & missing file audit\nReference parameters:\n- md_refs: [\"pic/a.png\"]\n- public_files: [\"pic/a.png\"]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9351-estimate-measure-light-levels-distances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lux_margin": {
+            "type": "integer"
+          },
+          "dist_margin": {
+            "type": "integer"
+          },
+          "shot_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lux_margin",
+          "dist_margin",
+          "shot_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9351-estimate-measure-light-levels-distances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9351-estimate-measure-light-levels-distances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9355-project-goals-locations-equipment-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kit_gap": {
+            "type": "integer"
+          },
+          "crew_site": {
+            "type": "integer"
+          },
+          "gear_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kit_gap",
+          "crew_site",
+          "gear_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9355-project-goals-locations-equipment-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9355-project-goals-locations-equipment-needs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9366-develop-visual-aids-charts-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "app_bps": {
+            "type": "integer"
+          },
+          "legible": {
+            "type": "boolean"
+          },
+          "aid_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "app_bps",
+          "legible",
+          "aid_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9366-develop-visual-aids-charts-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9366-develop-visual-aids-charts-use"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-acronym-glossary-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_bps": {
+            "type": "integer"
+          },
+          "missing": {
+            "type": "integer"
+          },
+          "gls_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_bps",
+          "missing",
+          "gls_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-acronym-glossary-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-acronym-glossary-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-anchor-fragment-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "heading_count": {
+            "type": "integer"
+          },
+          "link_count": {
+            "type": "integer"
+          },
+          "broken_anchors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dup_slugs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "frg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "heading_count",
+          "link_count",
+          "broken_anchors",
+          "dup_slugs",
+          "frg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-anchor-fragment-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_doc",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-anchor-fragment-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-api-error-code-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_bps": {
+            "type": "integer"
+          },
+          "undoc_cnt": {
+            "type": "integer"
+          },
+          "tbl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_bps",
+          "undoc_cnt",
+          "tbl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-api-error-code-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-api-error-code-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-asciidoc-include-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "found_bps": {
+            "type": "integer"
+          },
+          "miss_cnt": {
+            "type": "integer"
+          },
+          "inc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "found_bps",
+          "miss_cnt",
+          "inc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-asciidoc-include-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-asciidoc-include-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-bibtex-doi-format-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "duplicate_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_year_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bad_prefix_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "malformed_doi_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duplicate_dois": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "doi_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "duplicate_keys",
+          "missing_year_keys",
+          "bad_prefix_keys",
+          "malformed_doi_keys",
+          "duplicate_dois",
+          "doi_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-bibtex-doi-format-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-bibtex-doi-format-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-broken-relative-assets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ref_count": {
+            "type": "integer"
+          },
+          "case_mismatches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ast_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ref_count",
+          "case_mismatches",
+          "missing_files",
+          "ast_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-broken-relative-assets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-broken-relative-assets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-changelog-semver-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "release_count": {
+            "type": "integer"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bad_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duplicate_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "out_of_order_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bad_dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sem_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "release_count",
+          "versions",
+          "bad_versions",
+          "duplicate_versions",
+          "out_of_order_versions",
+          "bad_dates",
+          "missing_links",
+          "sem_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-changelog-semver-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-changelog-semver-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-cli-manpage-roff-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "macro_set": {
+            "type": "string",
+            "enum": [
+              "man",
+              "mdoc"
+            ]
+          },
+          "section_count": {
+            "type": "integer"
+          },
+          "missing_sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undocumented_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stale_doc_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roff_warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "man_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "macro_set",
+          "section_count",
+          "missing_sections",
+          "undocumented_flags",
+          "stale_doc_flags",
+          "roff_warnings",
+          "man_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-cli-manpage-roff-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-cli-manpage-roff-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-codeblock-lang-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "block_count": {
+            "type": "integer"
+          },
+          "missing_lang_idx": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "syntax_err_idx": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "cb_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "block_count",
+          "missing_lang_idx",
+          "syntax_err_idx",
+          "cb_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-codeblock-lang-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_blk",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-codeblock-lang-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-csl-bibliography-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sort_bps": {
+            "type": "integer"
+          },
+          "unsorted": {
+            "type": "integer"
+          },
+          "csl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sort_bps",
+          "unsorted",
+          "csl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-csl-bibliography-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-csl-bibliography-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-docbook-xml-xref-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "id_count": {
+            "type": "integer"
+          },
+          "xref_count": {
+            "type": "integer"
+          },
+          "dup_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dangling_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dbk_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "id_count",
+          "xref_count",
+          "dup_ids",
+          "dangling_refs",
+          "dbk_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-docbook-xml-xref-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-docbook-xml-xref-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-docusaurus-sidebar-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sidebar_count": {
+            "type": "integer"
+          },
+          "broken_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orphan_docs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dup_slugs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sbr_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sidebar_count",
+          "broken_ids",
+          "orphan_docs",
+          "dup_slugs",
+          "sbr_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-docusaurus-sidebar-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_doc",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-docusaurus-sidebar-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-envvar-reference-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_bps": {
+            "type": "integer"
+          },
+          "undoc_cnt": {
+            "type": "integer"
+          },
+          "env_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_bps",
+          "undoc_cnt",
+          "env_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-envvar-reference-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-envvar-reference-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-epub-css-epubcheck-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "manifest_count": {
+            "type": "integer"
+          },
+          "missing_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unreferenced_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bad_spine_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "epb_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "manifest_count",
+          "missing_files",
+          "unreferenced_files",
+          "bad_spine_ids",
+          "epb_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-epub-css-epubcheck-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_opf",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-epub-css-epubcheck-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-glossary-circular-def"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "term_count": {
+            "type": "integer"
+          },
+          "undefined_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cyclic_terms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dag_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "term_count",
+          "undefined_refs",
+          "cyclic_terms",
+          "dag_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-glossary-circular-def"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_gls",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-glossary-circular-def"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-grant-proposal-page-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "body_pg": {
+            "type": "integer"
+          },
+          "margin_pg": {
+            "type": "integer"
+          },
+          "cap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "body_pg",
+          "margin_pg",
+          "cap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-grant-proposal-page-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-grant-proposal-page-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-graphql-sdl-doc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "type_count": {
+            "type": "integer"
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "undoc_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undoc_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bare_deprecations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sdl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "type_count",
+          "field_count",
+          "undoc_types",
+          "undoc_fields",
+          "bare_deprecations",
+          "sdl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-graphql-sdl-doc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_sdl",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-graphql-sdl-doc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

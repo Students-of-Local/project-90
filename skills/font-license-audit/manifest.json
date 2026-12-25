@@ -1,0 +1,2068 @@
+{
+  "id": "font-license-audit",
+  "name": "font-license-audit",
+  "title": "Maker Media Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "maker-media",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-rss-atom-feed-schema-lint",
+    "cx-sitemap-xml-50k-lint",
+    "font-license-audit",
+    "gcode-header-audit",
+    "onet-8513-record-operating-data-results-surveillance",
+    "onet-929-record-operational-data-personnel-attendance",
+    "ops-maker-color-ramp-oklch-steps",
+    "ops-maker-dmx-universe-channel",
+    "ops-maker-dolly-focal-hyperfocal",
+    "ops-maker-enclosure-standoff-xy",
+    "ops-maker-epoxy-resin-pour-vol",
+    "ops-maker-stained-glass-foil-len",
+    "ops-maker-stepper-vref-tmc-calc",
+    "ops-maker-stl-manifold-bounds",
+    "ops-maker-stl-unit-scale-check",
+    "ops-maker-svg-laser-color-layers",
+    "sec-tgi-router-args-lint",
+    "sec-thinking-tag-strip-audit",
+    "srt-subtitle-clean",
+    "subtitle-cps-vtt-convert"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "maker-media",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncx-rss-atom-feed-schema-lint (Blog/podcast RSS 2.0 & Atom feeds to RFC 4287 XML, pubDate & enclosure byte QA): needs feed_raw. err=bad_input|bad_shape. out={entry_count,total_enclosure_bytes,findings=[string],feed_valid=boolean} dom:feed_raw pipe-separated <entry>/<item> XML (<=220c) rules:require title, id/guid, valid ISO updated/pubDate, positive enclosure length & audio/video/image MIME; feed_valid=no findings\ncx-sitemap-xml-50k-lint (XML sitemap & sitemap-index dump to 50k-URL limit, ISO lastmod & 200-URL lint): needs sitemap_raw declared_total. err=bad_input|bad_shape. out={parsed_urls,ok200_count,over_50k=boolean,findings=[string],sitemap_ok=boolean} dom:sitemap_raw pipe-separated <url> XML (<=220c), declared_total in [1..200000] rules:check <=50000 limit, unique https:// loc, valid ISO lastmod, status=200; sitemap_ok=no findings\nfont-license-audit (Project font files & CSS @font-face to license & subset inventory JSON): needs fonts_raw. err=bad_input|bad_shape. out={font_count,open_count,total_kb,findings=[string],audit_pass=boolean} dom:fonts_raw pipe-separated fam/file/lic/kb/subset records (<=220c) rules:check open license (OFL-1.1/Apache-2.0/MIT/UFL), .woff2 format, subset!=full, total_kb<=300; audit_pass=no findings\ngcode-header-audit (3D printer G-code header/footer to temp, layer & filament safety audit): needs gcode_raw material. err=bad_input|bad_shape. out={max_nozzle_c,max_bed_c,layer_um,findings=[string],gcode_safe=boolean} dom:gcode_raw pipe-separated G-code lines (<=220c), material in {PLA|PETG|ABS|TPU} rules:parse M104/M109/M140/M190 temps, G28 home, ;LAYER_HEIGHT, final S0 cooldown vs material safe envelope; gcode_safe=no findings\nonet-8513-record-operating-data-results-surveillance (Record operating data, such as the results of surveillance tests): needs tests_n pass_cnt alerts_n. err=bad_input|bad_shape. out={fail_cnt,pass_bps,nominal=boolean} dom:tests_n in [1..50000],pass_cnt in [0..50000],alerts_n in [0..5000] inv_if:(pass_cnt>tests_n) calc:{fail_cnt=(tests_n-pass_cnt),pass_bps=div_he((10000*pass_cnt),tests_n),nominal=((0==(tests_n-pass_cnt)) and (0==alerts_n))}\nonet-929-record-operational-data-personnel-attendance (Record operational data, personnel attendance, or meter and gauge readings on specified forms): needs staff_n present_n meters_ok. err=bad_input|bad_shape. out={absent_n,att_bps,full_shift=boolean} dom:staff_n in [1..10000],present_n in [0..10000],meters_ok in [0..5000] inv_if:(present_n>staff_n) calc:{absent_n=(staff_n-present_n),att_bps=div_he((10000*present_n),staff_n),full_shift=((0==(staff_n-present_n)) and (1<=meters_ok))}\nops-maker-color-ramp-oklch-steps (Brand base hex + 10 lightness steps to OKLCH ramp & sRGB gamut-clip QA): needs steps_n clipped_n min_l_bps. err=bad_input|bad_shape. out={in_gamut,gamut_bps,ramp_clean=boolean} dom:steps_n in [2..100],clipped_n in [0..100],min_l_bps in [0..10000] inv_if:(clipped_n>steps_n) calc:{in_gamut=(steps_n-clipped_n),gamut_bps=div_he((10000*(steps_n-clipped_n)),steps_n),ramp_clean=(0==clipped_n)}\nops-maker-dmx-universe-channel (Stage lighting fixture list (DMX footprint) to collision-free patch map): needs patch_raw. err=bad_input|bad_shape. out={fixture_count,used_channels,end_channel,overlap_count,findings=[string],patch_ok=boolean} dom:patch_raw pipe-separated id/ch/addr records (<=220c), ch in [1..64], addr in [1..512]|auto rules:allocate sequential auto addresses, detect channel_overlap & universe_overflow (>512); patch_ok=no findings\nops-maker-dolly-focal-hyperfocal (Sensor CoC mm, focal length mm, f-stop & subject dist to DOF & hyperfocal): needs focal_mm fstop_x10 coc_um. err=bad_input|bad_shape. out={hyper_mm,near_mm,wide_lens=boolean} dom:focal_mm in [8..600],fstop_x10 in [10..320],coc_um in [5..100] calc:{hyper_mm=(div_he((10000*(focal_mm*focal_mm)),(fstop_x10*coc_um))+focal_mm),near_mm=div_he((div_he((10000*(focal_mm*focal_mm)),(fstop_x10*coc_um))+focal_mm) by 2),wide_lens=(35>=focal_mm)}\nops-maker-enclosure-standoff-xy (PCB hole XY coordinates + M2.5/M3 screw specs to standoff & clearance QA): needs holes_n min_clr_um screw_um. err=bad_input|bad_shape. out={margin_um,clr_ok=boolean} dom:holes_n in [2..100],min_clr_um in [500..50000],screw_um in [1000..12000] inv_if:(min_clr_um<screw_um) calc:{margin_um=(min_clr_um-screw_um),clr_ok=(500<=(min_clr_um-screw_um))}\nops-maker-epoxy-resin-pour-vol (Mold cavity dimensions + resin mix ratio (1:1/2:1) to Part-A & Part-B mL): needs vol_ml ratio_a ratio_b. err=bad_input|bad_shape. out={part_a_ml,part_b_ml,large_pour=boolean} dom:vol_ml in [10..50000],ratio_a in [1..20],ratio_b in [1..20] calc:{part_a_ml=div_he((vol_ml*ratio_a),(ratio_a+ratio_b)),part_b_ml=(vol_ml-div_he((vol_ml*ratio_a),(ratio_a+ratio_b))),large_pour=(500<=vol_ml)}\nops-maker-stained-glass-foil-len (Stained glass piece perimeters + lead/foil specs to foil ft & solder oz): needs pieces_n perim_mm waste_bps. err=bad_input|bad_shape. out={gross_mm,rolls_need,multi_roll=boolean} dom:pieces_n in [1..5000],perim_mm in [50..5000000],waste_bps in [0..5000] calc:{gross_mm=(perim_mm+div_he((perim_mm*waste_bps) by 10000)),rolls_need=floor(((perim_mm+div_he((perim_mm*waste_bps) by 10000)) plus 32999) by 33000),multi_roll=(1<floor(((perim_mm+div_he((perim_mm*waste_bps) by 10000)) plus 32999) by 33000))}\nops-maker-stepper-vref-tmc-calc (Stepper rated RMS amps, Rsense Ohm & TMC driver IC to Vref mV & IRUN): needs irms_ma rsense_mo scale_bps. err=bad_input|bad_shape. out={vref_mv,vref_safe=boolean} dom:irms_ma in [100..4000],rsense_mo in [50..500],scale_bps in [5000..20000] calc:{vref_mv=div_he(((irms_ma*(rsense_mo plus 20))*scale_bps) by 1000000),vref_safe=(2500>=div_he(((irms_ma*(rsense_mo plus 20))*scale_bps) by 1000000))}\nops-maker-stl-manifold-bounds (STL mesh triangle/vertex dump to closed-manifold edge & bounding-box QA): needs tris_n open_edges nonman_e. err=bad_input|bad_shape. out={defect_e,closed_mesh=boolean,high_poly=boolean} dom:tris_n in [4..10000000],open_edges in [0..1000000],nonman_e in [0..1000000] calc:{defect_e=(open_edges+nonman_e),closed_mesh=(0==(open_edges+nonman_e)),high_poly=(100000<=tris_n)}\nops-maker-stl-unit-scale-check (STL bounding-box extents + expected build-plate to inch/mm scale QA): needs dim_x_mm dim_y_mm plate_mm. err=bad_input|bad_shape. out={max_xy_mm,fits_plate=boolean,tiny_inch=boolean} dom:dim_x_mm in [1..5000],dim_y_mm in [1..5000],plate_mm in [50..1000] calc:{max_xy_mm=(dim_x_mm if (dim_x_mm>=dim_y_mm) else dim_y_mm),fits_plate=((dim_x_mm if (dim_x_mm>=dim_y_mm) else dim_y_mm)<=plate_mm),tiny_inch=(15>=(dim_x_mm if (dim_x_mm>=dim_y_mm) else dim_y_mm))}\nops-maker-svg-laser-color-layers (Fabrication SVG file to hairline stroke-width & RGB cut/engrave QA): needs svg_raw. err=bad_input|bad_shape. out={elem_count,cut_count,score_count,engrave_count,findings=[string],laser_ok=boolean} dom:svg_raw pipe-separated SVG tags (<=220c) rules:classify #ff0000 cut, #0000ff score, #000000 engrave; enforce cut/score hairline stroke-width<=0.1 & cut fill=none; laser_ok=no findings\nsec-tgi-router-args-lint (HuggingFace TGI launch args to input/total token bounds lint): needs max_in max_tot batch_tok. err=bad_input|bad_shape. out={gen_headroom,args_valid=boolean} dom:max_in in [64..262144],max_tot in [128..524288],batch_tok in [128..2097152] inv_if:(max_tot<max_in) calc:{gen_headroom=(max_tot-max_in),args_valid=((256<=(max_tot-max_in)) and (batch_tok>=max_tot))}\nsec-thinking-tag-strip-audit (Raw reasoning-model traces JSONL to <think> overhead report): needs total_tok think_tok traces_n. err=bad_input|bad_shape. out={ans_tok,think_bps,heavy_think=boolean} dom:total_tok in [1..10000000],think_tok in [0..10000000],traces_n in [1..50000] inv_if:(think_tok>total_tok) calc:{ans_tok=(total_tok-think_tok),think_bps=div_he((10000*think_tok),total_tok),heavy_think=(5000<=div_he((10000*think_tok),total_tok))}\nsrt-subtitle-clean (Messy SRT transcript to valid timed SRT captions): needs srt_raw. err=bad_input|bad_shape. out={cue_count,overlap_count,empty_count,total_dur_ms,findings=[string],srt_valid=boolean} dom:srt_raw pipe-separated idx;HH:MM:SS,mmm-->HH:MM:SS,mmm;text cues (<=220c) rules:validate sequential idx, positive dur, no overlap_cue, no empty_cue; srt_valid=no findings\nsubtitle-cps-vtt-convert (SRT/WebVTT/ASS captions to converted file + reading-speed (CPS) audit): needs cap_raw max_cps. err=bad_input|bad_shape. out={cue_count,max_cps_x10,over_cps_count,vtt_header=string,vtt_preview=string,cps_ok=boolean} dom:cap_raw pipe-separated timing;text cues (<=220c), max_cps in [5..50] rules:convert comma/dot ms to WebVTT timing, compute max_cps_x10=max(div_he(10000*len,dur_ms)); cps_ok=(over_cps_count==0)",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-rss-atom-feed-schema-lint",
+          "cx-sitemap-xml-50k-lint",
+          "font-license-audit",
+          "gcode-header-audit",
+          "onet-8513-record-operating-data-results-surveillance",
+          "onet-929-record-operational-data-personnel-attendance",
+          "ops-maker-color-ramp-oklch-steps",
+          "ops-maker-dmx-universe-channel",
+          "ops-maker-dolly-focal-hyperfocal",
+          "ops-maker-enclosure-standoff-xy",
+          "ops-maker-epoxy-resin-pour-vol",
+          "ops-maker-stained-glass-foil-len",
+          "ops-maker-stepper-vref-tmc-calc",
+          "ops-maker-stl-manifold-bounds",
+          "ops-maker-stl-unit-scale-check",
+          "ops-maker-svg-laser-color-layers",
+          "sec-tgi-router-args-lint",
+          "sec-thinking-tag-strip-audit",
+          "srt-subtitle-clean",
+          "subtitle-cps-vtt-convert"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-rss-atom-feed-schema-lint\",\"fields\":{}}",
+    "{\"workflow\":\"subtitle-cps-vtt-convert\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Sensor CoC mm, focal length mm, f-stop & subject dist to DOF & hyperfocal\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Mold cavity dimensions + resin mix ratio (1:1/2:1) to Part-A & Part-B mL\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rss-atom-feed-schema-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "total_enclosure_bytes": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "feed_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "total_enclosure_bytes",
+          "findings",
+          "feed_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rss-atom-feed-schema-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rss-atom-feed-schema-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sitemap-xml-50k-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "parsed_urls": {
+            "type": "integer"
+          },
+          "ok200_count": {
+            "type": "integer"
+          },
+          "over_50k": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sitemap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "parsed_urls",
+          "ok200_count",
+          "over_50k",
+          "findings",
+          "sitemap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sitemap-xml-50k-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sitemap-xml-50k-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "font-license-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "font_count": {
+            "type": "integer"
+          },
+          "open_count": {
+            "type": "integer"
+          },
+          "total_kb": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "audit_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "font_count",
+          "open_count",
+          "total_kb",
+          "findings",
+          "audit_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "font-license-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "font-license-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gcode-header-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_nozzle_c": {
+            "type": "integer"
+          },
+          "max_bed_c": {
+            "type": "integer"
+          },
+          "layer_um": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gcode_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_nozzle_c",
+          "max_bed_c",
+          "layer_um",
+          "findings",
+          "gcode_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gcode-header-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gcode-header-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8513-record-operating-data-results-surveillance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fail_cnt": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "nominal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fail_cnt",
+          "pass_bps",
+          "nominal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8513-record-operating-data-results-surveillance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-8513-record-operating-data-results-surveillance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-929-record-operational-data-personnel-attendance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "absent_n": {
+            "type": "integer"
+          },
+          "att_bps": {
+            "type": "integer"
+          },
+          "full_shift": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "absent_n",
+          "att_bps",
+          "full_shift"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-929-record-operational-data-personnel-attendance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-929-record-operational-data-personnel-attendance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-color-ramp-oklch-steps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "in_gamut": {
+            "type": "integer"
+          },
+          "gamut_bps": {
+            "type": "integer"
+          },
+          "ramp_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "in_gamut",
+          "gamut_bps",
+          "ramp_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-color-ramp-oklch-steps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-color-ramp-oklch-steps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-dmx-universe-channel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fixture_count": {
+            "type": "integer"
+          },
+          "used_channels": {
+            "type": "integer"
+          },
+          "end_channel": {
+            "type": "integer"
+          },
+          "overlap_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "patch_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fixture_count",
+          "used_channels",
+          "end_channel",
+          "overlap_count",
+          "findings",
+          "patch_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-dmx-universe-channel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-dmx-universe-channel"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-dolly-focal-hyperfocal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hyper_mm": {
+            "type": "integer"
+          },
+          "near_mm": {
+            "type": "integer"
+          },
+          "wide_lens": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hyper_mm",
+          "near_mm",
+          "wide_lens"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-dolly-focal-hyperfocal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-dolly-focal-hyperfocal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-enclosure-standoff-xy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "margin_um": {
+            "type": "integer"
+          },
+          "clr_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "margin_um",
+          "clr_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-enclosure-standoff-xy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-enclosure-standoff-xy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-epoxy-resin-pour-vol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "part_a_ml": {
+            "type": "integer"
+          },
+          "part_b_ml": {
+            "type": "integer"
+          },
+          "large_pour": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "part_a_ml",
+          "part_b_ml",
+          "large_pour"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-epoxy-resin-pour-vol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-epoxy-resin-pour-vol"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stained-glass-foil-len"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_mm": {
+            "type": "integer"
+          },
+          "rolls_need": {
+            "type": "integer"
+          },
+          "multi_roll": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_mm",
+          "rolls_need",
+          "multi_roll"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stained-glass-foil-len"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stained-glass-foil-len"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stepper-vref-tmc-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vref_mv": {
+            "type": "integer"
+          },
+          "vref_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vref_mv",
+          "vref_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stepper-vref-tmc-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stepper-vref-tmc-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stl-manifold-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_e": {
+            "type": "integer"
+          },
+          "closed_mesh": {
+            "type": "boolean"
+          },
+          "high_poly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_e",
+          "closed_mesh",
+          "high_poly"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stl-manifold-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stl-manifold-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stl-unit-scale-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_xy_mm": {
+            "type": "integer"
+          },
+          "fits_plate": {
+            "type": "boolean"
+          },
+          "tiny_inch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_xy_mm",
+          "fits_plate",
+          "tiny_inch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stl-unit-scale-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-stl-unit-scale-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-svg-laser-color-layers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elem_count": {
+            "type": "integer"
+          },
+          "cut_count": {
+            "type": "integer"
+          },
+          "score_count": {
+            "type": "integer"
+          },
+          "engrave_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "laser_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elem_count",
+          "cut_count",
+          "score_count",
+          "engrave_count",
+          "findings",
+          "laser_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-svg-laser-color-layers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-maker-svg-laser-color-layers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tgi-router-args-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gen_headroom": {
+            "type": "integer"
+          },
+          "args_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gen_headroom",
+          "args_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tgi-router-args-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tgi-router-args-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-thinking-tag-strip-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ans_tok": {
+            "type": "integer"
+          },
+          "think_bps": {
+            "type": "integer"
+          },
+          "heavy_think": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ans_tok",
+          "think_bps",
+          "heavy_think"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-thinking-tag-strip-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-thinking-tag-strip-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "srt-subtitle-clean"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cue_count": {
+            "type": "integer"
+          },
+          "overlap_count": {
+            "type": "integer"
+          },
+          "empty_count": {
+            "type": "integer"
+          },
+          "total_dur_ms": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "srt_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cue_count",
+          "overlap_count",
+          "empty_count",
+          "total_dur_ms",
+          "findings",
+          "srt_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "srt-subtitle-clean"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "srt-subtitle-clean"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "subtitle-cps-vtt-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cue_count": {
+            "type": "integer"
+          },
+          "max_cps_x10": {
+            "type": "integer"
+          },
+          "over_cps_count": {
+            "type": "integer"
+          },
+          "vtt_header": {
+            "type": "string"
+          },
+          "vtt_preview": {
+            "type": "string"
+          },
+          "cps_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cue_count",
+          "max_cps_x10",
+          "over_cps_count",
+          "vtt_header",
+          "vtt_preview",
+          "cps_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "subtitle-cps-vtt-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "subtitle-cps-vtt-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
