@@ -1,0 +1,2336 @@
+{
+  "id": "ops-omni-voice-notes-suite",
+  "name": "ops-omni-voice-notes-suite",
+  "title": "Ops Omni Voice Notes Suite (20 Workflow Unstructured Extraction)",
+  "domain": "p90-10k-office-comms-personal",
+  "task_format": "unstructured_extraction",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-docs-book-isbn-onix-audit",
+    "ops-media-stock-broll-cue-budget",
+    "ops-media-social-video-captions",
+    "ops-media-music-cue-royalty-split",
+    "ops-media-magazine-ad-bleed-log",
+    "ops-media-audio-fade-ramp-plan",
+    "ops-home-battery-stock-rotation",
+    "ops-home-passport-visa-days-calc",
+    "ops-home-car-insurance-mileage",
+    "ops-home-library-hold-budget-sync",
+    "ops-home-garage-tool-maintenance",
+    "ops-home-daycare-fsa-claim-tieout",
+    "ops-omni-meeting-chapter-markers",
+    "ops-omni-voicememo-obsidian-task",
+    "ops-omni-voicememo-split-topics",
+    "ops-omni-standup-blocker-extract",
+    "ops-omni-dictated-email-draft",
+    "ops-omni-dictated-shopping-aisles",
+    "ops-omni-spoken-home-maint-log",
+    "ops-omni-spoken-garden-journal"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 office/home/voice-note workflows. Reads messy memos without task_id slugs, routes to the matching workflow, extracts typed fields, and executes audited deterministic computation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "office-comms",
+    "voice-notes",
+    "deterministic",
+    "unstructured-extraction"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object matching the target workflow schema with keys task_id and status (\"valid\", \"invalid\", or \"needs_more_data\").\nRules: match the full memo title to the workflow slug as task_id; compute the deterministic output fields directly for valid inputs (using exact integer math, inclusive Schengen calendar-day union inside the 180-day window ending on reference_date, strict single-address email checks with no control chars/CRLF, and deterministic sorting). For invalid inputs return {\"task_id\":\"<slug>\",\"status\":\"invalid\",\"error\":\"bad_input|bad_shape\"}. For missing required fields return {\"task_id\":\"<slug>\",\"status\":\"needs_more_data\",\"missing\":[sorted_missing_keys]}.\nWorkflows and required fields:\n- ops-docs-book-isbn-onix-audit: isbn13(string), bisac_code(string), title(string). Outputs normalized_isbn13, checksum_ok, bisac_ok, audit_ok.\n- ops-media-stock-broll-cue-budget: cap_cents(int), clips(string 'id:cents|...'). Outputs clip_count,total_cents,cap_cents,over_cap,remaining_cents,clip_ids.\n- ops-media-social-video-captions: max_words(int 1-3), words(string 'token:start_ms:end_ms|...'). Outputs cue_count,cues[{index,start_ms,end_ms,text}].\n- ops-media-music-cue-royalty-split: cue_id(string), writers(string 'name:pct|...'), publishers(string 'name:pct|...'). Outputs writer/publisher totals and rows, split_tie_ok.\n- ops-media-magazine-ad-bleed-log: trim_w_mm(int), trim_h_mm(int), bleed_mm(int), ads(string 'ad:w:h|...'). Outputs required sizes, pass/fail counts, ads.\n- ops-media-audio-fade-ramp-plan: fade_ms(int), segments(string 'id:start_ms:end_ms|...'). Outputs segment_count,segments with fade_in_ms/fade_out_ms.\n- ops-home-battery-stock-rotation: as_of(YYYY-MM-DD), smoke_alarms(int), sensors(int), inventory(string 'sku:9V|AA:YYYY-MM|...'). Outputs required/usable/expired/reorder counts.\n- ops-home-passport-visa-days-calc: reference_date(YYYY-MM-DD), trips(string 'id:entry:exit|...'). Outputs used_days,remaining_days,over_limit,trips.\n- ops-home-car-insurance-mileage: policy_annual_miles(int), tolerance_pct(int), odometer_start(int), odometer_end(int), days_elapsed(int). Outputs actual/projected/bounds/band/drift_alert.\n- ops-home-library-hold-budget-sync: budget_cents(int), wishlist(string 'book:library|buy:price_cents|...'). Outputs hold/buy counts, totals, within_budget, plan.\n- ops-home-garage-tool-maintenance: equipment_id(string), hours(int), oil_interval_hours(int), air_filter_interval_hours(int), spark_plug_interval_hours(int). Outputs due_in and due_now fields.\n- ops-home-daycare-fsa-claim-tieout: annual_limit_cents(int), invoices(string 'inv:ein:amount_cents|...'). Outputs totals, over_limit, remaining_cents, all_eins_ok, invoices.\n- ops-omni-meeting-chapter-markers: duration_sec(int), markers(string 'MM:SS:title|...'). Must include 00:00. Outputs chapter_count,chapters.\n- ops-omni-voicememo-obsidian-task: note_date(YYYY-MM-DD), allowlist(string 'tag|...'), memo(string). Outputs task_count,tasks[{text,tags}] for segments containing allowlisted #tags.\n- ops-omni-voicememo-split-topics: topics(string 'id:tag:text|...'). Outputs card_count,cards.\n- ops-omni-standup-blocker-extract: updates(string 'speaker:blocked|ok:note|...'). Outputs update_count,blocker_count,updates.\n- ops-omni-dictated-email-draft: to_name(string), contacts(string 'name:email|...'), subject(string), body(string), closing(string). Outputs resolved recipient and draft fields.\n- ops-omni-dictated-shopping-aisles: pantry(string 'item|...'), requested(string 'item:aisle:qty|...'). Outputs net-new sorted items.\n- ops-omni-spoken-home-maint-log: contractor(string), total_cents(int), part_number(string), warranty_months(int), service_date(YYYY-MM-DD). Outputs warranty_expiry_month.\n- ops-omni-spoken-garden-journal: entries(string 'bed:plant:action:qty|...'). Actions water/weed/plant/harvest/prune/fertilize. Outputs sorted entries.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-docs-book-isbn-onix-audit",
+          "ops-media-stock-broll-cue-budget",
+          "ops-media-social-video-captions",
+          "ops-media-music-cue-royalty-split",
+          "ops-media-magazine-ad-bleed-log",
+          "ops-media-audio-fade-ramp-plan",
+          "ops-home-battery-stock-rotation",
+          "ops-home-passport-visa-days-calc",
+          "ops-home-car-insurance-mileage",
+          "ops-home-library-hold-budget-sync",
+          "ops-home-garage-tool-maintenance",
+          "ops-home-daycare-fsa-claim-tieout",
+          "ops-omni-meeting-chapter-markers",
+          "ops-omni-voicememo-obsidian-task",
+          "ops-omni-voicememo-split-topics",
+          "ops-omni-standup-blocker-extract",
+          "ops-omni-dictated-email-draft",
+          "ops-omni-dictated-shopping-aisles",
+          "ops-omni-spoken-home-maint-log",
+          "ops-omni-spoken-garden-journal"
+        ]
+      },
+      "fields": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ops-docs-book-isbn-onix-audit\",\"fields\":{}}",
+    "{\"workflow\":\"ops-omni-spoken-garden-journal\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 6,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Subject: Publisher ONIX XML / catalog CSV to ISBN-13 checksum & BISAC audit\nPlease review and process the following request details:\n- isbn13: \"978-0-306-40615-7\"\n- bisac_code: \"BUS069000\"\n- title: \"Small Business Ledger\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Subject: Garden walk voice memo transcript to bed ID, plant species & action CSV\nPlease review and process the following request details:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-book-isbn-onix-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audit_ok": {
+            "type": "boolean"
+          },
+          "bisac_ok": {
+            "type": "boolean"
+          },
+          "checksum_ok": {
+            "type": "boolean"
+          },
+          "normalized_isbn13": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "audit_ok",
+          "bisac_ok",
+          "checksum_ok",
+          "normalized_isbn13",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-book-isbn-onix-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-book-isbn-onix-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-stock-broll-cue-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_cents": {
+            "type": "integer"
+          },
+          "clip_count": {
+            "type": "integer"
+          },
+          "clip_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "over_cap": {
+            "type": "boolean"
+          },
+          "remaining_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cap_cents",
+          "clip_count",
+          "clip_ids",
+          "over_cap",
+          "remaining_cents",
+          "status",
+          "task_id",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-stock-broll-cue-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-stock-broll-cue-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-social-video-captions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cue_count": {
+            "type": "integer"
+          },
+          "cues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "end_ms": {
+                  "type": "integer"
+                },
+                "index": {
+                  "type": "integer"
+                },
+                "start_ms": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "end_ms",
+                "index",
+                "start_ms",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "cue_count",
+          "cues",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-social-video-captions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-social-video-captions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-music-cue-royalty-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cue_id": {
+            "type": "string"
+          },
+          "publisher_total_pct": {
+            "type": "integer"
+          },
+          "publishers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "share_pct": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "share_pct"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "split_tie_ok": {
+            "type": "boolean"
+          },
+          "writer_total_pct": {
+            "type": "integer"
+          },
+          "writers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "share_pct": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "share_pct"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "cue_id",
+          "publisher_total_pct",
+          "publishers",
+          "split_tie_ok",
+          "status",
+          "task_id",
+          "writer_total_pct",
+          "writers"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-music-cue-royalty-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-music-cue-royalty-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-magazine-ad-bleed-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ad_count": {
+            "type": "integer"
+          },
+          "ads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ad_id": {
+                  "type": "string"
+                },
+                "bleed_ok": {
+                  "type": "boolean"
+                },
+                "h_mm": {
+                  "type": "integer"
+                },
+                "w_mm": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "ad_id",
+                "bleed_ok",
+                "h_mm",
+                "w_mm"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "fail_count": {
+            "type": "integer"
+          },
+          "pass_count": {
+            "type": "integer"
+          },
+          "required_h_mm": {
+            "type": "integer"
+          },
+          "required_w_mm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ad_count",
+          "ads",
+          "fail_count",
+          "pass_count",
+          "required_h_mm",
+          "required_w_mm",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-magazine-ad-bleed-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-magazine-ad-bleed-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-fade-ramp-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "segment_count": {
+            "type": "integer"
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "end_ms": {
+                  "type": "integer"
+                },
+                "fade_in_ms": {
+                  "type": "integer"
+                },
+                "fade_out_ms": {
+                  "type": "integer"
+                },
+                "seg_id": {
+                  "type": "string"
+                },
+                "start_ms": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "end_ms",
+                "fade_in_ms",
+                "fade_out_ms",
+                "seg_id",
+                "start_ms"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "segment_count",
+          "segments",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-fade-ramp-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-fade-ramp-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-battery-stock-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expired_9v": {
+            "type": "integer"
+          },
+          "expired_aa": {
+            "type": "integer"
+          },
+          "reorder_9v": {
+            "type": "integer"
+          },
+          "reorder_aa": {
+            "type": "integer"
+          },
+          "required_9v": {
+            "type": "integer"
+          },
+          "required_aa": {
+            "type": "integer"
+          },
+          "usable_9v": {
+            "type": "integer"
+          },
+          "usable_aa": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expired_9v",
+          "expired_aa",
+          "reorder_9v",
+          "reorder_aa",
+          "required_9v",
+          "required_aa",
+          "status",
+          "task_id",
+          "usable_9v",
+          "usable_aa"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-battery-stock-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-battery-stock-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-passport-visa-days-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_limit": {
+            "type": "boolean"
+          },
+          "reference_date": {
+            "type": "string"
+          },
+          "remaining_days": {
+            "type": "integer"
+          },
+          "trips": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "days_in_window": {
+                  "type": "integer"
+                },
+                "entry": {
+                  "type": "string"
+                },
+                "exit": {
+                  "type": "string"
+                },
+                "trip_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "days_in_window",
+                "entry",
+                "exit",
+                "trip_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "used_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "over_limit",
+          "reference_date",
+          "remaining_days",
+          "status",
+          "task_id",
+          "trips",
+          "used_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-passport-visa-days-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-passport-visa-days-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-car-insurance-mileage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "actual_miles": {
+            "type": "integer"
+          },
+          "band": {
+            "type": "string"
+          },
+          "drift_alert": {
+            "type": "boolean"
+          },
+          "lower_bound": {
+            "type": "integer"
+          },
+          "policy_annual_miles": {
+            "type": "integer"
+          },
+          "projected_annual_miles": {
+            "type": "integer"
+          },
+          "upper_bound": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actual_miles",
+          "band",
+          "drift_alert",
+          "lower_bound",
+          "policy_annual_miles",
+          "projected_annual_miles",
+          "status",
+          "task_id",
+          "upper_bound"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-car-insurance-mileage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-car-insurance-mileage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-library-hold-budget-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "budget_cents": {
+            "type": "integer"
+          },
+          "buy_count": {
+            "type": "integer"
+          },
+          "buy_total_cents": {
+            "type": "integer"
+          },
+          "hold_count": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "plan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "book_id": {
+                  "type": "string"
+                },
+                "price_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "action",
+                "book_id",
+                "price_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "budget_cents",
+          "buy_count",
+          "buy_total_cents",
+          "hold_count",
+          "item_count",
+          "plan",
+          "status",
+          "task_id",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-library-hold-budget-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-library-hold-budget-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-garage-tool-maintenance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "air_filter_due_in_hours": {
+            "type": "integer"
+          },
+          "air_filter_due_now": {
+            "type": "boolean"
+          },
+          "equipment_id": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "integer"
+          },
+          "oil_due_in_hours": {
+            "type": "integer"
+          },
+          "oil_due_now": {
+            "type": "boolean"
+          },
+          "spark_plug_due_in_hours": {
+            "type": "integer"
+          },
+          "spark_plug_due_now": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "air_filter_due_in_hours",
+          "air_filter_due_now",
+          "equipment_id",
+          "hours",
+          "oil_due_in_hours",
+          "oil_due_now",
+          "spark_plug_due_in_hours",
+          "spark_plug_due_now",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-garage-tool-maintenance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-garage-tool-maintenance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-daycare-fsa-claim-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "all_eins_ok": {
+            "type": "boolean"
+          },
+          "annual_limit_cents": {
+            "type": "integer"
+          },
+          "invoice_count": {
+            "type": "integer"
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount_cents": {
+                  "type": "integer"
+                },
+                "ein": {
+                  "type": "string"
+                },
+                "ein_ok": {
+                  "type": "boolean"
+                },
+                "invoice_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amount_cents",
+                "ein",
+                "ein_ok",
+                "invoice_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "over_limit": {
+            "type": "boolean"
+          },
+          "remaining_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all_eins_ok",
+          "annual_limit_cents",
+          "invoice_count",
+          "invoices",
+          "over_limit",
+          "remaining_cents",
+          "status",
+          "task_id",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-daycare-fsa-claim-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-daycare-fsa-claim-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-meeting-chapter-markers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chapter_count": {
+            "type": "integer"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "timestamp": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "timestamp",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "chapter_count",
+          "chapters",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-meeting-chapter-markers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-meeting-chapter-markers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicememo-obsidian-task"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "note_date": {
+            "type": "string"
+          },
+          "task_count": {
+            "type": "integer"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tags",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "note_date",
+          "status",
+          "task_count",
+          "task_id",
+          "tasks"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicememo-obsidian-task"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicememo-obsidian-task"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicememo-split-topics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "card_count": {
+            "type": "integer"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tag": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "topic_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tag",
+                "text",
+                "topic_id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "card_count",
+          "cards",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicememo-split-topics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-voicememo-split-topics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-standup-blocker-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "blocker_count": {
+            "type": "integer"
+          },
+          "update_count": {
+            "type": "integer"
+          },
+          "updates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "blocked": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "speaker": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "blocked",
+                "note",
+                "speaker",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "blocker_count",
+          "status",
+          "task_id",
+          "update_count",
+          "updates"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-standup-blocker-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-standup-blocker-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-dictated-email-draft"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "closing": {
+            "type": "string"
+          },
+          "draft_ready": {
+            "type": "boolean"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "to_email": {
+            "type": "string"
+          },
+          "to_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "closing",
+          "draft_ready",
+          "status",
+          "subject",
+          "task_id",
+          "to_email",
+          "to_name"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-dictated-email-draft"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-dictated-email-draft"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-dictated-shopping-aisles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "aisle": {
+                  "type": "string"
+                },
+                "item": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "aisle",
+                "item",
+                "qty"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "item_count",
+          "items",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-dictated-shopping-aisles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-dictated-shopping-aisles"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-home-maint-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contractor": {
+            "type": "string"
+          },
+          "part_number": {
+            "type": "string"
+          },
+          "service_date": {
+            "type": "string"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "warranty_expiry_month": {
+            "type": "string"
+          },
+          "warranty_months": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contractor",
+          "part_number",
+          "service_date",
+          "status",
+          "task_id",
+          "total_cents",
+          "warranty_expiry_month",
+          "warranty_months"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-home-maint-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-home-maint-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-garden-journal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "bed_id": {
+                  "type": "string"
+                },
+                "plant": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "action",
+                "bed_id",
+                "plant",
+                "qty"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "entry_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "entry_count",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-garden-journal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-garden-journal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

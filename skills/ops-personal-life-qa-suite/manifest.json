@@ -1,0 +1,2535 @@
+{
+  "id": "ops-personal-life-qa-suite",
+  "name": "ops-personal-life-qa-suite",
+  "title": "Personal Life Ops Voice-Log Extraction Suite (20 Workflows)",
+  "domain": "p90-10k-office-comms-personal",
+  "task_format": "unstructured_extraction",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-omni-spoken-baby-feeding-log",
+    "ops-omni-spoken-pet-med-dose-log",
+    "ops-omni-spoken-run-lap-splits",
+    "ops-omni-spoken-lift-rpe-session",
+    "ops-omni-spoken-macro-meal-log",
+    "ops-omni-spoken-water-chemistry",
+    "ops-omni-spoken-car-fuel-fillup",
+    "ops-omni-spoken-expense-reimburse",
+    "ops-omni-spoken-client-timebill",
+    "ops-omni-spoken-property-walkthru",
+    "ops-omni-spoken-home-inspect-punch",
+    "ops-omni-spoken-warehouse-damage",
+    "ops-omni-spoken-farm-harvest-log",
+    "ops-omni-spoken-clinical-intake",
+    "ops-omni-spoken-classroom-log",
+    "ops-omni-spoken-music-rehearsal",
+    "ops-omni-spoken-calendar-move",
+    "ops-omni-spoken-habit-checkin",
+    "ops-omni-spoken-sleep-log",
+    "ops-omni-spoken-travel-pack-edit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite for personal-life voice-log memos. Reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields, and renders deterministic JSON outputs. No network, no wall-clock, no dynamic regex.",
+  "tags": [
+    "office-comms",
+    "personal-ops",
+    "json",
+    "deterministic",
+    "extraction"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object matching the target workflow schema with keys task_id and status (\"valid\", \"invalid\", or \"needs_more_data\").\nCompute the deterministic output fields directly for valid inputs (using exact integer/half-even rounding math). For invalid inputs return {\"task_id\":\"<slug>\",\"status\":\"invalid\",\"error\":\"bad_input|bad_shape\"}. For missing required fields return {\"task_id\":\"<slug>\",\"status\":\"needs_more_data\",\"missing\":[sorted_missing_keys]}.\nParse only explicit - key: value bullets from the memo (unquoted integers as numbers, true/false as booleans, quoted values as strings, pipe/semicolon lists verbatim). Never guess or invent missing values.\nRequired fields by workflow:\n- baby-feeding-log: baby_name, log_date, feeds, diaper_count\n- pet-med-dose-log: pet_name, weight_kg_x10, dose_mg_per_kg_x10, doses_per_day, med_name\n- run-lap-splits: runner_name, run_date, laps, rpe\n- lift-rpe-session: athlete_name, session_date, sets, bodyweight_lb\n- macro-meal-log: person_name, meal_date, items, calorie_target\n- water-chemistry: site_name, sample_date, ph_x100, alkalinity_ppm, chlorine_ppm_x10, volume_gal\n- car-fuel-fillup: vehicle_id, fill_date, odometer_mi, gallons_x1000, price_cents_per_gal\n- expense-reimburse: employee_name, trip_id, expenses, currency\n- client-timebill: consultant_name, bill_date, entries, hourly_rate_cents\n- property-walkthru: property_id, inspection_date, rooms, inspector_name\n- home-inspect-punch: project_id, walk_date, items, contractor_name\n- warehouse-damage: shipment_id, received_date, damages, receiver_name\n- farm-harvest-log: farm_name, harvest_date, lots, picker_count\n- clinical-intake: patient_id, intake_date, meds, symptom_onset_date, reporter_name\n- classroom-log: teacher_name, class_date, roster, absent_count, behavior_note_flag\n- music-rehearsal: band_name, rehearsal_date, songs, minutes_rehearsed\n- calendar-move: owner_name, request_date, moves, timezone\n- habit-checkin: user_name, checkin_date, habits, sleep_hours_x10, mood_score\n- sleep-log: user_name, log_date, bedtime_hhmm, wake_hhmm, awakenings\n- travel-pack-edit: traveler_name, trip_date, base_items, add_items, remove_items\nOutput strictly one compact JSON object matching the target workflow schema (keys task_id, status, and computed output fields for status=\"valid\"; error for status=\"invalid\"; sorted missing list for status=\"needs_more_data\"). For water-chemistry when alkalinity_ppm < 80, soda_ash_dose_oz_x10 = round_half_even((80 - alkalinity_ppm) * 24 * volume_gal, 10000).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string"
+      },
+      "fields": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ops-omni-spoken-baby-feeding-log\",\"fields\":{}}",
+    "{\"workflow\":\"ops-omni-spoken-travel-pack-edit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 6,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "input": "Subject: Parent hands-free voice log transcript to timestamped feed/sleep CSV\nPlease review and process the following request details:\n(no details provided)",
+        "expected": {
+          "task_id": "ops-omni-spoken-baby-feeding-log",
+          "status": "needs_more_data",
+          "missing": [
+            "baby_name",
+            "diaper_count",
+            "feeds",
+            "log_date"
+          ]
+        }
+      },
+      {
+        "input": "Subject: Pre-trip voice memo + existing packing JSON to add/remove item patch\nPlease review and process the following request details:\n(no details provided)",
+        "expected": {
+          "task_id": "ops-omni-spoken-travel-pack-edit",
+          "status": "needs_more_data",
+          "missing": [
+            "add_items",
+            "base_items",
+            "remove_items",
+            "traveler_name",
+            "trip_date"
+          ]
+        }
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-baby-feeding-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "baby_name": {
+            "type": "string"
+          },
+          "diaper_count": {
+            "type": "integer"
+          },
+          "feed_count": {
+            "type": "integer"
+          },
+          "log_date": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "ml": {
+                  "type": "integer"
+                },
+                "time": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "ml",
+                "time"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_ml": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "baby_name",
+          "diaper_count",
+          "feed_count",
+          "log_date",
+          "rows",
+          "status",
+          "task_id",
+          "total_ml"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-baby-feeding-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-baby-feeding-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-pet-med-dose-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "daily_mg_x100": {
+            "type": "integer"
+          },
+          "dose_mg_x100": {
+            "type": "integer"
+          },
+          "doses_per_day": {
+            "type": "integer"
+          },
+          "med_name": {
+            "type": "string"
+          },
+          "pet_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "daily_mg_x100",
+          "dose_mg_x100",
+          "doses_per_day",
+          "med_name",
+          "pet_name",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-pet-med-dose-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-pet-med-dose-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-run-lap-splits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lap_count": {
+            "type": "integer"
+          },
+          "pace_sec_per_km": {
+            "type": "integer"
+          },
+          "rpe": {
+            "type": "integer"
+          },
+          "run_date": {
+            "type": "string"
+          },
+          "runner_name": {
+            "type": "string"
+          },
+          "total_meters": {
+            "type": "integer"
+          },
+          "total_seconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lap_count",
+          "pace_sec_per_km",
+          "rpe",
+          "run_date",
+          "runner_name",
+          "status",
+          "task_id",
+          "total_meters",
+          "total_seconds"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-run-lap-splits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-run-lap-splits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-lift-rpe-session"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "athlete_name": {
+            "type": "string"
+          },
+          "session_date": {
+            "type": "string"
+          },
+          "set_count": {
+            "type": "integer"
+          },
+          "sets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lift": {
+                  "type": "string"
+                },
+                "reps": {
+                  "type": "integer"
+                },
+                "rpe": {
+                  "type": "integer"
+                },
+                "tonnage_lb": {
+                  "type": "integer"
+                },
+                "weight_lb": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "lift",
+                "reps",
+                "rpe",
+                "tonnage_lb",
+                "weight_lb"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "tonnage_xbw_x100": {
+            "type": "integer"
+          },
+          "total_reps": {
+            "type": "integer"
+          },
+          "total_tonnage_lb": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "athlete_name",
+          "session_date",
+          "set_count",
+          "sets",
+          "status",
+          "task_id",
+          "tonnage_xbw_x100",
+          "total_reps",
+          "total_tonnage_lb"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-lift-rpe-session"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-lift-rpe-session"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-macro-meal-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "calorie_delta": {
+            "type": "integer"
+          },
+          "calorie_target": {
+            "type": "integer"
+          },
+          "calories_total": {
+            "type": "integer"
+          },
+          "carbs_g_total": {
+            "type": "integer"
+          },
+          "fat_g_total": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "meal_date": {
+            "type": "string"
+          },
+          "person_name": {
+            "type": "string"
+          },
+          "protein_g_total": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "calories": {
+                  "type": "integer"
+                },
+                "carbs_g": {
+                  "type": "integer"
+                },
+                "fat_g": {
+                  "type": "integer"
+                },
+                "item": {
+                  "type": "string"
+                },
+                "protein_g": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "calories",
+                "carbs_g",
+                "fat_g",
+                "item",
+                "protein_g"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "calorie_delta",
+          "calorie_target",
+          "calories_total",
+          "carbs_g_total",
+          "fat_g_total",
+          "item_count",
+          "meal_date",
+          "person_name",
+          "protein_g_total",
+          "rows",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-macro-meal-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-macro-meal-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-water-chemistry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "alkalinity_in_range": {
+            "type": "boolean"
+          },
+          "alkalinity_ppm": {
+            "type": "integer"
+          },
+          "chlorine_in_range": {
+            "type": "boolean"
+          },
+          "chlorine_ppm_x10": {
+            "type": "integer"
+          },
+          "ph_in_range": {
+            "type": "boolean"
+          },
+          "ph_x100": {
+            "type": "integer"
+          },
+          "sample_date": {
+            "type": "string"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "soda_ash_dose_oz_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alkalinity_in_range",
+          "alkalinity_ppm",
+          "chlorine_in_range",
+          "chlorine_ppm_x10",
+          "ph_in_range",
+          "ph_x100",
+          "sample_date",
+          "site_name",
+          "soda_ash_dose_oz_x10",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-water-chemistry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-water-chemistry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-car-fuel-fillup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fill_date": {
+            "type": "string"
+          },
+          "gallons_x1000": {
+            "type": "integer"
+          },
+          "odometer_mi": {
+            "type": "integer"
+          },
+          "price_cents_per_gal": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "vehicle_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fill_date",
+          "gallons_x1000",
+          "odometer_mi",
+          "price_cents_per_gal",
+          "status",
+          "task_id",
+          "total_cents",
+          "vehicle_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-car-fuel-fillup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-car-fuel-fillup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-expense-reimburse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "category_totals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount_cents": {
+                  "type": "integer"
+                },
+                "category": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amount_cents",
+                "category"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "employee_name": {
+            "type": "string"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount_cents": {
+                  "type": "integer"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amount_cents",
+                "category",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "trip_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category_totals",
+          "currency",
+          "employee_name",
+          "line_count",
+          "rows",
+          "status",
+          "task_id",
+          "total_cents",
+          "trip_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-expense-reimburse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-expense-reimburse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-client-timebill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bill_date": {
+            "type": "string"
+          },
+          "consultant_name": {
+            "type": "string"
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "hourly_rate_cents": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount_cents": {
+                  "type": "integer"
+                },
+                "billable_minutes": {
+                  "type": "integer"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "task": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amount_cents",
+                "billable_minutes",
+                "minutes",
+                "task"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_actual_minutes": {
+            "type": "integer"
+          },
+          "total_billable_minutes": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bill_date",
+          "consultant_name",
+          "entry_count",
+          "hourly_rate_cents",
+          "rows",
+          "status",
+          "task_id",
+          "total_actual_minutes",
+          "total_billable_minutes",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-client-timebill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-client-timebill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-property-walkthru"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_severity_x10": {
+            "type": "integer"
+          },
+          "high_severity_count": {
+            "type": "integer"
+          },
+          "inspection_date": {
+            "type": "string"
+          },
+          "inspector_name": {
+            "type": "string"
+          },
+          "property_id": {
+            "type": "string"
+          },
+          "room_count": {
+            "type": "integer"
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "issue": {
+                  "type": "string"
+                },
+                "room": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "issue",
+                "room",
+                "severity"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "avg_severity_x10",
+          "high_severity_count",
+          "inspection_date",
+          "inspector_name",
+          "property_id",
+          "room_count",
+          "rooms",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-property-walkthru"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-property-walkthru"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-home-inspect-punch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contractor_name": {
+            "type": "string"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "area": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "trade": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "area",
+                "priority",
+                "status",
+                "trade"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "open_count": {
+            "type": "integer"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "walk_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contractor_name",
+          "item_count",
+          "items",
+          "open_count",
+          "project_id",
+          "status",
+          "task_id",
+          "walk_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-home-inspect-punch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-home-inspect-punch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-warehouse-damage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "damages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "claim_cents": {
+                  "type": "integer"
+                },
+                "qty": {
+                  "type": "integer"
+                },
+                "sku": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "claim_cents",
+                "qty",
+                "sku"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "received_date": {
+            "type": "string"
+          },
+          "receiver_name": {
+            "type": "string"
+          },
+          "shipment_id": {
+            "type": "string"
+          },
+          "total_claim_cents": {
+            "type": "integer"
+          },
+          "total_qty": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "damages",
+          "line_count",
+          "received_date",
+          "receiver_name",
+          "shipment_id",
+          "status",
+          "task_id",
+          "total_claim_cents",
+          "total_qty"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-warehouse-damage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-warehouse-damage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-farm-harvest-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "crates_per_picker_x10": {
+            "type": "integer"
+          },
+          "farm_name": {
+            "type": "string"
+          },
+          "harvest_date": {
+            "type": "string"
+          },
+          "lot_count": {
+            "type": "integer"
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "crates": {
+                  "type": "integer"
+                },
+                "crop": {
+                  "type": "string"
+                },
+                "weight_lb": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "crates",
+                "crop",
+                "weight_lb"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "picker_count": {
+            "type": "integer"
+          },
+          "total_crates": {
+            "type": "integer"
+          },
+          "total_weight_lb": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "crates_per_picker_x10",
+          "farm_name",
+          "harvest_date",
+          "lot_count",
+          "lots",
+          "picker_count",
+          "status",
+          "task_id",
+          "total_crates",
+          "total_weight_lb"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-farm-harvest-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-farm-harvest-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-clinical-intake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "intake_date": {
+            "type": "string"
+          },
+          "med_count": {
+            "type": "integer"
+          },
+          "meds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "dose_mg": {
+                  "type": "integer"
+                },
+                "med_name": {
+                  "type": "string"
+                },
+                "times_per_day": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dose_mg",
+                "med_name",
+                "times_per_day"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "patient_id": {
+            "type": "string"
+          },
+          "reporter_name": {
+            "type": "string"
+          },
+          "symptom_onset_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "intake_date",
+          "med_count",
+          "meds",
+          "patient_id",
+          "reporter_name",
+          "status",
+          "symptom_onset_date",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-clinical-intake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-clinical-intake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-classroom-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "absent_count": {
+            "type": "integer"
+          },
+          "behavior_note_flag": {
+            "type": "boolean"
+          },
+          "class_date": {
+            "type": "string"
+          },
+          "present_count": {
+            "type": "integer"
+          },
+          "roster": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string"
+                },
+                "student": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "student"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "roster_count": {
+            "type": "integer"
+          },
+          "teacher_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "absent_count",
+          "behavior_note_flag",
+          "class_date",
+          "present_count",
+          "roster",
+          "roster_count",
+          "status",
+          "task_id",
+          "teacher_name"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-classroom-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-classroom-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-music-rehearsal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_bpm": {
+            "type": "integer"
+          },
+          "band_name": {
+            "type": "string"
+          },
+          "minutes_rehearsed": {
+            "type": "integer"
+          },
+          "rehearsal_date": {
+            "type": "string"
+          },
+          "song_count": {
+            "type": "integer"
+          },
+          "songs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bpm": {
+                  "type": "integer"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "song": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "bpm",
+                "key",
+                "song"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "avg_bpm",
+          "band_name",
+          "minutes_rehearsed",
+          "rehearsal_date",
+          "song_count",
+          "songs",
+          "status",
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-music-rehearsal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-music-rehearsal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-calendar-move"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "move_count": {
+            "type": "integer"
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "delta_minutes": {
+                  "type": "integer"
+                },
+                "from_time": {
+                  "type": "string"
+                },
+                "meeting": {
+                  "type": "string"
+                },
+                "to_time": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "day",
+                "delta_minutes",
+                "from_time",
+                "meeting",
+                "to_time"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "request_date": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "move_count",
+          "moves",
+          "owner_name",
+          "request_date",
+          "status",
+          "task_id",
+          "timezone"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-calendar-move"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-calendar-move"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-habit-checkin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "checkin_date": {
+            "type": "string"
+          },
+          "completion_pct_x100": {
+            "type": "integer"
+          },
+          "done_count": {
+            "type": "integer"
+          },
+          "habit_count": {
+            "type": "integer"
+          },
+          "habits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "done": {
+                  "type": "boolean"
+                },
+                "habit": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "done",
+                "habit"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "mood_score": {
+            "type": "integer"
+          },
+          "sleep_hours_x10": {
+            "type": "integer"
+          },
+          "user_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkin_date",
+          "completion_pct_x100",
+          "done_count",
+          "habit_count",
+          "habits",
+          "mood_score",
+          "sleep_hours_x10",
+          "status",
+          "task_id",
+          "user_name"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-habit-checkin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-habit-checkin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-sleep-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "awakenings": {
+            "type": "integer"
+          },
+          "bedtime_hhmm": {
+            "type": "string"
+          },
+          "gross_minutes": {
+            "type": "integer"
+          },
+          "log_date": {
+            "type": "string"
+          },
+          "net_sleep_minutes": {
+            "type": "integer"
+          },
+          "user_name": {
+            "type": "string"
+          },
+          "wake_hhmm": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "awakenings",
+          "bedtime_hhmm",
+          "gross_minutes",
+          "log_date",
+          "net_sleep_minutes",
+          "status",
+          "task_id",
+          "user_name",
+          "wake_hhmm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-sleep-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-sleep-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-travel-pack-edit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "add_count": {
+            "type": "integer"
+          },
+          "base_count": {
+            "type": "integer"
+          },
+          "final_count": {
+            "type": "integer"
+          },
+          "final_items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remove_count": {
+            "type": "integer"
+          },
+          "traveler_name": {
+            "type": "string"
+          },
+          "trip_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "add_count",
+          "base_count",
+          "final_count",
+          "final_items",
+          "remove_count",
+          "status",
+          "task_id",
+          "traveler_name",
+          "trip_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-travel-pack-edit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-travel-pack-edit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
