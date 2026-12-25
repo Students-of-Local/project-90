@@ -1,0 +1,1705 @@
+{
+  "id": "gov-pub-foodtruck-health-fire-qa",
+  "name": "gov-pub-foodtruck-health-fire-qa",
+  "title": "Public Admin Gov Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "public-admin-gov",
+  "version": "1.0.0",
+  "fulfills": [
+    "gov-pub-foodtruck-health-fire-qa",
+    "gov-pub-gasb34-asset-deprec-tie",
+    "gov-pub-gov-travel-gsa-voucher",
+    "gov-pub-grading-cutfill-haul-qa",
+    "gov-pub-ibc-occupancy-load-calc",
+    "gov-pub-icap-central-chargeback",
+    "gov-pub-initiative-sample-verify",
+    "gov-pub-inmate-commissary-trust",
+    "gov-pub-ite-traffic-trip-gen",
+    "gov-pub-jury-pool-stipend-tieout",
+    "gov-re-title-commitment-sched-b",
+    "gov-re-title-simultaneous-issue",
+    "gov-re-transfer-tax-recording",
+    "gov-re-trid-le-cd-tolerance",
+    "gov-re-trust-3way-reconcile",
+    "leg-sec-form-144-volume-cap",
+    "leg-sec-form-d-blue-sky-amend",
+    "leg-sec-form-sd-cmrt-rollup",
+    "leg-sec-reg-a-tier-cap-audit",
+    "leg-sf425-federal-cash-tieout"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "public-admin-gov",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ngov-pub-foodtruck-health-fire-qa (Mobile food-vendor permit packet to commissary, health-score & UL-300 gate): needs as_of commissary_exp food_manager_exp propane_check_exp hood_cert_exp hood_rating. err=bad_date|bad_enum|bad_payload|bad_shape. out={compliant=boolean,hood_ok=boolean,commissary_ok=boolean,food_manager_ok=boolean,propane_ok=boolean,hood_cert_ok=boolean,expired_count} dom:5 ISO dates,hood_rating in {UL-300|other} rules: each cert ok iff exp_date>=as_of; expired_count counts expired certs among the 4; hood_ok iff hood_rating=='UL-300'; compliant iff all 4 certs ok and hood_ok.\ngov-pub-gasb34-asset-deprec-tie (Municipal fixed-asset & infrastructure CSV to GASB 34 depreciation & tag tie): needs year tags opt=assets assets_csv alt=assets/assets_csv. err=bad_asset|bad_csv|bad_int|bad_payload|bad_shape|bad_tags. out={total_annual_dep_cents,total_nbv_cents,missing_tag_count,extra_tag_count,tags_ok=boolean,nbv_ok=boolean,compliant=boolean} dom:year in [1990..2100],len(tags) in [0..100],len(assets) in [1..50],cost/salv in [0..10**12],life in [1..100] rules: accept year, tags, and assets or assets_csv (tag,cls in {land|cip|equip|bldg|veh},cost,salv<=cost,life,active:bool), unique tags; if cls in {land|cip} or not active -> annual=0,nbv=cost else annual=div_he(cost-salv,life),nbv=cost-annual (nbv_ok false if nbv<salv); missing_tag_count=|asset_tags-scan|, extra_tag_count=|scan-asset_tags|; tags_ok iff both 0; compliant iff tags_ok and nbv_ok.\ngov-pub-gov-travel-gsa-voucher (Government employee travel voucher + GSA CONUS table to compliant reimbursement): needs days nights lodge_rate lodge_cap mie_rate meals_b meals_l meals_d. err=bad_int|bad_meals|bad_payload|bad_shape. out={lodging_allowed_cents,mie_allowed_cents,total_reimbursement_cents,lodging_capped=boolean,meal_deduction_capped=boolean} dom:days in [1..60],nights/meals_b/meals_l/meals_d in [0..60],lodge_rate/lodge_cap in [0..10**7],mie_rate in [0..10**5] rules: bad_meals if any meal count exceeds days; lodging_allowed_cents=min(lodge_rate,lodge_cap)*nights; lodging_capped iff lodge_rate>lodge_cap; day75=div_he(3*mie_rate,4); base=day75 if days==1 else 2*day75+(days-2)*mie_rate; ded=meals_b*div_he(20*mie_rate,100)+meals_l*div_he(30*mie_rate,100)+meals_d*div_he(35*mie_rate,100); mie_allowed_cents=max(0,base-ded); meal_deduction_capped iff base<ded; total=lodging+mie.\ngov-pub-grading-cutfill-haul-qa (Grading permit earthwork cut/fill cubic yards + truck cap to haul-route bond): needs cut fill swell cap rate min_bond. err=bad_int|bad_payload|bad_shape. out={net_export_cy,is_export=boolean,truckloads,bond_cents} dom:cut/fill in [0..10**6],swell in [0..100],cap in [1..100],rate in [0..10**6],min_bond in [0..10**9] rules: net_export_cy=div_he(cut*(100+swell),100)-fill; is_export iff net>=0; ab=abs(net); truckloads=ceil(ab/cap) if ab>0 else 0; bond_cents=max(min_bond, ab*rate).\ngov-pub-ibc-occupancy-load-calc (Floor-plan room areas & IBC occupancy uses to max posted occupant-load table): needs rooms egress width. err=bad_enum|bad_int|bad_payload|bad_room|bad_shape. out={total_occupant_load,required_egress_width_hundredths_in,egress_ok=boolean} dom:len(rooms) in [1..50],area in [1..10**6],factor in {7|15|50|100},egress in {stair|level},width in [0..10**6] rules: total_occupant_load=sum(ceil(area/factor)); required_egress_width_hundredths_in=total*(20 if stair else 15); egress_ok iff width>=required.\ngov-pub-icap-central-chargeback (City IT/HR/Finance central-service cost pool + metrics to ICAP department split): needs pool_cents enterprise_headcount enterprise_pcs enterprise_ap grant_headcount grant_pcs grant_ap. err=bad_shape|payload|value. out={pool_cents,enterprise_weight,grant_weight,total_weight,enterprise_cents,grant_cents} dom:pool_cents in [0..10**15],all 6 counts in [0..10**9] rules: enterprise_weight=sum(3 enterprise counts), grant_weight=sum(3 grant counts), total_weight=ew+gw (invalid if <=0); enterprise_cents=div_he(pool_cents*ew,tw); grant_cents=pool_cents-enterprise_cents.\ngov-pub-initiative-sample-verify (Ballot-initiative random-sample verification CSV to projected valid % & margin): needs required_signatures raw_signatures opt=samples samples_csv alt=samples/samples_csv. err=bad_shape|csv|payload|samples|value. out={sample_count,valid_count,duplicate_count,valid_pct_bp,duplicate_factor_bp,projected_valid,margin,threshold_110,pass_95=boolean,pass_110=boolean} dom:required_signatures in [1..10**12],raw_signatures in [0..10**12],len(samples) in [1..50] rules: accept samples or samples_csv (valid:bool,duplicate:bool); n=len, valid_count, duplicate_count; valid_pct_bp=div_he(10000*valid_count,n), duplicate_factor_bp=div_he(10000*(n-dup),n); projected_valid=div_he(raw_signatures*valid_count*(n-dup),n*n), margin=projected-required, threshold_110=div_he(110*required,100); pass_95 iff valid_pct_bp>=9500, pass_110 iff projected>=threshold_110.\ngov-pub-inmate-commissary-trust (Detention commissary orders, deposits & court-garnishments to inmate trust tie): needs opening_cents deposit_cents garnish_bps purchase_cents. err=bad_shape|insufficient|payload|value. out={opening_cents,deposit_cents,garnish_cents,net_deposit_cents,available_cents,purchase_cents,closing_cents} dom:opening_cents/deposit_cents/purchase_cents in [0..10**15],garnish_bps in [0..10000] rules: garnish_cents=div_he(deposit_cents*garnish_bps,10000); net_deposit=deposit-garnish; available=opening+net_deposit; insufficient if purchase_cents>available; closing_cents=available-purchase_cents.\ngov-pub-ite-traffic-trip-gen (Proposed site land-use sqft/units + ITE trip rates to AM/PM peak trip table): needs units rate_am_milli rate_pm_milli passby_bps internal_bps. err=bad_shape|payload|value. out={units,gross_am,gross_pm,passby_applied_bps,internal_applied_bps,net_am,net_pm,tia_required=boolean} dom:units/rate_am_milli/rate_pm_milli in [0..10**9],passby_bps/internal_bps in [0..10000] rules: gross_am/pm=div_he(units*rate,1000); passby_applied_bps=min(1000,passby_bps), internal_applied_bps=min(2000,internal_bps); cut=min(10000,pb+ic); net_am/pm=div_he(gross*(10000-cut),10000); tia_required iff net_am>=100 or net_pm>=100.\ngov-pub-jury-pool-stipend-tieout (Jury-service attendance & round-trip miles CSV to juror per-diem & mileage pay): needs mileage_cents_per_mile opt=jurors jurors_csv alt=jurors/jurors_csv. err=bad_shape|csv|jurors|payload|value. out={juror_count,waived_count,paid_count,stipend_total_cents,mileage_total_cents,check_total_cents} dom:mileage_cents_per_mile in [0..1000],len(jurors) in [1..50],day in [1..60],miles in [0..100000] rules: accept jurors or jurors_csv (juror_id<=80,day,waived:bool,miles); mileage_total_cents=sum(miles*rate); count waived_count vs paid_count; each non-waived juror gets stipend 2500 if day==1 else 5000; check_total_cents=stipend+mileage.\ngov-re-title-commitment-sched-b (Title commitment Schedule B-I & B-II text to requirement & exception checklist JSON): needs commitment_text. err=bad_shape|bad_value. out={unreleased_liens=[{desc=string,book=integer|null,page=integer|null}],tax_items=[{desc=string,book=integer|number|string|boolean|object|array|null,page=integer|number|string|boolean|object|array|null}],corporate_authority_docs=[{desc=string,book=integer|number|string|boolean|object|array|null,page=integer|number|string|boolean|object|array|null}],easements=[{desc=string,book=integer|null,page=integer|null}],total_items} dom:commitment_text len<=20000,non-empty segments split on ';' or newlines rules: each segment matches '^(LIEN|TAX|CORP|EASEMENT): <rest>' (case-insensitive); optional 'book <int>=1 page <int>=1' stripped from desc (required for EASEMENT); group {desc,book,page} into unreleased_liens/tax_items/corporate_authority_docs/easements and return total_items.\ngov-re-title-simultaneous-issue (Purchase price, loan amount & rate card to owner/lender simultaneous title fee): needs purchase_price_cents loan_amount_cents simultaneous_discount_pct endorsement_fee_cents rate_card. err=bad_shape|bad_value. out={owner_policy_cents,lender_policy_full_cents,simultaneous_discount_cents,lender_policy_simultaneous_cents,endorsement_fee_cents,total_title_fee_cents} dom:purchase_price_cents/loan_amount_cents/endorsement_fee_cents in [0..10**14],simultaneous_discount_pct in [0..100],rate_card len<=500 rules: invalid if loan>purchase; parse ';' tiers '<limit|*>:<rate 0..100000>' strictly increasing limits ending in '*'; stepped(cov) sums slice*rate across tiers and returns div_he(sum,100000); owner=stepped(purchase), full=stepped(loan), disc=div_he(full*pct,100), sim=full-disc, total=owner+sim+endorsement.\ngov-re-transfer-tax-recording (Deed consideration, mortgage amount & county fee table to transfer/recording fees): needs consideration mortgage st_rate co_rate mtg_rate mansion rec_page pages check. err=bad_shape|bad_value. out={state_deed_fee_cents,county_deed_fee_cents,mansion_tax_cents,mortgage_tax_cents,recording_fee_cents,total_fee_cents,check_cents,check_matches=boolean,difference_cents} dom:consideration/mortgage in [0..10**14],rates/rec_page in [0..100000],pages in [1..10**6],check in [0..10**12],mansion len<=500 rules: state/county=div_he(consideration*rate,100000); mansion_tax=stepped(consideration) over ';'-separated '<limit|*>:<rate>' tiers ending in '*' divided by 100000 via div_he; mortgage_tax=div_he(mortgage*mtg_rate,100000); recording=rec_page*pages; total=sum of 5; check_matches iff total==check; difference_cents=total-check.\ngov-re-trid-le-cd-tolerance (Loan Estimate vs Closing Disclosure fee lines to TRID 0%/10% tolerance cure audit): needs le_zero cd_zero le_ten cd_ten le_unlim cd_unlim. err=bad_shape|bad_value. out={zero_tolerance_cure_cents,ten_pct_limit_cents,ten_pct_breach_cents,ten_pct_increase_cents,unlimited_increase_cents,total_cure_cents,cure_required=boolean} dom:all 6 fee fields in [0..10**14] rules: zero_tolerance_cure_cents=max(0,cd_zero-le_zero); ten_pct_limit=le_ten+div_he(10*le_ten,100); ten_pct_breach=max(0,cd_ten-limit); ten_pct_increase=max(0,cd_ten-le_ten); unlimited_increase=max(0,cd_unlim-le_unlim); total_cure=zero_cure+ten_breach; cure_required iff total_cure>0.\ngov-re-trust-3way-reconcile (Property management trust bank statement, book GL & tenant deposit ledger 3-way tie): needs bank od_checks transit gl owner tenant. err=bad_shape|bad_value. out={adjusted_bank_cents,trust_subledger_total_cents,gl_cash_cents,bank_gl_difference_cents,shortfall_cents,commingling_cents,reconciled=boolean} dom:all 6 fields in [0..10**14] rules: adjusted_bank_cents=bank-od_checks+transit; trust_subledger_total_cents=owner+tenant; bank_gl_difference_cents=gl-adjusted; shortfall_cents=max(0,sub-adjusted,sub-gl); commingling_cents=max(0,adjusted-sub,gl-sub); reconciled iff adjusted==gl==sub.\nleg-sec-form-144-volume-cap (Affiliate proposed Rule 144 share sale + 4-week volume CSV to 1%/ADTV cap): needs outstanding_shares proposed_shares prior_3mo_sales weekly_volumes opt=volume_csv alt=weekly_volumes/volume_csv. err=bad_csv|bad_inputs|bad_line|bad_metal|bad_origin|bad_shape. out={one_pct_cap,adtv_cap,base_cap,prior_3mo_sales,available_shares,proposed_shares,compliant=boolean} dom:outstanding_shares in [1..10**12],proposed_shares/prior_3mo_sales/4 weekly volumes in [0..10**12] rules: accept 4-item weekly_volumes or 4-row volume_csv (week<=12,volume); one_pct_cap=div_he(outstanding,100); adtv_cap=div_he(sum(vols),4); base_cap=max(one_pct_cap,adtv_cap); available_shares=base_cap-prior_3mo_sales; compliant iff proposed_shares<=available_shares.\nleg-sec-form-d-blue-sky-amend (Venture round closing investors CSV by state to Form D annual & Blue Sky): needs first_sale_date investors opt=investors_csv alt=investors/investors_csv. err=bad_csv|bad_inputs|bad_line|bad_metal|bad_origin|bad_shape. out={first_sale_date=string,state_groups=[{state=string,accredited_count,non_accredited_count,accredited_cents,non_accredited_cents}],initial_notice_due=string,annual_amendment_due=string} dom:first_sale_date ISO date,len(investors) in [1..50],2-letter uppercase state,accredited bool,amount_cents in [0..10**13] rules: accept investors or investors_csv (state,accredited,amount_cents); group counts and cents by state sorted ascending; initial_notice_due=first_sale_date+15d; annual_amendment_due=(first_sale_date+1yr, Feb 29->28)+15d.\nleg-sec-form-sd-cmrt-rollup (Supplier Conflict Minerals CMRT CSVs to SEC Form SD 3TG smelter parity): needs cmrt_rows opt=cmrt_csv alt=cmrt_rows/cmrt_csv. err=bad_csv|bad_inputs|bad_metal|bad_origin|bad_shape. out={total_rows,suppliers=[string],metal_counts={k:integer},invalid_smelter_ids=[any],smelter_ids_valid=boolean,missing_origin_count,origins_complete=boolean} dom:len(cmrt_rows) in [1..50],supplier/smelter_id<=80,metal in {Tin|Tantalum|Tungsten|Gold},origin empty or 2 uppercase letters rules: accept cmrt_rows or cmrt_csv (supplier,metal,smelter_id,origin); valid smelter_id is 'CID'+6 digits, else collect in sorted invalid_smelter_ids; count metals and missing (empty) origins; suppliers sorted unique; flags true when 0 invalid/missing.\nleg-sec-reg-a-tier-cap-audit (SEC Regulation A Form 1-A/1-K offering CSV to Tier 1 $20M / Tier 2 $75M): needs tier offering_date sales opt=sales_csv alt=sales/sales_csv. err=bad_csv|bad_inputs|bad_line|bad_metal|bad_origin|bad_shape. out={tier,rolling_12mo_sales_cents,selling_securityholder_cents,total_cents,ceiling_cents,tier_cap_ok=boolean,na_income_cap_ok=boolean,compliant=boolean} dom:tier in [1..2],ISO offering_date,1..50 sales/sales_csv rows (ISO sale_date,amount_cents/holder_amount_cents/na_income_cents/na_investment_cents in [0..10**12]) rules: sum amount_cents (rolling_12mo_sales_cents) and holder_amount_cents (selling_securityholder_cents) where 0<=(offering_date-sale_date).days<=365; na_income_cap_ok iff every row has na_investment_cents<=div_he(na_income_cents,10); total_cents=rolling+holder; ceiling_cents=2000000000 if tier==1 else 7500000000; tier_cap_ok=(total_cents<=ceiling_cents); compliant=(tier_cap_ok and na_income_cap_ok).\nleg-sf425-federal-cash-tieout (Grant general-ledger cash & obligation CSV to Form SF-425 line tie-out): needs reported_cash_cents reported_outlays_cents ledger opt=ledger_csv alt=ledger/ledger_csv. err=bad_csv|bad_inputs|bad_line|bad_metal|bad_origin|bad_shape. out={line_count,cash_receipts_cents,cash_disbursements_cents,computed_cash_cents,reported_cash_cents,cash_tieout=boolean,federal_share_cents,recipient_share_cents,computed_outlays_cents,reported_outlays_cents,outlays_tieout=boolean,reconciled=boolean} dom:reported_cash_cents in [-10**15..10**15],reported_outlays_cents/row cents in [0..10**15],len(ledger) in [1..15] rules: accept ledger or ledger_csv (unique line '10a'..'10o',receipts,disbursements,federal_share,recipient_share); computed_cash=sum(receipts)-sum(disbursements), computed_outlays=sum(federal)+sum(recipient); tieouts compare computed==reported; reconciled iff both true.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "gov-pub-foodtruck-health-fire-qa",
+          "gov-pub-gasb34-asset-deprec-tie",
+          "gov-pub-gov-travel-gsa-voucher",
+          "gov-pub-grading-cutfill-haul-qa",
+          "gov-pub-ibc-occupancy-load-calc",
+          "gov-pub-icap-central-chargeback",
+          "gov-pub-initiative-sample-verify",
+          "gov-pub-inmate-commissary-trust",
+          "gov-pub-ite-traffic-trip-gen",
+          "gov-pub-jury-pool-stipend-tieout",
+          "gov-re-title-commitment-sched-b",
+          "gov-re-title-simultaneous-issue",
+          "gov-re-transfer-tax-recording",
+          "gov-re-trid-le-cd-tolerance",
+          "gov-re-trust-3way-reconcile",
+          "leg-sec-form-144-volume-cap",
+          "leg-sec-form-d-blue-sky-amend",
+          "leg-sec-form-sd-cmrt-rollup",
+          "leg-sec-reg-a-tier-cap-audit",
+          "leg-sf425-federal-cash-tieout"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"gov-pub-foodtruck-health-fire-qa\",\"fields\":{}}",
+    "{\"workflow\":\"leg-sf425-federal-cash-tieout\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Government employee travel voucher + GSA CONUS table to compliant reimbursement\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Ballot-initiative random-sample verification CSV to projected valid % & margin\nReference parameters:\n- required_signatures: 1500\n- raw_signatures: 1700\n- samples: [{\"valid\":true,\"duplicate\":false},{\"valid\":false,\"duplicate\":false}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-foodtruck-health-fire-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "hood_ok": {
+            "type": "boolean"
+          },
+          "commissary_ok": {
+            "type": "boolean"
+          },
+          "food_manager_ok": {
+            "type": "boolean"
+          },
+          "propane_ok": {
+            "type": "boolean"
+          },
+          "hood_cert_ok": {
+            "type": "boolean"
+          },
+          "expired_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "compliant",
+          "hood_ok",
+          "commissary_ok",
+          "food_manager_ok",
+          "propane_ok",
+          "hood_cert_ok",
+          "expired_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-gasb34-asset-deprec-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_annual_dep_cents": {
+            "type": "integer"
+          },
+          "total_nbv_cents": {
+            "type": "integer"
+          },
+          "missing_tag_count": {
+            "type": "integer"
+          },
+          "extra_tag_count": {
+            "type": "integer"
+          },
+          "tags_ok": {
+            "type": "boolean"
+          },
+          "nbv_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_annual_dep_cents",
+          "total_nbv_cents",
+          "missing_tag_count",
+          "extra_tag_count",
+          "tags_ok",
+          "nbv_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-gov-travel-gsa-voucher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lodging_allowed_cents": {
+            "type": "integer"
+          },
+          "mie_allowed_cents": {
+            "type": "integer"
+          },
+          "total_reimbursement_cents": {
+            "type": "integer"
+          },
+          "lodging_capped": {
+            "type": "boolean"
+          },
+          "meal_deduction_capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lodging_allowed_cents",
+          "mie_allowed_cents",
+          "total_reimbursement_cents",
+          "lodging_capped",
+          "meal_deduction_capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-grading-cutfill-haul-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_export_cy": {
+            "type": "integer"
+          },
+          "is_export": {
+            "type": "boolean"
+          },
+          "truckloads": {
+            "type": "integer"
+          },
+          "bond_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_export_cy",
+          "is_export",
+          "truckloads",
+          "bond_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-ibc-occupancy-load-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_occupant_load": {
+            "type": "integer"
+          },
+          "required_egress_width_hundredths_in": {
+            "type": "integer"
+          },
+          "egress_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_occupant_load",
+          "required_egress_width_hundredths_in",
+          "egress_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-icap-central-chargeback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pool_cents": {
+            "type": "integer"
+          },
+          "enterprise_weight": {
+            "type": "integer"
+          },
+          "grant_weight": {
+            "type": "integer"
+          },
+          "total_weight": {
+            "type": "integer"
+          },
+          "enterprise_cents": {
+            "type": "integer"
+          },
+          "grant_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pool_cents",
+          "enterprise_weight",
+          "grant_weight",
+          "total_weight",
+          "enterprise_cents",
+          "grant_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-initiative-sample-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_count": {
+            "type": "integer"
+          },
+          "valid_count": {
+            "type": "integer"
+          },
+          "duplicate_count": {
+            "type": "integer"
+          },
+          "valid_pct_bp": {
+            "type": "integer"
+          },
+          "duplicate_factor_bp": {
+            "type": "integer"
+          },
+          "projected_valid": {
+            "type": "integer"
+          },
+          "margin": {
+            "type": "integer"
+          },
+          "threshold_110": {
+            "type": "integer"
+          },
+          "pass_95": {
+            "type": "boolean"
+          },
+          "pass_110": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_count",
+          "valid_count",
+          "duplicate_count",
+          "valid_pct_bp",
+          "duplicate_factor_bp",
+          "projected_valid",
+          "margin",
+          "threshold_110",
+          "pass_95",
+          "pass_110"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-inmate-commissary-trust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "opening_cents": {
+            "type": "integer"
+          },
+          "deposit_cents": {
+            "type": "integer"
+          },
+          "garnish_cents": {
+            "type": "integer"
+          },
+          "net_deposit_cents": {
+            "type": "integer"
+          },
+          "available_cents": {
+            "type": "integer"
+          },
+          "purchase_cents": {
+            "type": "integer"
+          },
+          "closing_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "opening_cents",
+          "deposit_cents",
+          "garnish_cents",
+          "net_deposit_cents",
+          "available_cents",
+          "purchase_cents",
+          "closing_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-ite-traffic-trip-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "units": {
+            "type": "integer"
+          },
+          "gross_am": {
+            "type": "integer"
+          },
+          "gross_pm": {
+            "type": "integer"
+          },
+          "passby_applied_bps": {
+            "type": "integer"
+          },
+          "internal_applied_bps": {
+            "type": "integer"
+          },
+          "net_am": {
+            "type": "integer"
+          },
+          "net_pm": {
+            "type": "integer"
+          },
+          "tia_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "units",
+          "gross_am",
+          "gross_pm",
+          "passby_applied_bps",
+          "internal_applied_bps",
+          "net_am",
+          "net_pm",
+          "tia_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-jury-pool-stipend-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "juror_count": {
+            "type": "integer"
+          },
+          "waived_count": {
+            "type": "integer"
+          },
+          "paid_count": {
+            "type": "integer"
+          },
+          "stipend_total_cents": {
+            "type": "integer"
+          },
+          "mileage_total_cents": {
+            "type": "integer"
+          },
+          "check_total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "juror_count",
+          "waived_count",
+          "paid_count",
+          "stipend_total_cents",
+          "mileage_total_cents",
+          "check_total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-re-title-commitment-sched-b"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unreleased_liens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "desc": {
+                  "type": "string"
+                },
+                "book": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "page": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "desc",
+                "book",
+                "page"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "tax_items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "desc": {
+                  "type": "string"
+                },
+                "book": {
+                  "type": [
+                    "integer",
+                    "number",
+                    "string",
+                    "boolean",
+                    "object",
+                    "array",
+                    "null"
+                  ]
+                },
+                "page": {
+                  "type": [
+                    "integer",
+                    "number",
+                    "string",
+                    "boolean",
+                    "object",
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "desc",
+                "book",
+                "page"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "corporate_authority_docs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "desc": {
+                  "type": "string"
+                },
+                "book": {
+                  "type": [
+                    "integer",
+                    "number",
+                    "string",
+                    "boolean",
+                    "object",
+                    "array",
+                    "null"
+                  ]
+                },
+                "page": {
+                  "type": [
+                    "integer",
+                    "number",
+                    "string",
+                    "boolean",
+                    "object",
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "desc",
+                "book",
+                "page"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "easements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "desc": {
+                  "type": "string"
+                },
+                "book": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "page": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "desc",
+                "book",
+                "page"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_items": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unreleased_liens",
+          "tax_items",
+          "corporate_authority_docs",
+          "easements",
+          "total_items"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-re-title-simultaneous-issue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "owner_policy_cents": {
+            "type": "integer"
+          },
+          "lender_policy_full_cents": {
+            "type": "integer"
+          },
+          "simultaneous_discount_cents": {
+            "type": "integer"
+          },
+          "lender_policy_simultaneous_cents": {
+            "type": "integer"
+          },
+          "endorsement_fee_cents": {
+            "type": "integer"
+          },
+          "total_title_fee_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "owner_policy_cents",
+          "lender_policy_full_cents",
+          "simultaneous_discount_cents",
+          "lender_policy_simultaneous_cents",
+          "endorsement_fee_cents",
+          "total_title_fee_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-re-transfer-tax-recording"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "state_deed_fee_cents": {
+            "type": "integer"
+          },
+          "county_deed_fee_cents": {
+            "type": "integer"
+          },
+          "mansion_tax_cents": {
+            "type": "integer"
+          },
+          "mortgage_tax_cents": {
+            "type": "integer"
+          },
+          "recording_fee_cents": {
+            "type": "integer"
+          },
+          "total_fee_cents": {
+            "type": "integer"
+          },
+          "check_cents": {
+            "type": "integer"
+          },
+          "check_matches": {
+            "type": "boolean"
+          },
+          "difference_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "state_deed_fee_cents",
+          "county_deed_fee_cents",
+          "mansion_tax_cents",
+          "mortgage_tax_cents",
+          "recording_fee_cents",
+          "total_fee_cents",
+          "check_cents",
+          "check_matches",
+          "difference_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-re-trid-le-cd-tolerance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "zero_tolerance_cure_cents": {
+            "type": "integer"
+          },
+          "ten_pct_limit_cents": {
+            "type": "integer"
+          },
+          "ten_pct_breach_cents": {
+            "type": "integer"
+          },
+          "ten_pct_increase_cents": {
+            "type": "integer"
+          },
+          "unlimited_increase_cents": {
+            "type": "integer"
+          },
+          "total_cure_cents": {
+            "type": "integer"
+          },
+          "cure_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "zero_tolerance_cure_cents",
+          "ten_pct_limit_cents",
+          "ten_pct_breach_cents",
+          "ten_pct_increase_cents",
+          "unlimited_increase_cents",
+          "total_cure_cents",
+          "cure_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-re-trust-3way-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adjusted_bank_cents": {
+            "type": "integer"
+          },
+          "trust_subledger_total_cents": {
+            "type": "integer"
+          },
+          "gl_cash_cents": {
+            "type": "integer"
+          },
+          "bank_gl_difference_cents": {
+            "type": "integer"
+          },
+          "shortfall_cents": {
+            "type": "integer"
+          },
+          "commingling_cents": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adjusted_bank_cents",
+          "trust_subledger_total_cents",
+          "gl_cash_cents",
+          "bank_gl_difference_cents",
+          "shortfall_cents",
+          "commingling_cents",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-form-144-volume-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "one_pct_cap": {
+            "type": "integer"
+          },
+          "adtv_cap": {
+            "type": "integer"
+          },
+          "base_cap": {
+            "type": "integer"
+          },
+          "prior_3mo_sales": {
+            "type": "integer"
+          },
+          "available_shares": {
+            "type": "integer"
+          },
+          "proposed_shares": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "one_pct_cap",
+          "adtv_cap",
+          "base_cap",
+          "prior_3mo_sales",
+          "available_shares",
+          "proposed_shares",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-form-d-blue-sky-amend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "first_sale_date": {
+            "type": "string"
+          },
+          "state_groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "accredited_count": {
+                  "type": "integer"
+                },
+                "non_accredited_count": {
+                  "type": "integer"
+                },
+                "accredited_cents": {
+                  "type": "integer"
+                },
+                "non_accredited_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "state",
+                "accredited_count",
+                "non_accredited_count",
+                "accredited_cents",
+                "non_accredited_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "initial_notice_due": {
+            "type": "string"
+          },
+          "annual_amendment_due": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "first_sale_date",
+          "state_groups",
+          "initial_notice_due",
+          "annual_amendment_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-form-sd-cmrt-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_rows": {
+            "type": "integer"
+          },
+          "suppliers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "metal_counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "invalid_smelter_ids": {
+            "type": "array"
+          },
+          "smelter_ids_valid": {
+            "type": "boolean"
+          },
+          "missing_origin_count": {
+            "type": "integer"
+          },
+          "origins_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_rows",
+          "suppliers",
+          "metal_counts",
+          "invalid_smelter_ids",
+          "smelter_ids_valid",
+          "missing_origin_count",
+          "origins_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-reg-a-tier-cap-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "rolling_12mo_sales_cents": {
+            "type": "integer"
+          },
+          "selling_securityholder_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "ceiling_cents": {
+            "type": "integer"
+          },
+          "tier_cap_ok": {
+            "type": "boolean"
+          },
+          "na_income_cap_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tier",
+          "rolling_12mo_sales_cents",
+          "selling_securityholder_cents",
+          "total_cents",
+          "ceiling_cents",
+          "tier_cap_ok",
+          "na_income_cap_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sf425-federal-cash-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "cash_receipts_cents": {
+            "type": "integer"
+          },
+          "cash_disbursements_cents": {
+            "type": "integer"
+          },
+          "computed_cash_cents": {
+            "type": "integer"
+          },
+          "reported_cash_cents": {
+            "type": "integer"
+          },
+          "cash_tieout": {
+            "type": "boolean"
+          },
+          "federal_share_cents": {
+            "type": "integer"
+          },
+          "recipient_share_cents": {
+            "type": "integer"
+          },
+          "computed_outlays_cents": {
+            "type": "integer"
+          },
+          "reported_outlays_cents": {
+            "type": "integer"
+          },
+          "outlays_tieout": {
+            "type": "boolean"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "cash_receipts_cents",
+          "cash_disbursements_cents",
+          "computed_cash_cents",
+          "reported_cash_cents",
+          "cash_tieout",
+          "federal_share_cents",
+          "recipient_share_cents",
+          "computed_outlays_cents",
+          "reported_outlays_cents",
+          "outlays_tieout",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-foodtruck-health-fire-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_enum",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-gasb34-asset-deprec-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_asset",
+              "bad_csv",
+              "bad_int",
+              "bad_payload",
+              "bad_shape",
+              "bad_tags"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-gov-travel-gsa-voucher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_meals",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-grading-cutfill-haul-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-ibc-occupancy-load-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_enum",
+              "bad_int",
+              "bad_payload",
+              "bad_room",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-icap-central-chargeback",
+              "gov-pub-ite-traffic-trip-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "payload",
+              "value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-initiative-sample-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "csv",
+              "payload",
+              "samples",
+              "value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-inmate-commissary-trust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "insufficient",
+              "payload",
+              "value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-jury-pool-stipend-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "csv",
+              "jurors",
+              "payload",
+              "value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-re-title-commitment-sched-b",
+              "gov-re-title-simultaneous-issue",
+              "gov-re-transfer-tax-recording",
+              "gov-re-trid-le-cd-tolerance",
+              "gov-re-trust-3way-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-form-144-volume-cap",
+              "leg-sec-form-d-blue-sky-amend",
+              "leg-sec-reg-a-tier-cap-audit",
+              "leg-sf425-federal-cash-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_inputs",
+              "bad_line",
+              "bad_metal",
+              "bad_origin",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-form-sd-cmrt-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_inputs",
+              "bad_metal",
+              "bad_origin",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-pub-foodtruck-health-fire-qa",
+              "gov-pub-gasb34-asset-deprec-tie",
+              "gov-pub-gov-travel-gsa-voucher",
+              "gov-pub-grading-cutfill-haul-qa",
+              "gov-pub-ibc-occupancy-load-calc",
+              "gov-pub-icap-central-chargeback",
+              "gov-pub-initiative-sample-verify",
+              "gov-pub-inmate-commissary-trust",
+              "gov-pub-ite-traffic-trip-gen",
+              "gov-pub-jury-pool-stipend-tieout",
+              "gov-re-title-commitment-sched-b",
+              "gov-re-title-simultaneous-issue",
+              "gov-re-transfer-tax-recording",
+              "gov-re-trid-le-cd-tolerance",
+              "gov-re-trust-3way-reconcile",
+              "leg-sec-form-144-volume-cap",
+              "leg-sec-form-d-blue-sky-amend",
+              "leg-sec-form-sd-cmrt-rollup",
+              "leg-sec-reg-a-tier-cap-audit",
+              "leg-sf425-federal-cash-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

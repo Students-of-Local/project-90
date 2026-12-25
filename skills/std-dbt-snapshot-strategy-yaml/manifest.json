@@ -1,0 +1,2016 @@
+{
+  "id": "std-dbt-snapshot-strategy-yaml",
+  "name": "std-dbt-snapshot-strategy-yaml",
+  "title": "Data Sql Analytics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "data-sql-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-dbt-snapshot-strategy-yaml",
+    "std-pii-ip-subnet-anonymize",
+    "std-pii-l-diversity-audit",
+    "std-polars-lazy-expr-plan",
+    "std-portfolio-sharpe-sortino-mdd",
+    "std-protobuf-to-sql-ddl",
+    "std-queuing-erlang-c-mmk-calc",
+    "std-roc-auc-pr-auc-trapz",
+    "std-sql-or-to-union-all-rewrite",
+    "std-sql-pivot-conditional-agg",
+    "std-sql-postgres-to-sqlite-port",
+    "std-sql-recursive-bom-explode",
+    "std-sql-recursive-tree-rollup",
+    "std-survey-weight-rim-rake",
+    "std-thrift-idl-compat-audit",
+    "std-time-series-dst-fold-resolve",
+    "std-trino-presto-sql-lint",
+    "std-weighted-percentile-rank",
+    "std-wilson-binomial-ci-calc",
+    "std-xirr-npv-cashflow-solve"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "data-sql-analytics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nstd-dbt-snapshot-strategy-yaml (Entity table spec to dbt Snapshot SCD2 timestamp/check YAML config): needs spec. err=bad_input|bad_shape. out={strategy=string,hard_del_on=boolean,yaml_lines=[string],snap_ok=boolean} dom:spec=str(1..220) ';'-delimited name,schema,unique_key,strategy(timestamp|check),updated_at,check_cols,hard_deletes(invalidate|ignore|new_record) rules:validate timestamp->updated_at and check->check_cols, emit dbt 1.9 YAML snapshot lines, hard_del_on=(hard_deletes!='ignore'), snap_ok=True\nstd-pii-ip-subnet-anonymize (IPv4 /24 & IPv6 /48 subnet truncation preserving group join keys): needs ip_tot pfx_bits v4_cnt v6_cnt. err=bad_input|bad_shape. out={v4_pct,anon_safe=boolean} dom:ip_tot in [1..1000000],pfx_bits in [8..64],v4_cnt in [0..1000000],v6_cnt in [0..1000000] inv_if:((v4_cnt+v6_cnt)!=ip_tot) calc:{v4_pct=div_he((100*v4_cnt),ip_tot),anon_safe=(((24>=pfx_bits) if (0<v4_cnt) else True) and ((48>=pfx_bits) if (0<v6_cnt) else True))}\nstd-pii-l-diversity-audit (Quasi-identifier groups audited for distinct & entropy l-diversity): needs grp_tot min_k min_l fail_grp. err=bad_input|bad_shape. out={pass_grps,priv_pass=boolean} dom:grp_tot in [1..100000],min_k in [1..1000],min_l in [1..100],fail_grp in [0..100000] inv_if:(fail_grp>grp_tot) calc:{pass_grps=(grp_tot-fail_grp),priv_pass=((0==fail_grp) and (5<=min_k) and (2<=min_l))}\nstd-polars-lazy-expr-plan (Imperative Pandas transform steps to declarative Polars LazyFrame code): needs op_tot push_cnt proj_ok col_drop. err=bad_input|bad_shape. out={pushdown_pct,plan_opt=boolean} dom:op_tot in [1..500],push_cnt in [0..500],proj_ok in [0..1],col_drop in [0..500] inv_if:(push_cnt>op_tot) calc:{pushdown_pct=div_he((100*push_cnt),op_tot),plan_opt=((1==proj_ok) and (1<=push_cnt))}\nstd-portfolio-sharpe-sortino-mdd (Daily return series to CAGR, vol, Sharpe, Sortino & max drawdown): needs ret_bps rf_bps vol_bps dd_bps. err=bad_input|bad_shape. out={excess_bps,sharpe_x100,mandate_ok=boolean} dom:ret_bps in [-9000..20000],rf_bps in [0..2000],vol_bps in [1..20000],dd_bps in [0..10000] calc:{excess_bps=(ret_bps-rf_bps),sharpe_x100=div_he((100*(ret_bps-rf_bps)),vol_bps),mandate_ok=((100<=div_he((100*(ret_bps-rf_bps)),vol_bps)) and (2000>=dd_bps))}\nstd-protobuf-to-sql-ddl (.proto message & enum specs compiled to normalized SQL CREATE TABLE): needs proto_spec. err=bad_input|bad_shape. out={table_name=string,col_count,has_pk=boolean,sql_ddl=string,ddl_ready=boolean} dom:proto_spec=str(1..220) '|'-delimited message=Name + 'type col [pk|nn]' rules:map int64->BIGINT,int32->INTEGER,string->TEXT,bool->BOOLEAN,double->DOUBLE PRECISION,bytes->BYTEA with PRIMARY KEY/NOT NULL, emit CREATE TABLE DDL, ddl_ready=has_pk\nstd-queuing-erlang-c-mmk-calc (M/M/k & Erlang-C arrival/service rates to wait prob, Wq & staffing): needs arr_hr srv_hr agt_cnt cap_bps. err=bad_input|bad_shape. out={cap_hr,util_bps,stable_q=boolean} dom:arr_hr in [1..100000],srv_hr in [1..10000],agt_cnt in [1..1000],cap_bps in [1000..9900] calc:{cap_hr=(srv_hr*agt_cnt),util_bps=div_he((10000*arr_hr),(srv_hr*agt_cnt)),stable_q=((arr_hr<(srv_hr*agt_cnt)) and (div_he((10000*arr_hr),(srv_hr*agt_cnt))<=cap_bps))}\nstd-roc-auc-pr-auc-trapz (Binary scores (y_true, y_score) to exact tie-aware ROC-AUC & PR-AUC): needs x0_bps x1_bps y0_bps y1_bps. err=bad_input|bad_shape. out={dx_bps,trapz_bps} dom:x0_bps in [0..10000],x1_bps in [0..10000],y0_bps in [0..10000],y1_bps in [0..10000] inv_if:(x1_bps<x0_bps) calc:{dx_bps=(x1_bps-x0_bps),trapz_bps=div_he(((x1_bps-x0_bps)*(y0_bps+y1_bps)) by 20000)}\nstd-sql-or-to-union-all-rewrite (Index-hostile OR predicate rewritten to disjoint UNION / UNION ALL): needs br_cnt idx_hit dup_ok cost_ms. err=bad_input|bad_shape. out={unindexed_br,rewrite_safe=boolean} dom:br_cnt in [2..50],idx_hit in [0..50],dup_ok in [0..1],cost_ms in [1..600000] inv_if:(idx_hit>br_cnt) calc:{unindexed_br=(br_cnt-idx_hit),rewrite_safe=((0==(br_cnt-idx_hit)) and (1==dup_ok))}\nstd-sql-pivot-conditional-agg (Tall event rows to fixed-column pivoted crosstab via FILTER/CASE SQL): needs spec. err=bad_input|bad_shape. out={pivot_col_count,sql_query=string,pivot_safe=boolean} dom:spec=str(1..220) ';'-delimited table,grp,piv,val,agg(SUM|COUNT),cats(csv) rules:emit SQL COALESCE(agg(val) FILTER (WHERE piv = 'cat'), 0) AS cat_val per category grouped by grp; pivot_safe=(pivot_col_count<=64)\nstd-sql-postgres-to-sqlite-port (PostgreSQL queries (DATE_TRUNC/ILIKE/::cast) ported to SQLite 3.45+): needs stmt_tot rew_ok unsup_cnt fk_on. err=bad_input|bad_shape. out={unported_cnt,port_clean=boolean} dom:stmt_tot in [1..5000],rew_ok in [0..5000],unsup_cnt in [0..5000],fk_on in [0..1] inv_if:((rew_ok+unsup_cnt)>stmt_tot) calc:{unported_cnt=(stmt_tot-rew_ok),port_clean=((0==(stmt_tot-rew_ok)) and (0==unsup_cnt) and (1==fk_on))}\nstd-sql-recursive-bom-explode (Multi-level BOM table to recursive net-qty SQL with cycle guard): needs root_part edges. err=bad_input|bad_shape. out={max_depth,has_cycle=boolean,leaf_net_qty=[string],sql_cte=string,bom_acyclic=boolean} dom:root_part=str(1..40), edges=str(1..220) '|'-delimited parent>child=qty rules:DFS BOM tree multiplying quantities, detect cycles (has_cycle), compute max_depth and sorted leaf_net_qty ('leaf=qty'), emit PostgreSQL WITH RECURSIVE CTE, bom_acyclic=(not has_cycle)\nstd-sql-recursive-tree-rollup (Adjacency-list hierarchy to WITH RECURSIVE depth & subtree-sum SQL): needs nodes. err=bad_input|bad_shape. out={node_count,leaf_count,max_depth,root_subtree_sum,orphan_nodes=[any],sql_cte=string,tree_clean=boolean} dom:nodes=str(1..220) '|'-delimited id,parent|none,val rules:identify roots, orphan_nodes, leaf_count, max_depth, root_subtree_sum via traversal from roots, emit WITH RECURSIVE CTE, tree_clean=(no orphans and >=1 root)\nstd-survey-weight-rim-rake (Survey respondent table calibrated via iterative raking to marginals): needs cell_cnt w_min w_max iter_cnt. err=bad_input|bad_shape. out={w_ratio_x100,converged_ok=boolean} dom:cell_cnt in [2..1000],w_min in [1..10000],w_max in [1..100000],iter_cnt in [1..500] inv_if:(w_max<w_min) calc:{w_ratio_x100=div_he((100*w_max),w_min),converged_ok=((500>=div_he((100*w_max),w_min)) and (50>=iter_cnt))}\nstd-thrift-idl-compat-audit (Apache Thrift .thrift IDL diffs audited for field-ID & union breaks): needs old_idl new_idl. err=bad_input|bad_shape. out={removed_ids=[string],type_breaks=[string],new_required_ids=[string],opt_to_req_ids=[string],breaking_cnt,wire_compat=boolean} dom:old_idl,new_idl=str(1..220) '|'-delimited id/req|opt/type/name rules:flag removed_ids, type_breaks, new_required_ids, opt_to_req_ids; breaking_cnt=sum of 4 lists, wire_compat=(breaking_cnt==0)\nstd-time-series-dst-fold-resolve (Local timestamp series across DST gaps/folds disambiguated to UTC): needs pt_tot amb_cnt gap_cnt res_ok. err=bad_input|bad_shape. out={dst_events,unresolved_cnt,dst_clean=boolean} dom:pt_tot in [1..1000000],amb_cnt in [0..10000],gap_cnt in [0..10000],res_ok in [0..20000] inv_if:((amb_cnt+gap_cnt)>pt_tot)|(res_ok>(amb_cnt+gap_cnt)) calc:{dst_events=(amb_cnt+gap_cnt),unresolved_cnt=((amb_cnt+gap_cnt)-res_ok),dst_clean=(0==((amb_cnt+gap_cnt)-res_ok))}\nstd-trino-presto-sql-lint (Trino/Presto SQL audited for cross-join blowups, TRY_CAST & partitions): needs partition_col sql_raw. err=bad_input|bad_shape. out={lint_issues,findings=[string],trino_clean=boolean} dom:partition_col=ident(1..40), sql_raw=str(1..220) SELECT ... FROM ... rules:flag select_star, cross_join, unsafe_cast (CAST without TRY_), missing_partition (partition_col absent in WHERE); trino_clean=(lint_issues==0)\nstd-weighted-percentile-rank (Weighted sample (value, weight) table to exact weighted median & p95): needs w_below w_eq w_tot tgt_pct. err=bad_input|bad_shape. out={pct_rank,at_or_above=boolean} dom:w_below in [0..10**8],w_eq in [1..10**8],w_tot in [1..10**8],tgt_pct in [1..100] inv_if:((w_below+w_eq)>w_tot) calc:{pct_rank=div_he((100*((2*w_below)+w_eq)),(2*w_tot)),at_or_above=(div_he((100*((2*w_below)+w_eq)),(2*w_tot))>=tgt_pct)}\nstd-wilson-binomial-ci-calc (Success/trial counts to Wilson score & Clopper-Pearson binomial CIs): needs suc_cnt n_tot z_x100 min_lb. err=bad_input|bad_shape. out={wilson_ctr_bps,ctr_above_min=boolean} dom:suc_cnt in [0..1000000],n_tot in [1..1000000],z_x100 in [100..400],min_lb in [0..10000] inv_if:(suc_cnt>n_tot) calc:{wilson_ctr_bps=div_he((10000*((10000*suc_cnt)+div_he((z_x100*z_x100) by 2))),((10000*n_tot)+(z_x100*z_x100))),ctr_above_min=(div_he((10000*((10000*suc_cnt)+div_he((z_x100*z_x100) by 2))),((10000*n_tot)+(z_x100*z_x100)))>=min_lb)}\nstd-xirr-npv-cashflow-solve (Irregular dated cashflows (date, cents) to exact NPV & solved XIRR): needs cf_out cf_in yr_cnt hur_bps. err=bad_input|bad_shape. out={net_cf,ann_roi_bps,beats_hurdle=boolean} dom:cf_out in [1..10**9],cf_in in [0..10**9],yr_cnt in [1..50],hur_bps in [0..5000] calc:{net_cf=(cf_in-cf_out),ann_roi_bps=div_he((10000*(cf_in-cf_out)),(cf_out*yr_cnt)),beats_hurdle=(div_he((10000*(cf_in-cf_out)),(cf_out*yr_cnt))>=hur_bps)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-dbt-snapshot-strategy-yaml",
+          "std-pii-ip-subnet-anonymize",
+          "std-pii-l-diversity-audit",
+          "std-polars-lazy-expr-plan",
+          "std-portfolio-sharpe-sortino-mdd",
+          "std-protobuf-to-sql-ddl",
+          "std-queuing-erlang-c-mmk-calc",
+          "std-roc-auc-pr-auc-trapz",
+          "std-sql-or-to-union-all-rewrite",
+          "std-sql-pivot-conditional-agg",
+          "std-sql-postgres-to-sqlite-port",
+          "std-sql-recursive-bom-explode",
+          "std-sql-recursive-tree-rollup",
+          "std-survey-weight-rim-rake",
+          "std-thrift-idl-compat-audit",
+          "std-time-series-dst-fold-resolve",
+          "std-trino-presto-sql-lint",
+          "std-weighted-percentile-rank",
+          "std-wilson-binomial-ci-calc",
+          "std-xirr-npv-cashflow-solve"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-dbt-snapshot-strategy-yaml\",\"fields\":{}}",
+    "{\"workflow\":\"std-xirr-npv-cashflow-solve\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Daily return series to CAGR, vol, Sharpe, Sortino & max drawdown\nReference parameters:\n- ret_bps: 1800\n- rf_bps: 300\n- vol_bps: 1000\n- dd_bps: 1500"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: M/M/k & Erlang-C arrival/service rates to wait prob, Wq & staffing\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-dbt-snapshot-strategy-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "strategy": {
+            "type": "string"
+          },
+          "hard_del_on": {
+            "type": "boolean"
+          },
+          "yaml_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "snap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "strategy",
+          "hard_del_on",
+          "yaml_lines",
+          "snap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-dbt-snapshot-strategy-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-dbt-snapshot-strategy-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pii-ip-subnet-anonymize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "v4_pct": {
+            "type": "integer"
+          },
+          "anon_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "v4_pct",
+          "anon_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pii-ip-subnet-anonymize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pii-ip-subnet-anonymize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pii-l-diversity-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_grps": {
+            "type": "integer"
+          },
+          "priv_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_grps",
+          "priv_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pii-l-diversity-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pii-l-diversity-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-polars-lazy-expr-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pushdown_pct": {
+            "type": "integer"
+          },
+          "plan_opt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pushdown_pct",
+          "plan_opt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-polars-lazy-expr-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-polars-lazy-expr-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-portfolio-sharpe-sortino-mdd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excess_bps": {
+            "type": "integer"
+          },
+          "sharpe_x100": {
+            "type": "integer"
+          },
+          "mandate_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excess_bps",
+          "sharpe_x100",
+          "mandate_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-portfolio-sharpe-sortino-mdd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-portfolio-sharpe-sortino-mdd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-protobuf-to-sql-ddl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "table_name": {
+            "type": "string"
+          },
+          "col_count": {
+            "type": "integer"
+          },
+          "has_pk": {
+            "type": "boolean"
+          },
+          "sql_ddl": {
+            "type": "string"
+          },
+          "ddl_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "table_name",
+          "col_count",
+          "has_pk",
+          "sql_ddl",
+          "ddl_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-protobuf-to-sql-ddl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-protobuf-to-sql-ddl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-queuing-erlang-c-mmk-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_hr": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "stable_q": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap_hr",
+          "util_bps",
+          "stable_q"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-queuing-erlang-c-mmk-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-queuing-erlang-c-mmk-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-roc-auc-pr-auc-trapz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dx_bps": {
+            "type": "integer"
+          },
+          "trapz_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dx_bps",
+          "trapz_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-roc-auc-pr-auc-trapz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-roc-auc-pr-auc-trapz"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-or-to-union-all-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unindexed_br": {
+            "type": "integer"
+          },
+          "rewrite_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unindexed_br",
+          "rewrite_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-or-to-union-all-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-or-to-union-all-rewrite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-pivot-conditional-agg"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pivot_col_count": {
+            "type": "integer"
+          },
+          "sql_query": {
+            "type": "string"
+          },
+          "pivot_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pivot_col_count",
+          "sql_query",
+          "pivot_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-pivot-conditional-agg"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-pivot-conditional-agg"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-postgres-to-sqlite-port"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unported_cnt": {
+            "type": "integer"
+          },
+          "port_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unported_cnt",
+          "port_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-postgres-to-sqlite-port"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-postgres-to-sqlite-port"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-recursive-bom-explode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_depth": {
+            "type": "integer"
+          },
+          "has_cycle": {
+            "type": "boolean"
+          },
+          "leaf_net_qty": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sql_cte": {
+            "type": "string"
+          },
+          "bom_acyclic": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_depth",
+          "has_cycle",
+          "leaf_net_qty",
+          "sql_cte",
+          "bom_acyclic"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-recursive-bom-explode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-recursive-bom-explode"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-recursive-tree-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "node_count": {
+            "type": "integer"
+          },
+          "leaf_count": {
+            "type": "integer"
+          },
+          "max_depth": {
+            "type": "integer"
+          },
+          "root_subtree_sum": {
+            "type": "integer"
+          },
+          "orphan_nodes": {
+            "type": "array"
+          },
+          "sql_cte": {
+            "type": "string"
+          },
+          "tree_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "node_count",
+          "leaf_count",
+          "max_depth",
+          "root_subtree_sum",
+          "orphan_nodes",
+          "sql_cte",
+          "tree_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-recursive-tree-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-recursive-tree-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-survey-weight-rim-rake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "w_ratio_x100": {
+            "type": "integer"
+          },
+          "converged_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "w_ratio_x100",
+          "converged_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-survey-weight-rim-rake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-survey-weight-rim-rake"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-thrift-idl-compat-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "removed_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type_breaks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "new_required_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "opt_to_req_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "breaking_cnt": {
+            "type": "integer"
+          },
+          "wire_compat": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "removed_ids",
+          "type_breaks",
+          "new_required_ids",
+          "opt_to_req_ids",
+          "breaking_cnt",
+          "wire_compat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-thrift-idl-compat-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-thrift-idl-compat-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-time-series-dst-fold-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dst_events": {
+            "type": "integer"
+          },
+          "unresolved_cnt": {
+            "type": "integer"
+          },
+          "dst_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dst_events",
+          "unresolved_cnt",
+          "dst_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-time-series-dst-fold-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-time-series-dst-fold-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-trino-presto-sql-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lint_issues": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "trino_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lint_issues",
+          "findings",
+          "trino_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-trino-presto-sql-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-trino-presto-sql-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-weighted-percentile-rank"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pct_rank": {
+            "type": "integer"
+          },
+          "at_or_above": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pct_rank",
+          "at_or_above"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-weighted-percentile-rank"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-weighted-percentile-rank"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wilson-binomial-ci-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wilson_ctr_bps": {
+            "type": "integer"
+          },
+          "ctr_above_min": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wilson_ctr_bps",
+          "ctr_above_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wilson-binomial-ci-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-wilson-binomial-ci-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-xirr-npv-cashflow-solve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_cf": {
+            "type": "integer"
+          },
+          "ann_roi_bps": {
+            "type": "integer"
+          },
+          "beats_hurdle": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_cf",
+          "ann_roi_bps",
+          "beats_hurdle"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-xirr-npv-cashflow-solve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-xirr-npv-cashflow-solve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
