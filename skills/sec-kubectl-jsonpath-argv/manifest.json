@@ -1,0 +1,2029 @@
+{
+  "id": "sec-kubectl-jsonpath-argv",
+  "name": "sec-kubectl-jsonpath-argv",
+  "title": "Cli Shell Automation Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "cli-shell-automation",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-kubectl-jsonpath-argv",
+    "sec-kubectl-top-ratio-parse",
+    "sec-log-grep-zgrep-pipeline",
+    "sec-lvm-zfs-cli-dryrun",
+    "sec-makefile-dep-graph-lint",
+    "sec-meson-build-options-lint",
+    "sec-mtr-traceroute-parse",
+    "sec-nmap-safe-discovery-argv",
+    "sec-nushell-table-pipeline",
+    "sec-openssl-sclient-verify",
+    "sec-pandoc-cli-convert-argv",
+    "sec-parallel-xargs-safe-argv",
+    "sec-perl-oneliner-regex",
+    "sec-pg-dump-restore-argv",
+    "sec-posix-sh-checkbashisms",
+    "sec-pre-commit-hook-bash",
+    "sec-ps-top-rss-rollup",
+    "sec-rclone-bisync-check-argv",
+    "sec-screen-tmux-session-plan",
+    "sec-sed-bsd-gnu-portability"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "cli-shell-automation",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsec-kubectl-jsonpath-argv (Kubernetes cluster query to read-only kubectl jsonpath command): needs qrys_n ro_ok ns_ok jp_ok. err=bad_input|bad_shape. out={kct_gap,ro_bps,kct_ok=boolean} dom:qrys_n in [1..5000],ro_ok in [0..5000],ns_ok in [0..5000],jp_ok in [0..5000] inv_if:(ro_ok>qrys_n)|(ns_ok>qrys_n)|(jp_ok>qrys_n) calc:{kct_gap=(((qrys_n-ro_ok)+(qrys_n-ns_ok))+(qrys_n-jp_ok)),ro_bps=div_he((10000*ro_ok),qrys_n),kct_ok=(0==(((qrys_n-ro_ok)+(qrys_n-ns_ok))+(qrys_n-jp_ok)))}\nsec-kubectl-top-ratio-parse (kubectl top pods + limits YAML to CPU/Mem utilization ratio): needs top_spec. err=bad_input|bad_shape. out={pod_count,cpu_util_bps,mem_util_bps,hot_pods=[string],cap_ok=boolean} dom:top_spec single-line printable ASCII [1..2000] '|'-separated 1..30 unique '<pod>@cpu=<u_m>m/<l_m>m,mem=<u_mi>Mi/<l_mi>Mi' rows (u_m in [0..1000000], l_m in [1..1000000], u_mi in [0..1048576], l_mi in [1..1048576]). rules: sum cpu and mem usage/limits across pods; cpu_util_bps=div_he(sum_cu*10000,sum_cl), mem_util_bps=div_he(sum_mu*10000,sum_ml); flag sorted pods with cpu or mem util >=8000 bps in hot_pods; cap_ok=(sum_cu<=sum_cl and sum_mu<=sum_ml and hot_pods empty).\nsec-log-grep-zgrep-pipeline (Rotated .log/.gz/.zst file tree to chronological search pipeline): needs segs_n ord_n gap_n cor_n. err=bad_input|bad_shape. out={unord_n,ord_bps,pipe_ok=boolean} dom:segs_n in [1..50000],ord_n in [0..50000],gap_n in [0..50000],cor_n in [0..50000] inv_if:(ord_n>segs_n) calc:{unord_n=(segs_n-ord_n),ord_bps=div_he((10000*ord_n),segs_n),pipe_ok=((0==(segs_n-ord_n)) and (0==gap_n) and (0==cor_n))}\nsec-lvm-zfs-cli-dryrun (Volume snapshot & trim inspection spec to read-only CLI script): needs used_gb snap_gb pool_gb vols_n. err=bad_input|bad_shape. out={tot_gb,pool_bps,over_gb,pool_ok=boolean} dom:used_gb in [1..1000000],snap_gb in [0..500000],pool_gb in [1..1000000],vols_n in [1..5000] calc:{tot_gb=(used_gb+snap_gb),pool_bps=div_he((10000*(used_gb+snap_gb)),pool_gb),over_gb=max(0,((used_gb+snap_gb)-pool_gb)),pool_ok=(0==max(0,((used_gb+snap_gb)-pool_gb)))}\nsec-makefile-dep-graph-lint (GNU Makefile to tab check, .DELETE_ON_ERROR & cycle audit): needs makefile_src. err=bad_input|bad_shape. out={target_count,has_delete_on_error=boolean,bad_tab_targets=[string],cycle_targets=[string],make_ok=boolean} dom:makefile_src single-line printable ASCII [1..2000] ';'-separated 1..30 '<target>:<deps>[|TAB|SPC <cmd>]' rules with >=1 unique normal target. rules: detect .DELETE_ON_ERROR: rule; flag targets whose recipe starts with 'SPC ' in sorted bad_tab_targets; detect dependency cycles among defined targets via graph reachability into sorted cycle_targets; make_ok=(has_delete_on_error and no bad_tab_targets and no cycle_targets).\nsec-meson-build-options-lint (meson.options & subprojects/*.wrap to option & hash lint): needs opts_n type_ok hash_ok wrap_ok. err=bad_input|bad_shape. out={opt_gap,type_bps,meson_ok=boolean} dom:opts_n in [1..5000],type_ok in [0..5000],hash_ok in [0..5000],wrap_ok in [0..5000] inv_if:(type_ok>opts_n)|(hash_ok>opts_n)|(wrap_ok>opts_n) calc:{opt_gap=(((opts_n-type_ok)+(opts_n-hash_ok))+(opts_n-wrap_ok)),type_bps=div_he((10000*type_ok),opts_n),meson_ok=(0==(((opts_n-type_ok)+(opts_n-hash_ok))+(opts_n-wrap_ok)))}\nsec-mtr-traceroute-parse (mtr --json / traceroute dump to hop-loss & latency spike JSON): needs hops_n ok_hops loss_n spk_n. err=bad_input|bad_shape. out={bad_hops,hop_bps,path_ok=boolean} dom:hops_n in [1..255],ok_hops in [0..255],loss_n in [0..255],spk_n in [0..255] inv_if:(ok_hops>hops_n) calc:{bad_hops=(hops_n-ok_hops),hop_bps=div_he((10000*ok_hops),hops_n),path_ok=((0==(hops_n-ok_hops)) and (0==loss_n) and (0==spk_n))}\nsec-nmap-safe-discovery-argv (Authorized CIDR port check spec to bounded read-only nmap argv): needs hosts_n ports_n cap_prb rate_ps. err=bad_input|bad_shape. out={sum_hp,use_bps,over_hp,scan_ok=boolean} dom:hosts_n in [1..65536],ports_n in [1..65535],cap_prb in [1..1000000],rate_ps in [1..10000] calc:{sum_hp=(hosts_n+ports_n),use_bps=div_he((10000*(hosts_n+ports_n)),cap_prb),over_hp=max(0,((hosts_n+ports_n)-cap_prb)),scan_ok=(0==max(0,((hosts_n+ports_n)-cap_prb)))}\nsec-nushell-table-pipeline (Structured table transform spec to verified Nushell pipeline): needs cols_n typ_ok flt_ok srt_ok. err=bad_input|bad_shape. out={tbl_gap,typ_bps,nu_ok=boolean} dom:cols_n in [1..2000],typ_ok in [0..2000],flt_ok in [0..2000],srt_ok in [0..2000] inv_if:(typ_ok>cols_n)|(flt_ok>cols_n)|(srt_ok>cols_n) calc:{tbl_gap=(((cols_n-typ_ok)+(cols_n-flt_ok))+(cols_n-srt_ok)),typ_bps=div_he((10000*typ_ok),cols_n),nu_ok=(0==(((cols_n-typ_ok)+(cols_n-flt_ok))+(cols_n-srt_ok)))}\nsec-openssl-sclient-verify (TLS handshake debug target to openssl s_client verification cmd): needs nbf_d naf_d now_d warn_d. err=bad_input|bad_shape. out={life_d,rem_d,expired=boolean,tls_ok=boolean} dom:nbf_d in [1000..100000],naf_d in [1000..100000],now_d in [1000..100000],warn_d in [0..365] inv_if:(naf_d<nbf_d) calc:{life_d=(naf_d-nbf_d),rem_d=max(0,((naf_d+warn_d)-now_d)),expired=(now_d>(naf_d+warn_d)),tls_ok=((not (now_d>(naf_d+warn_d))) and (nbf_d<=(now_d+warn_d)))}\nsec-pandoc-cli-convert-argv (Document conversion spec to safe pandoc argv & metadata flags): needs docs_n meta_ok fmt_ok safe_ok. err=bad_input|bad_shape. out={doc_gap,meta_bps,pnd_ok=boolean} dom:docs_n in [1..5000],meta_ok in [0..5000],fmt_ok in [0..5000],safe_ok in [0..5000] inv_if:(meta_ok>docs_n)|(fmt_ok>docs_n)|(safe_ok>docs_n) calc:{doc_gap=(((docs_n-meta_ok)+(docs_n-fmt_ok))+(docs_n-safe_ok)),meta_bps=div_he((10000*meta_ok),docs_n),pnd_ok=(0==(((docs_n-meta_ok)+(docs_n-fmt_ok))+(docs_n-safe_ok)))}\nsec-parallel-xargs-safe-argv (Batch file-op spec to null-safe xargs -0 / GNU parallel argv): needs jobs_n slot_mb base_mb ram_mb. err=bad_input|bad_shape. out={need_mb,free_mb,mem_ok=boolean} dom:jobs_n in [1..512],slot_mb in [1..65536],base_mb in [0..65536],ram_mb in [64..1048576] calc:{need_mb=((jobs_n*slot_mb)+base_mb),free_mb=(ram_mb-((jobs_n*slot_mb)+base_mb)),mem_ok=(0<=(ram_mb-((jobs_n*slot_mb)+base_mb)))}\nsec-perl-oneliner-regex (Multi-line block text transform to verified perl -0777 -pe cmd): needs blks_n hit_n esc_bad ovf_n. err=bad_input|bad_shape. out={miss_n,hit_bps,prl_ok=boolean} dom:blks_n in [1..10000],hit_n in [0..10000],esc_bad in [0..5000],ovf_n in [0..5000] inv_if:(hit_n>blks_n) calc:{miss_n=(blks_n-hit_n),hit_bps=div_he((10000*hit_n),blks_n),prl_ok=((0==(blks_n-hit_n)) and (0==esc_bad) and (0==ovf_n))}\nsec-pg-dump-restore-argv (Postgres dump/restore spec to safe pg_dump & pg_restore argv): needs tbls_n sch_ok own_ok tx_ok. err=bad_input|bad_shape. out={pg_gap,sch_bps,pg_ok=boolean} dom:tbls_n in [1..5000],sch_ok in [0..5000],own_ok in [0..5000],tx_ok in [0..5000] inv_if:(sch_ok>tbls_n)|(own_ok>tbls_n)|(tx_ok>tbls_n) calc:{pg_gap=(((tbls_n-sch_ok)+(tbls_n-own_ok))+(tbls_n-tx_ok)),sch_bps=div_he((10000*sch_ok),tbls_n),pg_ok=(0==(((tbls_n-sch_ok)+(tbls_n-own_ok))+(tbls_n-tx_ok)))}\nsec-posix-sh-checkbashisms (#!/bin/sh script to bashism detection & POSIX dash rewrite): needs lines_n posix_n bsh_n arr_n. err=bad_input|bad_shape. out={nonp_n,posix_bps,sh_ok=boolean} dom:lines_n in [1..50000],posix_n in [0..50000],bsh_n in [0..10000],arr_n in [0..10000] inv_if:(posix_n>lines_n) calc:{nonp_n=(lines_n-posix_n),posix_bps=div_he((10000*posix_n),lines_n),sh_ok=((0==(lines_n-posix_n)) and (0==bsh_n) and (0==arr_n))}\nsec-pre-commit-hook-bash (Staged-file linter spec to null-safe git pre-commit hook): needs stgd_n null_ok lint_ok exit_ok. err=bad_input|bad_shape. out={hook_gap,null_bps,hook_ok=boolean} dom:stgd_n in [1..5000],null_ok in [0..5000],lint_ok in [0..5000],exit_ok in [0..5000] inv_if:(null_ok>stgd_n)|(lint_ok>stgd_n)|(exit_ok>stgd_n) calc:{hook_gap=(((stgd_n-null_ok)+(stgd_n-lint_ok))+(stgd_n-exit_ok)),null_bps=div_he((10000*null_ok),stgd_n),hook_ok=(0==(((stgd_n-null_ok)+(stgd_n-lint_ok))+(stgd_n-exit_ok)))}\nsec-ps-top-rss-rollup (ps aux / ps -eo output to per-binary & user RSS MiB rollup): needs app_mb buf_mb lim_mb procs_n. err=bad_input|bad_shape. out={tot_mb,rss_bps,over_mb,rss_ok=boolean} dom:app_mb in [1..1048576],buf_mb in [0..524288],lim_mb in [1..1048576],procs_n in [1..50000] calc:{tot_mb=(app_mb+buf_mb),rss_bps=div_he((10000*(app_mb+buf_mb)),lim_mb),over_mb=max(0,((app_mb+buf_mb)-lim_mb)),rss_ok=(0==max(0,((app_mb+buf_mb)-lim_mb)))}\nsec-rclone-bisync-check-argv (Cloud/local sync verify spec to dry-run rclone check/sync argv): needs objs_n eq_n drift_n del_n. err=bad_input|bad_shape. out={diff_n,eq_bps,sync_ok=boolean} dom:objs_n in [1..500000],eq_n in [0..500000],drift_n in [0..500000],del_n in [0..500000] inv_if:(eq_n>objs_n) calc:{diff_n=(objs_n-eq_n),eq_bps=div_he((10000*eq_n),objs_n),sync_ok=((0==(objs_n-eq_n)) and (0==drift_n) and (0==del_n))}\nsec-screen-tmux-session-plan (Background worker command list to idempotent tmux launcher): needs panes_n cmd_ok dir_ok log_ok. err=bad_input|bad_shape. out={pln_gap,cmd_bps,tmux_ok=boolean} dom:panes_n in [1..500],cmd_ok in [0..500],dir_ok in [0..500],log_ok in [0..500] inv_if:(cmd_ok>panes_n)|(dir_ok>panes_n)|(log_ok>panes_n) calc:{pln_gap=(((panes_n-cmd_ok)+(panes_n-dir_ok))+(panes_n-log_ok)),cmd_bps=div_he((10000*cmd_ok),panes_n),tmux_ok=(0==(((panes_n-cmd_ok)+(panes_n-dir_ok))+(panes_n-log_ok)))}\nsec-sed-bsd-gnu-portability (GNU-specific shell script to macOS BSD & Linux portable patch): needs sh_src. err=bad_input|bad_shape. out={cmd_count,gnu_hits,findings=[string],portable_src=string,sed_ok=boolean} dom:sh_src single-line printable ASCII [1..2000] ';'-separated 1..20 commands with balanced single quotes. rules: for each command flag/patch GNU-only flags: sed ' -i '->' -i.bak ' (sed_inplace), sed ' -r '->' -E ' (sed_r_flag), grep ' -P '->' -E ' (grep_pcre), date ' -d ' (date_gnu_d), readlink ' -f ' (readlink_f); join patched commands with '; '; return sorted unique findings, gnu_hits count, and sed_ok=(gnu_hits==0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-kubectl-jsonpath-argv",
+          "sec-kubectl-top-ratio-parse",
+          "sec-log-grep-zgrep-pipeline",
+          "sec-lvm-zfs-cli-dryrun",
+          "sec-makefile-dep-graph-lint",
+          "sec-meson-build-options-lint",
+          "sec-mtr-traceroute-parse",
+          "sec-nmap-safe-discovery-argv",
+          "sec-nushell-table-pipeline",
+          "sec-openssl-sclient-verify",
+          "sec-pandoc-cli-convert-argv",
+          "sec-parallel-xargs-safe-argv",
+          "sec-perl-oneliner-regex",
+          "sec-pg-dump-restore-argv",
+          "sec-posix-sh-checkbashisms",
+          "sec-pre-commit-hook-bash",
+          "sec-ps-top-rss-rollup",
+          "sec-rclone-bisync-check-argv",
+          "sec-screen-tmux-session-plan",
+          "sec-sed-bsd-gnu-portability"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-kubectl-jsonpath-argv\",\"fields\":{}}",
+    "{\"workflow\":\"sec-sed-bsd-gnu-portability\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Kubernetes cluster query to read-only kubectl jsonpath command\nReference parameters:\n- qrys_n: 12\n- ro_ok: 12\n- ns_ok: 12\n- jp_ok: 11"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: meson.options & subprojects/*.wrap to option & hash lint\nReference parameters:\n- opts_n: 18\n- type_ok: 18\n- hash_ok: 17\n- wrap_ok: 18"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-kubectl-jsonpath-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kct_gap": {
+            "type": "integer"
+          },
+          "ro_bps": {
+            "type": "integer"
+          },
+          "kct_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kct_gap",
+          "ro_bps",
+          "kct_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-kubectl-jsonpath-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-kubectl-jsonpath-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-kubectl-top-ratio-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pod_count": {
+            "type": "integer"
+          },
+          "cpu_util_bps": {
+            "type": "integer"
+          },
+          "mem_util_bps": {
+            "type": "integer"
+          },
+          "hot_pods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pod_count",
+          "cpu_util_bps",
+          "mem_util_bps",
+          "hot_pods",
+          "cap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-kubectl-top-ratio-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-kubectl-top-ratio-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-log-grep-zgrep-pipeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unord_n": {
+            "type": "integer"
+          },
+          "ord_bps": {
+            "type": "integer"
+          },
+          "pipe_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unord_n",
+          "ord_bps",
+          "pipe_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-log-grep-zgrep-pipeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-log-grep-zgrep-pipeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-lvm-zfs-cli-dryrun"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_gb": {
+            "type": "integer"
+          },
+          "pool_bps": {
+            "type": "integer"
+          },
+          "over_gb": {
+            "type": "integer"
+          },
+          "pool_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_gb",
+          "pool_bps",
+          "over_gb",
+          "pool_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-lvm-zfs-cli-dryrun"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-lvm-zfs-cli-dryrun"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-makefile-dep-graph-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "target_count": {
+            "type": "integer"
+          },
+          "has_delete_on_error": {
+            "type": "boolean"
+          },
+          "bad_tab_targets": {
+            "type": "array"
+          },
+          "cycle_targets": {
+            "type": "array"
+          },
+          "make_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "target_count",
+          "has_delete_on_error",
+          "bad_tab_targets",
+          "cycle_targets",
+          "make_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-makefile-dep-graph-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-makefile-dep-graph-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-meson-build-options-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "opt_gap": {
+            "type": "integer"
+          },
+          "type_bps": {
+            "type": "integer"
+          },
+          "meson_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "opt_gap",
+          "type_bps",
+          "meson_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-meson-build-options-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-meson-build-options-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mtr-traceroute-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_hops": {
+            "type": "integer"
+          },
+          "hop_bps": {
+            "type": "integer"
+          },
+          "path_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_hops",
+          "hop_bps",
+          "path_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mtr-traceroute-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mtr-traceroute-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nmap-safe-discovery-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sum_hp": {
+            "type": "integer"
+          },
+          "use_bps": {
+            "type": "integer"
+          },
+          "over_hp": {
+            "type": "integer"
+          },
+          "scan_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sum_hp",
+          "use_bps",
+          "over_hp",
+          "scan_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nmap-safe-discovery-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nmap-safe-discovery-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nushell-table-pipeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tbl_gap": {
+            "type": "integer"
+          },
+          "typ_bps": {
+            "type": "integer"
+          },
+          "nu_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tbl_gap",
+          "typ_bps",
+          "nu_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nushell-table-pipeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nushell-table-pipeline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-openssl-sclient-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "life_d": {
+            "type": "integer"
+          },
+          "rem_d": {
+            "type": "integer"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "tls_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "life_d",
+          "rem_d",
+          "expired",
+          "tls_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-openssl-sclient-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-openssl-sclient-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pandoc-cli-convert-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_gap": {
+            "type": "integer"
+          },
+          "meta_bps": {
+            "type": "integer"
+          },
+          "pnd_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_gap",
+          "meta_bps",
+          "pnd_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pandoc-cli-convert-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pandoc-cli-convert-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-parallel-xargs-safe-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "need_mb": {
+            "type": "integer"
+          },
+          "free_mb": {
+            "type": "integer"
+          },
+          "mem_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "need_mb",
+          "free_mb",
+          "mem_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-parallel-xargs-safe-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-parallel-xargs-safe-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-perl-oneliner-regex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_n": {
+            "type": "integer"
+          },
+          "hit_bps": {
+            "type": "integer"
+          },
+          "prl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_n",
+          "hit_bps",
+          "prl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-perl-oneliner-regex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-perl-oneliner-regex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pg-dump-restore-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pg_gap": {
+            "type": "integer"
+          },
+          "sch_bps": {
+            "type": "integer"
+          },
+          "pg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pg_gap",
+          "sch_bps",
+          "pg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pg-dump-restore-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pg-dump-restore-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-posix-sh-checkbashisms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nonp_n": {
+            "type": "integer"
+          },
+          "posix_bps": {
+            "type": "integer"
+          },
+          "sh_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nonp_n",
+          "posix_bps",
+          "sh_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-posix-sh-checkbashisms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-posix-sh-checkbashisms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pre-commit-hook-bash"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hook_gap": {
+            "type": "integer"
+          },
+          "null_bps": {
+            "type": "integer"
+          },
+          "hook_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hook_gap",
+          "null_bps",
+          "hook_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pre-commit-hook-bash"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pre-commit-hook-bash"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ps-top-rss-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_mb": {
+            "type": "integer"
+          },
+          "rss_bps": {
+            "type": "integer"
+          },
+          "over_mb": {
+            "type": "integer"
+          },
+          "rss_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_mb",
+          "rss_bps",
+          "over_mb",
+          "rss_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ps-top-rss-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ps-top-rss-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-rclone-bisync-check-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diff_n": {
+            "type": "integer"
+          },
+          "eq_bps": {
+            "type": "integer"
+          },
+          "sync_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diff_n",
+          "eq_bps",
+          "sync_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-rclone-bisync-check-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-rclone-bisync-check-argv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-screen-tmux-session-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pln_gap": {
+            "type": "integer"
+          },
+          "cmd_bps": {
+            "type": "integer"
+          },
+          "tmux_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pln_gap",
+          "cmd_bps",
+          "tmux_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-screen-tmux-session-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-screen-tmux-session-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sed-bsd-gnu-portability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cmd_count": {
+            "type": "integer"
+          },
+          "gnu_hits": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "portable_src": {
+            "type": "string"
+          },
+          "sed_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cmd_count",
+          "gnu_hits",
+          "findings",
+          "portable_src",
+          "sed_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sed-bsd-gnu-portability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sed-bsd-gnu-portability"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

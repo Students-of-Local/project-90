@@ -1,0 +1,2105 @@
+{
+  "id": "med-cpt-em-new-vs-established-3yr",
+  "name": "med-cpt-em-new-vs-established-3yr",
+  "title": "Healthcare Bio Lab Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-cpt-em-new-vs-established-3yr",
+    "med-cpt-em-time-threshold-check",
+    "med-cpt-g2211-visit-complexity-audit",
+    "med-cpt-hcpcs-annual-code-diff",
+    "med-cpt-lab-mo-pathology-81xxx-tier",
+    "med-cpt-mod25-57-global-em-audit",
+    "med-cpt-mod50-vs-ltrt-mutex-lint",
+    "med-cpt-mod58-78-79-postop-audit",
+    "med-cpt-mod59-to-xepsu-upgrade",
+    "med-cpt-mod76-77-repeat-npi-audit",
+    "med-cpt-modifier-91-vs-76-lab-vs-diag",
+    "med-cpt-modifier-95-gt-gq-fs-audit",
+    "med-cpt-modifier-gq-gt-93-tele-pair",
+    "med-cpt-modifier-pricing-seq-sort",
+    "med-cpt-modifier-qw-clia-waived",
+    "med-hipaa-breach-60day-clock-calc",
+    "med-hipaa-disclosure-accounting-6yr",
+    "med-hipaa-fax-misdirected-log-triage",
+    "med-hipaa-media-destruction-cert-tie",
+    "med-hipaa-right-of-access-30d-sla"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "healthcare-bio-lab",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmed-cpt-em-new-vs-established-3yr (Office E/M 99202-99205 vs 99211-99215 3-year same-specialty TIN check): needs patient_id tin taxonomy date cpt prior_dates. err=bad_addon|bad_addon_units|bad_cpt|bad_date|bad_entry|bad_g2211|bad_gene_count|bad_minutes|bad_modifier25|bad_patient_id|bad_payer|bad_payload|bad_prior_date|bad_prior_dates|bad_shape|bad_taxonomy|bad_tier2|bad_tin|bad_zcode|duplicate_code|too_many_prior_dates. out={established=boolean,violation=boolean,window_days} dom:ISO date & prior_dates len [0..64],cpt in 99202-05 or 99211-15 rules: established if any prior_date has 0<=(date-prior).days<=1095; violation=(established and cpt in 99202-05); window_days=1095.\nmed-cpt-em-time-threshold-check (Time-based 2021/2023 AMA E/M outpatient/inpatient CPT vs logged minutes): needs cpt minutes opt=addon addon_units. err=bad_addon|bad_addon_units|bad_cpt|bad_date|bad_entry|bad_g2211|bad_gene_count|bad_minutes|bad_modifier25|bad_patient_id|bad_payer|bad_payload|bad_prior_date|bad_prior_dates|bad_shape|bad_taxonomy|bad_tier2|bad_tin|bad_zcode|duplicate_code|too_many_prior_dates. out={meets_threshold=boolean,expected_addon_units,addon_ok=boolean,ok=boolean} dom:minutes in [0..1440],opt addon in {none,99417,G2212} (def none),opt addon_units in [0..100] (def 0) rules: floors 99202:15,03:30,04:45,05:60,12:10,13:20,14:30,15:40,21:40,22:55,23:75,31:25,32:35,33:50; meets=(mins>=floor); if addon=='none' addon_ok=(units==0) else only 99205(ceil 74)/99215(ceil 54) allowed with expected=ceil(max(0,mins-ceil)/15)>0 and units==expected; ok=(meets and addon_ok).\nmed-cpt-g2211-visit-complexity-audit (Medicare G2211 visit complexity add-on vs modifier 25 & 99202-99215 check): needs cpt g2211 modifier25 payer. err=bad_addon|bad_addon_units|bad_cpt|bad_date|bad_entry|bad_g2211|bad_gene_count|bad_minutes|bad_modifier25|bad_patient_id|bad_payer|bad_payload|bad_prior_date|bad_prior_dates|bad_shape|bad_taxonomy|bad_tier2|bad_tin|bad_zcode|duplicate_code|too_many_prior_dates. out={allowed=boolean,violation=boolean,g2211_present=boolean} dom:g2211,modifier25 in [0..1],cpt in 99202-05|99211-15,payer in {medicare,commercial} rules: g2211_present=(g2211==1); allowed=(not present or (payer is medicare and modifier25==0)); violation=(present and not allowed).\nmed-cpt-hcpcs-annual-code-diff (Annual AMA CPT & CMS HCPCS Level II quarterly release delta classifier): needs prior new. err=bad_entry|bad_payload|bad_shape|duplicate_code. out={added=[string],deleted=[string],descriptor_revised=[string],crosswalked=[string],added_count,deleted_count,descriptor_revised_count,crosswalked_count} dom:prior/new len [0..64] of 'code|desc|xw' unique codes rules: added=sorted(new-prior), deleted=sorted(prior-new), descriptor_revised/crosswalked=sorted shared codes where desc or xw changed; return lists and counts.\nmed-cpt-lab-mo-pathology-81xxx-tier (Molecular pathology Tier-1 (81161-81383) vs Tier-2 (81400-81408) & Z-code): needs cpt zcode gene_count tier2_code. err=bad_addon|bad_addon_units|bad_cpt|bad_date|bad_entry|bad_g2211|bad_gene_count|bad_minutes|bad_modifier25|bad_patient_id|bad_payer|bad_payload|bad_prior_date|bad_prior_dates|bad_shape|bad_taxonomy|bad_tier2|bad_tin|bad_zcode|duplicate_code|too_many_prior_dates. out={expected_tier2=string,match=boolean,cpt_tier} dom:cpt 81161..81383(tier 1) or 81400..81408(tier 2),zcode 'Z'+4..6 digits,gene_count in [1..500],tier2_code 81400..81408 rules: expected_tier2 by gene_count <=1:81400,2:01,3:02,<=5:03,<=7:04,<=10:05,<=15:06,<=25:07,else 08; match=(tier2_code==exp and (tier1 or cpt==tier2_code)).\nmed-cpt-mod25-57-global-em-audit (Same-day E/M + surgical procedure CPT claims to mod 25 (0/10d) vs 57 (90d)): needs cpt global_indicator em_modifier. err=bad_field|bad_payload|bad_shape|modifier_mismatch. out={global_days} dom:global_indicator in {'000':(0,'25'),'010':(10,'25'),'090':(90,'57')},em_modifier in {25,57} rules: em_modifier must match required modifier (modifier_mismatch); return global_days.\nmed-cpt-mod50-vs-ltrt-mutex-lint (Bilateral modifier 50 vs anatomical LT/RT conflict & unit=1 audit): needs cpt modifiers units. err=bad_field|bad_payload|bad_shape|mod50_lt_rt_conflict|mod50_units_not_one. out={bilateral=boolean} dom:units in [1..999],modifiers list of strings<=20 rules: if '50' present forbid LT/RT (mod50_lt_rt_conflict) and require units==1 (mod50_units_not_one); bilateral=('50' in modifiers).\nmed-cpt-mod58-78-79-postop-audit (Post-op surgical CPTs inside 10/90d global window to 58/78/79 modifier check): needs cpt global_days days_since modifiers. err=bad_field|bad_payload|bad_shape|conflicting_postop_modifiers|missing_postop_modifier|postop_outside_window. out={in_window=boolean,postop_count} dom:global_days in {10,90},days_since in [0..365],modifiers list<=20 rules: in_window=(days_since<=global_days); post=mods&{58,78,79}; if in_window require len(post)==1 and no 25/57 else require len(post)==0; return in_window and postop_count.\nmed-cpt-mod59-to-xepsu-upgrade (Generic modifier 59 lines + encounter metadata to XE/XS/XP/XU selector): needs cpt modifier distinct_session distinct_site distinct_npi non_overlapping. err=bad_field|bad_payload|bad_shape|no_distinct_basis. out={selected_modifier=string} dom:modifier=='59',4 bool flags rules: select first true in priority distinct_session->XE, distinct_site->XS, distinct_npi->XP, non_overlapping->XU (else no_distinct_basis).\nmed-cpt-mod76-77-repeat-npi-audit (Repeat procedure modifier 76 vs 77 rendering-NPI parity & timestamp audit): needs cpt dos prior_dos npi prior_npi modifier. err=bad_field|bad_payload|bad_shape|modifier_mismatch|not_same_dos. out={same_npi=boolean} dom:ISO dos/prior_dos,npi/prior_npi<=80,modifier<=20 rules: require dos==prior_dos (not_same_dos); same_npi=(npi==prior_npi); require modifier '76' if same else '77' (modifier_mismatch).\nmed-cpt-modifier-91-vs-76-lab-vs-diag (Same-day repeat test modifier 91 (8xxxx lab) vs 76/77 (imaging/cardiology)): needs cpt modifier. err=bad_shape|invalid_input. out={lab=boolean} inv_if:(not cpt.isdigit())|(('91'!=modifier) and ('76'!=modifier) and ('77'!=modifier))|(('91'==modifier) and (not (80047<=int(cpt)<=89398)))|(('91'!=modifier) and (80047<=int(cpt)<=89398)) calc:{lab=(80047<=int(cpt)<=89398)}\nmed-cpt-modifier-95-gt-gq-fs-audit (Telehealth modifiers 95/GT/GQ/G0/FS/FR site-and-asynchronous validator): needs modifier modality. err=bad_shape|invalid_input. out={asynchronous=boolean} dom:modifier in {95:video,GT:video,GQ:store_forward,G0:telestroke,FS:facility,FR:home} rules: modality must match expected; asynchronous=(modifier=='GQ').\nmed-cpt-modifier-gq-gt-93-tele-pair (Telehealth CPT modifier 93/95/GT/FQ pairing against POS 02/10 rules): needs modifier pos system. err=bad_shape|invalid_input. out={audio_only=boolean} dom:system in {ama,medicare},pos in {02,10} rules: ama allows {93,95}, medicare allows {FQ,95,GT,G0}; 93/FQ require pos '10', G0 requires pos '02'; audio_only=(mod in {93,FQ}).\nmed-cpt-modifier-pricing-seq-sort (4-slot claim line CPT modifiers to pricing-first canonical order sorter): needs line_no mods. err=bad_shape|invalid_input. out={sorted=[string]} dom:line_no in [1..9999],mods len [1..4] uppercase alnum<=8 rules: stable-partition pricing mods {26,TC,50,51,52,53,54,55,78,79,80} before non-pricing mods.\nmed-cpt-modifier-qw-clia-waived (CMS CLIA-waived test list vs CPT modifier QW enforcement & date window): needs specimen_no cert_type cpt modifier service_date. err=bad_shape|invalid_input. out={quarter=string} dom:[1..9999]:specimen_no inv_if:('W'!=cert_type)|('QW'!=modifier)|(not cpt.isdigit())|(cpt not in {81002|82270|82947|83036|87880|87804|87426|80305})|(2026!=svc.year)|(10>svc.month) calc:{quarter='2026Q4'}\nmed-hipaa-breach-60day-clock-calc (HIPAA Breach Notification (45 CFR 164.404-408) 60-day & >=500 threshold): needs discovery_date affected_residents. err=bad_count|bad_date|bad_payload|bad_shape. out={discovery_date=string,deadline_60d=string,affected_residents,threshold_ge_500=boolean,state_media_alert=boolean,hhs_annual_log=boolean} dom:ISO discovery_date,affected_residents in [0..10**8] rules: deadline_60d=discovery_date+60d; threshold_ge_500=state_media_alert=(n>=500); hhs_annual_log=(n<500).\nmed-hipaa-disclosure-accounting-6yr (HIPAA Accounting of Disclosures (45 CFR 164.528) 6-year log & TPO filter): needs disclosure_date purpose. err=bad_date|bad_payload|bad_purpose|bad_shape. out={disclosure_date=string,retain_until=string,tpo_exempt=boolean,accounting_required=boolean,retention_years} dom:ISO disclosure_date,purpose in {treatment,payment,operations,public_health,legal} rules: retain_until=date+6yr(Feb29->28); tpo_exempt=(purpose in treatment/payment/operations); accounting_required=(not tpo); retention_years=6.\nmed-hipaa-fax-misdirected-log-triage (Clinic outbound medical-records fax log vs recipient verification audit): needs fax_number directory_faxes misdirected. err=bad_directory|bad_fax|bad_misdirected|bad_payload|bad_shape. out={fax_verified=boolean,unverified_ad_hoc=boolean,misdirected=boolean,breach_assessment_required=boolean} dom:fax_number & directory_faxes strings<=40,misdirected bool/csv_bool rules: fax_verified=(fax in directory); unverified_ad_hoc=(not verified); breach_assessment_required=misdirected.\nmed-hipaa-media-destruction-cert-tie (Retired medical-device/server asset disposal log vs NIST 800-88 wipe log): needs asset_serials destruction_serials wipe_method. err=bad_asset_serials|bad_destruction_serials|bad_payload|bad_shape|bad_wipe_method. out={asset_count,certificate_count,missing_certificate_count,unmatched_certificate_count,gap_count,zero_gap=boolean,nist_800_88_method=string} dom:asset_serials/destruction_serials lists<=60,wipe_method in {clear,purge,crypto_erase} rules: deduplicate sets; missing=len(assets-certs), unmatched=len(certs-assets), gap=missing+unmatched, zero_gap=(gap==0).\nmed-hipaa-right-of-access-30d-sla (Patient ROI / HIPAA Right-of-Access (45 CFR 164.524) 30-day & fee cap): needs request_date extension_documented fee_cents. err=bad_date|bad_extension|bad_fee|bad_payload|bad_shape. out={request_date=string,deadline=string,extension_used=boolean,total_days,fee_cents,fee_cap_cents,fee_within_cap=boolean,fee_cap_exceeded=boolean} dom:ISO request_date,extension_documented bool/csv_bool,fee_cents in [0..10**8] rules: total_days=60 if ext else 30, deadline=request_date+total_days; fee_cap_cents=650, fee_within_cap=(fee<=650), fee_cap_exceeded=(fee>650).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-cpt-em-new-vs-established-3yr",
+          "med-cpt-em-time-threshold-check",
+          "med-cpt-g2211-visit-complexity-audit",
+          "med-cpt-hcpcs-annual-code-diff",
+          "med-cpt-lab-mo-pathology-81xxx-tier",
+          "med-cpt-mod25-57-global-em-audit",
+          "med-cpt-mod50-vs-ltrt-mutex-lint",
+          "med-cpt-mod58-78-79-postop-audit",
+          "med-cpt-mod59-to-xepsu-upgrade",
+          "med-cpt-mod76-77-repeat-npi-audit",
+          "med-cpt-modifier-91-vs-76-lab-vs-diag",
+          "med-cpt-modifier-95-gt-gq-fs-audit",
+          "med-cpt-modifier-gq-gt-93-tele-pair",
+          "med-cpt-modifier-pricing-seq-sort",
+          "med-cpt-modifier-qw-clia-waived",
+          "med-hipaa-breach-60day-clock-calc",
+          "med-hipaa-disclosure-accounting-6yr",
+          "med-hipaa-fax-misdirected-log-triage",
+          "med-hipaa-media-destruction-cert-tie",
+          "med-hipaa-right-of-access-30d-sla"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"med-cpt-em-new-vs-established-3yr\",\"fields\":{}}",
+    "{\"workflow\":\"med-hipaa-right-of-access-30d-sla\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Medicare G2211 visit complexity add-on vs modifier 25 & 99202-99215 check\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Same-day E/M + surgical procedure CPT claims to mod 25 (0/10d) vs 57 (90d)\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-em-new-vs-established-3yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "established": {
+            "type": "boolean"
+          },
+          "violation": {
+            "type": "boolean"
+          },
+          "window_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "established",
+          "violation",
+          "window_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-em-new-vs-established-3yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_addon",
+              "bad_addon_units",
+              "bad_cpt",
+              "bad_date",
+              "bad_entry",
+              "bad_g2211",
+              "bad_gene_count",
+              "bad_minutes",
+              "bad_modifier25",
+              "bad_patient_id",
+              "bad_payer",
+              "bad_payload",
+              "bad_prior_date",
+              "bad_prior_dates",
+              "bad_shape",
+              "bad_taxonomy",
+              "bad_tier2",
+              "bad_tin",
+              "bad_zcode",
+              "duplicate_code",
+              "too_many_prior_dates"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-em-new-vs-established-3yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-em-time-threshold-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "meets_threshold": {
+            "type": "boolean"
+          },
+          "expected_addon_units": {
+            "type": "integer"
+          },
+          "addon_ok": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "meets_threshold",
+          "expected_addon_units",
+          "addon_ok",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-em-time-threshold-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_addon",
+              "bad_addon_units",
+              "bad_cpt",
+              "bad_date",
+              "bad_entry",
+              "bad_g2211",
+              "bad_gene_count",
+              "bad_minutes",
+              "bad_modifier25",
+              "bad_patient_id",
+              "bad_payer",
+              "bad_payload",
+              "bad_prior_date",
+              "bad_prior_dates",
+              "bad_shape",
+              "bad_taxonomy",
+              "bad_tier2",
+              "bad_tin",
+              "bad_zcode",
+              "duplicate_code",
+              "too_many_prior_dates"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-em-time-threshold-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-g2211-visit-complexity-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "violation": {
+            "type": "boolean"
+          },
+          "g2211_present": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "allowed",
+          "violation",
+          "g2211_present"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-g2211-visit-complexity-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_addon",
+              "bad_addon_units",
+              "bad_cpt",
+              "bad_date",
+              "bad_entry",
+              "bad_g2211",
+              "bad_gene_count",
+              "bad_minutes",
+              "bad_modifier25",
+              "bad_patient_id",
+              "bad_payer",
+              "bad_payload",
+              "bad_prior_date",
+              "bad_prior_dates",
+              "bad_shape",
+              "bad_taxonomy",
+              "bad_tier2",
+              "bad_tin",
+              "bad_zcode",
+              "duplicate_code",
+              "too_many_prior_dates"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-g2211-visit-complexity-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-hcpcs-annual-code-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "descriptor_revised": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "crosswalked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "added_count": {
+            "type": "integer"
+          },
+          "deleted_count": {
+            "type": "integer"
+          },
+          "descriptor_revised_count": {
+            "type": "integer"
+          },
+          "crosswalked_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "added",
+          "deleted",
+          "descriptor_revised",
+          "crosswalked",
+          "added_count",
+          "deleted_count",
+          "descriptor_revised_count",
+          "crosswalked_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-hcpcs-annual-code-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-hcpcs-annual-code-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-lab-mo-pathology-81xxx-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expected_tier2": {
+            "type": "string"
+          },
+          "match": {
+            "type": "boolean"
+          },
+          "cpt_tier": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expected_tier2",
+          "match",
+          "cpt_tier"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-lab-mo-pathology-81xxx-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_addon",
+              "bad_addon_units",
+              "bad_cpt",
+              "bad_date",
+              "bad_entry",
+              "bad_g2211",
+              "bad_gene_count",
+              "bad_minutes",
+              "bad_modifier25",
+              "bad_patient_id",
+              "bad_payer",
+              "bad_payload",
+              "bad_prior_date",
+              "bad_prior_dates",
+              "bad_shape",
+              "bad_taxonomy",
+              "bad_tier2",
+              "bad_tin",
+              "bad_zcode",
+              "duplicate_code",
+              "too_many_prior_dates"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-lab-mo-pathology-81xxx-tier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod25-57-global-em-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "global_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "global_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod25-57-global-em-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape",
+              "modifier_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod25-57-global-em-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod50-vs-ltrt-mutex-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bilateral": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bilateral"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod50-vs-ltrt-mutex-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape",
+              "mod50_lt_rt_conflict",
+              "mod50_units_not_one"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod50-vs-ltrt-mutex-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod58-78-79-postop-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "in_window": {
+            "type": "boolean"
+          },
+          "postop_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "in_window",
+          "postop_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod58-78-79-postop-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape",
+              "conflicting_postop_modifiers",
+              "missing_postop_modifier",
+              "postop_outside_window"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod58-78-79-postop-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod59-to-xepsu-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "selected_modifier": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "selected_modifier"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod59-to-xepsu-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape",
+              "no_distinct_basis"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod59-to-xepsu-upgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod76-77-repeat-npi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "same_npi": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "same_npi"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod76-77-repeat-npi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape",
+              "modifier_mismatch",
+              "not_same_dos"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-mod76-77-repeat-npi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-91-vs-76-lab-vs-diag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lab": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lab"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-91-vs-76-lab-vs-diag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-91-vs-76-lab-vs-diag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-95-gt-gq-fs-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "asynchronous": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "asynchronous"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-95-gt-gq-fs-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-95-gt-gq-fs-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-gq-gt-93-tele-pair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audio_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "audio_only"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-gq-gt-93-tele-pair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-gq-gt-93-tele-pair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-pricing-seq-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sorted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sorted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-pricing-seq-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-pricing-seq-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-qw-clia-waived"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quarter": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quarter"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-qw-clia-waived"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-modifier-qw-clia-waived"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-breach-60day-clock-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "discovery_date": {
+            "type": "string"
+          },
+          "deadline_60d": {
+            "type": "string"
+          },
+          "affected_residents": {
+            "type": "integer"
+          },
+          "threshold_ge_500": {
+            "type": "boolean"
+          },
+          "state_media_alert": {
+            "type": "boolean"
+          },
+          "hhs_annual_log": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "discovery_date",
+          "deadline_60d",
+          "affected_residents",
+          "threshold_ge_500",
+          "state_media_alert",
+          "hhs_annual_log"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-breach-60day-clock-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_count",
+              "bad_date",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-breach-60day-clock-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-disclosure-accounting-6yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "disclosure_date": {
+            "type": "string"
+          },
+          "retain_until": {
+            "type": "string"
+          },
+          "tpo_exempt": {
+            "type": "boolean"
+          },
+          "accounting_required": {
+            "type": "boolean"
+          },
+          "retention_years": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "disclosure_date",
+          "retain_until",
+          "tpo_exempt",
+          "accounting_required",
+          "retention_years"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-disclosure-accounting-6yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_payload",
+              "bad_purpose",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-disclosure-accounting-6yr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-fax-misdirected-log-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fax_verified": {
+            "type": "boolean"
+          },
+          "unverified_ad_hoc": {
+            "type": "boolean"
+          },
+          "misdirected": {
+            "type": "boolean"
+          },
+          "breach_assessment_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fax_verified",
+          "unverified_ad_hoc",
+          "misdirected",
+          "breach_assessment_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-fax-misdirected-log-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_directory",
+              "bad_fax",
+              "bad_misdirected",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-fax-misdirected-log-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-media-destruction-cert-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "asset_count": {
+            "type": "integer"
+          },
+          "certificate_count": {
+            "type": "integer"
+          },
+          "missing_certificate_count": {
+            "type": "integer"
+          },
+          "unmatched_certificate_count": {
+            "type": "integer"
+          },
+          "gap_count": {
+            "type": "integer"
+          },
+          "zero_gap": {
+            "type": "boolean"
+          },
+          "nist_800_88_method": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "asset_count",
+          "certificate_count",
+          "missing_certificate_count",
+          "unmatched_certificate_count",
+          "gap_count",
+          "zero_gap",
+          "nist_800_88_method"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-media-destruction-cert-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_asset_serials",
+              "bad_destruction_serials",
+              "bad_payload",
+              "bad_shape",
+              "bad_wipe_method"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-media-destruction-cert-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-right-of-access-30d-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "request_date": {
+            "type": "string"
+          },
+          "deadline": {
+            "type": "string"
+          },
+          "extension_used": {
+            "type": "boolean"
+          },
+          "total_days": {
+            "type": "integer"
+          },
+          "fee_cents": {
+            "type": "integer"
+          },
+          "fee_cap_cents": {
+            "type": "integer"
+          },
+          "fee_within_cap": {
+            "type": "boolean"
+          },
+          "fee_cap_exceeded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "request_date",
+          "deadline",
+          "extension_used",
+          "total_days",
+          "fee_cents",
+          "fee_cap_cents",
+          "fee_within_cap",
+          "fee_cap_exceeded"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-right-of-access-30d-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_extension",
+              "bad_fee",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-hipaa-right-of-access-30d-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

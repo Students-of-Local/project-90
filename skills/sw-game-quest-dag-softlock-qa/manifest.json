@@ -1,0 +1,1931 @@
+{
+  "id": "sw-game-quest-dag-softlock-qa",
+  "name": "sw-game-quest-dag-softlock-qa",
+  "title": "Gamedev Asset Pipeline Deterministic Suite (17 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "gamedev-asset-pipeline",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-game-quest-dag-softlock-qa",
+    "sw-game-render-pass-target-dag",
+    "sw-game-replay-input-desync-diff",
+    "sw-game-rubberband-curve-bounds",
+    "sw-game-save-slot-crc-rotation",
+    "sw-game-texel-density-uniform-qa",
+    "sw-game-tutorial-trigger-order-qa",
+    "sw-game-tv-overscan-safezone-qa",
+    "sw-game-unity-addressables-dup-qa",
+    "sw-game-unreal-asset-redirectors",
+    "sw-game-vendor-arbitrage-audit",
+    "sw-game-voxel-greedy-mesh-budget",
+    "sw-game-wang-autotile-bitmask",
+    "sw-game-world-chunk-stream-budget",
+    "sw-game-xp-curve-monotonic-qa",
+    "tiled-map-integrity-qa",
+    "unit-balance-dps-sheet"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 17 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "gamedev-asset-pipeline",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-game-quest-dag-softlock-qa (Quest step graph + item rewards/consumes to soft-lock & dead-end audit): needs quests items. err=BAD_INPUT|BAD_TYPE|BAD_VALUE|CYCLE|DEAD_END|DUP_ID|KEY_EARLY|KEY_SELL|NO_TERMINAL|UNKNOWN_REF|bad_shape. out={quest_count,item_count,key_count} dom:quests len [1..500],items len [0..500],unique ids<=40 rules: valid quest refs (UNKNOWN_REF), unique reqs per quest, at least one terminal quest (NO_TERMINAL), acyclic prereqs (CYCLE), every quest reaches a terminal (DEAD_END); key items cannot be sellable (KEY_SELL) or consumed at non-terminal quest (KEY_EARLY); return quest_count, item_count, key_count.\nsw-game-render-pass-target-dag (Deferred/forward render-graph pass specs to read-write hazard & DAG QA): needs passes targets. err=BAD_FMT|BAD_INPUT|BAD_TYPE|BAD_VALUE|CYCLE|DUP_ID|MSAA_MISMATCH|MULTI_WRITER|UNKNOWN_REF|bad_shape. out={pass_count,target_count,unused=[any]} dom:passes len [1..500],targets len [0..500],samples/msaa in {1,2,4,8},fmt in {rgba8,rgba16f,rgba32f,d24s8,d32f} rules: unique pass/target ids<=40; all read/write targets must exist (UNKNOWN_REF) and match pass msaa (MSAA_MISMATCH); at most 1 writer per target (MULTI_WRITER); write->read pass graph must be acyclic (CYCLE); unused=sorted unreferenced target ids.\nsw-game-replay-input-desync-diff (Two replay tick/CRC logs to first desync tick & subsystem): needs a b. err=BAD_INPUT|BAD_TYPE|BAD_VALUE|TICK_ORDER|bad_shape. out={match=boolean,first_tick=integer|null,subsystem=string|null} dom:a,b lists len<=2000 of {t:int in [0..10**9] strictly increasing, crc:int in [0..4294967295], sub?:ascii str len<=40 default \"unknown\"}. rules: merge-walk a and b by ascending tick; if both have same tick t and crc differs -> match=false, first_tick=t, subsystem=(sa if sa!=\"unknown\" else sb); if a tick appears in only one log -> match=false, first_tick=that tick, subsystem=that entry sub; if all entries match -> match=true, first_tick=null, subsystem=null.\nsw-game-rubberband-curve-bounds (Racing/AI dynamic difficulty piecewise curve JSON to clamp & NaN proof): needs segs. err=BAD_C0|BAD_GAP|BAD_INPUT|BAD_RANGE|BAD_TYPE|BAD_VALUE|bad_shape. out={segments,y_at_min,y_at_max,clamped=boolean,c0=boolean} dom:segs len [1..200],x0,x1 in [-100..100] with x0<x1,y0,y1 in [0..3000] rules: first x0==-100 and last x1==100 (BAD_RANGE); contiguous x0[i]==x1[i-1] (BAD_GAP) and C0 y0[i]==y1[i-1] (BAD_C0); return segments, y_at_min=y0[0], y_at_max=y1[-1], clamped=true, c0=true.\nsw-game-save-slot-crc-rotation (Auto-save ring spec + max cloud quota MB to slot count & header check): needs slots max_save_kb quota_mb header_magic crc32 atomic_mode. err=ATOMIC_MODE|BAD_INPUT|BAD_MAGIC|BAD_TYPE|BAD_VALUE|CRC_REQUIRED|QUOTA_EXCEEDED|bad_shape. out={slots,total_kb,quota_kb,headroom_kb,atomic_ok=boolean,crc_ok=boolean} dom:slots in [1..64],max_save_kb in [1..10**6],quota_mb in [1..10**6],header_magic len [1..8] A-Z0-9 rules: crc32 must be true (CRC_REQUIRED); atomic_mode must be 'temp_rename' (ATOMIC_MODE); total_kb=slots*max_save_kb<=quota_kb=quota_mb*1024 (QUOTA_EXCEEDED); headroom_kb=quota_kb-total_kb.\nsw-game-texel-density-uniform-qa (3D prop bounding surface area & texture dims to texel/meter consistency): needs target_px_per_m meshes. err=bad_input|bad_shape. out={over_detailed,blurry,ok,total} dom:target_px_per_m in [1..100000],meshes len [0..200],area_m2 in [1..10**9],texels in [1..10**15] rules: unique mesh ids<=80, exact keys {id,area_m2,texels}; over_detailed if texels>4*target^2*area, blurry if texels*4<target^2*area, else ok; total=len(meshes).\nsw-game-tutorial-trigger-order-qa (Onboarding tutorial hint rules + player state flags to precedence QA): needs player_flags hints. err=bad_input|bad_shape. out={active,modal_conflict=boolean,priority_duplicate=boolean,winner_priority} dom:player_flags len<=200,hints len<=200,priority in [0..100000] rules: unique hint ids<=80, exact keys {id,flag,priority,modal}; active hints have flag in player_flags; modal_conflict=(active modal count>1); priority_duplicate=(distinct priorities!=len(hints)); winner_priority=min(active priorities) or -1.\nsw-game-tv-overscan-safezone-qa (HUD widget layout rects across 16:9/21:9/16:10 to 90% TV safe-zone QA): needs width height widgets. err=bad_input|bad_shape. out={action_violations,title_violations,total} dom:width in [320..10**5],height in [240..10**5],widgets len<=500,x,y in [0..10**5],w,h in [1..10**5] rules: unique widget ids<=80; action violation if outside 5%..95% of width/height; title violation if outside 7.5%..92.5% (15/200..185/200); return counts and total.\nsw-game-unity-addressables-dup-qa (Unity Addressables build layout JSON to cross-group duplicate asset QA): needs records. err=bad_input|bad_shape. out={duplicate_assets,extra_bytes,total_records} dom:records list len<=500 of exact keys {asset:str<=80, bundle:str<=80, bytes:int in [1..10**15]}. rules: group records by asset tracking distinct bundles, total bytes, and max single record bytes; duplicate_assets=count of assets present in >1 distinct bundle; extra_bytes=sum(total_bytes - max_bytes) over those duplicated assets; total_records=len(records).\nsw-game-unreal-asset-redirectors (Unreal Content asset manifest & dependency map to unfixed redirectors): needs assets. err=bad_input|bad_shape. out={stubs,cycles,missing_chunk,total} dom:assets len<=200,unique id<=80,redirector bool,dep/chunk strings<=80 rules: stubs=count(redirector); missing_chunk=count(chunk==''); cycles=count of assets whose dep chain returns to itself; total=len(assets).\nsw-game-vendor-arbitrage-audit (Shop buy/sell prices + crafting recipes to infinite-gold exploit audit): needs goods recipes. err=bad_shape|invalid_input. out={result={infinite_gold=boolean,direct_arbitrage=boolean,craft_profit=boolean,exploit=boolean}} dom:goods len [1..64] unique id,buy/sell in [0..10**9],recipes len [0..64] in_qty/out_qty in [1..10**6] rules: direct_arbitrage if any buy<sell; craft_profit if any sell[to]*out_qty>buy[from]*in_qty; infinite_gold via Bellman-Ford negative cycle on edges (g,g,buy-sell) and (from,to,buy[from]*in_qty-sell[to]*out_qty); exploit=any of the 3.\nsw-game-voxel-greedy-mesh-budget (Voxel chunk dims (16/32), bit-palette & max visible chunks to RAM/verts): needs chunk_dim palette_size view_distance chunk_height vertex_bytes. err=bad_shape|invalid_input. out={result={palette_bits,palette_bytes_per_chunk,worst_faces,worst_vertices,mesh_bytes_per_chunk,active_chunks,active_mesh_bytes}} dom:chunk_dim in {16,32},palette_size in [2..4096],view_distance in [1..32],chunk_height in [1..64],vertex_bytes in [4..64] rules: bits=(palette_size-1).bit_length(); voxels=dim^3; pal_bytes=(voxels*bits+7)//8; worst_faces=((voxels+1)//2)*6; worst_vertices=faces*4; mesh_bytes=verts*vertex_bytes; active=(2*vd+1)^2*ch; active_mesh_bytes=active*mesh_bytes.\nsw-game-wang-autotile-bitmask (47-tile blob/Wang autotile tileset metadata to bitmask completeness QA): needs masks_hex tileset_size. err=bad_shape|invalid_input. out={result={tile_count,canonical_count,covered_count,duplicate_masks=boolean,invalid_masks,out_of_bounds=boolean,missing_count,complete=boolean}} dom:masks_hex even hex len [2..512],tileset_size in [1..4096] rules: canonicalize each byte clearing diagonal corner bits (NE/SE/SW/NW) unless both adjacent cardinals (N/E/S/W) set (47 canonical masks); count tile_count, covered_count, invalid_masks (v!=canon(v)), duplicate_masks, out_of_bounds=(len>tileset_size), missing_count=47-covered; complete=(no dup/oob, bad==0, tile_count==47, covered==47).\nsw-game-world-chunk-stream-budget (Open-world grid chunk asset MB + max player sprint m/s to streaming MB/s): needs chunk_edge_m chunk_mb sprint_cm_s budget_mbps. err=bad_shape|invalid_input. out={result={required_mbps,within_budget=boolean,over_by_mbps}} dom:chunk_edge_m,chunk_mb in [1..10000],sprint_cm_s,budget_mbps in [1..10**6] rules: required_mbps=div_he(sprint_cm_s*chunk_mb*2,chunk_edge_m*100); within_budget=(req<=budget); over_by_mbps=max(0,req-budget).\nsw-game-xp-curve-monotonic-qa (Level 1..N XP thresholds + quest/kill XP rates to pacing & softlock QA): needs max_level base_xp growth_pct kill_xp quest_xp. err=bad_shape|invalid_input. out={result={monotonic_delta=boolean,monotonic_cumulative=boolean,overflow=boolean,deltas=[integer],cumulative=[integer],kills_to_level=[integer],quests_to_level=[integer]}} dom:max_level in [1..100],base_xp,kill_xp,quest_xp in [1..10**9],growth_pct in [0..1000] rules: delta[1]=base_xp, delta[n]=div_he(delta[n-1]*(100+growth_pct),100); cumulative=running sum; monotonic_delta/cumulative check strict increase; overflow if any delta or cum>10**18; kills/quests_to_level=ceil(cum/xp).\ntiled-map-integrity-qa (Tiled JSON/TMX map to GID bounds, layer dims & spawn-point audit): needs width height layer_len gid_max tileset_firstgid tileset_lastgid spawn_count exit_count. err=bad_shape|bad_value. out={tiles,gid_ok=boolean,spawn_ok=boolean,exit_ok=boolean} dom:width in [1..100000],height in [1..100000],layer_len in [0..10000000000],gid_max in [0..10000000000],tileset_firstgid in [1..1000000000],tileset_lastgid in [1..1000000000],spawn_count in [0..1000000],exit_count in [0..1000000] inv_if:(tileset_lastgid<tileset_firstgid)|(layer_len!=(width*height))|((0!=gid_max) and ((gid_max<tileset_firstgid) or (gid_max>tileset_lastgid)))|(1>spawn_count)|(1>exit_count) calc:{tiles=(width*height),gid_ok=True,spawn_ok=True,exit_ok=True}\nunit-balance-dps-sheet (RTS/RPG unit stats CSV to exact DPS, EHP, TTK & cost-efficiency CSV): needs army opt=units units_csv alt=units/units_csv. err=bad_shape|bad_value. out={count,total_dps_x10,total_ehp,total_cost,best_unit=string|null,rows=[{name=string,dps_x10,ehp,shots,ttk_x10,eff}]} dom:units 1..50 rows,dmg in [1..10**6],rate in [1..1000],armor in [0..10**6],hp in [1..10**7],cost in [1..10**8] rules: per unit dps_x10=dmg*rate, ehp=div_he(hp*(100+armor),100), shots=ceil(ehp/dmg), ttk_x10=div_he(shots*10,rate), eff=div_he(dps_x10*100,cost); sum totals; best_unit=first with max eff.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-game-quest-dag-softlock-qa",
+          "sw-game-render-pass-target-dag",
+          "sw-game-replay-input-desync-diff",
+          "sw-game-rubberband-curve-bounds",
+          "sw-game-save-slot-crc-rotation",
+          "sw-game-texel-density-uniform-qa",
+          "sw-game-tutorial-trigger-order-qa",
+          "sw-game-tv-overscan-safezone-qa",
+          "sw-game-unity-addressables-dup-qa",
+          "sw-game-unreal-asset-redirectors",
+          "sw-game-vendor-arbitrage-audit",
+          "sw-game-voxel-greedy-mesh-budget",
+          "sw-game-wang-autotile-bitmask",
+          "sw-game-world-chunk-stream-budget",
+          "sw-game-xp-curve-monotonic-qa",
+          "tiled-map-integrity-qa",
+          "unit-balance-dps-sheet"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-game-quest-dag-softlock-qa\",\"fields\":{}}",
+    "{\"workflow\":\"unit-balance-dps-sheet\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Racing/AI dynamic difficulty piecewise curve JSON to clamp & NaN proof\nReference parameters:\n- segs: [{\"x0\":-100,\"x1\":100,\"y0\":2000,\"y1\":2000}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: 3D prop bounding surface area & texture dims to texel/meter consistency\nReference parameters:\n- target_px_per_m: 80\n- meshes: [{\"id\":\"p\",\"area_m2\":2,\"texels\":12800},{\"id\":\"q\",\"area_m2\":2,\"texels\":50}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-quest-dag-softlock-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "quest_count": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "key_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "quest_count",
+          "item_count",
+          "key_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-quest-dag-softlock-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_INPUT",
+              "BAD_TYPE",
+              "BAD_VALUE",
+              "CYCLE",
+              "DEAD_END",
+              "DUP_ID",
+              "KEY_EARLY",
+              "KEY_SELL",
+              "NO_TERMINAL",
+              "UNKNOWN_REF",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-quest-dag-softlock-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-render-pass-target-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_count": {
+            "type": "integer"
+          },
+          "target_count": {
+            "type": "integer"
+          },
+          "unused": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_count",
+          "target_count",
+          "unused"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-render-pass-target-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_FMT",
+              "BAD_INPUT",
+              "BAD_TYPE",
+              "BAD_VALUE",
+              "CYCLE",
+              "DUP_ID",
+              "MSAA_MISMATCH",
+              "MULTI_WRITER",
+              "UNKNOWN_REF",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-render-pass-target-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-replay-input-desync-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "match": {
+            "type": "boolean"
+          },
+          "first_tick": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "subsystem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "match",
+          "first_tick",
+          "subsystem"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-replay-input-desync-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_INPUT",
+              "BAD_TYPE",
+              "BAD_VALUE",
+              "TICK_ORDER",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-replay-input-desync-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-rubberband-curve-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "segments": {
+            "type": "integer"
+          },
+          "y_at_min": {
+            "type": "integer"
+          },
+          "y_at_max": {
+            "type": "integer"
+          },
+          "clamped": {
+            "type": "boolean"
+          },
+          "c0": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "segments",
+          "y_at_min",
+          "y_at_max",
+          "clamped",
+          "c0"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-rubberband-curve-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_C0",
+              "BAD_GAP",
+              "BAD_INPUT",
+              "BAD_RANGE",
+              "BAD_TYPE",
+              "BAD_VALUE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-rubberband-curve-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-save-slot-crc-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "slots": {
+            "type": "integer"
+          },
+          "total_kb": {
+            "type": "integer"
+          },
+          "quota_kb": {
+            "type": "integer"
+          },
+          "headroom_kb": {
+            "type": "integer"
+          },
+          "atomic_ok": {
+            "type": "boolean"
+          },
+          "crc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "slots",
+          "total_kb",
+          "quota_kb",
+          "headroom_kb",
+          "atomic_ok",
+          "crc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-save-slot-crc-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ATOMIC_MODE",
+              "BAD_INPUT",
+              "BAD_MAGIC",
+              "BAD_TYPE",
+              "BAD_VALUE",
+              "CRC_REQUIRED",
+              "QUOTA_EXCEEDED",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-save-slot-crc-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-texel-density-uniform-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_detailed": {
+            "type": "integer"
+          },
+          "blurry": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_detailed",
+          "blurry",
+          "ok",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-texel-density-uniform-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-texel-density-uniform-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-tutorial-trigger-order-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active": {
+            "type": "integer"
+          },
+          "modal_conflict": {
+            "type": "boolean"
+          },
+          "priority_duplicate": {
+            "type": "boolean"
+          },
+          "winner_priority": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active",
+          "modal_conflict",
+          "priority_duplicate",
+          "winner_priority"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-tutorial-trigger-order-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-tutorial-trigger-order-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-tv-overscan-safezone-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "action_violations": {
+            "type": "integer"
+          },
+          "title_violations": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "action_violations",
+          "title_violations",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-tv-overscan-safezone-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-tv-overscan-safezone-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-unity-addressables-dup-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "duplicate_assets": {
+            "type": "integer"
+          },
+          "extra_bytes": {
+            "type": "integer"
+          },
+          "total_records": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "duplicate_assets",
+          "extra_bytes",
+          "total_records"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-unity-addressables-dup-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-unity-addressables-dup-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-unreal-asset-redirectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stubs": {
+            "type": "integer"
+          },
+          "cycles": {
+            "type": "integer"
+          },
+          "missing_chunk": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stubs",
+          "cycles",
+          "missing_chunk",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-unreal-asset-redirectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-unreal-asset-redirectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-vendor-arbitrage-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "infinite_gold": {
+                "type": "boolean"
+              },
+              "direct_arbitrage": {
+                "type": "boolean"
+              },
+              "craft_profit": {
+                "type": "boolean"
+              },
+              "exploit": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "infinite_gold",
+              "direct_arbitrage",
+              "craft_profit",
+              "exploit"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-vendor-arbitrage-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-vendor-arbitrage-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-voxel-greedy-mesh-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "palette_bits": {
+                "type": "integer"
+              },
+              "palette_bytes_per_chunk": {
+                "type": "integer"
+              },
+              "worst_faces": {
+                "type": "integer"
+              },
+              "worst_vertices": {
+                "type": "integer"
+              },
+              "mesh_bytes_per_chunk": {
+                "type": "integer"
+              },
+              "active_chunks": {
+                "type": "integer"
+              },
+              "active_mesh_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "palette_bits",
+              "palette_bytes_per_chunk",
+              "worst_faces",
+              "worst_vertices",
+              "mesh_bytes_per_chunk",
+              "active_chunks",
+              "active_mesh_bytes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-voxel-greedy-mesh-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-voxel-greedy-mesh-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-wang-autotile-bitmask"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "tile_count": {
+                "type": "integer"
+              },
+              "canonical_count": {
+                "type": "integer"
+              },
+              "covered_count": {
+                "type": "integer"
+              },
+              "duplicate_masks": {
+                "type": "boolean"
+              },
+              "invalid_masks": {
+                "type": "integer"
+              },
+              "out_of_bounds": {
+                "type": "boolean"
+              },
+              "missing_count": {
+                "type": "integer"
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tile_count",
+              "canonical_count",
+              "covered_count",
+              "duplicate_masks",
+              "invalid_masks",
+              "out_of_bounds",
+              "missing_count",
+              "complete"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-wang-autotile-bitmask"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-wang-autotile-bitmask"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-world-chunk-stream-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "required_mbps": {
+                "type": "integer"
+              },
+              "within_budget": {
+                "type": "boolean"
+              },
+              "over_by_mbps": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "required_mbps",
+              "within_budget",
+              "over_by_mbps"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-world-chunk-stream-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-world-chunk-stream-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-xp-curve-monotonic-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "monotonic_delta": {
+                "type": "boolean"
+              },
+              "monotonic_cumulative": {
+                "type": "boolean"
+              },
+              "overflow": {
+                "type": "boolean"
+              },
+              "deltas": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "cumulative": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "kills_to_level": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "quests_to_level": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            },
+            "required": [
+              "monotonic_delta",
+              "monotonic_cumulative",
+              "overflow",
+              "deltas",
+              "cumulative",
+              "kills_to_level",
+              "quests_to_level"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-xp-curve-monotonic-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-xp-curve-monotonic-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tiled-map-integrity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tiles": {
+            "type": "integer"
+          },
+          "gid_ok": {
+            "type": "boolean"
+          },
+          "spawn_ok": {
+            "type": "boolean"
+          },
+          "exit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tiles",
+          "gid_ok",
+          "spawn_ok",
+          "exit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tiled-map-integrity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tiled-map-integrity-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "unit-balance-dps-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "total_dps_x10": {
+            "type": "integer"
+          },
+          "total_ehp": {
+            "type": "integer"
+          },
+          "total_cost": {
+            "type": "integer"
+          },
+          "best_unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "dps_x10": {
+                  "type": "integer"
+                },
+                "ehp": {
+                  "type": "integer"
+                },
+                "shots": {
+                  "type": "integer"
+                },
+                "ttk_x10": {
+                  "type": "integer"
+                },
+                "eff": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "dps_x10",
+                "ehp",
+                "shots",
+                "ttk_x10",
+                "eff"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "total_dps_x10",
+          "total_ehp",
+          "total_cost",
+          "best_unit",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "unit-balance-dps-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "unit-balance-dps-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
