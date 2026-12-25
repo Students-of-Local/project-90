@@ -1,0 +1,2281 @@
+{
+  "id": "mfg-spcc-secondary-containment",
+  "name": "mfg-spcc-secondary-containment",
+  "title": "Agriculture Env Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "agriculture-env-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-spcc-secondary-containment",
+    "mfg-split-nitrogen-credit-budget",
+    "mfg-sprayer-nozzle-gpa-cal-check",
+    "mfg-stack-method5-isokinetic-qa",
+    "mfg-stream-wolman-pebble-d50-lwd",
+    "mfg-uco-biodiesel-ffa-settlement",
+    "mfg-urban-tree-ctla-canopy-audit",
+    "mfg-usace-wetland-5020-dominance",
+    "mfg-usda-crp-midcontract-audit",
+    "mfg-usda-nop-organic-36mo-audit",
+    "mfg-ust-sir-tank-reconcile-qa",
+    "mfg-vet-withdrawal-slaughter-qa",
+    "mfg-vineyard-brix-ta-potential",
+    "mfg-visl-vapor-intrusion-rsl-qa",
+    "mfg-vra-zone-prescription-balance",
+    "mfg-water-right-acreft-meter-tie",
+    "mfg-water-tank-turnover-cl2-qa",
+    "mfg-well-drawdown-specific-cap",
+    "mfg-wet-bioassay-lc50-tuc-audit",
+    "mfg-wildlife-transect-cpue-index"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "agriculture-env-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-spcc-secondary-containment (Aboveground oil-tank farm capacities + dike LxWxH & displacement to 40 CFR 112): needs dike_length_ft dike_width_ft dike_height_ft rain_inches_x100 tanks. err=bad_bins|bad_geometry|bad_nozzles|bad_shape|bad_tanks|bad_value. out={tank_count,gross_volume_cf,displacement_cf,net_volume_cf,gross_gal,net_gal,largest_tank_gal,rain_freeboard_gal,required_gal,containment_ratio_x1000,passes_112=boolean} dom:dike L/W/H in [1..10000], rain_inches_x100 in [0..100000], 1..50 tanks ({tank_id, capacity_gal in [1..10**9], displacement_cf/opt pedestal_cf in [0..10**9]}), gross_volume_cf>displacement_cf. rules:gross_volume_cf=L*W*H, displacement_cf=sum(displacement_cf+pedestal_cf), net_volume_cf=gross-disp; gross_gal=div_he(gross_cf*748052,100000), net_gal=div_he(net_cf*748052,100000), largest_tank_gal=max(capacity_gal), rain_freeboard_gal=div_he(L*W*rain*748052,120000000), required_gal=largest+rain_freeboard_gal, containment_ratio_x1000=div_he(net_gal*1000,required_gal) if required>0 else 0, passes_112=(net_gal>=required_gal).\nmfg-split-nitrogen-credit-budget (Yield goal + legume history, manure N & irrigation NO3 ppm to net side-dress N): needs yield_goal_bu_ac n_lb_per_bu prev_crop legume_years manure_tons_ac manure_n_lb_per_ton manure_mineralization_bps water_ac_in_x100 no3_n_ppm. err=bad_bins|bad_geometry|bad_nozzles|bad_shape|bad_tanks|bad_value. out={gross_n_lb_ac,legume_credit_lb_ac,manure_n_credit_lb_ac,irrigation_n_credit_lb_ac,total_credits_lb_ac,net_side_dress_n_lb_ac,credit_exceeds_need=boolean} dom:yield_goal/n_lb_per_bu/manure_tons/manure_n in [0..1000], prev_crop in {soybean|alfalfa|corn|wheat|none}, legume_years in [0..5], mineralization_bps in [0..10000], water_ac_in_x100 in [0..100000], no3_n_ppm in [0..10000]. rules:gross=yield_goal*n_lb_per_bu; legume=40 if soybean&years>=1, 150 if alfalfa&years>=2, 100 if alfalfa&years==1 else 0; manure=div_he(tons*n_per_ton*min_bps,10000); irrigation=div_he(water_x100*ppm*2263,10**6); total_credits=legume+manure+irrigation; raw_net=gross-total_credits; net_side_dress=max(0,raw_net), credit_exceeds_need=(raw_net<0).\nmfg-sprayer-nozzle-gpa-cal-check (Boom sprayer speed MPH, nozzle spacing & catch-cup mL/min to actual GPA): needs speed_mph_x10 nozzle_spacing_in current_psi spec_gpm_milli nozzles. err=bad_bins|bad_geometry|bad_nozzles|bad_shape|bad_tanks|bad_value. out={nozzle_count,nozzle_gpm_milli=[integer],worn_flags=[boolean],worn_count,avg_gpm_milli,gpa_x100,spec_gpa_x100,within_10pct=boolean,target_psi} dom:speed_mph_x10 in [1..10000], spacing/psi in [1..1000], spec_gpm_milli in [1..10000], 1..50 nozzles ({nozzle_id, catch_ml_min in [1..10**6]}). rules:per nozzle gpm=div_he(catch_ml_min*264172,10**6)>0, worn=(abs(gpm-spec)*10>spec); avg=div_he(sum(gpm),n)>0; gpa_x100=div_he(5940*avg,speed*spacing), spec_gpa_x100=div_he(5940*spec,speed*spacing), within_10pct=(abs(gpa-spec_gpa)*10<=spec_gpa), target_psi=div_he(current_psi*spec^2,avg^2).\nmfg-stack-method5-isokinetic-qa (EPA Method 5/29 stack traverse pitot dP, nozzle & dry-gas meter to % isokinetic): needs dp_inh2o_milli stack_temp_f stack_press_x100 cp_x100 mw stack_area_x100 moisture_x10 nozzle_diam_milli sample_time_min sample_vol_x1000 catch_mg. err=bad_bins|bad_geometry|bad_nozzles|bad_shape|bad_tanks|bad_value. out={velocity_fps_x100,dscfm_x100,gr_dscf_x1000,lb_hr_x1000,isokinetic_pct_x10,isokinetic_ok=boolean} dom:dp in [1..10**5], temp in [32..2000], press in [1000..4000], cp in [50..100], mw in [10..100], area in [1..10**6], moist in [0..300], diam in [100..10000], time in [1..10000], vol in [1..10**9], catch in [0..10**9]. rules:t_r=stack_temp_f+460; vel_x100=isqrt(((8549*cp)^2*dp*t_r)//(100000*press*mw))>0; dscfm_x100=div_he(vel_x100*area*60*528*press*(1000-moist),100*t_r*2992*1000); gr_dscf_x1000=div_he(catch*10**11,6479891*vol); lb_hr_x1000=div_he(gr*dscfm*3,35000); isokinetic_pct_x10=div_he(314159*diam^2*vel_x100*time*60*528*press*(1000-moist)*10**6,576*10**11*100*t_r*2992*1000*vol); isokinetic_ok=(900<=isokinetic_pct_x10<=1100).\nmfg-stream-wolman-pebble-d50-lwd (Stream restoration Wolman 100-pebble count & cross-section to D50/D84 & LWD): needs pebble_bins bankfull_width_ft_x100 bankfull_depth_ft_x100 reach_length_ft lwd_count. err=bad_bins|bad_geometry|bad_nozzles|bad_shape|bad_tanks|bad_value. out={pebble_total,d16_phi_x100,d50_phi_x100,d84_phi_x100,d16_mm_x1000,d50_mm_x1000,d84_mm_x1000,bankfull_width_depth_ratio_x100,lwd_spacing_ft_x100} dom:bankfull_width_ft_x100 in [1..1000000],bankfull_depth_ft_x100 in [1..1000000],reach_length_ft in [1..1000000],lwd_count in [1..10000],pebble_bins list 1..30 items each {phi in [-10..20], count in [1..10000]}. rules:aggregate duplicate phi counts into hist[phi]=sum of counts for that phi with pebble_total=sum(hist values)>0; sort distinct phi keys descending (largest phi first). percentile_phi(p): target=pebble_total*p; walk sorted phi keys with cumulative c0 before the bin, c1=c0+hist[phi], prev_phi=previous key; at first bin where c1*100>=target return phi*100 when c0==0 and phi==prev_phi (first bin), otherwise return prev_phi*100+div_he((target-c0*100)*(phi-prev_phi),c1-c0); set prev_phi=phi,c0=c1 and continue; fallback return smallest_phi*100. d16_phi_x100=percentile_phi(16),d50_phi_x100=percentile_phi(50),d84_phi_x100=percentile_phi(84). mm_from_phi(phi_x100): FP=1000000000, LN2_FP=693147180, k=floor(phi_x100/100), r=phi_x100-100*k (0..99), x_fp=-floor(r*LN2_FP/100), term=FP, total=FP; for n=1..12 compute num=term*x_fp, set term=floor((num+floor(FP*n/2))/floor(FP*n)) if num>=0 else -floor((-num+floor(FP*n/2))/floor(FP*n)), then total=total+term; if total<=0 return 0; if k>=0 return floor((1000*total+floor(FP*2^k/2))/(FP*2^k)) else return floor((1000*total*2^(-k)+floor(FP/2))/FP). d16_mm_x1000=mm_from_phi(d16_phi_x100),d50_mm_x1000=mm_from_phi(d50_phi_x100),d84_mm_x1000=mm_from_phi(d84_phi_x100); bankfull_width_depth_ratio_x100=div_he(100*bankfull_width_ft_x100,bankfull_depth_ft_x100); lwd_spacing_ft_x100=div_he(100*reach_length_ft,lwd_count).\nmfg-uco-biodiesel-ffa-settlement (Used cooking oil tank receipts + lab MIU% & FFA% to net biodiesel feedstock $): needs receipt_id gross_lbs miu_bp ffa_bp price_cents_lb. err=bad_input|bad_shape. out={net_lbs,net_cents,discount_bp} dom:gross_lbs in [1..100000000],miu_bp in [0..10000],ffa_bp in [0..10000],price_cents_lb in [0..10000000] inv_if:(10000<(miu_bp+ffa_bp)) calc:{net_lbs=div_he((gross_lbs*(10000-(miu_bp+ffa_bp))) by 10000),net_cents=(div_he((gross_lbs*(10000-(miu_bp+ffa_bp))) by 10000)*price_cents_lb),discount_bp=(miu_bp+ffa_bp)}\nmfg-urban-tree-ctla-canopy-audit (Municipal arborist tree inventory CSV to canopy cover % & CTLA trunk value): needs parcel_sqft trees opt=trees_csv alt=trees/trees_csv. err=bad_input|bad_shape. out={canopy_pct_bp,crown_area_sqft,tree_value_cents,tree_count} dom:parcel_sqft in [1..100000000]; provide exactly one of trees_csv string with CSV header base_cents,species_bp,condition_bp,location_bp,crown_r_ft,counted and 1..50 data rows (counted cell is true or false) or trees array 1..50 objects {base_cents in [0..100000000],species_bp in [0..100000],condition_bp in [0..100000],location_bp in [0..100000],crown_r_ft in [0..10000],counted boolean}. rules:parse rows from the chosen CSV or JSON array; keep only rows where counted is true; for each kept row (base_cents,species_bp,condition_bp,location_bp,crown_r_ft) area_sum=sum(div_he(314159*crown_r_ft*crown_r_ft,100000)) and value_sum=sum(div_he(base_cents*species_bp*condition_bp*location_bp,1000000000000)); crown_area_sqft=area_sum; tree_value_cents=value_sum; tree_count=count of kept rows; canopy_pct_bp=div_he(area_sum*10000,parcel_sqft).\nmfg-usace-wetland-5020-dominance (Wetland plot stratum % cover & WIS (OBL/FACW/FAC/UPL) to USACE 50/20 & PI QA): needs plot_id species hydric_soil hydrology. err=bad_input|bad_shape. out={dominant=[string],pi_bp,pi_ok=boolean,triad_ok=boolean,delimited=boolean} dom:hydric_soil/hydrology in [0..1], 1..30 species ({sp, cover_pct in [0..100], wis in [1..5]}), sum(cover_pct)>0. rules:sort species by (-cover_pct,sp); add all with cover*5>=total (20% rule), then remaining in order until dom_cov*2>=total (50% rule); pi_bp=div_he(sum(cover*wis)*100,total), pi_ok=(pi_bp<=300), triad_ok=(hydric_soil==1 and hydrology==1), delimited=(pi_ok and triad_ok).\nmfg-usda-crp-midcontract-audit (USDA CRP contract tracts, rental $/acre & MCM activities to compliance tie): needs activity done_date window_start window_end acres_bp rental_cents_per_acre reported_cents. err=bad_input|bad_shape. out={computed_cents,variance_cents,rental_tie=boolean,mcm_in_window=boolean,compliant=boolean} dom:acres_bp in [1..1000000000],rental_cents_per_acre in [0..100000000],reported_cents in [0..100000000000] inv_if:(activity not in {burn|disk|interseed})|(date(window_start)>date(window_end)) calc:{computed_cents=div_he((acres_bp*rental_cents_per_acre) by 100),variance_cents=(div_he((acres_bp*rental_cents_per_acre) by 100)-reported_cents),rental_tie=(0==(div_he((acres_bp*rental_cents_per_acre) by 100)-reported_cents)),mcm_in_window=(date(window_start)<=date(done_date)<=date(window_end)),compliant=((date(window_start)<=date(done_date)<=date(window_end)) and (0==(div_he((acres_bp*rental_cents_per_acre) by 100)-reported_cents)))}\nmfg-usda-nop-organic-36mo-audit (Field input logs, prohibited-substance dates & buffer maps to USDA NOP QA): needs last_input_date harvest_date buffer_width_ft required_buffer_ft. err=bad_input|bad_shape. out={months_elapsed,transition_ok=boolean,buffer_ok=boolean,compliant=boolean} dom:ISO dates last_input_date/harvest_date, buffer_width_ft/required_buffer_ft in [0..100000]. rules:months_elapsed=(harv.y-last.y)*12+(harv.m-last.m)-(1 if harv.d<last.d else 0); cutoff=last_input_date+36 calendar months (clamping Feb 29 to Feb 28 in non-leap year); transition_ok=(harvest_date>=cutoff), buffer_ok=(buffer_width_ft>=required_buffer_ft), compliant=(transition_ok and buffer_ok).\nmfg-ust-sir-tank-reconcile-qa (Gas-station/fleet UST daily stick-gauge, POS sales & deliveries to EPA SIR QA): needs tank_id opening_gal deliveries_gal sales_gal closing_gal period_days. err=bad_input|bad_shape. out={tank_id=string,expected_gal,variance_gal,within_1pct=boolean,within_130gal_month=boolean,within_01gph=boolean,within_02gph=boolean,compliant=boolean} dom:opening_gal/deliveries_gal/sales_gal/closing_gal in [0..10**9], period_days in [1..366]. rules:expected_gal=opening_gal+deliveries_gal-sales_gal, variance_gal=closing_gal-expected_gal, absv=abs(variance_gal); within_1pct=(absv*100<=opening_gal+deliveries_gal), within_130gal_month=(absv*30<=130*period_days), within_01gph=(absv*10<=24*period_days), within_02gph=(absv*10<=48*period_days), compliant=(within_1pct and within_130gal_month and within_01gph).\nmfg-vet-withdrawal-slaughter-qa (Animal ear-tag treatment logs + drug withdrawal days to safe market/milk gate): needs animal_id treatment_date withdrawal_days as_of_date. err=bad_input|bad_shape. out={animal_id=string,clearance_date=string,days_remaining,cleared=boolean} dom:ISO dates treatment_date/as_of_date, withdrawal_days in [0..36500]. rules:clearance_date=treatment_date+withdrawal_days (YYYY-MM-DD); rem=(clearance_date-as_of_date).days; cleared=(rem<=0); days_remaining=max(0,rem).\nmfg-vineyard-brix-ta-potential (Vineyard block Brix, pH, titratable acidity & berry weight CSV to harvest plan): needs block_id opt=readings readings_csv alt=readings/readings_csv. err=bad_input|bad_shape. out={block_id=string,readings_count,brix_mean_x10,ta_mean_x10,sg_milli,potential_abv_centi,brix_ta_ratio_centi,meets_target=boolean} dom:1..50 readings (CSV header brix,ta_x10) with brix in [1..600], ta_x10 in [1..2000]. rules:n=len(readings), brix_mean_x10=div_he(sum(brix)*10,n), ta_mean_x10=div_he(sum(ta_x10),n), sg_milli=1000+div_he(brix_mean_x10*100000,258600-div_he(brix_mean_x10*227100,2582)), potential_abv_centi=div_he(brix_mean_x10*59,10), brix_ta_ratio_centi=div_he(brix_mean_x10*100,ta_mean_x10), meets_target=(220<=brix_mean_x10<=260 and 300<=brix_ta_ratio_centi<=400).\nmfg-visl-vapor-intrusion-rsl-qa (Sub-slab soil-gas & indoor-air VOC ug/m3 CSV to EPA VISL attenuation screen): needs facility_id opt=samples samples_csv alt=samples/samples_csv. err=bad_input|bad_shape. out={facility_id=string,sample_count,max_effective_ug_m3,cancer_exceedances,hi_exceedances,passes=boolean} dom:1..50 samples (CSV voc,subslab,indoor,gw,rsl_c,rsl_hi) with subslab/indoor/gw in [0..10**9], rsl_c/rsl_hi in [1..10**9]. rules:per sample eff=max(indoor,div_he(subslab*3,100),div_he(gw,1000)); max_effective_ug_m3=max(eff), cancer_exceedances=count(eff>rsl_c), hi_exceedances=count(eff>rsl_hi), passes=(cancer_exceedances==0 and hi_exceedances==0).\nmfg-vra-zone-prescription-balance (Management-zone acreage & VRA fertilizer rates CSV to mass-balance blend): needs field_id tender_lbs n_cap_lbs opt=zones zones_csv alt=zones/zones_csv. err=bad_input|bad_shape. out={field_id=string,zone_count,total_product_lbs_centi,total_product_tons_centi,total_n_lbs_centi,within_n_cap=boolean,tender_loads} dom:tender_lbs in [1..10**9], n_cap_lbs in [0..10**12], 1..50 zones (zone,acres_x10 in [0..10**8], rate_x10 in [0..10**7], n_x10 in [0..1000]). rules:per zone prod=acres_x10*rate_x10, total_product_lbs_centi=sum(prod), total_n_lbs_centi=sum(div_he(prod*n_x10,1000)), total_product_tons_centi=div_he(total_product_lbs_centi,2000), within_n_cap=(total_n_lbs_centi<=n_cap_lbs*100), tender_loads=ceil(total_product_lbs_centi/(tender_lbs*100)) if total_product_lbs_centi>0 else 0.\nmfg-water-right-acreft-meter-tie (Irrigation canal/well flowmeter totalizer CSV vs seasonal acre-ft permit): needs parcel_id permit_acre_ft opt=entries entries_csv alt=entries/entries_csv. err=bad_field|bad_payload|bad_row|bad_shape. out={parcel_id=string,acre_ft_x100,permit_acre_ft,flag=string} dom:permit_acre_ft in [0..10**9], 1..50 entries (units in {gal|ccf}, value in [0..10**15]). rules:total_gal=sum(value*(748 if ccf else 1)), acre_ft_x100=div_he(total_gal*100,325851), cap=permit_acre_ft*100; flag='over_100' if acre_ft_x100>cap, 'over_90' if acre_ft_x100*10>cap*9 else 'ok'.\nmfg-water-tank-turnover-cl2-qa (Potable storage tank hourly SCADA level & Cl2 residual CSV to water-age & min): needs tank_id tank_gal opt=entries entries_csv alt=entries/entries_csv. err=bad_field|bad_payload|bad_row|bad_shape. out={tank_id=string,turnover_pct_x100,water_age_h_x100,min_cl2_x100=integer|null,flag=string} dom:tank_gal in [1..10**9], 1..50 entries (hour in [0..23], level_pct in [0..100], cl2_x100 in [0..1000], out_gal in [0..10**9]), sum(out_gal)>0. rules:turnover_pct_x100=div_he(sum(out_gal)*10000,tank_gal)>0, water_age_h_x100=div_he(24000000,turnover_pct_x100), min_cl2_x100=min(cl2_x100); flag='cl2_low_age' if cl2<20 and age>12000, 'cl2_low' if cl2<20, 'age_over_5d' if age>12000 else 'ok'.\nmfg-well-drawdown-specific-cap (Ag well static/pumping depth & GPM telemetry CSV to specific-capacity trend): needs well_id baseline_sc_x100 pump_depth_ft_x100 opt=entries entries_csv alt=entries/entries_csv. err=bad_field|bad_payload|bad_row|bad_shape. out={well_id=string,min_sc_x100=integer|null,decline_bp=integer|null,min_submergence_x100=integer|null,flag=string} dom:baseline_sc_x100 in [1..10**9], pump_depth_ft_x100 in [0..10**9], 1..50 entries (static_ft_x100<pumping_ft_x100 in [0..10**9], gpm in [1..10**9]). rules:per entry sc=div_he(gpm*10000,pumping-static), decl=div_he((baseline-sc)*10000,baseline), sub=pump_depth-pumping; take min_sc_x100, max decline_bp, min_submergence_x100; flag='decline_low_sub' if decl>=1500 and sub<500, 'decline_15pct' if decl>=1500, 'low_submergence' if sub<500 else 'ok'.\nmfg-wet-bioassay-lc50-tuc-audit (Whole Effluent Toxicity dilution survival/repro CSV to NOEC, LC50 & TUc): needs test_id permit_tua_max permit_tuc_max opt=entries entries_csv alt=entries/entries_csv. err=bad_field|bad_payload|bad_row|bad_shape. out={test_id=string,lc50_x100=integer|null,noec_x100,tua_x100,tuc_x100,flag=string} dom:permit_tua_max/permit_tuc_max in [0..10**9], 2..50 entries with distinct conc_pct in [0..100] and survival_pct in [0..100]. rules:sort by conc_pct; linear-interpolate first crossing y1>50>=y2 for lc50_x100=x1*100+div_he((y1-50)*(x2-x1)*100,y1-y2)>0; noec=max conc_pct with survival>=90 (>0), noec_x100=noec*100; tua_x100=div_he(10**6,lc50_x100), tuc_x100=div_he(10**6,noec_x100); flag='exceeded' if tua>permit_tua*100 or tuc>permit_tuc*100 else 'ok'.\nmfg-wildlife-transect-cpue-index (Camera-trap / point-count transect survey CSV to CPUE, Shannon H' & richness): needs survey_id effort_hours opt=entries entries_csv alt=entries/entries_csv. err=bad_field|bad_payload|bad_row|bad_shape. out={survey_id=string,detections,richness,cpue_x1000,shannon_x10000} dom:effort_hours in [1..10**9], 1..50 entries (species, minute in [0..10**9]). rules:per species sort minutes and keep independent detections spaced >=30 min from last kept; detections=sum(kept)>0, richness=distinct species, cpue_x1000=div_he(detections*1000,effort_hours), shannon_x10000=max(0,iln(detections)-div_he(sum(c*iln(c)),detections)) where iln(x)=round(ln(x)*10000).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-spcc-secondary-containment",
+          "mfg-split-nitrogen-credit-budget",
+          "mfg-sprayer-nozzle-gpa-cal-check",
+          "mfg-stack-method5-isokinetic-qa",
+          "mfg-stream-wolman-pebble-d50-lwd",
+          "mfg-uco-biodiesel-ffa-settlement",
+          "mfg-urban-tree-ctla-canopy-audit",
+          "mfg-usace-wetland-5020-dominance",
+          "mfg-usda-crp-midcontract-audit",
+          "mfg-usda-nop-organic-36mo-audit",
+          "mfg-ust-sir-tank-reconcile-qa",
+          "mfg-vet-withdrawal-slaughter-qa",
+          "mfg-vineyard-brix-ta-potential",
+          "mfg-visl-vapor-intrusion-rsl-qa",
+          "mfg-vra-zone-prescription-balance",
+          "mfg-water-right-acreft-meter-tie",
+          "mfg-water-tank-turnover-cl2-qa",
+          "mfg-well-drawdown-specific-cap",
+          "mfg-wet-bioassay-lc50-tuc-audit",
+          "mfg-wildlife-transect-cpue-index"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-spcc-secondary-containment\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-wildlife-transect-cpue-index\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Aboveground oil-tank farm capacities + dike LxWxH & displacement to 40 CFR 112\nReference parameters:\n- dike_length_ft: 150\n- dike_width_ft: 90\n- dike_height_ft: 6\n- rain_inches_x100: 700\n- tanks: [{\"tank_id\":\"P1\",\"capacity_gal\":200000,\"displacement_cf\":1200,\"pedestal_cf\":100}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Used cooking oil tank receipts + lab MIU% & FFA% to net biodiesel feedstock $\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spcc-secondary-containment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tank_count": {
+            "type": "integer"
+          },
+          "gross_volume_cf": {
+            "type": "integer"
+          },
+          "displacement_cf": {
+            "type": "integer"
+          },
+          "net_volume_cf": {
+            "type": "integer"
+          },
+          "gross_gal": {
+            "type": "integer"
+          },
+          "net_gal": {
+            "type": "integer"
+          },
+          "largest_tank_gal": {
+            "type": "integer"
+          },
+          "rain_freeboard_gal": {
+            "type": "integer"
+          },
+          "required_gal": {
+            "type": "integer"
+          },
+          "containment_ratio_x1000": {
+            "type": "integer"
+          },
+          "passes_112": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tank_count",
+          "gross_volume_cf",
+          "displacement_cf",
+          "net_volume_cf",
+          "gross_gal",
+          "net_gal",
+          "largest_tank_gal",
+          "rain_freeboard_gal",
+          "required_gal",
+          "containment_ratio_x1000",
+          "passes_112"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spcc-secondary-containment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bins",
+              "bad_geometry",
+              "bad_nozzles",
+              "bad_shape",
+              "bad_tanks",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spcc-secondary-containment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-split-nitrogen-credit-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_n_lb_ac": {
+            "type": "integer"
+          },
+          "legume_credit_lb_ac": {
+            "type": "integer"
+          },
+          "manure_n_credit_lb_ac": {
+            "type": "integer"
+          },
+          "irrigation_n_credit_lb_ac": {
+            "type": "integer"
+          },
+          "total_credits_lb_ac": {
+            "type": "integer"
+          },
+          "net_side_dress_n_lb_ac": {
+            "type": "integer"
+          },
+          "credit_exceeds_need": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_n_lb_ac",
+          "legume_credit_lb_ac",
+          "manure_n_credit_lb_ac",
+          "irrigation_n_credit_lb_ac",
+          "total_credits_lb_ac",
+          "net_side_dress_n_lb_ac",
+          "credit_exceeds_need"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-split-nitrogen-credit-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bins",
+              "bad_geometry",
+              "bad_nozzles",
+              "bad_shape",
+              "bad_tanks",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-split-nitrogen-credit-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sprayer-nozzle-gpa-cal-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nozzle_count": {
+            "type": "integer"
+          },
+          "nozzle_gpm_milli": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "worn_flags": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            }
+          },
+          "worn_count": {
+            "type": "integer"
+          },
+          "avg_gpm_milli": {
+            "type": "integer"
+          },
+          "gpa_x100": {
+            "type": "integer"
+          },
+          "spec_gpa_x100": {
+            "type": "integer"
+          },
+          "within_10pct": {
+            "type": "boolean"
+          },
+          "target_psi": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nozzle_count",
+          "nozzle_gpm_milli",
+          "worn_flags",
+          "worn_count",
+          "avg_gpm_milli",
+          "gpa_x100",
+          "spec_gpa_x100",
+          "within_10pct",
+          "target_psi"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sprayer-nozzle-gpa-cal-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bins",
+              "bad_geometry",
+              "bad_nozzles",
+              "bad_shape",
+              "bad_tanks",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sprayer-nozzle-gpa-cal-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stack-method5-isokinetic-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "velocity_fps_x100": {
+            "type": "integer"
+          },
+          "dscfm_x100": {
+            "type": "integer"
+          },
+          "gr_dscf_x1000": {
+            "type": "integer"
+          },
+          "lb_hr_x1000": {
+            "type": "integer"
+          },
+          "isokinetic_pct_x10": {
+            "type": "integer"
+          },
+          "isokinetic_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "velocity_fps_x100",
+          "dscfm_x100",
+          "gr_dscf_x1000",
+          "lb_hr_x1000",
+          "isokinetic_pct_x10",
+          "isokinetic_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stack-method5-isokinetic-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bins",
+              "bad_geometry",
+              "bad_nozzles",
+              "bad_shape",
+              "bad_tanks",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stack-method5-isokinetic-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stream-wolman-pebble-d50-lwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pebble_total": {
+            "type": "integer"
+          },
+          "d16_phi_x100": {
+            "type": "integer"
+          },
+          "d50_phi_x100": {
+            "type": "integer"
+          },
+          "d84_phi_x100": {
+            "type": "integer"
+          },
+          "d16_mm_x1000": {
+            "type": "integer"
+          },
+          "d50_mm_x1000": {
+            "type": "integer"
+          },
+          "d84_mm_x1000": {
+            "type": "integer"
+          },
+          "bankfull_width_depth_ratio_x100": {
+            "type": "integer"
+          },
+          "lwd_spacing_ft_x100": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pebble_total",
+          "d16_phi_x100",
+          "d50_phi_x100",
+          "d84_phi_x100",
+          "d16_mm_x1000",
+          "d50_mm_x1000",
+          "d84_mm_x1000",
+          "bankfull_width_depth_ratio_x100",
+          "lwd_spacing_ft_x100"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stream-wolman-pebble-d50-lwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bins",
+              "bad_geometry",
+              "bad_nozzles",
+              "bad_shape",
+              "bad_tanks",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stream-wolman-pebble-d50-lwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uco-biodiesel-ffa-settlement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_lbs": {
+            "type": "integer"
+          },
+          "net_cents": {
+            "type": "integer"
+          },
+          "discount_bp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_lbs",
+          "net_cents",
+          "discount_bp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uco-biodiesel-ffa-settlement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uco-biodiesel-ffa-settlement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-urban-tree-ctla-canopy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "canopy_pct_bp": {
+            "type": "integer"
+          },
+          "crown_area_sqft": {
+            "type": "integer"
+          },
+          "tree_value_cents": {
+            "type": "integer"
+          },
+          "tree_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "canopy_pct_bp",
+          "crown_area_sqft",
+          "tree_value_cents",
+          "tree_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-urban-tree-ctla-canopy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-urban-tree-ctla-canopy-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usace-wetland-5020-dominance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dominant": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pi_bp": {
+            "type": "integer"
+          },
+          "pi_ok": {
+            "type": "boolean"
+          },
+          "triad_ok": {
+            "type": "boolean"
+          },
+          "delimited": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dominant",
+          "pi_bp",
+          "pi_ok",
+          "triad_ok",
+          "delimited"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usace-wetland-5020-dominance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usace-wetland-5020-dominance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usda-crp-midcontract-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "computed_cents": {
+            "type": "integer"
+          },
+          "variance_cents": {
+            "type": "integer"
+          },
+          "rental_tie": {
+            "type": "boolean"
+          },
+          "mcm_in_window": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "computed_cents",
+          "variance_cents",
+          "rental_tie",
+          "mcm_in_window",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usda-crp-midcontract-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usda-crp-midcontract-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usda-nop-organic-36mo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "months_elapsed": {
+            "type": "integer"
+          },
+          "transition_ok": {
+            "type": "boolean"
+          },
+          "buffer_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "months_elapsed",
+          "transition_ok",
+          "buffer_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usda-nop-organic-36mo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-usda-nop-organic-36mo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ust-sir-tank-reconcile-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tank_id": {
+            "type": "string"
+          },
+          "expected_gal": {
+            "type": "integer"
+          },
+          "variance_gal": {
+            "type": "integer"
+          },
+          "within_1pct": {
+            "type": "boolean"
+          },
+          "within_130gal_month": {
+            "type": "boolean"
+          },
+          "within_01gph": {
+            "type": "boolean"
+          },
+          "within_02gph": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tank_id",
+          "expected_gal",
+          "variance_gal",
+          "within_1pct",
+          "within_130gal_month",
+          "within_01gph",
+          "within_02gph",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ust-sir-tank-reconcile-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ust-sir-tank-reconcile-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vet-withdrawal-slaughter-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "animal_id": {
+            "type": "string"
+          },
+          "clearance_date": {
+            "type": "string"
+          },
+          "days_remaining": {
+            "type": "integer"
+          },
+          "cleared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "animal_id",
+          "clearance_date",
+          "days_remaining",
+          "cleared"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vet-withdrawal-slaughter-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vet-withdrawal-slaughter-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vineyard-brix-ta-potential"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "block_id": {
+            "type": "string"
+          },
+          "readings_count": {
+            "type": "integer"
+          },
+          "brix_mean_x10": {
+            "type": "integer"
+          },
+          "ta_mean_x10": {
+            "type": "integer"
+          },
+          "sg_milli": {
+            "type": "integer"
+          },
+          "potential_abv_centi": {
+            "type": "integer"
+          },
+          "brix_ta_ratio_centi": {
+            "type": "integer"
+          },
+          "meets_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "block_id",
+          "readings_count",
+          "brix_mean_x10",
+          "ta_mean_x10",
+          "sg_milli",
+          "potential_abv_centi",
+          "brix_ta_ratio_centi",
+          "meets_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vineyard-brix-ta-potential"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vineyard-brix-ta-potential"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-visl-vapor-intrusion-rsl-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "facility_id": {
+            "type": "string"
+          },
+          "sample_count": {
+            "type": "integer"
+          },
+          "max_effective_ug_m3": {
+            "type": "integer"
+          },
+          "cancer_exceedances": {
+            "type": "integer"
+          },
+          "hi_exceedances": {
+            "type": "integer"
+          },
+          "passes": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "facility_id",
+          "sample_count",
+          "max_effective_ug_m3",
+          "cancer_exceedances",
+          "hi_exceedances",
+          "passes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-visl-vapor-intrusion-rsl-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-visl-vapor-intrusion-rsl-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vra-zone-prescription-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "field_id": {
+            "type": "string"
+          },
+          "zone_count": {
+            "type": "integer"
+          },
+          "total_product_lbs_centi": {
+            "type": "integer"
+          },
+          "total_product_tons_centi": {
+            "type": "integer"
+          },
+          "total_n_lbs_centi": {
+            "type": "integer"
+          },
+          "within_n_cap": {
+            "type": "boolean"
+          },
+          "tender_loads": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "field_id",
+          "zone_count",
+          "total_product_lbs_centi",
+          "total_product_tons_centi",
+          "total_n_lbs_centi",
+          "within_n_cap",
+          "tender_loads"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vra-zone-prescription-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-vra-zone-prescription-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-water-right-acreft-meter-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "parcel_id": {
+            "type": "string"
+          },
+          "acre_ft_x100": {
+            "type": "integer"
+          },
+          "permit_acre_ft": {
+            "type": "integer"
+          },
+          "flag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "parcel_id",
+          "acre_ft_x100",
+          "permit_acre_ft",
+          "flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-water-right-acreft-meter-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-water-right-acreft-meter-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-water-tank-turnover-cl2-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tank_id": {
+            "type": "string"
+          },
+          "turnover_pct_x100": {
+            "type": "integer"
+          },
+          "water_age_h_x100": {
+            "type": "integer"
+          },
+          "min_cl2_x100": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "flag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tank_id",
+          "turnover_pct_x100",
+          "water_age_h_x100",
+          "min_cl2_x100",
+          "flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-water-tank-turnover-cl2-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-water-tank-turnover-cl2-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-well-drawdown-specific-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "well_id": {
+            "type": "string"
+          },
+          "min_sc_x100": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "decline_bp": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_submergence_x100": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "flag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "well_id",
+          "min_sc_x100",
+          "decline_bp",
+          "min_submergence_x100",
+          "flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-well-drawdown-specific-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-well-drawdown-specific-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wet-bioassay-lc50-tuc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "test_id": {
+            "type": "string"
+          },
+          "lc50_x100": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "noec_x100": {
+            "type": "integer"
+          },
+          "tua_x100": {
+            "type": "integer"
+          },
+          "tuc_x100": {
+            "type": "integer"
+          },
+          "flag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "test_id",
+          "lc50_x100",
+          "noec_x100",
+          "tua_x100",
+          "tuc_x100",
+          "flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wet-bioassay-lc50-tuc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wet-bioassay-lc50-tuc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wildlife-transect-cpue-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "survey_id": {
+            "type": "string"
+          },
+          "detections": {
+            "type": "integer"
+          },
+          "richness": {
+            "type": "integer"
+          },
+          "cpue_x1000": {
+            "type": "integer"
+          },
+          "shannon_x10000": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "survey_id",
+          "detections",
+          "richness",
+          "cpue_x1000",
+          "shannon_x10000"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wildlife-transect-cpue-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_row",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-wildlife-transect-cpue-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

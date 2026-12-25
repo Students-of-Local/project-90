@@ -1,0 +1,2088 @@
+{
+  "id": "parish-event-calendar-ics",
+  "name": "parish-event-calendar-ics",
+  "title": "Nonprofit Church Civic Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "nonprofit-church-civic",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-9791-compile-reports-charts-graphs-describe",
+    "onet-9796-select-statistical-tests-analyzing-data",
+    "onet-9797-organize-paperwork-survey-forms-reports",
+    "onet-9798-code-data-prior-computer-entry",
+    "ops-board-packet-agenda-timing",
+    "ops-home-moving-utility-cutoff",
+    "ops-latex-bib-unused-prune",
+    "ops-latex-crossref-label-audit",
+    "ops-latex-table-siunitx-align",
+    "ops-markdown-table-col-align",
+    "ops-spreadsheet-vba-macro-scan",
+    "ops-xlsx-data-validation-enum",
+    "ops-xlsx-formula-ref-audit",
+    "ops-xlsx-named-range-map",
+    "ops-xlsx-sumif-criteria-lint",
+    "parish-event-calendar-ics",
+    "pdf-bookmarks-toc-spec",
+    "pdf-form-field-mapping",
+    "volunteer-roster-clearance",
+    "word-doc-acronym-check"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "nonprofit-church-civic",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-9791-compile-reports-charts-graphs-describe (Compile reports, charts, or graphs that describe and interpret findings of analyses): needs charts_n tables_n notes_n. err=bad_input|bad_shape. out={visuals_n,pack_size,well_noted=boolean} dom:charts_n in [0..500],tables_n in [0..500],notes_n in [0..1000] calc:{visuals_n=(charts_n+tables_n),pack_size=((charts_n+tables_n)+notes_n),well_noted=(notes_n>=(charts_n+tables_n))}\nonet-9796-select-statistical-tests-analyzing-data (Select statistical tests for analyzing data): needs sample_n groups_k alpha_bps. err=bad_input|bad_shape. out={df_val,large_n=boolean,strict_alpha=boolean} dom:sample_n in [2..100000],groups_k in [1..100],alpha_bps in [10..2000] inv_if:(groups_k>=sample_n) calc:{df_val=(sample_n-groups_k),large_n=(30<=sample_n),strict_alpha=(500>=alpha_bps)}\nonet-9797-organize-paperwork-survey-forms-reports (Organize paperwork, such as survey forms or reports, for distribution or analysis): needs forms_n filed_n boxes_n. err=bad_input|bad_shape. out={unfiled_n,per_box,all_filed=boolean} dom:forms_n in [1..50000],filed_n in [0..50000],boxes_n in [1..1000] inv_if:(filed_n>forms_n) calc:{unfiled_n=(forms_n-filed_n),per_box=div_he(filed_n,boxes_n),all_filed=(0==(forms_n-filed_n))}\nonet-9798-code-data-prior-computer-entry (Code data prior to computer entry, using lists of codes): needs items_n coded_n ambig_n. err=bad_input|bad_shape. out={uncoded_n,coded_bps,entry_ready=boolean} dom:items_n in [1..50000],coded_n in [0..50000],ambig_n in [0..50000] inv_if:(coded_n>items_n)|(ambig_n>items_n) calc:{uncoded_n=(items_n-coded_n),coded_bps=div_he((10000*coded_n),items_n),entry_ready=((0==(items_n-coded_n)) and (0==ambig_n))}\nops-board-packet-agenda-timing (Board agenda items + minute budgets + start time to exact timed schedule): needs start_min dur_min cap_min. err=bad_input|bad_shape. out={end_min,over_min,on_time=boolean} dom:start_min in [0..1439],dur_min in [5..720],cap_min in [10..720] calc:{end_min=(start_min+dur_min),over_min=((dur_min-cap_min) if (dur_min>cap_min) else 0),on_time=(0==((dur_min-cap_min) if (dur_min>cap_min) else 0))}\nops-home-moving-utility-cutoff (Old & new home utility transfer dates to zero-gap overlap .ics checklist): needs utils_raw. err=bad_input|bad_shape. out={util_count,ics_events,min_overlap_days=integer|null,total_overlap_days,gap_utils=[string],zero_gap=boolean} dom:utils_raw pipe-separated util/old_off/new_on ISO date records (<=220c) rules:compute overlap_days=(old_off-new_on).days, ics_events=2*utils, collect gap_utils (<0); zero_gap=(no gaps and min_overlap>=1)\nops-latex-bib-unused-prune (LaTeX .aux/.tex citations + master .bib to cited-only BibTeX & orphans): needs tex_raw bib_raw. err=bad_input|bad_shape. out={bib_count,cited_count,pruned_count,orphan_cites=[string],kept_keys=[string],bib_clean=boolean} dom:tex_raw & bib_raw non-empty strings (<=220c) rules:extract \\cite/\\citep/\\citet/\\autocite keys vs @type{key} bib entries; emit kept_keys, pruned_count, orphan_cites; bib_clean=(pruned==0 and orphans==[])\nops-latex-crossref-label-audit (Multi-file LaTeX manuscript to undefined ref/cite & orphan label list): needs tex_raw. err=bad_input|bad_shape. out={label_count,ref_count,undefined_refs=[string],orphan_labels=[string],duplicate_labels=[string],tex_clean=boolean} dom:tex_raw LaTeX text with \\label/\\ref/\\eqref/\\pageref (<=220c) rules:diff defined labels vs referenced keys into undefined_refs, orphan_labels, duplicate_labels; tex_clean=all empty\nops-latex-table-siunitx-align (Numeric LaTeX tabular text to decimal-aligned siunitx S-column spec): needs tab_raw. err=bad_input|bad_shape. out={row_count,col_count,num_cols,max_dec,col_spec=string,align_ok=boolean} dom:tab_raw pipe-separated &-delimited LaTeX rows (<=220c) rules:detect numeric columns, compute max integer/decimal digits, emit siunitx S[table-format=I.F]/l col_spec; align_ok=(num_cols>0)\nops-markdown-table-col-align (Ragged Markdown pipe tables to padded, column-aligned GitHub tables): needs tbl_raw. err=bad_input|bad_shape. out={row_count,col_count,ragged_count,col_widths=[integer],aligned_ok=boolean} dom:tbl_raw semicolon-separated Markdown pipe rows (<=220c) rules:validate header & --- separator row, count ragged_count rows != col_count, compute max col_widths; aligned_ok=(ragged==0)\nops-spreadsheet-vba-macro-scan (Extracted Excel VBA macro text to unsafe Shell, hardcoded path & dead audit): needs vba_raw. err=bad_input|bad_shape. out={proc_count,line_count,findings=[string],macro_safe=boolean} dom:vba_raw pipe-separated VBA lines (<=220c) rules:count Sub/Function procs; flag shell_exec, hardcoded_path, auto_open_hook, file_delete_kill; macro_safe=no findings\nops-xlsx-data-validation-enum (Excel data-validation dropdown rules vs sheet cells to out-of-enum audit): needs cells_n in_enum blanks_n. err=bad_input|bad_shape. out={out_enum,valid_bps,enum_clean=boolean} dom:cells_n in [1..100000],in_enum in [0..100000],blanks_n in [0..100000] inv_if:(in_enum>cells_n)|(blanks_n>cells_n) calc:{out_enum=(cells_n-in_enum),valid_bps=div_he((10000*in_enum),cells_n),enum_clean=((0==(cells_n-in_enum)) and (0==blanks_n))}\nops-xlsx-formula-ref-audit (Workbook formula dump to #REF!/#NAME? errors & volatile-function audit): needs formulas ref_faults volatile_n. err=bad_input|bad_shape. out={clean_f,vol_bps,sheet_clean=boolean} dom:formulas in [1..100000],ref_faults in [0..100000],volatile_n in [0..100000] inv_if:(ref_faults>formulas)|(volatile_n>formulas) calc:{clean_f=(formulas-ref_faults),vol_bps=div_he((10000*volatile_n),formulas),sheet_clean=((0==ref_faults) and (0==volatile_n))}\nops-xlsx-named-range-map (Workbook DefinedNames XML + sheet bounds to broken & out-of-bounds audit): needs names_raw sheets_raw. err=bad_input|bad_shape. out={name_count,broken_count,oob_count,findings=[string],names_ok=boolean} dom:names_raw & sheets_raw pipe-separated records (<=220c) rules:parse Sheet!A1:B2 Excel coords vs sheet row/col bounds; flag broken_ref (#REF), missing_sheet, out_of_bounds; names_ok=no findings\nops-xlsx-sumif-criteria-lint (Workbook SUMIF/COUNTIFS formulas to mismatched range-shape & type lint): needs funcs_n shape_bad type_bad. err=bad_input|bad_shape. out={ok_funcs,lint_ok=boolean} dom:funcs_n in [1..50000],shape_bad in [0..50000],type_bad in [0..50000] inv_if:((shape_bad+type_bad)>funcs_n) calc:{ok_funcs=((funcs_n-shape_bad)-type_bad),lint_ok=((0==shape_bad) and (0==type_bad))}\nparish-event-calendar-ics (Monthly parish/community bulletin text to verified RFC 5545 .ics feed): needs bulletin_raw. err=bad_input|bad_shape. out={vevent_count,total_minutes,first_dtstart=string,ics_header=string,findings=[string],feed_ok=boolean} dom:bulletin_raw pipe-separated date/start/end/uid/sum records (<=220c) rules:validate ISO date & HHMM times, detect duplicate_uid & reversed_event_time, emit first_dtstart & BEGIN:VCALENDAR; feed_ok=no findings\npdf-bookmarks-toc-spec (Heading & page-number list to valid pdftk/qpdf PDF bookmark metadata): needs heads_n max_pg oob_pg. err=bad_input|bad_shape. out={valid_bm,toc_ok=boolean} dom:heads_n in [1..5000],max_pg in [1..50000],oob_pg in [0..5000] inv_if:(oob_pg>heads_n) calc:{valid_bm=(heads_n-oob_pg),toc_ok=((0==oob_pg) and (2<=heads_n))}\npdf-form-field-mapping (AcroForm field-name list + user JSON to validated FDF/XFDF fill payload): needs acro_n mapped_n unmapped_u. err=bad_input|bad_shape. out={blank_acro,map_bps,fill_ready=boolean} dom:acro_n in [1..5000],mapped_n in [0..5000],unmapped_u in [0..5000] inv_if:(mapped_n>acro_n) calc:{blank_acro=(acro_n-mapped_n),map_bps=div_he((10000*mapped_n),acro_n),fill_ready=((0==(acro_n-mapped_n)) and (0==unmapped_u))}\nvolunteer-roster-clearance (Volunteer shifts + background-check dates to compliant duty roster): needs vols_n cleared_n expired_n. err=bad_input|bad_shape. out={pending_n,clear_bps,roster_ok=boolean} dom:vols_n in [1..5000],cleared_n in [0..5000],expired_n in [0..5000] inv_if:(cleared_n>vols_n)|(expired_n>vols_n) calc:{pending_n=(vols_n-cleared_n),clear_bps=div_he((10000*cleared_n),vols_n),roster_ok=((0==(vols_n-cleared_n)) and (0==expired_n))}\nword-doc-acronym-check (Report text to first-use acronym expansion & consistency audit JSON): needs acros_n expanded_n dup_defs. err=bad_input|bad_shape. out={unexp_n,exp_bps,acros_ok=boolean} dom:acros_n in [1..5000],expanded_n in [0..5000],dup_defs in [0..5000] inv_if:(expanded_n>acros_n) calc:{unexp_n=(acros_n-expanded_n),exp_bps=div_he((10000*expanded_n),acros_n),acros_ok=((0==(acros_n-expanded_n)) and (0==dup_defs))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-9791-compile-reports-charts-graphs-describe",
+          "onet-9796-select-statistical-tests-analyzing-data",
+          "onet-9797-organize-paperwork-survey-forms-reports",
+          "onet-9798-code-data-prior-computer-entry",
+          "ops-board-packet-agenda-timing",
+          "ops-home-moving-utility-cutoff",
+          "ops-latex-bib-unused-prune",
+          "ops-latex-crossref-label-audit",
+          "ops-latex-table-siunitx-align",
+          "ops-markdown-table-col-align",
+          "ops-spreadsheet-vba-macro-scan",
+          "ops-xlsx-data-validation-enum",
+          "ops-xlsx-formula-ref-audit",
+          "ops-xlsx-named-range-map",
+          "ops-xlsx-sumif-criteria-lint",
+          "parish-event-calendar-ics",
+          "pdf-bookmarks-toc-spec",
+          "pdf-form-field-mapping",
+          "volunteer-roster-clearance",
+          "word-doc-acronym-check"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-9791-compile-reports-charts-graphs-describe\",\"fields\":{}}",
+    "{\"workflow\":\"word-doc-acronym-check\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Volunteer shifts + background-check dates to compliant duty roster\nReference parameters:\n- vols_n: 30\n- cleared_n: 30\n- expired_n: 0"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Board agenda items + minute budgets + start time to exact timed schedule\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9791-compile-reports-charts-graphs-describe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "visuals_n": {
+            "type": "integer"
+          },
+          "pack_size": {
+            "type": "integer"
+          },
+          "well_noted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "visuals_n",
+          "pack_size",
+          "well_noted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9791-compile-reports-charts-graphs-describe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9791-compile-reports-charts-graphs-describe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9796-select-statistical-tests-analyzing-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "df_val": {
+            "type": "integer"
+          },
+          "large_n": {
+            "type": "boolean"
+          },
+          "strict_alpha": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "df_val",
+          "large_n",
+          "strict_alpha"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9796-select-statistical-tests-analyzing-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9796-select-statistical-tests-analyzing-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9797-organize-paperwork-survey-forms-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unfiled_n": {
+            "type": "integer"
+          },
+          "per_box": {
+            "type": "integer"
+          },
+          "all_filed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unfiled_n",
+          "per_box",
+          "all_filed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9797-organize-paperwork-survey-forms-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9797-organize-paperwork-survey-forms-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9798-code-data-prior-computer-entry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncoded_n": {
+            "type": "integer"
+          },
+          "coded_bps": {
+            "type": "integer"
+          },
+          "entry_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncoded_n",
+          "coded_bps",
+          "entry_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9798-code-data-prior-computer-entry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9798-code-data-prior-computer-entry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-board-packet-agenda-timing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "end_min": {
+            "type": "integer"
+          },
+          "over_min": {
+            "type": "integer"
+          },
+          "on_time": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "end_min",
+          "over_min",
+          "on_time"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-board-packet-agenda-timing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-board-packet-agenda-timing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-moving-utility-cutoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "util_count": {
+            "type": "integer"
+          },
+          "ics_events": {
+            "type": "integer"
+          },
+          "min_overlap_days": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "total_overlap_days": {
+            "type": "integer"
+          },
+          "gap_utils": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "zero_gap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "util_count",
+          "ics_events",
+          "min_overlap_days",
+          "total_overlap_days",
+          "gap_utils",
+          "zero_gap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-moving-utility-cutoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-moving-utility-cutoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-bib-unused-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bib_count": {
+            "type": "integer"
+          },
+          "cited_count": {
+            "type": "integer"
+          },
+          "pruned_count": {
+            "type": "integer"
+          },
+          "orphan_cites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kept_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bib_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bib_count",
+          "cited_count",
+          "pruned_count",
+          "orphan_cites",
+          "kept_keys",
+          "bib_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-bib-unused-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-bib-unused-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-crossref-label-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "label_count": {
+            "type": "integer"
+          },
+          "ref_count": {
+            "type": "integer"
+          },
+          "undefined_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orphan_labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duplicate_labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tex_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "label_count",
+          "ref_count",
+          "undefined_refs",
+          "orphan_labels",
+          "duplicate_labels",
+          "tex_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-crossref-label-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-crossref-label-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-table-siunitx-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "col_count": {
+            "type": "integer"
+          },
+          "num_cols": {
+            "type": "integer"
+          },
+          "max_dec": {
+            "type": "integer"
+          },
+          "col_spec": {
+            "type": "string"
+          },
+          "align_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "col_count",
+          "num_cols",
+          "max_dec",
+          "col_spec",
+          "align_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-table-siunitx-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-latex-table-siunitx-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-markdown-table-col-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "col_count": {
+            "type": "integer"
+          },
+          "ragged_count": {
+            "type": "integer"
+          },
+          "col_widths": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "aligned_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "col_count",
+          "ragged_count",
+          "col_widths",
+          "aligned_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-markdown-table-col-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-markdown-table-col-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-spreadsheet-vba-macro-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proc_count": {
+            "type": "integer"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "macro_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proc_count",
+          "line_count",
+          "findings",
+          "macro_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-spreadsheet-vba-macro-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-spreadsheet-vba-macro-scan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-data-validation-enum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "out_enum": {
+            "type": "integer"
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "enum_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "out_enum",
+          "valid_bps",
+          "enum_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-data-validation-enum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-data-validation-enum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-formula-ref-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_f": {
+            "type": "integer"
+          },
+          "vol_bps": {
+            "type": "integer"
+          },
+          "sheet_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_f",
+          "vol_bps",
+          "sheet_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-formula-ref-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-formula-ref-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-named-range-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "name_count": {
+            "type": "integer"
+          },
+          "broken_count": {
+            "type": "integer"
+          },
+          "oob_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "names_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "name_count",
+          "broken_count",
+          "oob_count",
+          "findings",
+          "names_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-named-range-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-named-range-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-sumif-criteria-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok_funcs": {
+            "type": "integer"
+          },
+          "lint_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok_funcs",
+          "lint_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-sumif-criteria-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-xlsx-sumif-criteria-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "parish-event-calendar-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vevent_count": {
+            "type": "integer"
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "first_dtstart": {
+            "type": "string"
+          },
+          "ics_header": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "feed_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vevent_count",
+          "total_minutes",
+          "first_dtstart",
+          "ics_header",
+          "findings",
+          "feed_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "parish-event-calendar-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "parish-event-calendar-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pdf-bookmarks-toc-spec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valid_bm": {
+            "type": "integer"
+          },
+          "toc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valid_bm",
+          "toc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pdf-bookmarks-toc-spec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pdf-bookmarks-toc-spec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pdf-form-field-mapping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "blank_acro": {
+            "type": "integer"
+          },
+          "map_bps": {
+            "type": "integer"
+          },
+          "fill_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "blank_acro",
+          "map_bps",
+          "fill_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pdf-form-field-mapping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pdf-form-field-mapping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "volunteer-roster-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_n": {
+            "type": "integer"
+          },
+          "clear_bps": {
+            "type": "integer"
+          },
+          "roster_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_n",
+          "clear_bps",
+          "roster_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "volunteer-roster-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "volunteer-roster-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "word-doc-acronym-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unexp_n": {
+            "type": "integer"
+          },
+          "exp_bps": {
+            "type": "integer"
+          },
+          "acros_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unexp_n",
+          "exp_bps",
+          "acros_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "word-doc-acronym-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "word-doc-acronym-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

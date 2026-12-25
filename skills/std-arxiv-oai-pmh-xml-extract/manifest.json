@@ -1,0 +1,2253 @@
+{
+  "id": "std-arxiv-oai-pmh-xml-extract",
+  "name": "std-arxiv-oai-pmh-xml-extract",
+  "title": "Data Extract Deterministic Suite (19 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "data-extract",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-arxiv-oai-pmh-xml-extract",
+    "std-aws-iam-policy-action-extract",
+    "std-building-permit-code-extract",
+    "std-cda-ccda-xml-meds-extract",
+    "std-closing-disclosure-alta-extract",
+    "std-coa-lab-certificate-extract",
+    "std-commercial-invoice-pack-extract",
+    "std-court-caption-docket-extract",
+    "std-cpt-hcpcs-syntax-lint",
+    "std-credit-card-stmt-apr-extract",
+    "std-crossref-orcid-grant-extract",
+    "std-customs-entry-7501-extract",
+    "std-cvss-v31-vector-score-calc",
+    "std-dicom-tag-header-extract",
+    "std-docker-compose-port-vol-extract",
+    "std-edifact-orders-invoic-extract",
+    "std-epub-opf-ncx-toc-extract",
+    "std-esg-utility-meter-bill-extract",
+    "std-fasta-fastq-stats-extract"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 19 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "data-extract",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nDefinitions: ASCII_LINE=printable single-line ASCII (no control chars). KV=ASCII_LINE of unique ';'-separated non-empty k=v pairs.\nstd-arxiv-oai-pmh-xml-extract (arXiv Atom / OAI-PMH XML to canonical YYMM.NNNNN ID & category JSON): needs arxiv_xml. err=bad_arxiv_id|bad_input|bad_shape|bad_xml. out={arxiv_id=string,version,primary_category=string,categories=[string],title=string} dom:arxiv_xml is ASCII_LINE len<=220 with root <entry> or <arXiv> containing <id>, <title>, and >=1 <category term='cat'/> or <categories>; ID after optional URL/oai/arXiv prefix is YYMM.NNNN(N) with MM in [01..12] and optional vN with N in [1..99]. rules:strip prefix and optional vN (default version=1), output arxiv_id, version, primary_category (first category), sorted unique categories, and title.\nstd-aws-iam-policy-action-extract (AWS IAM policy JSON to Statement actions, ARNs & privilege-risk audit): needs iam_raw. err=bad_input|bad_shape. out={stmt_count,action_count,deny_count,wildcard_actions,wildcard_resources,admin_risk=boolean,least_priv_ok=boolean} dom:iam_raw is ASCII_LINE len<=210 of 1..8 '|'-sep statements with unique ';'-sep keys {sid,eff,act,res}; unique sid len 2..20 [A-Za-z0-9_-]; eff in {Allow,Deny}; act is 1..6 comma-sep '*' or 'svc:Act' len<=32; res is 1..4 comma-sep '*' or 'arn:aws:' prefixed ARN len<=48. rules:stmt_count=len(stmts), action_count=total actions, deny_count=Deny stmts, wildcard_actions=Allow stmts with '*' or ':*' action, wildcard_resources=Allow stmts with '*' resource, admin_risk=(any Allow stmt with '*' resource and ('*' or 'iam:*') action), least_priv_ok=(wildcard_actions==0 and wildcard_resources==0 and not admin_risk).\nstd-building-permit-code-extract (Municipal building permit text to occupancy, valuation & fee JSON): needs permit_raw. err=bad_input|bad_shape. out={occupancy=string,is_residential=boolean,plan_fee_c,insp_fee_c,total_fee_c,balance_due_c,fee_paid_ok=boolean} dom:permit_raw is KV len<=180 with exact keys {occ,val_c,plan_bps,insp_bps,paid_c}; occ in {R1,R2,B,M,S1,I2}; val_c in [10000..10**10]; plan_bps,insp_bps in [0..2000]; paid_c in [0..10**10]. rules:occupancy=occ, is_residential=(occ in {R1,R2}), plan_fee_c=div_he(val_c*plan_bps,10000), insp_fee_c=div_he(val_c*insp_bps,10000), total_fee_c=plan_fee_c+insp_fee_c, balance_due_c=total_fee_c-paid_c, fee_paid_ok=(balance_due_c<=0).\nstd-cda-ccda-xml-meds-extract (HL7 C-CDA Continuity of Care XML to RxNorm meds & allergies JSON): needs ccda_xml. err=bad_cda|bad_input|bad_shape|bad_xml. out={medications=[{code=string,dose=string,name=string,status=string}],allergies=[{code=string,name=string,severity=string}],active_med_count,high_severity_allergies,rxnorm_valid=boolean} dom:ccda_xml is ASCII_LINE len<=220 with root <ccda> containing >=1 <med code name dose status/> (status in {active,completed,stopped}, numeric RxNorm code) or <allergy code name sev/> (sev in {low,moderate,high}, numeric code). rules:extract medications and allergies lists, active_med_count=count(status=='active'), high_severity_allergies=count(severity=='high'), rxnorm_valid=True when all codes numeric.\nstd-closing-disclosure-alta-extract (Real estate ALTA / Closing Disclosure text to balanced cash-to-close): needs cd_raw. err=bad_input|bad_shape. out={line_count,due_c,fees_c,cred_c,calc_cash_c,delta_c,balanced=boolean} dom:cd_raw is KV len<=210 with exact keys {cash_c,items}; cash_c in [0..10**10]; items is 1..12 comma-sep 'sec:lbl:amt' with sec in {due,fee,cred}, unique lbl len 2..16 [a-z0-9_-], amt in [1..10**10]. rules:line_count=len(items), due_c=sum(amt for due), fees_c=sum(amt for fee), cred_c=sum(amt for cred), calc_cash_c=due_c+fees_c-cred_c, delta_c=cash_c-calc_cash_c, balanced=(delta_c==0 and calc_cash_c>=0).\nstd-coa-lab-certificate-extract (Certificate of Analysis (CoA) text to numeric spec vs pass/fail JSON): needs coa_raw. err=bad_input|bad_shape. out={test_count,pass_count,oos_tests=[string],pass_bps,coa_pass=boolean} dom:coa_raw is ASCII_LINE len<=210 of 1..12 '|'-sep rows with unique comma-sep keys {name,val,lo,hi}; unique name len 2..20 [a-z0-9_-]; val,lo,hi in [-100000..100000] with lo<=hi. rules:test_count=len(rows), oos_tests=sorted names with val<lo or val>hi, pass_count=test_count-len(oos_tests), pass_bps=div_he(pass_count*10000,test_count), coa_pass=(oos_tests empty).\nstd-commercial-invoice-pack-extract (Export commercial invoice & packing list to HS/weight-summed JSON): needs pack_raw max_kg. err=bad_input|bad_shape. out={carton_count,unique_hs,net_g,gross_g,gross_kg_ceil,weight_ok=boolean} dom:max_kg in [1..50000]; pack_raw is ASCII_LINE len<=210 of 1..12 '|'-sep rows with unique comma-sep keys {hs,qty,unit_g,tare_g}; hs is 6..10 digits; qty in [1..10000], unit_g in [1..100000], tare_g in [0..50000]. rules:carton_count=len(rows), unique_hs=distinct hs, net_g=sum(qty*unit_g), gross_g=net_g+sum(tare_g), gross_kg_ceil=(gross_g+999)//1000, weight_ok=(gross_kg_ceil<=max_kg).\nstd-court-caption-docket-extract (Court caption & docket text to case number, parties & filing JSON): needs docket_raw. err=bad_input|bad_shape. out={case_year,case_type=string,filing_count,first_date=string,last_date=string,chron_ok=boolean,docket_ok=boolean} dom:docket_raw is KV len<=210 with exact keys {case,plt,def,filings}; case is 'YYYY-CC-NNNNN' (YYYY in 1990..2099, CC 2 uppercase letters, NNNNN 5 digits); plt,def len 2..32 [A-Za-z0-9 ._-]; filings is 1..10 comma-sep 'seq:YYYY-MM-DD:code' with strictly increasing seq in [1..999], valid ISO date, code len 2..16 [A-Z0-9_]. rules:case_year=YYYY, case_type=CC, filing_count=len(filings), first_date/last_date=first/last filing date, chron_ok=(dates non-decreasing), docket_ok=(chron_ok and plt.lower()!=def.lower()).\nstd-cpt-hcpcs-syntax-lint (AMA CPT & CMS HCPCS Level II billing code & 2-char modifier audit): needs claims_raw. err=bad_input|bad_shape. out={line_count,cpt_count,hcpcs_count,bad_code_cnt,bad_mod_cnt,dup_mod_cnt,lint_ok=boolean} dom:claims_raw is ASCII_LINE len<=210 of 1..12 '|'-sep rows with unique ';'-sep keys {code,mod}; code len 1..12 alnum; mod is 'none' or 1..3 comma-sep alnum len 1..4. rules:CPT is 5 digits, HCPCS is [A-V]+4 digits, else bad_code_cnt; modifier valid iff len 2 uppercase [A-Z0-9] else bad_mod_cnt; dup_mod_cnt counts lines with repeated modifiers; lint_ok=(bad_code_cnt==0 and bad_mod_cnt==0 and dup_mod_cnt==0).\nstd-credit-card-stmt-apr-extract (Credit card statement text to balanced APR, fee & roll-forward JSON): needs stmt_raw. err=bad_input|bad_shape. out={txn_count,chg_c,pay_c,fee_c,int_c,monthly_rate_bps,calc_end_c,delta_c,reconciled=boolean} dom:stmt_raw is KV len<=210 with exact keys {prev_c,apr_bps,end_c,txns}; prev_c,end_c in [0..10**9]; apr_bps in [0..5000]; txns is 1..12 comma-sep 'kind:amt' with kind in {chg,pay,fee,int} and amt in [1..10**9]. rules:txn_count=len(txns), sum by kind into chg_c/pay_c/fee_c/int_c, monthly_rate_bps=div_he(apr_bps,12), calc_end_c=prev_c+chg_c+fee_c+int_c-pay_c, delta_c=end_c-calc_end_c, reconciled=(delta_c==0).\nstd-crossref-orcid-grant-extract (Grant & funder acknowledgment prose to Funder DOI & award ID JSON): needs grant_raw. err=bad_input|bad_shape. out={grant_count,valid_funder_cnt,valid_orcid_cnt,unique_awards,all_valid=boolean} dom:grant_raw is ASCII_LINE len<=210 of 1..10 '|'-sep rows with unique ';'-sep keys {funder,orcid,award}; funder len 5..40 [A-Za-z0-9./_-]; orcid len 5..30 [0-9X-]; award len 2..24 [A-Za-z0-9_-]. rules:funder valid iff starts '10.13039/' + 5..12 digits; orcid valid iff 'DDDD-DDDD-DDDD-DDDX' (15 digits + check digit 0-9/X) passing ISO 7064 Mod 11-2 checksum (total=(total+d)*2, chk=(12-(total%11))%11, 10->'X'); grant_count=len(rows), unique_awards=distinct awards, all_valid=(valid_funder_cnt==grant_count and valid_orcid_cnt==grant_count).\nstd-customs-entry-7501-extract (US CBP Form 7501 Entry Summary text to HTS-10 & duty-reconciled JSON): needs cbp_raw. err=bad_input|bad_shape. out={line_count,total_val_c,duty_c,hmf_c,total_due_c,delta_c,reconciled=boolean} dom:cbp_raw is KV len<=210 with exact keys {hmf_bps,paid_c,lines}; hmf_bps in [0..500]; paid_c in [0..10**10]; lines is 1..10 comma-sep 'hts:val_c:duty_bps' with hts 'DDDD.DD.DDDD' (10 digits), val_c in [100..10**9], duty_bps in [0..5000]. rules:line_count=len(lines), total_val_c=sum(val_c), duty_c=sum(div_he(val_c*duty_bps,10000)), hmf_c=div_he(total_val_c*hmf_bps,10000), total_due_c=duty_c+hmf_c, delta_c=paid_c-total_due_c, reconciled=(delta_c==0).\nstd-cvss-v31-vector-score-calc (CVSS v3.1 vector string parser & exact Base/Temporal score calc): needs vec_str. err=bad_input|bad_shape. out={scope_changed=boolean,has_temporal=boolean,imp_x10,exp_x10,base_x10,temp_x10,severity=string} dom:vec_str is ASCII_LINE len<=120 starting 'CVSS:3.1/' with 8 unique base metrics AV{N,A,L,P}, AC{L,H}, PR{N,L,H}, UI{N,R}, S{U,C}, C/I/A{N,L,H} and optional E{X,U,P,F,H}, RL{X,O,T,W,U}, RC{X,U,R,C}. rules:weights AV(N=0.85,A=0.62,L=0.55,P=0.20), AC(L=0.77,H=0.44), UI(N=0.85,R=0.62), PR(U:0.85/0.62/0.27,C:0.85/0.68/0.50), CIA(N=0,L=0.22,H=0.56), E(X=1,U=0.91,P=0.94,F=0.96,H=1), RL(X=1,O=0.95,T=0.96,W=0.97,U=1), RC(X=1,U=0.92,R=0.96,C=1); compute with decimal.Decimal at precision 120: ISS=1-(1-C)*(1-I)*(1-A); Impact=0 if ISS==0 else (6.42*ISS if S=U else 7.52*(ISS-0.029)-3.25*(ISS-0.02)**15); Exploitability=8.22*AV*AC*PR*UI; BaseScore=0 if Impact<=0 else (Roundup(min(Impact+Exploitability,10)) if S=U else Roundup(min(1.08*(Impact+Exploitability),10))); Temporal=Roundup(BaseScore*E*RL*RC); Roundup(v)=round_half_up(v*100000) as integer n then n/100000 if n%10000==0 else (floor(n/10000)+1)/10; imp_x10 and exp_x10 are Impact and Exploitability rounded half-even to integer tenths, base_x10=BaseScore*10, temp_x10=Temporal*10; severity NONE(0)/LOW(1..39)/MEDIUM(40..69)/HIGH(70..89)/CRITICAL(90..100).\nstd-dicom-tag-header-extract (DICOM tag dump (0010,0010..0028,0010) to study/series/geometry JSON): needs dcm_raw. err=bad_input|bad_shape. out={tag_count,modality=string,rows_px,cols_px,frames,pixel_count,raw_bytes,has_phi=boolean,geom_ok=boolean} dom:dcm_raw is ASCII_LINE len<=210 of 5..12 unique '|'-sep 'GGGG,EEEE=VAL' tags (uppercase hex); requires 0008,0060 in {CT,MR,CR,DX,US,PT}, 0028,0010 & 0028,0011 in [16..8192], 0028,0100 in {8,16,32}, 0028,0101 in [1..32], optional 0028,0008 frames in [1..2000] (default 1) and 0010,0010 patient name. rules:tag_count=len(tags), pixel_count=rows_px*cols_px*frames, raw_bytes=pixel_count*(bits_alloc//8), has_phi=('0010,0010' present and !='ANON'), geom_ok=(bits_stored<=bits_alloc and not has_phi).\nstd-docker-compose-port-vol-extract (Docker Compose YAML to port map, volumes, networks & secret audit): needs compose_spec. err=bad_compose|bad_input|bad_shape. out={service_count,port_count,volume_count,networks=[string],findings=[string],compose_safe=boolean} dom:compose_spec is ASCII_LINE len<=220 of '|'-sep unique services with ';'-sep k=v requiring {svc,image} and optional {ports,vols,nets,env}. rules:count services, ports, volumes; collect sorted unique networks; flag sorted findings from {unpinned_image,public_port,docker_sock_mount,hardcoded_secret}; compose_safe=(findings empty).\nstd-edifact-orders-invoic-extract (UN/EDIFACT ORDERS/INVOIC segments (UNH/LIN/MOA/UNT) to balanced JSON): needs edi_raw. err=bad_input|bad_shape. out={msg_type=string,seg_count,line_count,calc_total_c,delta_c,unt_count_ok=boolean,edi_ok=boolean} dom:edi_raw is ASCII_LINE len<=210 of 4..15 '|'-sep segments: first 'UNH+<ref>+<ORDERS|INVOIC>', last 'UNT+<cnt>+<ref>', middle >=1 'LIN+<seq>+<sku>+<qty>+<unit_c>' (qty in [1..10000], unit_c in [1..10**7]) and exactly 1 'MOA+79:<declared_c>' (in [0..10**10]). rules:msg_type=UNH type, seg_count=len(segs), line_count=LIN count, calc_total_c=sum(qty*unit_c), delta_c=declared_c-calc_total_c, unt_count_ok=(UNT cnt==seg_count and UNT ref==UNH ref), edi_ok=(unt_count_ok and delta_c==0).\nstd-epub-opf-ncx-toc-extract (EPUB 2/3 content.opf & nav.xhtml XML to ISBN, spine & TOC map JSON): needs opf_xml nav_xml. err=bad_epub|bad_input|bad_shape|bad_xml. out={epub_version=string,isbn13=string,isbn_valid=boolean,spine_hrefs=[string],toc=[{href=string,label=string}],broken_refs=[string],epub_valid=boolean} dom:opf_xml and nav_xml are ASCII_LINE len<=220; opf_xml has root <package version='2.0'|'3.0'> with <identifier>, >=1 <item id href/>, >=1 <itemref idref/>; nav_xml has root <nav> with <a href>label</a>. rules:strip '-' from identifier to isbn13, validate ISBN-13 mod-10 (weights 1/3), resolve spine_hrefs and toc, collect sorted broken_refs (unresolved idref or nav href), epub_valid=(isbn_valid and broken_refs empty and len(toc)>0).\nstd-esg-utility-meter-bill-extract (Commercial electric/gas/water utility invoice to meter & kWh JSON): needs bill_raw budget_c. err=bad_input|bad_shape. out={meter_count,total_units,elec_kwh,usage_c,fixed_total_c,total_bill_c,within_budget=boolean} dom:budget_c in [100..10**9]; bill_raw is ASCII_LINE len<=210 of 1..10 '|'-sep rows with unique comma-sep keys {id,util,prev,curr,rate_c,fixed_c}; unique id len 2..16 [A-Z0-9-]; util in {elec,gas,water}; prev in [0..10**7], curr in [prev..10**7], rate_c in [1..5000], fixed_c in [0..500000]. rules:meter_count=len(rows), total_units=sum(curr-prev), elec_kwh=sum(curr-prev for elec), usage_c=sum((curr-prev)*rate_c), fixed_total_c=sum(fixed_c), total_bill_c=usage_c+fixed_total_c, within_budget=(total_bill_c<=budget_c).\nstd-fasta-fastq-stats-extract (FASTA / FASTQ sequencing header & quality text to N50, GC% & Q30): needs seq_raw min_q30_bps. err=bad_input|bad_shape. out={fmt=string,read_count,total_bases,n50,gc_bps,q30_bps,qc_ok=boolean} dom:min_q30_bps in [0..10000]; seq_raw is ASCII_LINE len<=210 of 1..10 '|'-sep rows with unique ';'-sep keys {id,seq,qual}; unique id len 2..16 [A-Za-z0-9_-]; seq len 4..60 [ACGTN]; qual is uniformly 'none' (fasta) or len==len(seq) Phred+33 chars ord 33..75 (fastq). rules:read_count=len(rows), total_bases=sum(len(seq)), n50=length where descending cumulative sum*2>=total_bases, gc_bps=div_he(count(G|C)*10000,total_bases), q30_bps=div_he(count(ord(q)-33>=30)*10000,total_bases) if fastq else 0, qc_ok=(q30_bps>=min_q30_bps if fastq else min_q30_bps==0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-arxiv-oai-pmh-xml-extract",
+          "std-aws-iam-policy-action-extract",
+          "std-building-permit-code-extract",
+          "std-cda-ccda-xml-meds-extract",
+          "std-closing-disclosure-alta-extract",
+          "std-coa-lab-certificate-extract",
+          "std-commercial-invoice-pack-extract",
+          "std-court-caption-docket-extract",
+          "std-cpt-hcpcs-syntax-lint",
+          "std-credit-card-stmt-apr-extract",
+          "std-crossref-orcid-grant-extract",
+          "std-customs-entry-7501-extract",
+          "std-cvss-v31-vector-score-calc",
+          "std-dicom-tag-header-extract",
+          "std-docker-compose-port-vol-extract",
+          "std-edifact-orders-invoic-extract",
+          "std-epub-opf-ncx-toc-extract",
+          "std-esg-utility-meter-bill-extract",
+          "std-fasta-fastq-stats-extract"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-arxiv-oai-pmh-xml-extract\",\"fields\":{}}",
+    "{\"workflow\":\"std-fasta-fastq-stats-extract\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: arXiv Atom / OAI-PMH XML to canonical YYMM.NNNNN ID & category JSON\nReference parameters:\n- arxiv_xml: \"<entry><id>arXiv:2502.12345v2</id><title>Probe Doc</title><category term='cs.CL'/></entry>\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Certificate of Analysis (CoA) text to numeric spec vs pass/fail JSON\nReference parameters:\n- coa_raw: \"name=acid,val=42,lo=35,hi=50|name=zinc,val=8,lo=0,hi=15\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-arxiv-oai-pmh-xml-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "arxiv_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "primary_category": {
+            "type": "string"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "arxiv_id",
+          "version",
+          "primary_category",
+          "categories",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-arxiv-oai-pmh-xml-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_arxiv_id",
+              "bad_input",
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-arxiv-oai-pmh-xml-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-aws-iam-policy-action-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stmt_count": {
+            "type": "integer"
+          },
+          "action_count": {
+            "type": "integer"
+          },
+          "deny_count": {
+            "type": "integer"
+          },
+          "wildcard_actions": {
+            "type": "integer"
+          },
+          "wildcard_resources": {
+            "type": "integer"
+          },
+          "admin_risk": {
+            "type": "boolean"
+          },
+          "least_priv_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stmt_count",
+          "action_count",
+          "deny_count",
+          "wildcard_actions",
+          "wildcard_resources",
+          "admin_risk",
+          "least_priv_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-aws-iam-policy-action-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-aws-iam-policy-action-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-building-permit-code-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "occupancy": {
+            "type": "string"
+          },
+          "is_residential": {
+            "type": "boolean"
+          },
+          "plan_fee_c": {
+            "type": "integer"
+          },
+          "insp_fee_c": {
+            "type": "integer"
+          },
+          "total_fee_c": {
+            "type": "integer"
+          },
+          "balance_due_c": {
+            "type": "integer"
+          },
+          "fee_paid_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "occupancy",
+          "is_residential",
+          "plan_fee_c",
+          "insp_fee_c",
+          "total_fee_c",
+          "balance_due_c",
+          "fee_paid_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-building-permit-code-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-building-permit-code-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cda-ccda-xml-meds-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "medications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "dose": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "dose",
+                "name",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "allergies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "name",
+                "severity"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "active_med_count": {
+            "type": "integer"
+          },
+          "high_severity_allergies": {
+            "type": "integer"
+          },
+          "rxnorm_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "medications",
+          "allergies",
+          "active_med_count",
+          "high_severity_allergies",
+          "rxnorm_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cda-ccda-xml-meds-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cda",
+              "bad_input",
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cda-ccda-xml-meds-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-closing-disclosure-alta-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "due_c": {
+            "type": "integer"
+          },
+          "fees_c": {
+            "type": "integer"
+          },
+          "cred_c": {
+            "type": "integer"
+          },
+          "calc_cash_c": {
+            "type": "integer"
+          },
+          "delta_c": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "due_c",
+          "fees_c",
+          "cred_c",
+          "calc_cash_c",
+          "delta_c",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-closing-disclosure-alta-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-closing-disclosure-alta-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-coa-lab-certificate-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "test_count": {
+            "type": "integer"
+          },
+          "pass_count": {
+            "type": "integer"
+          },
+          "oos_tests": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "coa_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "test_count",
+          "pass_count",
+          "oos_tests",
+          "pass_bps",
+          "coa_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-coa-lab-certificate-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-coa-lab-certificate-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-commercial-invoice-pack-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "carton_count": {
+            "type": "integer"
+          },
+          "unique_hs": {
+            "type": "integer"
+          },
+          "net_g": {
+            "type": "integer"
+          },
+          "gross_g": {
+            "type": "integer"
+          },
+          "gross_kg_ceil": {
+            "type": "integer"
+          },
+          "weight_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "carton_count",
+          "unique_hs",
+          "net_g",
+          "gross_g",
+          "gross_kg_ceil",
+          "weight_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-commercial-invoice-pack-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-commercial-invoice-pack-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-court-caption-docket-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "case_year": {
+            "type": "integer"
+          },
+          "case_type": {
+            "type": "string"
+          },
+          "filing_count": {
+            "type": "integer"
+          },
+          "first_date": {
+            "type": "string"
+          },
+          "last_date": {
+            "type": "string"
+          },
+          "chron_ok": {
+            "type": "boolean"
+          },
+          "docket_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "case_year",
+          "case_type",
+          "filing_count",
+          "first_date",
+          "last_date",
+          "chron_ok",
+          "docket_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-court-caption-docket-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-court-caption-docket-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cpt-hcpcs-syntax-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "cpt_count": {
+            "type": "integer"
+          },
+          "hcpcs_count": {
+            "type": "integer"
+          },
+          "bad_code_cnt": {
+            "type": "integer"
+          },
+          "bad_mod_cnt": {
+            "type": "integer"
+          },
+          "dup_mod_cnt": {
+            "type": "integer"
+          },
+          "lint_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "cpt_count",
+          "hcpcs_count",
+          "bad_code_cnt",
+          "bad_mod_cnt",
+          "dup_mod_cnt",
+          "lint_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cpt-hcpcs-syntax-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cpt-hcpcs-syntax-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-credit-card-stmt-apr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "txn_count": {
+            "type": "integer"
+          },
+          "chg_c": {
+            "type": "integer"
+          },
+          "pay_c": {
+            "type": "integer"
+          },
+          "fee_c": {
+            "type": "integer"
+          },
+          "int_c": {
+            "type": "integer"
+          },
+          "monthly_rate_bps": {
+            "type": "integer"
+          },
+          "calc_end_c": {
+            "type": "integer"
+          },
+          "delta_c": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "txn_count",
+          "chg_c",
+          "pay_c",
+          "fee_c",
+          "int_c",
+          "monthly_rate_bps",
+          "calc_end_c",
+          "delta_c",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-credit-card-stmt-apr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-credit-card-stmt-apr-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-crossref-orcid-grant-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grant_count": {
+            "type": "integer"
+          },
+          "valid_funder_cnt": {
+            "type": "integer"
+          },
+          "valid_orcid_cnt": {
+            "type": "integer"
+          },
+          "unique_awards": {
+            "type": "integer"
+          },
+          "all_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grant_count",
+          "valid_funder_cnt",
+          "valid_orcid_cnt",
+          "unique_awards",
+          "all_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-crossref-orcid-grant-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-crossref-orcid-grant-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-customs-entry-7501-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "total_val_c": {
+            "type": "integer"
+          },
+          "duty_c": {
+            "type": "integer"
+          },
+          "hmf_c": {
+            "type": "integer"
+          },
+          "total_due_c": {
+            "type": "integer"
+          },
+          "delta_c": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "line_count",
+          "total_val_c",
+          "duty_c",
+          "hmf_c",
+          "total_due_c",
+          "delta_c",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-customs-entry-7501-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-customs-entry-7501-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cvss-v31-vector-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scope_changed": {
+            "type": "boolean"
+          },
+          "has_temporal": {
+            "type": "boolean"
+          },
+          "imp_x10": {
+            "type": "integer"
+          },
+          "exp_x10": {
+            "type": "integer"
+          },
+          "base_x10": {
+            "type": "integer"
+          },
+          "temp_x10": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "scope_changed",
+          "has_temporal",
+          "imp_x10",
+          "exp_x10",
+          "base_x10",
+          "temp_x10",
+          "severity"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cvss-v31-vector-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-cvss-v31-vector-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-dicom-tag-header-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tag_count": {
+            "type": "integer"
+          },
+          "modality": {
+            "type": "string"
+          },
+          "rows_px": {
+            "type": "integer"
+          },
+          "cols_px": {
+            "type": "integer"
+          },
+          "frames": {
+            "type": "integer"
+          },
+          "pixel_count": {
+            "type": "integer"
+          },
+          "raw_bytes": {
+            "type": "integer"
+          },
+          "has_phi": {
+            "type": "boolean"
+          },
+          "geom_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tag_count",
+          "modality",
+          "rows_px",
+          "cols_px",
+          "frames",
+          "pixel_count",
+          "raw_bytes",
+          "has_phi",
+          "geom_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-dicom-tag-header-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-dicom-tag-header-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-docker-compose-port-vol-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "service_count": {
+            "type": "integer"
+          },
+          "port_count": {
+            "type": "integer"
+          },
+          "volume_count": {
+            "type": "integer"
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "compose_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "service_count",
+          "port_count",
+          "volume_count",
+          "networks",
+          "findings",
+          "compose_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-docker-compose-port-vol-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_compose",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-docker-compose-port-vol-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-edifact-orders-invoic-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "msg_type": {
+            "type": "string"
+          },
+          "seg_count": {
+            "type": "integer"
+          },
+          "line_count": {
+            "type": "integer"
+          },
+          "calc_total_c": {
+            "type": "integer"
+          },
+          "delta_c": {
+            "type": "integer"
+          },
+          "unt_count_ok": {
+            "type": "boolean"
+          },
+          "edi_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "msg_type",
+          "seg_count",
+          "line_count",
+          "calc_total_c",
+          "delta_c",
+          "unt_count_ok",
+          "edi_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-edifact-orders-invoic-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-edifact-orders-invoic-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-epub-opf-ncx-toc-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "epub_version": {
+            "type": "string"
+          },
+          "isbn13": {
+            "type": "string"
+          },
+          "isbn_valid": {
+            "type": "boolean"
+          },
+          "spine_hrefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "toc": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "href": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "href",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "broken_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "epub_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "epub_version",
+          "isbn13",
+          "isbn_valid",
+          "spine_hrefs",
+          "toc",
+          "broken_refs",
+          "epub_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-epub-opf-ncx-toc-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_epub",
+              "bad_input",
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-epub-opf-ncx-toc-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-esg-utility-meter-bill-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "meter_count": {
+            "type": "integer"
+          },
+          "total_units": {
+            "type": "integer"
+          },
+          "elec_kwh": {
+            "type": "integer"
+          },
+          "usage_c": {
+            "type": "integer"
+          },
+          "fixed_total_c": {
+            "type": "integer"
+          },
+          "total_bill_c": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "meter_count",
+          "total_units",
+          "elec_kwh",
+          "usage_c",
+          "fixed_total_c",
+          "total_bill_c",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-esg-utility-meter-bill-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-esg-utility-meter-bill-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-fasta-fastq-stats-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fmt": {
+            "type": "string"
+          },
+          "read_count": {
+            "type": "integer"
+          },
+          "total_bases": {
+            "type": "integer"
+          },
+          "n50": {
+            "type": "integer"
+          },
+          "gc_bps": {
+            "type": "integer"
+          },
+          "q30_bps": {
+            "type": "integer"
+          },
+          "qc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fmt",
+          "read_count",
+          "total_bases",
+          "n50",
+          "gc_bps",
+          "q30_bps",
+          "qc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-fasta-fastq-stats-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-fasta-fastq-stats-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

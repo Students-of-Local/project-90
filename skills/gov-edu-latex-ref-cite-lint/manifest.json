@@ -1,0 +1,2076 @@
+{
+  "id": "gov-edu-latex-ref-cite-lint",
+  "name": "gov-edu-latex-ref-cite-lint",
+  "title": "Education Study Deterministic Suite (16 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "education-study",
+  "version": "1.0.0",
+  "fulfills": [
+    "gov-edu-latex-ref-cite-lint",
+    "gov-edu-latin-honors-residency",
+    "gov-edu-lecture-lab-pairing-chk",
+    "gov-edu-lit-review-matrix-tie",
+    "gov-edu-major-minor-degree-audit",
+    "gov-edu-syllabus-assignments-ics",
+    "gov-edu-syllabus-policy-extract",
+    "gov-edu-ta-grader-hour-balance",
+    "gov-edu-term-pattern-session-ics",
+    "gov-edu-thesis-word-budget-qa",
+    "gov-edu-transcript-repeat-gpa-tie",
+    "gov-edu-transfer-articulation-map",
+    "gov-edu-tuition-discount-cohort",
+    "gov-edu-tutor-center-slot-match",
+    "gov-edu-vocab-iplus1-study-batch",
+    "study-plan-spaced-rep"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 16 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "education-study",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 742,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 742,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ngov-edu-latex-ref-cite-lint (LaTeX manuscript + .bib file to undefined \\ref/\\cite & math-delimiter audit): needs tex bib. err=bad_field|bad_shape. out={undefined_refs=[string],undefined_cites=[string],delimiters_ok=boolean} dom:tex,bib strings len<=1000. rules: collect \\label{k} into labels, \\ref{k}/\\eqref{k} into refs, comma-split \\cite{k1,k2} into cites (unclosed brace -> bad_field); collect @type{key,...} keys from bib into bibkeys; check delimiters_ok=true iff non-escaped $ and $$ do not nest and close cleanly AND \\begin{e}/\\end{e} environments nest/close cleanly; undefined_refs=sorted unique refs not in labels, undefined_cites=sorted unique cites not in bibkeys.\ngov-edu-latin-honors-residency (Senior class GPAs + residency rules to summa/magna/cum laude eligibility list): needs students opt=min_credits. err=bad_field|bad_shape. out={eligible=[{id,award=string|null}]} def:min_credits=60 dom:0..50 unique-id students (id in [1..999999], gpa in [0..400], credits in [0..400]), min_credits in [0..300]. rules:filter credits>=min_credits, sort by (-gpa,id), n=len(elig), top5=div_he(n*5,100), top10=div_he(n*10,100), top20=div_he(n*20,100); 1-based rank idx gets 'summa' if gpa>=390 or idx<=top5, elif 'magna' if gpa>=370 or idx<=top10, elif 'cum' if gpa>=350 or idx<=top20; return awarded students sorted by id.\ngov-edu-lecture-lab-pairing-chk (Student enrollment CSV + lecture/lab linkage table to unpaired-section audit): needs links rows opt=rows_csv alt=rows/rows_csv. err=bad_field|bad_shape. out={paired,unpaired=[integer]} dom:0..50 links ({lecture,lab}), exclusive rows or rows_csv (0..50 rows: student in [1..999999], lecture, lab, active bool). rules:build allowed lab set per lecture from links; for each enrollment row whose lecture is in links, increment paired if active and lab in allowed[lecture], else append student to unpaired; return paired and sorted(unpaired).\ngov-edu-lit-review-matrix-tie (Annotated paper summaries JSON + BibTeX keys to literature-matrix CSV parity): needs bib_keys matrix opt=matrix_csv alt=matrix/matrix_csv. err=bad_field|bad_shape. out={rows,n_total} dom:0..50 bib_keys, exclusive matrix or matrix_csv (0..50 rows: key in bib_keys, design in {rct|cohort|case_control|meta_analysis|cross_sectional}, n in [1..10**6]). rules:return rows=count of matrix rows and n_total=sum(n).\ngov-edu-major-minor-degree-audit (Completed transcript + degree catalog requirements to major/minor audit JSON): needs total upper res core core_req gpa. err=bad_field|bad_shape. out={complete=boolean,credit_ok=boolean,upper_ok=boolean,residency_ok=boolean,core_ok=boolean,gpa_ok=boolean} dom:total in [0..400],upper in [0..400],res in [0..400],core in [0..200],core_req in [1..200],gpa in [0..400] calc:{complete=bool(((120<=total) and (40<=upper) and (30<=res) and (core>=core_req) and (200<=gpa))),credit_ok=(120<=total),upper_ok=(40<=upper),residency_ok=(30<=res),core_ok=(core>=core_req),gpa_ok=(200<=gpa)}\ngov-edu-syllabus-assignments-ics (Course syllabus schedule table + break dates to assignment & exam deadline .ics): needs c s e a opt=b. err=bad_break|bad_comp|bad_conflict|bad_course|bad_cut|bad_date|bad_due|bad_due_range|bad_holiday|bad_item|bad_items|bad_kind|bad_late|bad_pattern|bad_range|bad_ratio|bad_section|bad_shape|bad_sum|bad_swap|bad_ta|bad_target|bad_text|bad_time|bad_weight|no_cover. out={course=string,events=[{title=string,kind=string,due=string}],ics=string} def:b='' dom:course c, ISO dates s<=e, optional comma-separated break dates b, non-empty list a ({n, k in {homework|quiz|lab|midterm}, d='YYYY-MM-DDTHH:MM:SS' within [s..e]}). rules:sort items by (due,title,kind), drop items whose date is in breaks, and emit 30-min VEVENTs (PRODID:-//blitz//edu//EN, UID:{c}-{i}-{dts}@edu, CRLF-terminated) plus events list.\ngov-edu-syllabus-policy-extract (Course syllabus text to weighted grade-breakdown, cutoff & late-policy JSON): needs c m x l. err=bad_comp|bad_course|bad_cut|bad_late|bad_shape|bad_sum|bad_weight. out={course=string,components=[{name=string,weight}],cutoffs=[{grade=string,lo,hi}],late_rule=string} dom:c str_id; m non-empty list of unique {n:str_id, w:int in [1..100]} summing to 100 (else bad_sum); x non-empty list of unique {g:str_id, lo:int in [0..100], hi:int in [0..100]} with lo<hi, sorted by lo forming contiguous [0..100] partition (cuts[0].lo==0, cuts[-1].hi==100, prev.hi==next.lo, else bad_cut); l str. rules: sort components by name, cutoffs by lo; echo course=c and late_rule=l.\ngov-edu-ta-grader-hour-balance (Course section headcounts + TA FTE contracts to balanced weekly grader hours): needs r s t. err=bad_conflict|bad_ratio|bad_section|bad_shape|bad_ta|no_cover. out={ratio,sections=[{id=string,students,needed}],assignments=[{section=string,ta=string,hours}],loads=[{ta=string,load,cap}]} dom:r int in [1..1000]; s list of unique {id:str_id, n:int in [1..100000]}; t list of unique {id:str_id, cap:int in [1..1000], x?:comma conflict section ids}. rules: per section needed=ceil(n/r)=(n+r-1)//r; sort sections & TAs by id; for each section in id order, assign each needed hour greedily to non-conflicting TA with load<cap minimizing (load, ta_id) (if none -> no_cover); return sorted sections, assignments by (section,ta), and TA loads.\ngov-edu-term-pattern-session-ics (Semester start/end, holiday list & MWF/TR pattern to exact class-meeting .ics): needs c s r p a z opt=h w. err=bad_break|bad_comp|bad_conflict|bad_course|bad_cut|bad_date|bad_due|bad_due_range|bad_holiday|bad_item|bad_items|bad_kind|bad_late|bad_pattern|bad_range|bad_ratio|bad_section|bad_shape|bad_sum|bad_swap|bad_ta|bad_target|bad_text|bad_time|bad_weight|no_cover. out={course=string,dates=[string],count,ics=string} def:h='',w='' dom:course c, ISO dates s<r with (r-s).days<=14, unique pattern p in {M|T|W|R|F|S|U}, HH:MM times a<z, optional comma holidays h and swaps w ('YYYY-MM-DD:D' in [s..r)). rules:iterate dates d in [s..r) skipping holidays; include d if (swaps[d] if swapped else weekday letter) is in p; return ISO dates, count, and CRLF-terminated VCALENDAR (PRODID:-//blitz//edu//EN, SUMMARY:{c} class, UID:{c}-{YYYYMMDD}@edu).\ngov-edu-thesis-word-budget-qa (Thesis/dissertation section drafts + target outline limits to word-budget audit): needs s g. err=bad_range|bad_section|bad_shape|bad_target|bad_text. out={sections=[{name=string,words,min,max,variance,status=string}],total={words,min,max,variance,status=string}} dom:s list of unique {n:str_id, t:str}; g list of unique {n:str_id in s, lo:int in [0..1000000], hi:int in [0..1000000]} with lo<=hi. rules: sort targets by name; if name.lower() in {\"bibliography\",\"references\",\"works cited\"} -> words=0; else strip ``` fenced code blocks (keep even segments of t.split(\"```\")) and count [A-Za-z0-9]+(['\\-][A-Za-z0-9]+)* tokens; status=\"below\"(var=words-min) if words<min, \"above\"(var=words-max) if words>max, else \"within\"(var=0); total sums words/min/max with same status/variance rule.\ngov-edu-transcript-repeat-gpa-tie (Unofficial college transcript text to term/cumulative GPA & repeat-exclusion tie): needs term courses. err=bad_field|bad_payload|bad_shape. out={term=string,attempted_hours,earned_hours,quality_points_x10,gpa_4dec=string,courses_counted} dom:term <=40c, non-empty courses ({course <=20c, credits in [0..30], grade in {A:40,A-:37,B+:33,B:30,B-:27,C+:23,C:20,C-:17,D+:13,D:10,D-:7,F:0}, opt repeat bool}). rules:deduplicate courses by uppercase course keeping the highest grade (replacing on >=); attempted_hours=sum(credits), earned_hours=sum(credits if gp>0), quality_points_x10=sum(credits*gp), g4=div_he(qp10*1000,attempted) if attempted>0 else 0, gpa_4dec='{g4//10000}.{g4%10000:04d}', courses_counted=distinct courses.\ngov-edu-transfer-articulation-map (External college courses CSV + articulation matrix to equivalent degree credits): needs min_grade cap opt=courses courses_csv alt=courses/courses_csv. err=bad_field|bad_payload|bad_shape. out={min_grade=string,cap,accepted_courses,accepted_credits,cc_credits,excluded_grade,excluded_cap} dom:min_grade in {C|C-}, cap in [0..64], 1..50 courses (course, credits in [0..30], grade A..F, equiv, cc bool). rules:grade scale A=40..C=20,C-=17..F=0; exclude course (excluded_grade++) if grade<min_grade; if cc and cc_credits+credits>cap exclude (excluded_cap++) else add to cc_credits; sum accepted_courses and accepted_credits.\ngov-edu-tuition-discount-cohort (Incoming class tuition, merit grants & waivers CSV to discount rate & net rev): needs term tuition_cents opt=students students_csv alt=students/students_csv. err=bad_field|bad_payload|bad_shape. out={term=string,students,gross_tuition_cents,grant_cents,waiver_cents,unfunded_aid_cents,discount_bps,net_tuition_cents} dom:term <=40c, tuition_cents in [0..10**8], 1..50 students (student <=40c, grant_cents/waiver_cents in [0..10**8]). rules:students=len(rows), gross_tuition_cents=students*tuition_cents, grant_cents=sum(grants), waiver_cents=sum(waivers), unfunded_aid_cents=grant_cents+waiver_cents, net_tuition_cents=gross_tuition_cents-unfunded_aid_cents, discount_bps=div_he(unfunded_aid_cents*10000,gross_tuition_cents) if gross>0 else 0.\ngov-edu-tutor-center-slot-match (Peer-tutor availability + student help requests to subject-matched session .ics): needs date open_min close_min tutors requests. err=bad_field|bad_payload|bad_shape. out={date=string,sessions=[{student=string,tutor=string|null,course=string,start,end}],assigned,unassigned} dom:ISO date, 0<=open_min<close_min<=1440, non-empty tutors ({id, subjects, 0<=start<end<=1440}) and requests ({student, course, 0<=start<end<=1440}). rules:greedily match each request in order (must fall within [open_min,close_min]) to first tutor whose subjects (case-insensitive) include course, window covers [start,end], and neither tutor nor student has an overlapping assigned slot; count assigned/unassigned.\ngov-edu-vocab-iplus1-study-batch (Target-language corpus text + known-lemma list to i+1 unknown vocabulary batch): needs text known n. err=bad_field|bad_payload|bad_shape. out={deck=[{lemma=string,count}],unknown_unique,requested} dom:text str, known list of str, n int in [1..100]. rules: tokenize lowercase Unicode letters [^\\W\\d_]+; lemmatize each word using first matching branch in order: if len>4 and ends with \"ies\" -> drop \"ies\" then append \"y\"; else if len>4 and ends with \"es\" -> drop \"es\"; else if len>4 and ends with \"ing\" -> drop \"ing\", then if result len>2 and last two chars equal and last char not in \"lsz\" drop one char; else if len>3 and ends with \"ed\" -> drop \"ed\", then if result len>2 and last two chars equal and last char not in \"lsz\" drop one char; else if len>3 and ends with \"s\" and not \"ss\" -> drop \"s\"; else unchanged; exclude lemmas in known; count unknown lemmas, sort by (-count, lemma), deck=top n, unknown_unique=len(counts), requested=n.\nstudy-plan-spaced-rep (Exam date + topic list + daily hours to spaced-repetition schedule): needs start_date exam_date topics daily_hours. err=bad_daily_hours|bad_date|bad_date_range|bad_input|bad_shape|bad_topics|duplicate_topic|no_feasible_schedule|unknown_field. out={schedule=[{date=string,topic=string,kind=string}],days=[{date=string,hours}],total_hours,topic_count} dom:ISO start_date<exam_date; topics list of 1..10 unique str_id(<=40c); daily_hours int in [1..12]. rules: for each topic in input order, find earliest day cur>=start_date with cur+14d<exam_date (steps<2000) where all 5 offsets (0,1,3,7,14) have daily load+1<=daily_hours (else no_feasible_schedule); emit 5 entries with kinds (learn,review_1d,review_3d,review_7d,review_14d); sort schedule by (date,topic,kind), days by date; total_hours=len(schedule), topic_count=len(topics).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "gov-edu-latex-ref-cite-lint",
+          "gov-edu-latin-honors-residency",
+          "gov-edu-lecture-lab-pairing-chk",
+          "gov-edu-lit-review-matrix-tie",
+          "gov-edu-major-minor-degree-audit",
+          "gov-edu-syllabus-assignments-ics",
+          "gov-edu-syllabus-policy-extract",
+          "gov-edu-ta-grader-hour-balance",
+          "gov-edu-term-pattern-session-ics",
+          "gov-edu-thesis-word-budget-qa",
+          "gov-edu-transcript-repeat-gpa-tie",
+          "gov-edu-transfer-articulation-map",
+          "gov-edu-tuition-discount-cohort",
+          "gov-edu-tutor-center-slot-match",
+          "gov-edu-vocab-iplus1-study-batch",
+          "study-plan-spaced-rep"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"gov-edu-latex-ref-cite-lint\",\"fields\":{}}",
+    "{\"workflow\":\"study-plan-spaced-rep\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Completed transcript + degree catalog requirements to major/minor audit JSON\nReference parameters:\n- total: 121\n- upper: 41\n- res: 31\n- core: 6\n- core_req: 6\n- gpa: 305"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Course syllabus schedule table + break dates to assignment & exam deadline .ics\nReference parameters:\n- c: CS9\n- s: 2026-01-14\n- e: 2026-05-03\n- b: 2026-01-21\n- a: [{\"n\":\"H9\",\"k\":\"homework\",\"d\":\"2026-01-17T23:59:00\"}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-latex-ref-cite-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "undefined_refs": {
+            "type": "array"
+          },
+          "undefined_cites": {
+            "type": "array"
+          },
+          "delimiters_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "undefined_refs",
+          "undefined_cites",
+          "delimiters_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-latex-ref-cite-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-latex-ref-cite-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-latin-honors-residency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eligible": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "award": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "award"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eligible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-latin-honors-residency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-latin-honors-residency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-lecture-lab-pairing-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "paired": {
+            "type": "integer"
+          },
+          "unpaired": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "paired",
+          "unpaired"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-lecture-lab-pairing-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-lecture-lab-pairing-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-lit-review-matrix-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "n_total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows",
+          "n_total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-lit-review-matrix-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-lit-review-matrix-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-major-minor-degree-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "credit_ok": {
+            "type": "boolean"
+          },
+          "upper_ok": {
+            "type": "boolean"
+          },
+          "residency_ok": {
+            "type": "boolean"
+          },
+          "core_ok": {
+            "type": "boolean"
+          },
+          "gpa_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "complete",
+          "credit_ok",
+          "upper_ok",
+          "residency_ok",
+          "core_ok",
+          "gpa_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-major-minor-degree-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-major-minor-degree-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-syllabus-assignments-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "course": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "kind",
+                "due"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "course",
+          "events",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-syllabus-assignments-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_break",
+              "bad_comp",
+              "bad_conflict",
+              "bad_course",
+              "bad_cut",
+              "bad_date",
+              "bad_due",
+              "bad_due_range",
+              "bad_holiday",
+              "bad_item",
+              "bad_items",
+              "bad_kind",
+              "bad_late",
+              "bad_pattern",
+              "bad_range",
+              "bad_ratio",
+              "bad_section",
+              "bad_shape",
+              "bad_sum",
+              "bad_swap",
+              "bad_ta",
+              "bad_target",
+              "bad_text",
+              "bad_time",
+              "bad_weight",
+              "no_cover"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-syllabus-assignments-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-syllabus-policy-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "course": {
+            "type": "string"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "weight": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "weight"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "cutoffs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "grade": {
+                  "type": "string"
+                },
+                "lo": {
+                  "type": "integer"
+                },
+                "hi": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "grade",
+                "lo",
+                "hi"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "late_rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "course",
+          "components",
+          "cutoffs",
+          "late_rule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-syllabus-policy-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_break",
+              "bad_comp",
+              "bad_conflict",
+              "bad_course",
+              "bad_cut",
+              "bad_date",
+              "bad_due",
+              "bad_due_range",
+              "bad_holiday",
+              "bad_item",
+              "bad_items",
+              "bad_kind",
+              "bad_late",
+              "bad_pattern",
+              "bad_range",
+              "bad_ratio",
+              "bad_section",
+              "bad_shape",
+              "bad_sum",
+              "bad_swap",
+              "bad_ta",
+              "bad_target",
+              "bad_text",
+              "bad_time",
+              "bad_weight",
+              "no_cover"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-syllabus-policy-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-ta-grader-hour-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ratio": {
+            "type": "integer"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "students": {
+                  "type": "integer"
+                },
+                "needed": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "students",
+                "needed"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "type": "string"
+                },
+                "ta": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "section",
+                "ta",
+                "hours"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "loads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ta": {
+                  "type": "string"
+                },
+                "load": {
+                  "type": "integer"
+                },
+                "cap": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "ta",
+                "load",
+                "cap"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ratio",
+          "sections",
+          "assignments",
+          "loads"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-ta-grader-hour-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_break",
+              "bad_comp",
+              "bad_conflict",
+              "bad_course",
+              "bad_cut",
+              "bad_date",
+              "bad_due",
+              "bad_due_range",
+              "bad_holiday",
+              "bad_item",
+              "bad_items",
+              "bad_kind",
+              "bad_late",
+              "bad_pattern",
+              "bad_range",
+              "bad_ratio",
+              "bad_section",
+              "bad_shape",
+              "bad_sum",
+              "bad_swap",
+              "bad_ta",
+              "bad_target",
+              "bad_text",
+              "bad_time",
+              "bad_weight",
+              "no_cover"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-ta-grader-hour-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-term-pattern-session-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "course": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "course",
+          "dates",
+          "count",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-term-pattern-session-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_break",
+              "bad_comp",
+              "bad_conflict",
+              "bad_course",
+              "bad_cut",
+              "bad_date",
+              "bad_due",
+              "bad_due_range",
+              "bad_holiday",
+              "bad_item",
+              "bad_items",
+              "bad_kind",
+              "bad_late",
+              "bad_pattern",
+              "bad_range",
+              "bad_ratio",
+              "bad_section",
+              "bad_shape",
+              "bad_sum",
+              "bad_swap",
+              "bad_ta",
+              "bad_target",
+              "bad_text",
+              "bad_time",
+              "bad_weight",
+              "no_cover"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-term-pattern-session-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-thesis-word-budget-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "integer"
+                },
+                "min": {
+                  "type": "integer"
+                },
+                "max": {
+                  "type": "integer"
+                },
+                "variance": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "words",
+                "min",
+                "max",
+                "variance",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "words": {
+                "type": "integer"
+              },
+              "min": {
+                "type": "integer"
+              },
+              "max": {
+                "type": "integer"
+              },
+              "variance": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "words",
+              "min",
+              "max",
+              "variance",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sections",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-thesis-word-budget-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_break",
+              "bad_comp",
+              "bad_conflict",
+              "bad_course",
+              "bad_cut",
+              "bad_date",
+              "bad_due",
+              "bad_due_range",
+              "bad_holiday",
+              "bad_item",
+              "bad_items",
+              "bad_kind",
+              "bad_late",
+              "bad_pattern",
+              "bad_range",
+              "bad_ratio",
+              "bad_section",
+              "bad_shape",
+              "bad_sum",
+              "bad_swap",
+              "bad_ta",
+              "bad_target",
+              "bad_text",
+              "bad_time",
+              "bad_weight",
+              "no_cover"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-thesis-word-budget-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-transcript-repeat-gpa-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "term": {
+            "type": "string"
+          },
+          "attempted_hours": {
+            "type": "integer"
+          },
+          "earned_hours": {
+            "type": "integer"
+          },
+          "quality_points_x10": {
+            "type": "integer"
+          },
+          "gpa_4dec": {
+            "type": "string"
+          },
+          "courses_counted": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "term",
+          "attempted_hours",
+          "earned_hours",
+          "quality_points_x10",
+          "gpa_4dec",
+          "courses_counted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-transcript-repeat-gpa-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-transcript-repeat-gpa-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-transfer-articulation-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_grade": {
+            "type": "string"
+          },
+          "cap": {
+            "type": "integer"
+          },
+          "accepted_courses": {
+            "type": "integer"
+          },
+          "accepted_credits": {
+            "type": "integer"
+          },
+          "cc_credits": {
+            "type": "integer"
+          },
+          "excluded_grade": {
+            "type": "integer"
+          },
+          "excluded_cap": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_grade",
+          "cap",
+          "accepted_courses",
+          "accepted_credits",
+          "cc_credits",
+          "excluded_grade",
+          "excluded_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-transfer-articulation-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-transfer-articulation-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-tuition-discount-cohort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "term": {
+            "type": "string"
+          },
+          "students": {
+            "type": "integer"
+          },
+          "gross_tuition_cents": {
+            "type": "integer"
+          },
+          "grant_cents": {
+            "type": "integer"
+          },
+          "waiver_cents": {
+            "type": "integer"
+          },
+          "unfunded_aid_cents": {
+            "type": "integer"
+          },
+          "discount_bps": {
+            "type": "integer"
+          },
+          "net_tuition_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "term",
+          "students",
+          "gross_tuition_cents",
+          "grant_cents",
+          "waiver_cents",
+          "unfunded_aid_cents",
+          "discount_bps",
+          "net_tuition_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-tuition-discount-cohort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-tuition-discount-cohort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-tutor-center-slot-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "date": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "student": {
+                  "type": "string"
+                },
+                "tutor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "course": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "integer"
+                },
+                "end": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "student",
+                "tutor",
+                "course",
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "assigned": {
+            "type": "integer"
+          },
+          "unassigned": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "date",
+          "sessions",
+          "assigned",
+          "unassigned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-tutor-center-slot-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-tutor-center-slot-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-vocab-iplus1-study-batch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deck": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lemma": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "lemma",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unknown_unique": {
+            "type": "integer"
+          },
+          "requested": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deck",
+          "unknown_unique",
+          "requested"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-vocab-iplus1-study-batch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-vocab-iplus1-study-batch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "study-plan-spaced-rep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "topic": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date",
+                "topic",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "hours"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_hours": {
+            "type": "integer"
+          },
+          "topic_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "schedule",
+          "days",
+          "total_hours",
+          "topic_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "study-plan-spaced-rep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_daily_hours",
+              "bad_date",
+              "bad_date_range",
+              "bad_input",
+              "bad_shape",
+              "bad_topics",
+              "duplicate_topic",
+              "no_feasible_schedule",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "study-plan-spaced-rep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
