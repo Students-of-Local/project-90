@@ -1,0 +1,1978 @@
+{
+  "id": "ops-hobby-geocache-coord-offset",
+  "name": "ops-hobby-geocache-coord-offset",
+  "title": "Creative Hobbies Music Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "creative-hobbies-music",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-hobby-geocache-coord-offset",
+    "ops-hobby-guitar-capo-voicing",
+    "ops-hobby-guitar-string-tension",
+    "ops-hobby-ham-wspr-grid-dist",
+    "ops-hobby-letterpress-leading-pt",
+    "ops-hobby-mead-staggered-nutrient",
+    "ops-hobby-midi-tempo-track-map",
+    "ops-hobby-model-railroad-scale",
+    "ops-hobby-morse-cw-farnsworth",
+    "ops-hobby-musicxml-measure-beats",
+    "ops-hobby-nashville-number-chart",
+    "ops-hobby-origami-paper-grid-fit",
+    "ops-hobby-piano-chord-inversion",
+    "ops-hobby-piano-tuning-inharmonic",
+    "ops-hobby-pizza-dough-ball-scale",
+    "ops-hobby-polyrhythm-subdivide",
+    "ops-hobby-rc-prop-pitch-speed",
+    "ops-hobby-roast-chicken-oven-time",
+    "ops-hobby-rocket-thrust-to-weight",
+    "ops-hobby-scale-mode-intervals"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "creative-hobbies-music",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nops-hobby-geocache-coord-offset (Base WGS84 lat/lon + true bearing deg + meters to projected waypoint): needs base_lat base_lon bearing_deg dist_m. err=bad_coord|bad_input|bad_shape. out={dest_lat=string,dest_lon=string,final_bearing_deg,quadrant=string,within_mile=boolean} dom:bearing_deg in [0..359],dist_m in [1..100000] rule:WGS84 Vincenty direct geodesic projection from base_lat(-89..89)/base_lon(-180..180) decimal deg, bearing_deg(0..359), dist_m(1..100000) to 6-dp dest_lat/dest_lon, rounded final_bearing_deg(mod 360), quadrant(NE/SE/SW/NW by bearing//90), within_mile(dist_m<=1609).\nops-hobby-guitar-capo-voicing (Concert-key ChordPro sheet + capo fret (1..9) to open-chord shape chart): needs concert_pc capo_fret chords_n. err=bad_input|bad_shape. out={shape_pc,is_open_key=boolean,chords_mapped} dom:concert_pc in [0..11],capo_fret in [1..9],chords_n in [1..500] calc:{shape_pc=mod((concert_pc-capo_fret) by 12),is_open_key=(mod((concert_pc-capo_fret) by 12) in (0,2,4,7,9)),chords_mapped=chords_n}\nops-hobby-guitar-string-tension (Scale length in, string gauges & tuning Hz to per-string lbs tension): needs scale_mm gauge_mil freq_hz. err=bad_input|bad_shape. out={tension_index,neck_safe=boolean} dom:scale_mm in [500..900],gauge_mil in [7..135],freq_hz in [30..500] calc:{tension_index=div_he(((scale_mm*gauge_mil)*freq_hz) by 100000),neck_safe=(80<=div_he(((scale_mm*gauge_mil)*freq_hz) by 100000)<=250)}\nops-hobby-ham-wspr-grid-dist (Maidenhead 4/6-char grid locator pairs to great-circle km & azimuth deg): needs dist_km tx_mw snr_db. err=bad_input|bad_shape. out={km_per_watt,dx_decode=boolean} dom:dist_km in [1..20050],tx_mw in [1..5000],snr_db in [-34..20] calc:{km_per_watt=div_he((1000*dist_km),tx_mw),dx_decode=((3000<=dist_km) and (snr_db>=(-28)))}\nops-hobby-letterpress-leading-pt (Metal type body pt, leading pt & line count to pica depth & furniture): needs body_pt lead_pt lines_n. err=bad_input|bad_shape. out={total_points,depth_picas,rem_points} dom:body_pt in [6..72],lead_pt in [0..24],lines_n in [1..200] calc:{total_points=((body_pt+lead_pt)*lines_n),depth_picas=floor(((body_pt+lead_pt)*lines_n) by 12),rem_points=mod(((body_pt+lead_pt)*lines_n) by 12)}\nops-hobby-mead-staggered-nutrient (Mead batch liters, OG & yeast N-demand to TOSNA 2.0 Fermaid-O gram log): needs liters og_pts yan_fac. err=bad_input|bad_shape. out={total_fermaido_dg,per_step_dg,high_gravity=boolean} dom:liters in [1..500],og_pts in [40..200],yan_fac in [75..125] calc:{total_fermaido_dg=div_he(((liters*og_pts)*yan_fac) by 2500),per_step_dg=div_he(div_he(((liters*og_pts)*yan_fac) by 2500) by 4),high_gravity=(110<=og_pts)}\nops-hobby-midi-tempo-track-map (MIDI event dump JSON (ticks/PPQ/SetTempo) to exact bar & second map): needs ticks ppq bpm. err=bad_input|bad_shape. out={bar_num,elapsed_ms} dom:ticks in [0..10000000],ppq in [24..9600],bpm in [20..300] calc:{bar_num=(floor((ticks//ppq) by 4) plus 1),elapsed_ms=div_he((60000*ticks),(ppq*bpm))}\nops-hobby-model-railroad-scale (Prototype structure dims + HO/N/O/Z ratio to model mm & curve clearance): needs proto_mm scale_den clr_mm. err=bad_input|bad_shape. out={model_mm,margin_mm,clearance_ok=boolean} dom:proto_mm in [100..1000000],scale_den in [20..250],clr_mm in [1..500] calc:{model_mm=div_he(proto_mm,scale_den),margin_mm=(clr_mm-div_he(proto_mm,scale_den)),clearance_ok=(div_he(proto_mm,scale_den)<=clr_mm)}\nops-hobby-morse-cw-farnsworth (CW character WPM + effective Farnsworth WPM to exact dit/space ms table): needs char_wpm eff_wpm words_n. err=bad_input|bad_shape. out={dit_ms,dah_ms,tx_sec} dom:char_wpm in [5..60],eff_wpm in [3..60],words_n in [1..500] inv_if:(eff_wpm>char_wpm) calc:{dit_ms=div_he(1200,char_wpm),dah_ms=(3*div_he(1200,char_wpm)),tx_sec=div_he((60*words_n),eff_wpm)}\nops-hobby-musicxml-measure-beats (MusicXML score XML to measure beat-sum & missing-barline audit JSON): needs score_spec. err=bad_input|bad_shape. out={measure_count,target_units,bad_beat_measures=[integer],missing_barlines=[integer],score_valid=boolean} dom:valid non-empty strings/dates/records rule:parse semicolon score_spec starting with time=N/D (N in 1..12, D in 2/4/8) followed by measure tokens; target_units=N*(8//D); report bad_beat_measures, missing_barlines, and score_valid.\nops-hobby-nashville-number-chart (Key signature + chord progression to Nashville Number System chart): needs key_pc chord_pc bars_n. err=bad_input|bad_shape. out={semitone_off,scale_degree,is_diatonic=boolean} dom:key_pc in [0..11],chord_pc in [0..11],bars_n in [1..500] rules:{semitone_off=mod((chord_pc-key_pc) by 12),is_diatonic=(mod((chord_pc-key_pc) by 12) in (0,2,4,5,7,9,11))} rule:scale_degree maps semitone_off 0->1,2->2,4->3,5->4,7->5,9->6,11->7 else 0.\nops-hobby-origami-paper-grid-fit (Origami crease grid divisions + desired final cm to starting square cm): needs grid_divs final_mm scale_fac. err=bad_input|bad_shape. out={start_square_mm,grid_unit_mm10,foldable_unit=boolean} dom:grid_divs in [4..128],final_mm in [20..1000],scale_fac in [2..10] calc:{start_square_mm=(final_mm*scale_fac),grid_unit_mm10=div_he((10*(final_mm*scale_fac)),grid_divs),foldable_unit=(40<=div_he((10*(final_mm*scale_fac)),grid_divs))}\nops-hobby-piano-chord-inversion (Chord symbol + inversion (root/1st/2nd/3rd) to sorted MIDI pitch list): needs root_midi inv_idx chord_tones. err=bad_input|bad_shape. out={bass_midi,top_midi,span_semitones} dom:root_midi in [21..96],inv_idx in [0..3],chord_tones in [3..4] inv_if:(inv_idx>=chord_tones) calc:{bass_midi=(root_midi+((0,4,7) if (3==chord_tones) else (0,4,7,11))[inv_idx]),top_midi=(((root_midi+((0,4,7) if (3==chord_tones) else (0,4,7,11))[(inv_idx minus 1)]) plus 12) if (0<inv_idx) else (root_midi+((0,4,7) if (3==chord_tones) else (0,4,7,11))[(-1)])),span_semitones=((((root_midi+((0,4,7) if (3==chord_tones) else (0,4,7,11))[(inv_idx minus 1)]) plus 12) if (0<inv_idx) else (root_midi+((0,4,7) if (3==chord_tones) else (0,4,7,11))[(-1)]))-(root_midi+((0,4,7) if (3==chord_tones) else (0,4,7,11))[inv_idx]))}\nops-hobby-piano-tuning-inharmonic (Piano key MIDI/freq + inharmonicity B coeffs to stretch-tuning cents): needs key_idx b_ppm partial_n. err=bad_input|bad_shape. out={stretch_cents10,treble_zone=boolean} dom:key_idx in [1..88],b_ppm in [1..5000],partial_n in [2..8] calc:{stretch_cents10=div_he((8686*((b_ppm*partial_n)*partial_n)) by 1000000),treble_zone=(60<=key_idx)}\nops-hobby-pizza-dough-ball-scale (Pizza ball count, weight g, hydration % & salt % to baker's weight g): needs balls ball_g hydr_pct. err=bad_input|bad_shape. out={total_dough_g,flour_g,water_g,salt_g} dom:balls in [1..200],ball_g in [100..600],hydr_pct in [50..85] calc:{total_dough_g=(balls*ball_g),flour_g=div_he((100*(balls*ball_g)),(103+hydr_pct)),water_g=div_he((div_he((100*(balls*ball_g)),(103+hydr_pct))*hydr_pct) by 100),salt_g=div_he((3*div_he((100*(balls*ball_g)),(103+hydr_pct))) by 100)}\nops-hobby-polyrhythm-subdivide (Polyrhythm ratio (3:4/5:4/7:8) + BPM to LCM beat grid & ms offsets JSON): needs voice_a voice_b bpm. err=bad_input|bad_shape. out={grid_lcm,subdiv_ms,is_coprime=boolean} dom:voice_a in [2..16],voice_b in [2..16],bpm in [30..300] rule:let g=gcd(voice_a,voice_b); grid_lcm=(voice_a*voice_b)//g, subdiv_ms=div_he(60000,bpm*(grid_lcm//voice_b)), is_coprime=(g==1).\nops-hobby-rc-prop-pitch-speed (RC brushless KV, battery S-count & prop inches to RPM & pitch speed): needs kv cells_s pitch_in. err=bad_input|bad_shape. out={loaded_rpm,pitch_mph} dom:kv in [100..10000],cells_s in [1..12],pitch_in in [2..24] calc:{loaded_rpm=div_he((37*(kv*cells_s)) by 10),pitch_mph=div_he((div_he((37*(kv*cells_s)) by 10)*pitch_in) by 1056)}\nops-hobby-roast-chicken-oven-time (Dinner serve clock + roast lbs/min-per-lb + side dishes to prep timeline): needs wt_oz min_per_lb rest_min. err=bad_input|bad_shape. out={roast_min,total_prep_min} dom:wt_oz in [32..320],min_per_lb in [12..30],rest_min in [5..45] calc:{roast_min=div_he((wt_oz*min_per_lb) by 16),total_prep_min=(div_he((wt_oz*min_per_lb) by 16)+rest_min)}\nops-hobby-rocket-thrust-to-weight (Model rocket dry mass g + Estes/Aerotech motor curve to TWR & rod exit): needs mass_g avg_n10 rod_cm. err=bad_input|bad_shape. out={twr_x10,flight_safe=boolean} dom:mass_g in [20..10000],avg_n10 in [10..5000],rod_cm in [60..300] calc:{twr_x10=div_he((1000*avg_n10),(98*mass_g)),flight_safe=((50<=div_he((1000*avg_n10),(98*mass_g))) and (90<=rod_cm))}\nops-hobby-scale-mode-intervals (Root pitch + mode/scale name to enharmonic spelled notes & triads JSON): needs root_pc mode_id octaves. err=bad_input|bad_shape. out={parent_major_pc,total_notes} dom:root_pc in [0..11],mode_id in [1..7],octaves in [1..4] calc:{parent_major_pc=mod((root_pc-(0,2,4,5,7,9,11)[(mode_id minus 1)]) by 12),total_notes=((7*octaves) plus 1)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-hobby-geocache-coord-offset",
+          "ops-hobby-guitar-capo-voicing",
+          "ops-hobby-guitar-string-tension",
+          "ops-hobby-ham-wspr-grid-dist",
+          "ops-hobby-letterpress-leading-pt",
+          "ops-hobby-mead-staggered-nutrient",
+          "ops-hobby-midi-tempo-track-map",
+          "ops-hobby-model-railroad-scale",
+          "ops-hobby-morse-cw-farnsworth",
+          "ops-hobby-musicxml-measure-beats",
+          "ops-hobby-nashville-number-chart",
+          "ops-hobby-origami-paper-grid-fit",
+          "ops-hobby-piano-chord-inversion",
+          "ops-hobby-piano-tuning-inharmonic",
+          "ops-hobby-pizza-dough-ball-scale",
+          "ops-hobby-polyrhythm-subdivide",
+          "ops-hobby-rc-prop-pitch-speed",
+          "ops-hobby-roast-chicken-oven-time",
+          "ops-hobby-rocket-thrust-to-weight",
+          "ops-hobby-scale-mode-intervals"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ops-hobby-geocache-coord-offset\",\"fields\":{}}",
+    "{\"workflow\":\"ops-hobby-scale-mode-intervals\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Base WGS84 lat/lon + true bearing deg + meters to projected waypoint\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Mead batch liters, OG & yeast N-demand to TOSNA 2.0 Fermaid-O gram log\nReference parameters:\n- liters: 15\n- og_pts: 105\n- yan_fac: 100"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-geocache-coord-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dest_lat": {
+            "type": "string"
+          },
+          "dest_lon": {
+            "type": "string"
+          },
+          "final_bearing_deg": {
+            "type": "integer"
+          },
+          "quadrant": {
+            "type": "string"
+          },
+          "within_mile": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dest_lat",
+          "dest_lon",
+          "final_bearing_deg",
+          "quadrant",
+          "within_mile"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-geocache-coord-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_coord",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-geocache-coord-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-guitar-capo-voicing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shape_pc": {
+            "type": "integer"
+          },
+          "is_open_key": {
+            "type": "boolean"
+          },
+          "chords_mapped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shape_pc",
+          "is_open_key",
+          "chords_mapped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-guitar-capo-voicing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-guitar-capo-voicing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-guitar-string-tension"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tension_index": {
+            "type": "integer"
+          },
+          "neck_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tension_index",
+          "neck_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-guitar-string-tension"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-guitar-string-tension"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-ham-wspr-grid-dist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "km_per_watt": {
+            "type": "integer"
+          },
+          "dx_decode": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "km_per_watt",
+          "dx_decode"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-ham-wspr-grid-dist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-ham-wspr-grid-dist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-letterpress-leading-pt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_points": {
+            "type": "integer"
+          },
+          "depth_picas": {
+            "type": "integer"
+          },
+          "rem_points": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_points",
+          "depth_picas",
+          "rem_points"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-letterpress-leading-pt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-letterpress-leading-pt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-mead-staggered-nutrient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_fermaido_dg": {
+            "type": "integer"
+          },
+          "per_step_dg": {
+            "type": "integer"
+          },
+          "high_gravity": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_fermaido_dg",
+          "per_step_dg",
+          "high_gravity"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-mead-staggered-nutrient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-mead-staggered-nutrient"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-midi-tempo-track-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bar_num": {
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bar_num",
+          "elapsed_ms"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-midi-tempo-track-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-midi-tempo-track-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-model-railroad-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "model_mm": {
+            "type": "integer"
+          },
+          "margin_mm": {
+            "type": "integer"
+          },
+          "clearance_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "model_mm",
+          "margin_mm",
+          "clearance_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-model-railroad-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-model-railroad-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-morse-cw-farnsworth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dit_ms": {
+            "type": "integer"
+          },
+          "dah_ms": {
+            "type": "integer"
+          },
+          "tx_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dit_ms",
+          "dah_ms",
+          "tx_sec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-morse-cw-farnsworth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-morse-cw-farnsworth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-musicxml-measure-beats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "measure_count": {
+            "type": "integer"
+          },
+          "target_units": {
+            "type": "integer"
+          },
+          "bad_beat_measures": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "missing_barlines": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "score_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "measure_count",
+          "target_units",
+          "bad_beat_measures",
+          "missing_barlines",
+          "score_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-musicxml-measure-beats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-musicxml-measure-beats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-nashville-number-chart"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "semitone_off": {
+            "type": "integer"
+          },
+          "scale_degree": {
+            "type": "integer"
+          },
+          "is_diatonic": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "semitone_off",
+          "scale_degree",
+          "is_diatonic"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-nashville-number-chart"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-nashville-number-chart"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-origami-paper-grid-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "start_square_mm": {
+            "type": "integer"
+          },
+          "grid_unit_mm10": {
+            "type": "integer"
+          },
+          "foldable_unit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "start_square_mm",
+          "grid_unit_mm10",
+          "foldable_unit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-origami-paper-grid-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-origami-paper-grid-fit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-piano-chord-inversion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bass_midi": {
+            "type": "integer"
+          },
+          "top_midi": {
+            "type": "integer"
+          },
+          "span_semitones": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bass_midi",
+          "top_midi",
+          "span_semitones"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-piano-chord-inversion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-piano-chord-inversion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-piano-tuning-inharmonic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stretch_cents10": {
+            "type": "integer"
+          },
+          "treble_zone": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stretch_cents10",
+          "treble_zone"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-piano-tuning-inharmonic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-piano-tuning-inharmonic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-pizza-dough-ball-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_dough_g": {
+            "type": "integer"
+          },
+          "flour_g": {
+            "type": "integer"
+          },
+          "water_g": {
+            "type": "integer"
+          },
+          "salt_g": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_dough_g",
+          "flour_g",
+          "water_g",
+          "salt_g"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-pizza-dough-ball-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-pizza-dough-ball-scale"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-polyrhythm-subdivide"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "grid_lcm": {
+            "type": "integer"
+          },
+          "subdiv_ms": {
+            "type": "integer"
+          },
+          "is_coprime": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "grid_lcm",
+          "subdiv_ms",
+          "is_coprime"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-polyrhythm-subdivide"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-polyrhythm-subdivide"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-rc-prop-pitch-speed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "loaded_rpm": {
+            "type": "integer"
+          },
+          "pitch_mph": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "loaded_rpm",
+          "pitch_mph"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-rc-prop-pitch-speed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-rc-prop-pitch-speed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-roast-chicken-oven-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "roast_min": {
+            "type": "integer"
+          },
+          "total_prep_min": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "roast_min",
+          "total_prep_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-roast-chicken-oven-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-roast-chicken-oven-time"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-rocket-thrust-to-weight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "twr_x10": {
+            "type": "integer"
+          },
+          "flight_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "twr_x10",
+          "flight_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-rocket-thrust-to-weight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-rocket-thrust-to-weight"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-scale-mode-intervals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "parent_major_pc": {
+            "type": "integer"
+          },
+          "total_notes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "parent_major_pc",
+          "total_notes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-scale-mode-intervals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-hobby-scale-mode-intervals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

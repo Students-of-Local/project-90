@@ -1,0 +1,2050 @@
+{
+  "id": "autoscaling-hpa-bounds",
+  "name": "autoscaling-hpa-bounds",
+  "title": "Cloud Infra Net Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "cloud-infra-net",
+  "version": "1.0.0",
+  "fulfills": [
+    "autoscaling-hpa-bounds",
+    "bgp-route-filter-check",
+    "cidr-subnet-planner",
+    "cloudflare-wrangler-audit",
+    "dns-spf-lookup-audit",
+    "dns-zone-bind-validate",
+    "ipv6-subnet-hex-planner",
+    "onet-1322-design-configure-test-computer-hardware",
+    "onet-1329-analyze-equipment-performance-records-need",
+    "onet-1330-maintain-logs-network-functions-well",
+    "onet-1332-maintain-inventory-parts-emergency-repairs",
+    "onet-14655-conduct-software-compatibility-tests-programs",
+    "onet-14717-establish-server-directory-trees",
+    "onet-14725-evaluate-recommend-server-hardware-software",
+    "onet-14741-identify-document-backup-recovery-plans",
+    "onet-18964-network-hardware-software-requirements-platforms",
+    "onet-18966-develop-write-installation-use-troubleshooting",
+    "onet-18969-develop-network-documentation",
+    "onet-18973-develop-track-project-report-network",
+    "onet-18974-estimate-time-complete-projects"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "cloud-infra-net",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nautoscaling-hpa-bounds (Traffic peak/trough & pod throughput to safe HPA min/max YAML): needs name trough_rps peak_rps pod_rps head_bps target_cpu_pct. err=bad_input|bad_shape. out={min_pods,max_pods,spread_ok=boolean,hpa_yaml=string} dom:name=1..48 chars matching [a-z0-9-] (no leading/trailing '-'), trough_rps in [10..1000000], peak_rps in [10..1000000], pod_rps in [1..50000], head_bps in [1000..10000], target_cpu_pct in [40..90]; inv_if:trough_rps>peak_rps. rules:min_pods=max(2,(trough_rps+pod_rps-1)//pod_rps); eff_pk=peak_rps+div_he(peak_rps*head_bps,10000); max_pods=max(min_pods,(eff_pk+pod_rps-1)//pod_rps); spread_ok=(max_pods>=2*min_pods); hpa_yaml='apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata:\\n  name: <name>-hpa\\nspec:\\n  scaleTargetRef:\\n    apiVersion: apps/v1\\n    kind: Deployment\\n    name: <name>\\n  minReplicas: <min_pods>\\n  maxReplicas: <max_pods>\\n  metrics:\\n  - type: Resource\\n    resource:\\n      name: cpu\\n      target:\\n        type: Utilization\\n        averageUtilization: <target_cpu_pct>'.\nbgp-route-filter-check (Prefix-list & ASN intent to valid IRR/RPKI prefix-filter rules): needs pfx_n rpki_ok bogon_n max_len. err=bad_input|bad_shape. out={unver_pfx,rpki_bps,flt_safe=boolean} dom:pfx_n in [1..50000],rpki_ok in [0..50000],bogon_n in [0..5000],max_len in [8..32] inv_if:(rpki_ok>pfx_n) calc:{unver_pfx=(pfx_n-rpki_ok),rpki_bps=div_he((10000*rpki_ok),pfx_n),flt_safe=((0==(pfx_n-rpki_ok)) and (0==bogon_n) and (24>=max_len))}\ncidr-subnet-planner (VPC supernet + tier host counts to non-overlapping CIDR subnet map): needs vpc_ips tiers_n tier_ips ovlp_n. err=bad_input|bad_shape. out={used_ips,free_ips,util_bps,plan_ok=boolean} dom:vpc_ips in [256..10000000], tiers_n in [1..64], tier_ips in [16..65536], ovlp_n in [0..64]. calc:{used_ips=(tiers_n*tier_ips),free_ips=(vpc_ips-(tiers_n*tier_ips)),util_bps=div_he(((tiers_n*tier_ips)*10000) by vpc_ips),plan_ok=(((vpc_ips-(tiers_n*tier_ips))>=0) and (ovlp_n==0))}\ncloudflare-wrangler-audit (wrangler.toml/jsonc to routes, bindings & compatibility-date lint): needs wrangler_toml as_of_date. err=bad_input|bad_shape. out={worker_name=string,routes_n,binds_n,compat_age_d,sec_err,findings=[string],wrng_ok=boolean} dom:wrangler_toml=single-line printable ASCII (len<=4096) with 1..40 ';'-separated statements (non-empty [sec]/[[sec]] headers or non-empty k=v; empty []/[[]] -> bad_input); top-level keys only before any section header; requires top-level name and compatibility_date<=as_of_date (YYYY-MM-DD, year 1900..2100). rules:strip matching outer single/double quotes from values; worker_name=top-level name; count [[routes]] and top-level route= as routes_n; [[kv_namespaces|r2_buckets|d1_databases|services]] as binds_n; [vars] keys containing SECRET/TOKEN/PASSWORD/API_KEY (case-insensitive) increment sec_err; compat_age_d=(as_of_date-compatibility_date).days; findings in order: 'missing_main' if no top-level main, 'stale_compat_date' if compat_age_d>180, 'secret_in_vars' if sec_err>0; wrng_ok=(len(findings)==0 and routes_n>=1).\ndns-spf-lookup-audit (Domain SPF TXT record chain to exact 10-DNS-lookup RFC 7208 audit): needs spf_chain. err=bad_input|bad_shape|bad_spf. out={lookups,ptr_n,void_n,over_lim,all_qual=string,rfc_ok=boolean} dom:spf_chain=single-line printable ASCII (len<=4096) with 1..20 ';'-separated unique case-insensitive 'domain=v=spf1 <tokens>' records (first is root; cycle, non-exact v=spf1 token, empty include/redirect target, or unknown mechanism -> bad_spf). rules:pre-order DFS from root (evaluating include: and redirect= inline in token order) counting DNS lookups for include:/redirect=/mx/mx:/mx//a/a:/a//ptr/ptr:/exists: (ip4:/ip6:/exp= cost 0); missing include/redirect target increments void_n; ptr/ptr: increments ptr_n; all_qual is last 'all' qualifier seen in root or via redirect= chain in pre-order (default '+' if bare 'all', 'none' if absent; include: targets do not set all_qual); over_lim=max(0,lookups-10); rfc_ok=(lookups<=10 and ptr_n==0 and void_n<=2 and all_qual in {'-','~'}).\ndns-zone-bind-validate (Raw BIND zone file to SOA serial, TTL, CNAME-apex & glue-record audit): needs zone_text. err=bad_input|bad_shape|bad_zone. out={recs_n,soa_serial=integer|null,min_ttl=integer|null,apex_cname=boolean,glue_miss,ttl_ok=boolean,zone_ok=boolean} dom:zone_text=single-line printable ASCII (len<=8192) with 1..40 ';'-separated BIND directives ($ORIGIN ending '.', $TTL 1..7 ASCII digits in 1..604800) and RRs (owner [ttl 1..7 digits in 1..604800] [IN] type rdata, type in {SOA,NS,A,AAAA,CNAME,MX,TXT}); requires $ORIGIN before RRs, >=1 RR, and SOA with >=7 rdata tokens where rdata[2] is 1..10 ASCII digits in 0..4294967295 (violations -> bad_zone). rules:owner '@' resolves to $ORIGIN, relative owner/NS target appends '.'+$ORIGIN (case-insensitive); recs_n=RR count; soa_serial=int(SOA rdata[2]); min_ttl=min RR TTL; apex_cname=(any CNAME at $ORIGIN); glue_miss=count of NS targets equal to $ORIGIN or ending '.'+$ORIGIN missing an A/AAAA RR; ttl_ok=(min_ttl>=60); zone_ok=(not apex_cname and glue_miss==0 and ttl_ok).\nipv6-subnet-hex-planner (ISP /48 or /56 IPv6 prefix + VLAN list to canonical RFC 5952 /64 map): needs pfx_len vlans_n res_n canon_ok. err=bad_input|bad_shape. out={cap_64,free_64,v6_ok=boolean} dom:pfx_len in [32..60],vlans_n in [1..65536],res_n in [0..10000],canon_ok in [0..65536] inv_if:(canon_ok>vlans_n) calc:{cap_64=(1<<(64-pfx_len)),free_64=((1<<(64-pfx_len))-(vlans_n+res_n)),v6_ok=((0<=((1<<(64-pfx_len))-(vlans_n+res_n))) and (canon_ok==vlans_n))}\nonet-1322-design-configure-test-computer-hardware (Design, configure, and test computer hardware, networking software and operating system software): needs nodes_n pass_n fail_n burn_h. err=bad_input|bad_shape. out={pend_n,pass_bps,ship_ok=boolean} dom:nodes_n in [1..5000],pass_n in [0..5000],fail_n in [0..5000],burn_h in [1..500] inv_if:((pass_n+fail_n)>nodes_n) calc:{pend_n=((nodes_n-pass_n)-fail_n),pass_bps=div_he((10000*pass_n),nodes_n),ship_ok=((0==((nodes_n-pass_n)-fail_n)) and (0==fail_n) and (24<=burn_h))}\nonet-1329-analyze-equipment-performance-records-need (Analyze equipment performance records to determine the need for repair or replacement): needs age_mo mtbf_h flts_yr rep_usd. err=bad_input|bad_shape. out={age_yr,flt_risk=boolean,replace=boolean} dom:age_mo in [1..240],mtbf_h in [100..500000],flts_yr in [0..500],rep_usd in [0..1000000] calc:{age_yr=div_he(age_mo by 12),flt_risk=(6<=flts_yr),replace=((60<=age_mo) or (6<=flts_yr))}\nonet-1330-maintain-logs-network-functions-well (Maintain logs related to network functions, as well as maintenance and repair records): needs devs_n log_ok mnt_open ret_d. err=bad_input|bad_shape. out={miss_log,log_bps,ops_ok=boolean} dom:devs_n in [1..10000],log_ok in [0..10000],mnt_open in [0..5000],ret_d in [1..3650] inv_if:(log_ok>devs_n) calc:{miss_log=(devs_n-log_ok),log_bps=div_he((10000*log_ok),devs_n),ops_ok=((0==(devs_n-log_ok)) and (90<=ret_d))}\nonet-1332-maintain-inventory-parts-emergency-repairs (Maintain an inventory of parts for emergency repairs): needs skus_n in_stk crit_low lead_d. err=bad_input|bad_shape. out={out_sku,stk_bps,spares_ok=boolean} dom:skus_n in [1..10000],in_stk in [0..10000],crit_low in [0..10000],lead_d in [1..180] inv_if:(in_stk>skus_n) calc:{out_sku=(skus_n-in_stk),stk_bps=div_he((10000*in_stk),skus_n),spares_ok=((0==(skus_n-in_stk)) and (0==crit_low))}\nonet-14655-conduct-software-compatibility-tests-programs (Conduct software compatibility tests with programs, hardware, operating systems, or network environments): needs mat_n pass_n reg_n envs_n. err=bad_input|bad_shape. out={fail_mat,pass_bps,compat_ok=boolean} dom:mat_n in [1..5000],pass_n in [0..5000],reg_n in [0..5000],envs_n in [1..100] inv_if:(pass_n>mat_n) calc:{fail_mat=(mat_n-pass_n),pass_bps=div_he((10000*pass_n),mat_n),compat_ok=((0==(mat_n-pass_n)) and (0==reg_n))}\nonet-14717-establish-server-directory-trees (Establish appropriate server directory trees): needs dirs_n max_dep acl_ok orph_n. err=bad_input|bad_shape. out={bad_acl,acl_bps,tree_ok=boolean} dom:dirs_n in [1..50000],max_dep in [1..64],acl_ok in [0..50000],orph_n in [0..5000] inv_if:(acl_ok>dirs_n) calc:{bad_acl=(dirs_n-acl_ok),acl_bps=div_he((10000*acl_ok),dirs_n),tree_ok=((0==(dirs_n-acl_ok)) and (0==orph_n) and (8>=max_dep))}\nonet-14725-evaluate-recommend-server-hardware-software (Evaluate or recommend server hardware or software): needs cpu_sc io_sc tco_k bdg_k. err=bad_input|bad_shape. out={avg_sc,bdg_marg,rec_ok=boolean} dom:cpu_sc in [1..100],io_sc in [1..100],tco_k in [1..10000],bdg_k in [1..10000] calc:{avg_sc=div_he((cpu_sc+io_sc) by 2),bdg_marg=(bdg_k-tco_k),rec_ok=((80<=div_he((cpu_sc+io_sc) by 2)) and (0<=(bdg_k-tco_k)))}\nonet-14741-identify-document-backup-recovery-plans (Identify or document backup or recovery plans): needs rpo_min rto_min sla_rpo sla_rto. err=bad_input|bad_shape. out={rpo_over,rto_over,dr_pass=boolean} dom:rpo_min in [1..10080],rto_min in [1..10080],sla_rpo in [1..10080],sla_rto in [1..10080] calc:{rpo_over=max(0,(rpo_min-sla_rpo)),rto_over=max(0,(rto_min-sla_rto)),dr_pass=((0==max(0,(rpo_min-sla_rpo))) and (0==max(0,(rto_min-sla_rto))))}\nonet-18964-network-hardware-software-requirements-platforms (Determine specific network hardware or software requirements): needs req_gbps cap_gbps ports_rq ports_av. err=bad_input|bad_shape. out={bw_marg,pt_marg,fit_ok=boolean} dom:req_gbps in [1..10000],cap_gbps in [1..10000],ports_rq in [1..5000],ports_av in [1..5000] calc:{bw_marg=(cap_gbps-req_gbps),pt_marg=(ports_av-ports_rq),fit_ok=((0<=(cap_gbps-req_gbps)) and (0<=(ports_av-ports_rq)))}\nonet-18966-develop-write-installation-use-troubleshooting (Develop and write procedures for installation, use, or troubleshooting of communications hardware or software): needs steps_n ver_n err_cov err_req. err=bad_input|bad_shape. out={unver_st,err_bps,run_ok=boolean} dom:steps_n in [1..500],ver_n in [0..500],err_cov in [0..500],err_req in [1..500] inv_if:(ver_n>steps_n)|(err_cov>err_req) calc:{unver_st=(steps_n-ver_n),err_bps=div_he((10000*err_cov),err_req),run_ok=((0==(steps_n-ver_n)) and (err_cov==err_req))}\nonet-18969-develop-network-documentation (Develop network-related documentation): needs links_n map_n diags_n stale_n. err=bad_input|bad_shape. out={unmap_lk,map_bps,doc_ok=boolean} dom:links_n in [1..10000],map_n in [0..10000],diags_n in [1..500],stale_n in [0..500] inv_if:(map_n>links_n)|(stale_n>diags_n) calc:{unmap_lk=(links_n-map_n),map_bps=div_he((10000*map_n),links_n),doc_ok=((0==(links_n-map_n)) and (0==stale_n))}\nonet-18973-develop-track-project-report-network (Develop procedures to track, project, or report network availability, reliability, capacity, or utilization): needs tot_min dwn_min peak_bps slo_bps. err=bad_input|bad_shape. out={avail_bps,hot_link=boolean,slo_met=boolean} dom:tot_min in [60..1000000],dwn_min in [0..1000000],peak_bps in [0..10000],slo_bps in [9000..10000] inv_if:(dwn_min>tot_min) calc:{avail_bps=div_he((10000*(tot_min-dwn_min)),tot_min),hot_link=(8000<=peak_bps),slo_met=(div_he((10000*(tot_min-dwn_min)),tot_min)>=slo_bps)}\nonet-18974-estimate-time-complete-projects (Estimate time and materials needed to complete projects): needs hrs_est rate_hr mat_usd cont_bps. err=bad_input|bad_shape. out={base_usd,cont_usd,tot_usd,big_prj=boolean} dom:hrs_est in [1..50000],rate_hr in [20..1000],mat_usd in [0..10000000],cont_bps in [0..5000] calc:{base_usd=((hrs_est*rate_hr)+mat_usd),cont_usd=div_he((((hrs_est*rate_hr)+mat_usd)*cont_bps) by 10000),tot_usd=(((hrs_est*rate_hr)+mat_usd)+div_he((((hrs_est*rate_hr)+mat_usd)*cont_bps) by 10000)),big_prj=(50000<=(((hrs_est*rate_hr)+mat_usd)+div_he((((hrs_est*rate_hr)+mat_usd)*cont_bps) by 10000)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "autoscaling-hpa-bounds",
+          "bgp-route-filter-check",
+          "cidr-subnet-planner",
+          "cloudflare-wrangler-audit",
+          "dns-spf-lookup-audit",
+          "dns-zone-bind-validate",
+          "ipv6-subnet-hex-planner",
+          "onet-1322-design-configure-test-computer-hardware",
+          "onet-1329-analyze-equipment-performance-records-need",
+          "onet-1330-maintain-logs-network-functions-well",
+          "onet-1332-maintain-inventory-parts-emergency-repairs",
+          "onet-14655-conduct-software-compatibility-tests-programs",
+          "onet-14717-establish-server-directory-trees",
+          "onet-14725-evaluate-recommend-server-hardware-software",
+          "onet-14741-identify-document-backup-recovery-plans",
+          "onet-18964-network-hardware-software-requirements-platforms",
+          "onet-18966-develop-write-installation-use-troubleshooting",
+          "onet-18969-develop-network-documentation",
+          "onet-18973-develop-track-project-report-network",
+          "onet-18974-estimate-time-complete-projects"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"autoscaling-hpa-bounds\",\"fields\":{}}",
+    "{\"workflow\":\"onet-18974-estimate-time-complete-projects\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Traffic peak/trough & pod throughput to safe HPA min/max YAML\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Design, configure, and test computer hardware, networking software and operating system software\nReference parameters:\n- nodes_n: 16\n- pass_n: 16\n- fail_n: 0\n- burn_h: 36"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "autoscaling-hpa-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_pods": {
+            "type": "integer"
+          },
+          "max_pods": {
+            "type": "integer"
+          },
+          "spread_ok": {
+            "type": "boolean"
+          },
+          "hpa_yaml": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_pods",
+          "max_pods",
+          "spread_ok",
+          "hpa_yaml"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "autoscaling-hpa-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "autoscaling-hpa-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bgp-route-filter-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unver_pfx": {
+            "type": "integer"
+          },
+          "rpki_bps": {
+            "type": "integer"
+          },
+          "flt_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unver_pfx",
+          "rpki_bps",
+          "flt_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bgp-route-filter-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "bgp-route-filter-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cidr-subnet-planner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "used_ips": {
+            "type": "integer"
+          },
+          "free_ips": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "plan_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "used_ips",
+          "free_ips",
+          "util_bps",
+          "plan_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cidr-subnet-planner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cidr-subnet-planner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cloudflare-wrangler-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "worker_name": {
+            "type": "string"
+          },
+          "routes_n": {
+            "type": "integer"
+          },
+          "binds_n": {
+            "type": "integer"
+          },
+          "compat_age_d": {
+            "type": "integer"
+          },
+          "sec_err": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wrng_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "worker_name",
+          "routes_n",
+          "binds_n",
+          "compat_age_d",
+          "sec_err",
+          "findings",
+          "wrng_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cloudflare-wrangler-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cloudflare-wrangler-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dns-spf-lookup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lookups": {
+            "type": "integer"
+          },
+          "ptr_n": {
+            "type": "integer"
+          },
+          "void_n": {
+            "type": "integer"
+          },
+          "over_lim": {
+            "type": "integer"
+          },
+          "all_qual": {
+            "type": "string"
+          },
+          "rfc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lookups",
+          "ptr_n",
+          "void_n",
+          "over_lim",
+          "all_qual",
+          "rfc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dns-spf-lookup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_spf"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dns-spf-lookup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dns-zone-bind-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "recs_n": {
+            "type": "integer"
+          },
+          "soa_serial": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_ttl": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "apex_cname": {
+            "type": "boolean"
+          },
+          "glue_miss": {
+            "type": "integer"
+          },
+          "ttl_ok": {
+            "type": "boolean"
+          },
+          "zone_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "recs_n",
+          "soa_serial",
+          "min_ttl",
+          "apex_cname",
+          "glue_miss",
+          "ttl_ok",
+          "zone_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dns-zone-bind-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_zone"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "dns-zone-bind-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ipv6-subnet-hex-planner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_64": {
+            "type": "integer"
+          },
+          "free_64": {
+            "type": "integer"
+          },
+          "v6_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap_64",
+          "free_64",
+          "v6_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ipv6-subnet-hex-planner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ipv6-subnet-hex-planner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1322-design-configure-test-computer-hardware"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pend_n": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "ship_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pend_n",
+          "pass_bps",
+          "ship_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1322-design-configure-test-computer-hardware"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1322-design-configure-test-computer-hardware"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1329-analyze-equipment-performance-records-need"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "age_yr": {
+            "type": "integer"
+          },
+          "flt_risk": {
+            "type": "boolean"
+          },
+          "replace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "age_yr",
+          "flt_risk",
+          "replace"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1329-analyze-equipment-performance-records-need"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1329-analyze-equipment-performance-records-need"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1330-maintain-logs-network-functions-well"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_log": {
+            "type": "integer"
+          },
+          "log_bps": {
+            "type": "integer"
+          },
+          "ops_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_log",
+          "log_bps",
+          "ops_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1330-maintain-logs-network-functions-well"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1330-maintain-logs-network-functions-well"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1332-maintain-inventory-parts-emergency-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "out_sku": {
+            "type": "integer"
+          },
+          "stk_bps": {
+            "type": "integer"
+          },
+          "spares_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "out_sku",
+          "stk_bps",
+          "spares_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1332-maintain-inventory-parts-emergency-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1332-maintain-inventory-parts-emergency-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14655-conduct-software-compatibility-tests-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fail_mat": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "compat_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fail_mat",
+          "pass_bps",
+          "compat_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14655-conduct-software-compatibility-tests-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14655-conduct-software-compatibility-tests-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14717-establish-server-directory-trees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bad_acl": {
+            "type": "integer"
+          },
+          "acl_bps": {
+            "type": "integer"
+          },
+          "tree_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bad_acl",
+          "acl_bps",
+          "tree_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14717-establish-server-directory-trees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14717-establish-server-directory-trees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14725-evaluate-recommend-server-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_sc": {
+            "type": "integer"
+          },
+          "bdg_marg": {
+            "type": "integer"
+          },
+          "rec_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_sc",
+          "bdg_marg",
+          "rec_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14725-evaluate-recommend-server-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14725-evaluate-recommend-server-hardware-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14741-identify-document-backup-recovery-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rpo_over": {
+            "type": "integer"
+          },
+          "rto_over": {
+            "type": "integer"
+          },
+          "dr_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rpo_over",
+          "rto_over",
+          "dr_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14741-identify-document-backup-recovery-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-14741-identify-document-backup-recovery-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18964-network-hardware-software-requirements-platforms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bw_marg": {
+            "type": "integer"
+          },
+          "pt_marg": {
+            "type": "integer"
+          },
+          "fit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bw_marg",
+          "pt_marg",
+          "fit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18964-network-hardware-software-requirements-platforms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18964-network-hardware-software-requirements-platforms"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18966-develop-write-installation-use-troubleshooting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unver_st": {
+            "type": "integer"
+          },
+          "err_bps": {
+            "type": "integer"
+          },
+          "run_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unver_st",
+          "err_bps",
+          "run_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18966-develop-write-installation-use-troubleshooting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18966-develop-write-installation-use-troubleshooting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18969-develop-network-documentation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmap_lk": {
+            "type": "integer"
+          },
+          "map_bps": {
+            "type": "integer"
+          },
+          "doc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmap_lk",
+          "map_bps",
+          "doc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18969-develop-network-documentation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18969-develop-network-documentation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18973-develop-track-project-report-network"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avail_bps": {
+            "type": "integer"
+          },
+          "hot_link": {
+            "type": "boolean"
+          },
+          "slo_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avail_bps",
+          "hot_link",
+          "slo_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18973-develop-track-project-report-network"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18973-develop-track-project-report-network"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18974-estimate-time-complete-projects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_usd": {
+            "type": "integer"
+          },
+          "cont_usd": {
+            "type": "integer"
+          },
+          "tot_usd": {
+            "type": "integer"
+          },
+          "big_prj": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_usd",
+          "cont_usd",
+          "tot_usd",
+          "big_prj"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18974-estimate-time-complete-projects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-18974-estimate-time-complete-projects"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,2226 @@
+{
+  "id": "leg-prompt-payment-interest",
+  "name": "leg-prompt-payment-interest",
+  "title": "Public Admin Gov Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "public-admin-gov",
+  "version": "1.0.0",
+  "fulfills": [
+    "leg-prompt-payment-interest",
+    "leg-ptab-ipr-wordcount-bar-qa",
+    "leg-public-transit-fta-clause",
+    "leg-public-works-bond-verify",
+    "leg-puc-utility-outage-sla",
+    "leg-qsbs-1202-eligibility-qa",
+    "leg-redistricting-pop-deviation",
+    "leg-reg-agent-sop-sla-audit",
+    "leg-rule-10b18-buyback-cap",
+    "leg-rulemaking-comment-cluster",
+    "leg-sam-exclusions-fuzzy-clear",
+    "leg-sam-uei-cage-attest-check",
+    "leg-sca-health-welfare-calc",
+    "leg-sebi-eu-prospectus-exempt",
+    "leg-sec-10k-exhibits-21-31-32",
+    "leg-sec-10k-xbrl-unit-scale-qa",
+    "leg-sec-13h-large-trader-check",
+    "leg-sec-16-section16b-swing",
+    "leg-sec-202a-director-indep",
+    "leg-sec-2a7-mmf-liquidity-calc"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "public-admin-gov",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nleg-prompt-payment-interest (Agency vendor invoice receipt/acceptance dates to Prompt Payment interest): needs invoice_date acceptance_date payment_date amount_cents rate_bp. err=bad_field|bad_input|bad_shape|bad_value. out={due_date=string,days_late,interest_cents} dom:amount_cents in [1..10**15],rate_bp in [0..10000],dates ISO YYYY-MM-DD rules: start = max(invoice_date, acceptance_date); due = start + 30 days; days_late = max(0, (payment_date - due).days); interest_cents = div_he(amount_cents * rate_bp * days_late, 3650000); due_date = due.isoformat().\nleg-ptab-ipr-wordcount-bar-qa (PTAB Inter Partes Review petition draft + service date to 1yr & 14k check): needs service_date filing_date total_words excluded_words. err=bad_field|bad_input|bad_shape|bad_value. out={bar_ok=boolean,body_words,wordcount_ok=boolean,compliant=boolean} dom:total_words in [0..10**8],excluded_words in [0..10**8],excluded_words <= total_words rules: anniv = service_date + 1 year (Feb 29 clamps to Feb 28). bar_ok = (filing_date <= anniv); body_words = total_words - excluded_words; wordcount_ok = (body_words <= 14000); compliant = (bar_ok and wordcount_ok).\nleg-public-transit-fta-clause (Transit procurement contract text to FTA Buy America & Title VI checklist): needs clauses rolling_stock_pct quote_text. err=bad_field|bad_input|bad_shape|bad_value. out={missing_clauses=[any],rolling_stock_ok=boolean,quote_grounded=boolean,compliant=boolean} dom:clauses list of {buy_america|ada|drug_alcohol|lobbying},rolling_stock_pct in [0..100],quote_text non-blank str max len 1000 rules: missing_clauses = sorted clauses from {ada, buy_america, drug_alcohol, lobbying} absent from input clauses; rolling_stock_ok = (rolling_stock_pct >= 60); quote_grounded = true; compliant = (missing_clauses empty and rolling_stock_ok).\nleg-public-works-bond-verify (Public construction contract + bid/perf/payment bonds to face-value audit): needs contract_cents bid_bond_cents perf_bond_cents payment_bond_cents surety_c570 poa_date bond_date. err=bad_field|bad_input|bad_shape|bad_value. out={bond_amounts_ok=boolean,penal_sum_match=boolean,poa_date_parity=boolean,surety_listed=boolean,compliant=boolean} dom:contract_cents in [1..10**15],bid_bond_cents perf_bond_cents payment_bond_cents in [0..10**15],surety_c570 bool or csv_bool str rules: bond_amounts_ok = (perf_bond_cents >= contract_cents and payment_bond_cents >= contract_cents and bid_bond_cents >= div_he(contract_cents * 5, 100)); penal_sum_match = (perf_bond_cents == payment_bond_cents); poa_date_parity = (poa_date == bond_date); surety_listed = parsed surety_c570; compliant = all four true.\nleg-puc-utility-outage-sla (Electric/telecom outage ticket CSV to PUC SAIDI/SAIFI & notice SLA JSON): needs total_customers opt=outages outages_csv alt=outages/outages_csv. err=bad_csv|bad_field|bad_input|bad_shape|bad_value. out={customer_minutes,saidi,saifi,late_major_events=[string],compliant=boolean} dom:total_customers in [1..10**9],customers_out in [0..10**9],minutes_out and report_delay_min in [0..10**6],rows [0..50] rules: Parse outages_csv (header event_id,customers_out,minutes_out,major,report_delay_min) or outages dicts (missing both -> need outages). customer_minutes = sum(customers_out * minutes_out); ci = sum(customers_out); saidi = div_he(customer_minutes, total_customers); saifi = div_he(ci * 1000, total_customers); late_major_events = sorted event_ids where major is true and report_delay_min > 120; compliant = (late_major_events empty).\nleg-qsbs-1202-eligibility-qa (C-Corp stock issuance, balance sheet & redemption CSV to IRC 1202 QSBS): needs issuances opt=issuances_csv alt=issuances/issuances_csv. err=bad_csv|bad_entity|bad_payload|bad_row|bad_shape|bad_type|gross_limit|holding_period|no_rows|not_original|redemption. out={eligible=boolean,count} dom:gross_before and gross_after in [0..10**15],rows [1..50] rules: Parse issuances list or issuances_csv (header entity,original,gross_before,gross_after,issue_date,as_of_date,redemption; empty -> no_rows). Every row must satisfy: entity=='C' (bad_entity), original==true (not_original), gross_before <= 50000000 and gross_after <= 75000000 (gross_limit), as_of_date >= issue_date + 5 years (Feb 29 clamps to Feb 28; else holding_period), redemption==false (redemption). Return eligible=true and count=len(rows).\nleg-redistricting-pop-deviation (Proposed district census-block assignment CSV to ideal-pop % deviation): needs assignments opt=assignments_csv alt=assignments/assignments_csv. err=bad_csv|bad_payload|bad_row|bad_shape|bad_type|dev_exceeded|dup_block|no_rows|unassigned. out={districts,max_dev_pct,within_5=boolean} dom:pop in [0..10**12],rows [1..50] rules: Parse assignments list or assignments_csv (header block,pop,district; empty -> no_rows). Empty block or district -> unassigned; duplicate block -> dup_block. Sum pop per district; districts = count of distinct districts; ideal = div_he(total_pop, districts); max_dev_pct = 0 if ideal == 0 else div_he(max(abs(s - ideal)) * 100, ideal); reject if max_dev_pct > 10 (dev_exceeded); within_5 = (max_dev_pct <= 5).\nleg-reg-agent-sop-sla-audit (Registered agent Service of Process intake log CSV to 24h forwarding SLA): needs sla_days sops opt=sops_csv alt=sops/sops_csv. err=bad_csv|bad_deadline|bad_payload|bad_row|bad_shape|bad_sla|bad_ticket|bad_type|dup_ticket|no_rows|sla_breach. out={count,max_hours} dom:sla_days in [1..365],rows [1..50] rules: Parse sops list or sops_csv (header ticket,received,escalated,deadline; empty -> no_rows). Each ticket must be valid unique str_id (bad_ticket/dup_ticket). Require received <= escalated and (escalated - received).days <= 1 (sla_breach), and deadline == escalated + sla_days (bad_deadline). Output count=len(rows) and max_hours = 24 * max((escalated - received).days).\nleg-rule-10b18-buyback-cap (Daily share-repurchase execution CSV + 4-wk ADTV to Rule 10b-18 safe QA): needs adtv trades opt=trades_csv alt=trades/trades_csv. err=bad_adtv|bad_broker|bad_csv|bad_payload|bad_price|bad_row|bad_shape|bad_time|bad_type|multi_broker|no_rows|volume_cap. out={volume,cap} dom:adtv in [1..10**15],minute in [0..1440],price bid last volume in [0..10**15],rows [1..50] rules: Parse trades list or trades_csv (header broker,minute,price,bid,last,volume; empty -> no_rows). Every trade needs valid str_id broker (bad_broker), all trades sharing 1 broker (multi_broker), 1 <= minute < 360 (bad_time), price <= max(bid, last) (bad_price). Sum total volume; reject if volume * 4 > adtv (volume_cap). Return volume and cap = div_he(adtv, 4).\nleg-rulemaking-comment-cluster (Agency NPRM public comment JSONL to form-letter cluster & unique count): needs comments. err=bad_id|bad_payload|bad_row|bad_shape|bad_type|count_mismatch|dup_id|empty_text|no_comments|too_many. out={total,unique,duplicates,substantive_unique} dom:comments list len [1..500] rules: Empty list -> no_comments; > 500 -> too_many. Each item dict with unique str_id id (bad_id/dup_id) and str text. Normalize text: lowercase, keep only alnum/whitespace chars, collapse whitespace (empty -> empty_text). Group by SHA-256 of normalized text: total=len(comments), unique=distinct hashes, duplicates=total - unique, substantive_unique=count of distinct hashes whose normalized text length >= 20.\nleg-sam-exclusions-fuzzy-clear (Bidder officer/entity list vs SAM Exclusions CSV to clearance log JSON): needs entity_name tin officers opt=exclusions exclusions_csv uei alt=exclusions/exclusions_csv. err=bad_exclusions|bad_input|bad_name|bad_officers|bad_shape|bad_tin|bad_uei. out={blocked=boolean,exact_matches,fuzzy_matches,names_checked,records_checked} def:uei='' dom:entity_name and tin non-blank str,officers list of non-blank str,csv rows [0..200],seq in [1..100000000] rules: Parse exclusions list or exclusions_csv (header seq,name,tin,uei,active). Normalize names (lowercase alnum/space collapsed) and tokens (len >= 3); normalize TIN/UEI (uppercase alnum). For each active record against each name in [entity_name] + officers: exact match if normalized names match or non-empty TIN/UEI matches; else fuzzy match if token sets intersect. Output blocked=(exact_matches>0 or fuzzy_matches>0), exact_matches, fuzzy_matches, names_checked=1+len(officers), records_checked=active records.\nleg-sam-uei-cage-attest-check (Vendor bid packet + SAM.gov JSON export to UEI, CAGE & active-date audit): needs uei cage reg_status expiry_date bid_date exclusions. err=bad_cage|bad_date|bad_exclusions|bad_input|bad_shape|bad_status|bad_uei. out={clear=boolean,active_exclusions,expiry_ok=boolean,registration_active=boolean} dom:uei 12 alnum chars,cage 5 alnum chars,reg_status in {active|inactive|suspended},dates ISO YYYY-MM-DD rules: Check exclusions list of dicts {status, optional end_date}: count active_exclusions where status.strip().lower()=='active' and (end_date blank/null or end_date >= bid_date). registration_active = (reg_status.strip().lower()=='active'); expiry_ok = (bid_date <= expiry_date); clear = (registration_active and expiry_ok and active_exclusions == 0).\nleg-sca-health-welfare-calc (Service Contract Act hours CSV + WD health-welfare rate to fringe tie-out): needs hw_rate_cents benefit_credit_cents opt=hours hours_csv alt=hours/hours_csv. err=bad_credit|bad_hours|bad_input|bad_rate|bad_shape. out={eligible_hours,fringe_due_cents,credit_cents,reconcile_cents} dom:hw_rate_cents in [0..100000000],benefit_credit_cents in [0..10**15],week in [1..53],regular_hours in [0..168],csv rows [0..500] rules: Parse hours list or hours_csv (header employee_id,week,regular_hours,eligible). Sum regular_hours by (employee_id, week) for rows with eligible==true, cap each (employee_id, week) at 40, and sum caps -> eligible_hours. fringe_due_cents = eligible_hours * hw_rate_cents; credit_cents = benefit_credit_cents; reconcile_cents = fringe_due_cents - credit_cents.\nleg-sebi-eu-prospectus-exempt (Employee global equity plan grant counts by country to local filing gate): needs country non_qualified_count employee_exemption. err=bad_count|bad_country|bad_flag|bad_input|bad_shape. out={filing_required=boolean,threshold_exempt=boolean,employee_exempt=boolean} dom:country 2 ASCII letters,non_qualified_count in [0..1000000000],employee_exemption bool rules: Gated set = {AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO,GB,UK,CA,AU}. is_gated = (country.strip().upper() in gated); threshold_exempt = (is_gated and non_qualified_count < 150); employee_exempt = (is_gated and employee_exemption); filing_required = (is_gated and not threshold_exempt and not employee_exempt).\nleg-sec-10k-exhibits-21-31-32 (SEC Form 10-K Exhibits 21, 23, 31 & 32 packet to subsidiary & SOX audit): needs fy cy fdate ceo cfo ex21 master. err=bad_date|bad_exhibit21|bad_input|bad_master|bad_shape|bad_year. out={entity_parity=boolean,cert_period_ok=boolean,cert_date_ok=boolean} dom:fy and cy in [1900..2200],fdate ceo cfo ISO dates rules: Normalize names by lowercasing alnum/spaces and collapsing whitespace. ex21 is list of non-blank strings; master is list of {name, active:bool}. entity_parity = (set(norm(ex21)) == set(norm(m.name) for active master entries)); cert_period_ok = (cy == fy); cert_date_ok = (ceo == cfo and ceo == fdate).\nleg-sec-10k-xbrl-unit-scale-qa (SEC XBRL HTML/XML numeric table tags to scale-factor & unit consistency): needs header_unit scale currency reporting_currency. err=bad_input|bad_shape. out={scale_ok=boolean,currency_ok=boolean} dom:header_unit in {thousandths|thousands|millions|billions},scale in {-3|3|6|9},currency and reporting_currency 3 uppercase letters rules: Map thousandths->-3, thousands->3, millions->6, billions->9 (trimmed, case-insensitive). scale_ok = (scale == expected_scale); currency_ok = (currency.strip() == reporting_currency.strip()).\nleg-sec-13h-large-trader-check (Daily NMS equity/option trading blotter CSV to SEC Rule 13h-1 Form 13H): needs blotter_csv opt=blotter alt=blotter/blotter_csv. err=bad_input|bad_shape. out={daily_shares,daily_notional,month_shares,month_notional,daily_trigger=boolean,month_trigger=boolean,form13h_required=boolean} dom:all 4 numeric columns in [0..10**15],rows [1..50] rules: Parse blotter_csv or blotter (header shares,notional,month_shares,month_notional). Sum the four columns across rows. daily_trigger = (daily_shares >= 2000000 or daily_notional >= 20000000); month_trigger = (month_shares >= 20000000 or month_notional >= 200000000); form13h_required = (daily_trigger or month_trigger).\nleg-sec-16-section16b-swing (Insider Form 4 buy/sell trades CSV to Section 16(b) 6-month short-swing): needs trades_csv opt=trades alt=trades/trades_csv. err=bad_input|bad_shape. out={matched=boolean,low_buy_cents,high_sell_cents,recoverable_cents} dom:shares in [1..10**12],price_cents in [0..10**12],rows [1..50] rules: Parse trades_csv or trades (header date,side,shares,price_cents,exempt; side in {buy|sell}). Ignore rows with exempt==true. For every non-exempt (buy, sell) pair strictly less than 6 calendar months apart (later_date < earlier_date + 6 months clamping to month end) with sell.price_cents > buy.price_cents, compute profit = (sell.price_cents - buy.price_cents) * min(buy.shares, sell.shares); pick the pair maximizing profit (strictly greater replaces). If none, return matched=false and zeros; else matched=true, low_buy_cents, high_sell_cents, recoverable_cents.\nleg-sec-202a-director-indep (Public company D&O questionnaire CSV to Nasdaq 5605 / NYSE 303A audit): needs directors_csv opt=directors alt=directors/directors_csv. err=bad_input|bad_shape. out={audit_independent=boolean,comp_independent=boolean,all_independent=boolean,independent_count} dom:committee in {audit|comp|both|none},rows [1..50] rules: Parse directors_csv or directors (header director,employed_3yr,comp_120k,auditor_partner,biz_200k_5pct,committee). A director is independent iff all 4 boolean flags are false; independent_count counts independent directors. audit_independent is true iff at least one audit/both director exists and all are independent; comp_independent analogously for comp/both; all_independent = (audit_independent and comp_independent).\nleg-sec-2a7-mmf-liquidity-calc (Money-market fund holdings CSV to SEC Rule 2a-7 25% daily / 50% weekly): needs holdings_csv opt=holdings alt=holdings/holdings_csv. err=bad_input|bad_shape. out={daily_pct,weekly_pct,wam_days,daily_ok=boolean,weekly_ok=boolean,wam_ok=boolean} dom:asset_type in {cash|treasury|repo|agency|municipal|corporate},maturity_days in [0..10000],amount in [1..10**15],rows [1..50] rules: Parse holdings_csv or holdings (header asset_type,maturity_days,amount). total=sum(amount); daily if asset_type in {cash,treasury} or maturity_days <= 1; weekly if daily or maturity_days <= 7 or (asset_type=='agency' and maturity_days <= 60). daily_pct = div_he(daily_amt * 100, total); weekly_pct = div_he(weekly_amt * 100, total); wam_days = div_he(sum(amount * maturity_days), total); daily_ok = (daily_pct >= 25), weekly_ok = (weekly_pct >= 50), wam_ok = (wam_days <= 60).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "leg-prompt-payment-interest",
+          "leg-ptab-ipr-wordcount-bar-qa",
+          "leg-public-transit-fta-clause",
+          "leg-public-works-bond-verify",
+          "leg-puc-utility-outage-sla",
+          "leg-qsbs-1202-eligibility-qa",
+          "leg-redistricting-pop-deviation",
+          "leg-reg-agent-sop-sla-audit",
+          "leg-rule-10b18-buyback-cap",
+          "leg-rulemaking-comment-cluster",
+          "leg-sam-exclusions-fuzzy-clear",
+          "leg-sam-uei-cage-attest-check",
+          "leg-sca-health-welfare-calc",
+          "leg-sebi-eu-prospectus-exempt",
+          "leg-sec-10k-exhibits-21-31-32",
+          "leg-sec-10k-xbrl-unit-scale-qa",
+          "leg-sec-13h-large-trader-check",
+          "leg-sec-16-section16b-swing",
+          "leg-sec-202a-director-indep",
+          "leg-sec-2a7-mmf-liquidity-calc"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"leg-prompt-payment-interest\",\"fields\":{}}",
+    "{\"workflow\":\"leg-sec-2a7-mmf-liquidity-calc\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Electric/telecom outage ticket CSV to PUC SAIDI/SAIFI & notice SLA JSON\nReference parameters:\n- total_customers: 1500\n- outages: [{\"event_id\":\"P1\",\"customers_out\":150,\"minutes_out\":45,\"major\":true,\"report_delay_min\":60},{\"event_id\":\"P2\",\"customers_out\":30,\"minutes_out\":10,\"major\":false,\"report_delay_min\":0}]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Agency NPRM public comment JSONL to form-letter cluster & unique count\nReference parameters:\n- comments: [{\"id\":\"p1\",\"text\":\"Probe letter content here\"},{\"id\":\"p2\",\"text\":\"probe letter content here\"}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-prompt-payment-interest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "days_late": {
+            "type": "integer"
+          },
+          "interest_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "due_date",
+          "days_late",
+          "interest_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-prompt-payment-interest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-prompt-payment-interest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ptab-ipr-wordcount-bar-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bar_ok": {
+            "type": "boolean"
+          },
+          "body_words": {
+            "type": "integer"
+          },
+          "wordcount_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bar_ok",
+          "body_words",
+          "wordcount_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ptab-ipr-wordcount-bar-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ptab-ipr-wordcount-bar-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-public-transit-fta-clause"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_clauses": {
+            "type": "array"
+          },
+          "rolling_stock_ok": {
+            "type": "boolean"
+          },
+          "quote_grounded": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_clauses",
+          "rolling_stock_ok",
+          "quote_grounded",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-public-transit-fta-clause"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-public-transit-fta-clause"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-public-works-bond-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bond_amounts_ok": {
+            "type": "boolean"
+          },
+          "penal_sum_match": {
+            "type": "boolean"
+          },
+          "poa_date_parity": {
+            "type": "boolean"
+          },
+          "surety_listed": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bond_amounts_ok",
+          "penal_sum_match",
+          "poa_date_parity",
+          "surety_listed",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-public-works-bond-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-public-works-bond-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-puc-utility-outage-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "customer_minutes": {
+            "type": "integer"
+          },
+          "saidi": {
+            "type": "integer"
+          },
+          "saifi": {
+            "type": "integer"
+          },
+          "late_major_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "customer_minutes",
+          "saidi",
+          "saifi",
+          "late_major_events",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-puc-utility-outage-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_field",
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-puc-utility-outage-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-qsbs-1202-eligibility-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eligible",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-qsbs-1202-eligibility-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_adtv",
+              "bad_broker",
+              "bad_csv",
+              "bad_deadline",
+              "bad_entity",
+              "bad_id",
+              "bad_payload",
+              "bad_price",
+              "bad_row",
+              "bad_shape",
+              "bad_sla",
+              "bad_ticket",
+              "bad_time",
+              "bad_type",
+              "count_mismatch",
+              "dev_exceeded",
+              "dup_block",
+              "dup_id",
+              "dup_ticket",
+              "empty_text",
+              "gross_limit",
+              "holding_period",
+              "multi_broker",
+              "no_comments",
+              "no_rows",
+              "not_original",
+              "redemption",
+              "sla_breach",
+              "too_many",
+              "unassigned",
+              "volume_cap"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-qsbs-1202-eligibility-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-redistricting-pop-deviation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "districts": {
+            "type": "integer"
+          },
+          "max_dev_pct": {
+            "type": "integer"
+          },
+          "within_5": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "districts",
+          "max_dev_pct",
+          "within_5"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-redistricting-pop-deviation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_adtv",
+              "bad_broker",
+              "bad_csv",
+              "bad_deadline",
+              "bad_entity",
+              "bad_id",
+              "bad_payload",
+              "bad_price",
+              "bad_row",
+              "bad_shape",
+              "bad_sla",
+              "bad_ticket",
+              "bad_time",
+              "bad_type",
+              "count_mismatch",
+              "dev_exceeded",
+              "dup_block",
+              "dup_id",
+              "dup_ticket",
+              "empty_text",
+              "gross_limit",
+              "holding_period",
+              "multi_broker",
+              "no_comments",
+              "no_rows",
+              "not_original",
+              "redemption",
+              "sla_breach",
+              "too_many",
+              "unassigned",
+              "volume_cap"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-redistricting-pop-deviation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-reg-agent-sop-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "max_hours": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "max_hours"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-reg-agent-sop-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_adtv",
+              "bad_broker",
+              "bad_csv",
+              "bad_deadline",
+              "bad_entity",
+              "bad_id",
+              "bad_payload",
+              "bad_price",
+              "bad_row",
+              "bad_shape",
+              "bad_sla",
+              "bad_ticket",
+              "bad_time",
+              "bad_type",
+              "count_mismatch",
+              "dev_exceeded",
+              "dup_block",
+              "dup_id",
+              "dup_ticket",
+              "empty_text",
+              "gross_limit",
+              "holding_period",
+              "multi_broker",
+              "no_comments",
+              "no_rows",
+              "not_original",
+              "redemption",
+              "sla_breach",
+              "too_many",
+              "unassigned",
+              "volume_cap"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-reg-agent-sop-sla-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-rule-10b18-buyback-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "volume": {
+            "type": "integer"
+          },
+          "cap": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "volume",
+          "cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-rule-10b18-buyback-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_adtv",
+              "bad_broker",
+              "bad_csv",
+              "bad_deadline",
+              "bad_entity",
+              "bad_id",
+              "bad_payload",
+              "bad_price",
+              "bad_row",
+              "bad_shape",
+              "bad_sla",
+              "bad_ticket",
+              "bad_time",
+              "bad_type",
+              "count_mismatch",
+              "dev_exceeded",
+              "dup_block",
+              "dup_id",
+              "dup_ticket",
+              "empty_text",
+              "gross_limit",
+              "holding_period",
+              "multi_broker",
+              "no_comments",
+              "no_rows",
+              "not_original",
+              "redemption",
+              "sla_breach",
+              "too_many",
+              "unassigned",
+              "volume_cap"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-rule-10b18-buyback-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-rulemaking-comment-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "unique": {
+            "type": "integer"
+          },
+          "duplicates": {
+            "type": "integer"
+          },
+          "substantive_unique": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "unique",
+          "duplicates",
+          "substantive_unique"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-rulemaking-comment-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_adtv",
+              "bad_broker",
+              "bad_csv",
+              "bad_deadline",
+              "bad_entity",
+              "bad_id",
+              "bad_payload",
+              "bad_price",
+              "bad_row",
+              "bad_shape",
+              "bad_sla",
+              "bad_ticket",
+              "bad_time",
+              "bad_type",
+              "count_mismatch",
+              "dev_exceeded",
+              "dup_block",
+              "dup_id",
+              "dup_ticket",
+              "empty_text",
+              "gross_limit",
+              "holding_period",
+              "multi_broker",
+              "no_comments",
+              "no_rows",
+              "not_original",
+              "redemption",
+              "sla_breach",
+              "too_many",
+              "unassigned",
+              "volume_cap"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-rulemaking-comment-cluster"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sam-exclusions-fuzzy-clear"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "exact_matches": {
+            "type": "integer"
+          },
+          "fuzzy_matches": {
+            "type": "integer"
+          },
+          "names_checked": {
+            "type": "integer"
+          },
+          "records_checked": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "blocked",
+          "exact_matches",
+          "fuzzy_matches",
+          "names_checked",
+          "records_checked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sam-exclusions-fuzzy-clear"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_exclusions",
+              "bad_input",
+              "bad_name",
+              "bad_officers",
+              "bad_shape",
+              "bad_tin",
+              "bad_uei"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sam-exclusions-fuzzy-clear"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sam-uei-cage-attest-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clear": {
+            "type": "boolean"
+          },
+          "active_exclusions": {
+            "type": "integer"
+          },
+          "expiry_ok": {
+            "type": "boolean"
+          },
+          "registration_active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clear",
+          "active_exclusions",
+          "expiry_ok",
+          "registration_active"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sam-uei-cage-attest-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cage",
+              "bad_date",
+              "bad_exclusions",
+              "bad_input",
+              "bad_shape",
+              "bad_status",
+              "bad_uei"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sam-uei-cage-attest-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sca-health-welfare-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eligible_hours": {
+            "type": "integer"
+          },
+          "fringe_due_cents": {
+            "type": "integer"
+          },
+          "credit_cents": {
+            "type": "integer"
+          },
+          "reconcile_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eligible_hours",
+          "fringe_due_cents",
+          "credit_cents",
+          "reconcile_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sca-health-welfare-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_credit",
+              "bad_hours",
+              "bad_input",
+              "bad_rate",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sca-health-welfare-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sebi-eu-prospectus-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "filing_required": {
+            "type": "boolean"
+          },
+          "threshold_exempt": {
+            "type": "boolean"
+          },
+          "employee_exempt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "filing_required",
+          "threshold_exempt",
+          "employee_exempt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sebi-eu-prospectus-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_count",
+              "bad_country",
+              "bad_flag",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sebi-eu-prospectus-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-10k-exhibits-21-31-32"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entity_parity": {
+            "type": "boolean"
+          },
+          "cert_period_ok": {
+            "type": "boolean"
+          },
+          "cert_date_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entity_parity",
+          "cert_period_ok",
+          "cert_date_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-10k-exhibits-21-31-32"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_exhibit21",
+              "bad_input",
+              "bad_master",
+              "bad_shape",
+              "bad_year"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-10k-exhibits-21-31-32"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-10k-xbrl-unit-scale-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scale_ok": {
+            "type": "boolean"
+          },
+          "currency_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "scale_ok",
+          "currency_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-10k-xbrl-unit-scale-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-10k-xbrl-unit-scale-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-13h-large-trader-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "daily_shares": {
+            "type": "integer"
+          },
+          "daily_notional": {
+            "type": "integer"
+          },
+          "month_shares": {
+            "type": "integer"
+          },
+          "month_notional": {
+            "type": "integer"
+          },
+          "daily_trigger": {
+            "type": "boolean"
+          },
+          "month_trigger": {
+            "type": "boolean"
+          },
+          "form13h_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "daily_shares",
+          "daily_notional",
+          "month_shares",
+          "month_notional",
+          "daily_trigger",
+          "month_trigger",
+          "form13h_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-13h-large-trader-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-13h-large-trader-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-16-section16b-swing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "matched": {
+            "type": "boolean"
+          },
+          "low_buy_cents": {
+            "type": "integer"
+          },
+          "high_sell_cents": {
+            "type": "integer"
+          },
+          "recoverable_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "matched",
+          "low_buy_cents",
+          "high_sell_cents",
+          "recoverable_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-16-section16b-swing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-16-section16b-swing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-202a-director-indep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audit_independent": {
+            "type": "boolean"
+          },
+          "comp_independent": {
+            "type": "boolean"
+          },
+          "all_independent": {
+            "type": "boolean"
+          },
+          "independent_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "audit_independent",
+          "comp_independent",
+          "all_independent",
+          "independent_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-202a-director-indep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-202a-director-indep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-2a7-mmf-liquidity-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "daily_pct": {
+            "type": "integer"
+          },
+          "weekly_pct": {
+            "type": "integer"
+          },
+          "wam_days": {
+            "type": "integer"
+          },
+          "daily_ok": {
+            "type": "boolean"
+          },
+          "weekly_ok": {
+            "type": "boolean"
+          },
+          "wam_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "daily_pct",
+          "weekly_pct",
+          "wam_days",
+          "daily_ok",
+          "weekly_ok",
+          "wam_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-2a7-mmf-liquidity-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sec-2a7-mmf-liquidity-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
