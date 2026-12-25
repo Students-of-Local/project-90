@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 8,037 canonical workflows packaged & verified (467 skills) · 3,009 awaiting tests
+- **Status:** P90 Certified: 8,097 canonical workflows packaged & verified (470 skills) · 2,949 awaiting tests
 - **Cataloged repetitive tasks:** 11,046 across 74 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 467
-- **Unique blind held-out cases (certified skills):** 19,234
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 57,702 (0 failures on held-out gates)
+- **Verified skills (Zero-Failure Release Bar):** 470
+- **Unique blind held-out cases (certified skills):** 19,356
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 58,068 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 331 | 5,709 | 13,198 | 39,594 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 334 | 5,769 | 13,320 | 39,960 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **467** | **8,037** | **19,234** | **57,702** | **0** |
+| **Total Monorepo Certified** | **470** | **8,097** | **19,356** | **58,068** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -159,6 +159,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `med-cpt-addon-plus-orphan-check` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 26.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-cpt-em-new-vs-established-3yr` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.02 | 61.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-fhir-conceptmap-translate-check` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.02 | 91.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-fhir-r4-to-r5-resource-diff` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 2/120 (1.7%) | 120/120 (100.0%) | +92.5 pp (vs bare+schema) | 0 | 1.02 | 83.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-hipaa-roi-authorization-lint` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.00 | 77.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-hospice-noe-5day-timely-calc` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 3/120 (2.5%) | 120/120 (100.0%) | +91.7 pp (vs bare+schema) | 0 | 1.00 | 78.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-ihe-pix-pdq-iti-trace-match` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +87.5 pp (vs bare+schema) | 0 | 1.00 | 53.0 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -312,6 +313,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sec-cis-etcd-flag-audit` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 97.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-codecov-yaml-lint` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 31.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-cpu-numa-thread-pin` | `ml-ai-local-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 95 | 3 | 0/285 (0.0%) | 285/285 (100.0%) | +88.1 pp (vs bare+schema) | 0 | 1.00 | 85.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sec-dracut-mkinitcpio-lint` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +64.2 pp (vs bare+schema) | 0 | 1.07 | 53.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-imatrix-calib-corpus-qa` | `ml-ai-local-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 9/123 (7.3%) | 123/123 (100.0%) | +86.2 pp (vs bare+schema) | 0 | 1.00 | 87.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-k8s-topology-spread-chk` | `cloud-infra-net` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +88.3 pp (vs bare+schema) | 0 | 1.00 | 155.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-kubectl-jsonpath-argv` | `cli-shell-automation` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 91.7 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -359,6 +361,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `txn-rule-categorize` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 108.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `us-federal-tax-estimator` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.06 | 106.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `us-state-tax-router` | `tax-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 47.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `wireshark-display-filter` | `cli-shell-automation` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 42 | 3 | 8/126 (6.3%) | 126/126 (100.0%) | +90.5 pp (vs bare+schema) | 0 | 1.02 | 84.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `zotero-bibtex-dedupe` | `data-organization` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 101.7 tok/s | **P90 CERTIFIED (0 failures)** |
 
 ### Tier 2: Deterministic Routed Tool Suites
@@ -598,6 +601,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `med-cpt-addon-plus-orphan-check` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `med-cpt-em-new-vs-established-3yr` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `med-fhir-conceptmap-translate-check` | 0/120 (0.0%) | 6/120 (5.0%) | 120/120 (100.0%) | +5.0 pp | +95.0 pp |
+| `med-fhir-r4-to-r5-resource-diff` | 2/120 (1.7%) | 9/120 (7.5%) | 120/120 (100.0%) | +5.8 pp | +92.5 pp |
 | `med-hipaa-roi-authorization-lint` | 0/120 (0.0%) | 6/120 (5.0%) | 120/120 (100.0%) | +5.0 pp | +95.0 pp |
 | `med-hospice-noe-5day-timely-calc` | 3/120 (2.5%) | 10/120 (8.3%) | 120/120 (100.0%) | +5.8 pp | +91.7 pp |
 | `med-ihe-pix-pdq-iti-trace-match` | 0/120 (0.0%) | 15/120 (12.5%) | 120/120 (100.0%) | +12.5 pp | +87.5 pp |
@@ -735,6 +739,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sec-cis-etcd-flag-audit` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
 | `sec-codecov-yaml-lint` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
 | `sec-cpu-numa-thread-pin` | 0/285 (0.0%) | 34/285 (11.9%) | 285/285 (100.0%) | +11.9 pp | +88.1 pp |
+| `sec-dracut-mkinitcpio-lint` | 0/120 (0.0%) | 43/120 (35.8%) | 120/120 (100.0%) | +35.8 pp | +64.2 pp |
 | `sec-imatrix-calib-corpus-qa` | 9/123 (7.3%) | 17/123 (13.8%) | 123/123 (100.0%) | +6.5 pp | +86.2 pp |
 | `sec-k8s-topology-spread-chk` | 0/120 (0.0%) | 14/120 (11.7%) | 120/120 (100.0%) | +11.7 pp | +88.3 pp |
 | `sec-kubectl-jsonpath-argv` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
@@ -771,6 +776,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sw-ui-popover-anchor-a11y-check` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `terms-arbitration-flag` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `ticket-multichannel-dedupe` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
+| `wireshark-display-filter` | 8/126 (6.3%) | 12/126 (9.5%) | 126/126 (100.0%) | +3.2 pp | +90.5 pp |
 | `zotero-bibtex-dedupe` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 
 ## Reproduce Any Row

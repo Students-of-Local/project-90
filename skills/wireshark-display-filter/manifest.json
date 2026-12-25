@@ -1,0 +1,2291 @@
+{
+  "id": "wireshark-display-filter",
+  "name": "wireshark-display-filter",
+  "title": "Cli Shell Automation Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "cli-shell-automation",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-dhcp-scope-pool-audit",
+    "sec-dns-bimi-record-lint",
+    "sec-dns-dkim-key-lint",
+    "sec-dns-dmarc-policy-lint",
+    "sec-dns-mx-srv-caa-lint",
+    "sec-dns-reverse-ptr-align",
+    "sec-dns-ttl-cutover-plan",
+    "sec-dr-multi-region-rpo",
+    "sec-eks-pod-subnet-exhaust",
+    "sec-traefik-dynamic-routes",
+    "sec-varnish-vcl-ttl-lint",
+    "sec-vpc-peering-cidr-overlap",
+    "sec-vpn-ipsec-ikev2-lint",
+    "slo-error-budget-calc",
+    "sw-swift-objc-bridge-audit",
+    "tailscale-acl-policy-gen",
+    "terraform-plan-risk-card",
+    "wireguard-mesh-config",
+    "wireshark-display-filter",
+    "yq-yaml-query-synth"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "cli-shell-automation",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status (valid, invalid, or needs_more_data).\nUnmarked output fields are integers; divisions use half-even rounding (div_he); numeric strings require strict ASCII digits (no leading zeros except 0, signs, underscores, or Unicode digits).\nvalid: return task_id, status='valid', and exact workflow fields. needs_more_data: task_id, status, sorted missing names in missing. invalid: task_id, status, error (bad_shape for malformed payloads/unknown keys).\nsec-dhcp-scope-pool-audit (DHCP subnet scope + static reservations to conflict & count map): needs subnet pool_start pool_end reservations. err=bad_input|bad_res|bad_scope|bad_shape. out={usable_hosts,pool_size,static_count,out_of_subnet,pool_overlaps,dup_ips,dup_macs,conflicts,static_bps,pool_clean=boolean} dom:subnet IPv4/prefix (prefix in [16..30], zero host bits); pool_start<=pool_end IPv4 inside [net+1..bcast-1] (else bad_scope); reservations 0..32 dicts {mac(6 hex pairs),ip(IPv4)} (else bad_res) rules:{usable_hosts=(1<<(32-prefix))-2, pool_size=pool_end-pool_start+1, static_count=len(reservations), out_of_subnet=count(ip outside usable range), pool_overlaps=count(ip in [pool_start..pool_end]), dup_ips=sum(c-1 for ip count c>1), dup_macs=sum(c-1 for lower-mac count c>1), conflicts=out_of_subnet+pool_overlaps+dup_ips+dup_macs, static_bps=div_he(static_count*10000,usable_hosts), pool_clean=(conflicts==0 and pool_size>=10)}\nsec-dns-bimi-record-lint (Domain BIMI TXT record & SVG metadata to SVG-Tiny-PS lint): needs bimi_txt svg_meta. err=bad_bimi|bad_input|bad_shape|bad_svg. out={has_vmc=boolean,over_kb,issue_count,issues=[string],bimi_ready=boolean} dom:bimi_txt ';' key=val tags (unique non-empty lower keys, must include v, else bad_bimi); svg_meta '|' key=val tags requiring ver,base,kb[1..500],title[0..10000],scripts[0..10000],ext_ref[0..10000],vmc_days[0..1000] (else bad_svg) rules:{has_vmc=(a starts 'https://' and ends '.pem' ci), over_kb=max(0,kb-32), issues=sorted(['bad_ver' if v!='BIMI1','bad_url' if not (l starts 'https://' and ends '.svg' ci),'svg_ver' if ver!='1.2','svg_prof' if base.lower()!='tiny-ps','over_32k' if kb>32,'no_title' if title<1,'script' if scripts>0,'ext_ref' if ext_ref>0]), issue_count=len(issues), bimi_ready=(issue_count==0 and has_vmc and vmc_days>=15)}\nsec-dns-dkim-key-lint (Domain DKIM TXT record to key-type, bit-length & flag audit): needs dkim_txt key_bits age_days. err=bad_dkim|bad_input|bad_shape. out={key_type=string,revoked=boolean,test_mode=boolean,strong_key=boolean,weak_hash=boolean,rotate_due=boolean,dkim_ok=boolean} dom:key_bits in [256..8192], age_days in [0..3650]; dkim_txt ';' key=val tags (unique non-empty lower keys, v default 'DKIM1' must equal 'DKIM1', p required ASCII b64 A-Za-z0-9+/= after stripping spaces, k default 'rsa' in {rsa,ed25519}, else bad_dkim); ed25519->key_bits==256, rsa->key_bits in {512,1024,2048,4096} else bad_input rules:{key_type=k.lower(), revoked=(p_stripped==''), test_mode=('y' in lower colon-split t), strong_key=((key_type=='ed25519' and key_bits==256) or (key_type=='rsa' and key_bits>=2048)), weak_hash=('sha1' in lower colon-split h default 'sha256'), rotate_due=(age_days>180), dkim_ok=(not revoked and not test_mode and strong_key and not weak_hash and not rotate_due)}\nsec-dns-dmarc-policy-lint (Domain _dmarc TXT record to RFC 7489 alignment & pct audit): needs dmarc_txt. err=bad_dmarc|bad_input|bad_shape. out={policy=string,sub_policy=string,pct,strict_align=boolean,has_rua=boolean,issues=[string],dmarc_pass=boolean} dom:dmarc_txt ';' key=val tags (unique non-empty lower keys & vals; first tag v=DMARC1; p in {none,quarantine,reject}; sp default p in same; adkim/aspf default 'r' in {r,s}; pct default 100 in [0..100]; rua comma mailto: URIs with '@' no spaces, else bad_dmarc) rules:{policy=p.lower(), sub_policy=sp.lower(), strict_align=(adkim=='s' and aspf=='s'), has_rua=('rua' present), issues=sorted(['p_none' if policy=='none','sp_none' if sub_policy=='none','pct_partial' if pct<100,'no_rua' if not has_rua,'relaxed_dkim' if adkim!='s','relaxed_spf' if aspf!='s']), dmarc_pass=(policy!='none' and sub_policy!='none' and pct==100 and has_rua)}\nsec-dns-mx-srv-caa-lint (Zone MX, SRV & CAA records to priority, port & CNAME-target lint): needs zone_recs. err=bad_input|bad_shape|bad_zone. out={record_count,caa_count,cname_target_hits,bad_port_hits,bad_prio_hits,lint_errors,clean_bps,zone_clean=boolean} dom:zone_recs '|' 1..30 recs: 'CNAME owner tgt', 'MX owner prio[0..65535] tgt(host|.)', 'SRV owner prio weight port[0..65535] tgt(host|.)', 'CAA owner flags[0..255] tag{issue,issuewild,iodef} val' (else bad_zone) rules:{record_count=len(recs), caa_count=count(CAA), cname_target_hits=count(MX/SRV tgt!='.' whose lower dot-stripped tgt is a CNAME owner), bad_port_hits=count(SRV tgt!='.' and port==0), bad_prio_hits=count(MX tgt=='.' and prio!=0), lint_errors=cname_target_hits+bad_port_hits+bad_prio_hits, clean_bps=div_he(max(0,record_count-lint_errors)*10000,record_count), zone_clean=(lint_errors==0 and caa_count>=1)}\nsec-dns-reverse-ptr-align (Forward A/AAAA records + PTR zone to FCrDNS alignment audit): needs fwd_recs ptr_recs. err=bad_input|bad_record|bad_shape. out={ip_count,ptr_ok,missing_ptr,fcr_ok,fcrdns_bps,mismatched_ips=[string],all_aligned=boolean} dom:fwd_recs '|' 1..30 'host A ipv4'|'host AAAA ipv6'; ptr_recs '|' 1..30 'ip host' (IPv6 lower, hosts lower no trailing dot, else bad_record) rules:{ip_count=unique fwd IPs, ptr_ok=count(fwd IPs with PTR), missing_ptr=ip_count-ptr_ok, fcr_ok=count(fwd IPs with a PTR host resolving back to that IP in fwd_recs), fcrdns_bps=div_he(fcr_ok*10000,ip_count), mismatched_ips=sorted fwd IPs with PTR failing forward match, all_aligned=(fcr_ok==ip_count)}\nsec-dns-ttl-cutover-plan (DNS zone + migration timestamp to phased TTL lowering schedule): needs zone_recs cutover_utc target_ttl. err=bad_input|bad_shape|bad_time|bad_zone. out={record_count,max_ttl,lower_count,drain_sec,lower_at_utc=string,restore_at_utc=string,needs_lower=boolean} dom:target_ttl in [30..3600]; cutover_utc 'YYYY-MM-DDTHH:MMZ' year in [1900..2100] (else bad_time); zone_recs '|' 'name ttl[30..604800] rtype{A,AAAA,CNAME,MX,TXT,SRV} rdata' (else bad_zone) rules:{record_count=len(recs), max_ttl=max(ttls), lower_count=count(ttl>target_ttl), drain_sec=2*max_ttl, lower_at_utc=(cutover_utc-drain_sec) YYYY-MM-DDTHH:MMZ, restore_at_utc=(cutover_utc+max(2*target_ttl,1800)) YYYY-MM-DDTHH:MMZ, needs_lower=(lower_count>0)}\nsec-dr-multi-region-rpo (Replication lag, DNS TTL & failover steps to RPO/RTO SLA proof): needs rep_lag dns_ttl step_s sla_rto. err=bad_input|bad_shape. out={est_rpo_sec,est_rto_sec,rto_headroom_sec,sla_proved=boolean} dom:rep_lag in [0..86400],dns_ttl in [10..86400],step_s in [10..86400],sla_rto in [30..86400] calc:{est_rpo_sec=rep_lag,est_rto_sec=(dns_ttl+step_s),rto_headroom_sec=(sla_rto-(dns_ttl+step_s)),sla_proved=(((dns_ttl+step_s)<=sla_rto) and (60>=rep_lag))}\nsec-eks-pod-subnet-exhaust (AWS EKS VPC CNI ENI limits + subnet free IPs to exhaustion risk): needs nodes pods_node free_ips. err=bad_input|bad_shape. out={required_ips,ip_headroom,subnet_util_bps,exhaust_risk=boolean} dom:nodes in [1..5000],pods_node in [1..250],free_ips in [1..1000000] calc:{required_ips=(nodes*(pods_node plus 1)),ip_headroom=(free_ips-(nodes*(pods_node plus 1))),subnet_util_bps=div_he((10000*(nodes*(pods_node plus 1))),free_ips),exhaust_risk=(8000<div_he((10000*(nodes*(pods_node plus 1))),free_ips))}\nsec-traefik-dynamic-routes (Traefik HTTP routers & middlewares YAML to rule & ref audit): needs yaml_cfg. err=bad_input|bad_shape|bad_yaml. out={router_count,bad_rules,dangling_refs,clean_bps,routes_clean=boolean} dom:yaml_cfg '|' indented YAML: ind 0 {routers,middlewares,services} empty val; ind 2 non-empty names; ind 4 under routers {rule,mw(csv),svc}; >=1 router (else bad_yaml) rules:{router_count=len(routers); rule bad if empty, lacks Host(/Path(/PathPrefix(/Headers(, or '('!=')'; r_dang=count(m in mw not in middlewares)+(0 if svc in services else 1); bad_rules=count(bad), dangling_refs=sum(r_dang), clean=count(not bad and r_dang==0), clean_bps=div_he(clean*10000,router_count), routes_clean=(bad_rules==0 and dangling_refs==0)}\nsec-varnish-vcl-ttl-lint (Varnish VCL config to TTL, grace & Set-Cookie bypass audit): needs vcl_cfg. err=bad_input|bad_shape|bad_vcl. out={ttl_sec,grace_sec,max_serve_sec,grace_bps,strips_set_cookie=boolean,bypass_rules,issues=[string],vcl_healthy=boolean} dom:vcl_cfg '|' 1..40 stmts (opt ';', balanced braces; allowed: sub vcl_backend_response/vcl_recv, '{', '}', set beresp.ttl|grace|keep = <N><s|m|h|d> in [0..604800]s, unset beresp.http.Set-Cookie, return(pass), return(hit_for_pass), set beresp.uncacheable = true; >=1 ttl, else bad_vcl) rules:{ttl_sec=last ttl, grace_sec=last grace (def 0), max_serve_sec=ttl_sec+grace_sec, grace_bps=div_he(grace_sec*10000,max_serve_sec) if max_serve_sec>0 else 0, strips_set_cookie=(unset Set-Cookie seen), bypass_rules=count(pass|hit_for_pass|uncacheable), issues=sorted(['low_ttl' if ttl_sec<60,'low_grace' if grace_sec<300,'set_cookie_exposed' if not strips_set_cookie,'bypass_present' if bypass_rules>0]), vcl_healthy=(len(issues)==0)}\nsec-vpc-peering-cidr-overlap (Multi-VPC & on-prem CIDR inventory to pairwise overlap matrix): needs cidrs. err=bad_cidr|bad_input|bad_shape. out={vpc_count,total_pairs,overlap_count,overlap_pairs=[string],clean_bps,peering_safe=boolean} dom:cidrs 2..16 dicts {name(unique 1..40 ASCII [A-Za-z0-9._-]),cidr(IPv4/0..32 zero host bits)} (else bad_cidr) rules:{vpc_count=len(cidrs), total_pairs=vpc_count*(vpc_count-1)//2, overlap iff s1<=e2 and s2<=e1, overlap_pairs=sorted 'min(a,b)<->max(a,b)', overlap_count=len(overlap_pairs), clean_bps=div_he((total_pairs-overlap_count)*10000,total_pairs), peering_safe=(overlap_count==0)}\nsec-vpn-ipsec-ikev2-lint (IPsec/StrongSwan swanctl config to IKEv2 crypto suite audit): needs swanctl_cfg. err=bad_conf|bad_input|bad_shape. out={conn_count,non_ikev2_count,weak_alg_count,no_pfs_count,crypto_issues,strong_bps,ikev2_pass=boolean} dom:swanctl_cfg '|' indented: ind 0 'connections:'; ind 2 unique '<name>:' (1..15); ind 4 version{1,2}, csv proposals, csv esp_proposals (else bad_conf) rules:{weak={des,3des,rc4,null,md5,sha1,modp768,modp1024,modp1536}; strong_dh={modp2048,modp3072,modp4096,ecp256,ecp384,ecp521,x25519,curve25519}; non_ikev2_count=count(version!=2), weak_alg_count=count(any '-' token in proposals/esp_proposals in weak), no_pfs_count=count(any esp_proposal lacks strong_dh), strong=count(none of 3 flags), crypto_issues=non_ikev2_count+weak_alg_count+no_pfs_count, strong_bps=div_he(strong*10000,conn_count), ikev2_pass=(crypto_issues==0)}\nslo-error-budget-calc (Availability SLO target (99.9%/99.95%) + outage mins to burn-rate JSON): needs win_min slo_ppm out_min. err=bad_input|bad_shape. out={budget_mins,remaining_mins,burn_bps,budget_ok=boolean} dom:win_min in [1440..525600],slo_ppm in [900000..999999],out_min in [0..525600] inv_if:(out_min>win_min) calc:{budget_mins=div_he((win_min*(1000000-slo_ppm)) by 1000000),remaining_mins=(div_he((win_min*(1000000-slo_ppm)) by 1000000)-out_min),burn_bps=(div_he((10000*out_min),div_he((win_min*(1000000-slo_ppm)) by 1000000)) if (0<div_he((win_min*(1000000-slo_ppm)) by 1000000)) else 10000),budget_ok=(0<=(div_he((win_min*(1000000-slo_ppm)) by 1000000)-out_min))}\nsw-swift-objc-bridge-audit (Swift @objc/bridging-header symbols to dead-interop & @objcMembers audit): needs swift_decls objc_refs. err=bad_decl|bad_input|bad_shape. out={decl_count,exposed_count,live_symbols,dead_symbols=[string],unresolved_refs=[string],objc_members_count,dead_bps,bridge_clean=boolean} dom:swift_decls '|' 1..30 '[attrs] kind name' (attrs subset {@objc,@objcMembers}, @objcMembers class-only, kind in {class,func,var,protocol,enum}, unique ASCII ident); objc_refs 0..30 ASCII idents (else bad_decl) rules:{exposed=decls with attrs, decl_count=len(decls), exposed_count=len(exposed), dead_symbols=sorted(exposed-set(objc_refs)), unresolved_refs=sorted(set(objc_refs)-exposed), live_symbols=exposed_count-len(dead_symbols), objc_members_count=count(@objcMembers), dead_bps=div_he(len(dead_symbols)*10000,exposed_count) if exposed_count>0 else 0, bridge_clean=(len(dead_symbols)==0 and len(unresolved_refs)==0 and objc_members_count==0)}\ntailscale-acl-policy-gen (Group/tag access matrix to valid Tailscale HuJSON ACL policy): needs matrix. err=bad_input|bad_rule|bad_shape. out={rule_count,wildcard_rules,tagged_rules,least_priv_ok=boolean,hujson_acl=string} dom:matrix 1..20 dicts {src,dst,ports}: src '*'|(group:|tag:|autogroup:)<name>; dst same|IPv4/0..32; ports 1..8 csv of '*', port[1..65535], or a-b (1<=a<=b<=65535) (else bad_rule) rules:{each row->{'action':'accept','dst':['<dst>:<p>'],'src':['<src>']}; rule_count=len(acls), wildcard_rules=count(src=='*' or dst=='*' or '*' in ports), tagged_rules=count(src or dst starts 'tag:'), least_priv_ok=(wildcard_rules==0 and tagged_rules==rule_count), hujson_acl=compact sorted JSON {'acls':acls}}\nterraform-plan-risk-card (terraform show -json plan to destroy/replace/stateful risk card): needs changes. err=bad_input|bad_plan|bad_shape. out={total_changes,adds,destroys,replaces,stateful_hits,risk_score,auto_apply_safe=boolean} dom:changes 1..25 dicts {addr,rtype,actions} (non-empty strs; actions.lower() in {create,update,delete,delete,create,create,delete,no-op,read}, else bad_plan) rules:{stateful if any of {db,rds,sql,volume,ebs,s3,bucket,storage,disk,state} in rtype.lower(); total_changes=len(changes), adds=count(create), destroys=count(delete), replaces=count(delete,create|create,delete), stateful_hits=count(stateful and (delete or replace)), risk_score=3*destroys+4*replaces+10*stateful_hits, auto_apply_safe=(destroys==0 and replaces==0)}\nwireguard-mesh-config (Peer inventory (public keys only) to collision-free WireGuard .conf set): needs peers mtu. err=bad_input|bad_peer|bad_shape. out={peer_count,mesh_links,stanza_count,dup_ips,collision_free=boolean,mtu_safe=boolean,mesh_ready=boolean,configs=[string]} dom:mtu in [1280..1500]; peers 2..12 dicts {name,pub,ip,ep}: unique name, pub len>=8 ASCII b64 not starting PRIV(ci), ip IPv4, ep host:port[1..65535] (else bad_peer) rules:{peer_count=len(peers), mesh_links=peer_count*(peer_count-1)//2, stanza_count=peer_count*peer_count, dup_ips=sum(c-1 for ip c>1), dup_pubs=sum(c-1 for pub c>1), collision_free=(dup_ips==0 and dup_pubs==0), mtu_safe=(mtu<=1420), mesh_ready=(collision_free and mtu_safe), configs=[] if not collision_free else INI per peer '# <name>.conf\\n[Interface]\\nAddress = <ip>/32\\nMTU = <mtu>\\nListenPort = <port>' + '[Peer]\\n# <other>\\nPublicKey = <pub>\\nEndpoint = <ep>\\nAllowedIPs = <ip>/32' for each other peer}\nwireshark-display-filter (Protocol-triage question to valid Wireshark display filter): needs triage. err=bad_input|bad_shape|bad_triage. out={protocol=string,term_count,has_negation=boolean,has_tcp_analysis=boolean,display_filter=string} dom:triage '|' 1..12 unique key=val in {proto,src,dst,host,port,not_port,method,status,dns_q,sni,retrans,rst}; proto required in {tcp,udp,http,dns,tls,icmp,arp}; port/not_port[1..65535] banned on icmp/arp; method{GET,POST,PUT,DELETE,HEAD,PATCH} & status[100..599] require http; dns_q requires dns; sni requires tls; retrans/rst{true,false} require tcp/http/tls (else bad_triage) rules:{l4='udp' if proto in {udp,dns} else 'tcp'; order: proto, ip.src == src, ip.dst == dst, ip.addr == host, <l4>.port == port, !(<l4>.port == not_port), http.request.method == \"METHOD\", http.response.code == status, dns.qry.name == \"dns_q\", tls.handshake.extensions_server_name == \"sni\", tcp.analysis.retransmission (retrans=true), tcp.flags.reset == 1 (rst=true); join ' && '; term_count=len(terms), has_negation=('not_port' present), has_tcp_analysis=(retrans=true or rst=true), display_filter=joined}\nyq-yaml-query-synth (YAML input/output examples to verified yq filter expression): needs yaml_in target_val. err=bad_input|bad_shape|bad_yaml. out={key_count,match_count,yq_expr=string,unique_match=boolean} dom:yaml_in '|' indented 'key:val' (no spaces in key, >=1 leaf); target_val non-empty str rules:{dot-paths from indent stack for non-empty leaf vals; key_count=len(leaves), hits=[p for p,v in leaves if v==target_val.strip()], match_count=len(hits), yq_expr=hits[0] if hits else '', unique_match=(match_count==1)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-dhcp-scope-pool-audit",
+          "sec-dns-bimi-record-lint",
+          "sec-dns-dkim-key-lint",
+          "sec-dns-dmarc-policy-lint",
+          "sec-dns-mx-srv-caa-lint",
+          "sec-dns-reverse-ptr-align",
+          "sec-dns-ttl-cutover-plan",
+          "sec-dr-multi-region-rpo",
+          "sec-eks-pod-subnet-exhaust",
+          "sec-traefik-dynamic-routes",
+          "sec-varnish-vcl-ttl-lint",
+          "sec-vpc-peering-cidr-overlap",
+          "sec-vpn-ipsec-ikev2-lint",
+          "slo-error-budget-calc",
+          "sw-swift-objc-bridge-audit",
+          "tailscale-acl-policy-gen",
+          "terraform-plan-risk-card",
+          "wireguard-mesh-config",
+          "wireshark-display-filter",
+          "yq-yaml-query-synth"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-dhcp-scope-pool-audit\",\"fields\":{}}",
+    "{\"workflow\":\"yq-yaml-query-synth\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Protocol-triage question to valid Wireshark display filter\nReference parameters:\n- triage: \"proto=tcp|src=10.0.1.9|port=443\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Domain _dmarc TXT record to RFC 7489 alignment & pct audit\nReference parameters:\n- dmarc_txt: \"v=DMARC1; p=reject; rua=mailto:ops@probe.example\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dhcp-scope-pool-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "usable_hosts": {
+            "type": "integer"
+          },
+          "pool_size": {
+            "type": "integer"
+          },
+          "static_count": {
+            "type": "integer"
+          },
+          "out_of_subnet": {
+            "type": "integer"
+          },
+          "pool_overlaps": {
+            "type": "integer"
+          },
+          "dup_ips": {
+            "type": "integer"
+          },
+          "dup_macs": {
+            "type": "integer"
+          },
+          "conflicts": {
+            "type": "integer"
+          },
+          "static_bps": {
+            "type": "integer"
+          },
+          "pool_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "usable_hosts",
+          "pool_size",
+          "static_count",
+          "out_of_subnet",
+          "pool_overlaps",
+          "dup_ips",
+          "dup_macs",
+          "conflicts",
+          "static_bps",
+          "pool_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dhcp-scope-pool-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_res",
+              "bad_scope",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dhcp-scope-pool-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-bimi-record-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "has_vmc": {
+            "type": "boolean"
+          },
+          "over_kb": {
+            "type": "integer"
+          },
+          "issue_count": {
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bimi_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "has_vmc",
+          "over_kb",
+          "issue_count",
+          "issues",
+          "bimi_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-bimi-record-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bimi",
+              "bad_input",
+              "bad_shape",
+              "bad_svg"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-bimi-record-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-dkim-key-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "key_type": {
+            "type": "string"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "test_mode": {
+            "type": "boolean"
+          },
+          "strong_key": {
+            "type": "boolean"
+          },
+          "weak_hash": {
+            "type": "boolean"
+          },
+          "rotate_due": {
+            "type": "boolean"
+          },
+          "dkim_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "key_type",
+          "revoked",
+          "test_mode",
+          "strong_key",
+          "weak_hash",
+          "rotate_due",
+          "dkim_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-dkim-key-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dkim",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-dkim-key-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-dmarc-policy-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "policy": {
+            "type": "string"
+          },
+          "sub_policy": {
+            "type": "string"
+          },
+          "pct": {
+            "type": "integer"
+          },
+          "strict_align": {
+            "type": "boolean"
+          },
+          "has_rua": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dmarc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "policy",
+          "sub_policy",
+          "pct",
+          "strict_align",
+          "has_rua",
+          "issues",
+          "dmarc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-dmarc-policy-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dmarc",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-dmarc-policy-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-mx-srv-caa-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "record_count": {
+            "type": "integer"
+          },
+          "caa_count": {
+            "type": "integer"
+          },
+          "cname_target_hits": {
+            "type": "integer"
+          },
+          "bad_port_hits": {
+            "type": "integer"
+          },
+          "bad_prio_hits": {
+            "type": "integer"
+          },
+          "lint_errors": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "zone_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "record_count",
+          "caa_count",
+          "cname_target_hits",
+          "bad_port_hits",
+          "bad_prio_hits",
+          "lint_errors",
+          "clean_bps",
+          "zone_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-mx-srv-caa-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_zone"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-mx-srv-caa-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-reverse-ptr-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ip_count": {
+            "type": "integer"
+          },
+          "ptr_ok": {
+            "type": "integer"
+          },
+          "missing_ptr": {
+            "type": "integer"
+          },
+          "fcr_ok": {
+            "type": "integer"
+          },
+          "fcrdns_bps": {
+            "type": "integer"
+          },
+          "mismatched_ips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_aligned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ip_count",
+          "ptr_ok",
+          "missing_ptr",
+          "fcr_ok",
+          "fcrdns_bps",
+          "mismatched_ips",
+          "all_aligned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-reverse-ptr-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_record",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-reverse-ptr-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-ttl-cutover-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "record_count": {
+            "type": "integer"
+          },
+          "max_ttl": {
+            "type": "integer"
+          },
+          "lower_count": {
+            "type": "integer"
+          },
+          "drain_sec": {
+            "type": "integer"
+          },
+          "lower_at_utc": {
+            "type": "string"
+          },
+          "restore_at_utc": {
+            "type": "string"
+          },
+          "needs_lower": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "record_count",
+          "max_ttl",
+          "lower_count",
+          "drain_sec",
+          "lower_at_utc",
+          "restore_at_utc",
+          "needs_lower"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-ttl-cutover-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_time",
+              "bad_zone"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dns-ttl-cutover-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dr-multi-region-rpo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "est_rpo_sec": {
+            "type": "integer"
+          },
+          "est_rto_sec": {
+            "type": "integer"
+          },
+          "rto_headroom_sec": {
+            "type": "integer"
+          },
+          "sla_proved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "est_rpo_sec",
+          "est_rto_sec",
+          "rto_headroom_sec",
+          "sla_proved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dr-multi-region-rpo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-dr-multi-region-rpo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-eks-pod-subnet-exhaust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_ips": {
+            "type": "integer"
+          },
+          "ip_headroom": {
+            "type": "integer"
+          },
+          "subnet_util_bps": {
+            "type": "integer"
+          },
+          "exhaust_risk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_ips",
+          "ip_headroom",
+          "subnet_util_bps",
+          "exhaust_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-eks-pod-subnet-exhaust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-eks-pod-subnet-exhaust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-traefik-dynamic-routes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "router_count": {
+            "type": "integer"
+          },
+          "bad_rules": {
+            "type": "integer"
+          },
+          "dangling_refs": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "routes_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "router_count",
+          "bad_rules",
+          "dangling_refs",
+          "clean_bps",
+          "routes_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-traefik-dynamic-routes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_yaml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-traefik-dynamic-routes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-varnish-vcl-ttl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ttl_sec": {
+            "type": "integer"
+          },
+          "grace_sec": {
+            "type": "integer"
+          },
+          "max_serve_sec": {
+            "type": "integer"
+          },
+          "grace_bps": {
+            "type": "integer"
+          },
+          "strips_set_cookie": {
+            "type": "boolean"
+          },
+          "bypass_rules": {
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "vcl_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ttl_sec",
+          "grace_sec",
+          "max_serve_sec",
+          "grace_bps",
+          "strips_set_cookie",
+          "bypass_rules",
+          "issues",
+          "vcl_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-varnish-vcl-ttl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_vcl"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-varnish-vcl-ttl-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vpc-peering-cidr-overlap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vpc_count": {
+            "type": "integer"
+          },
+          "total_pairs": {
+            "type": "integer"
+          },
+          "overlap_count": {
+            "type": "integer"
+          },
+          "overlap_pairs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "peering_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vpc_count",
+          "total_pairs",
+          "overlap_count",
+          "overlap_pairs",
+          "clean_bps",
+          "peering_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vpc-peering-cidr-overlap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cidr",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vpc-peering-cidr-overlap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vpn-ipsec-ikev2-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "conn_count": {
+            "type": "integer"
+          },
+          "non_ikev2_count": {
+            "type": "integer"
+          },
+          "weak_alg_count": {
+            "type": "integer"
+          },
+          "no_pfs_count": {
+            "type": "integer"
+          },
+          "crypto_issues": {
+            "type": "integer"
+          },
+          "strong_bps": {
+            "type": "integer"
+          },
+          "ikev2_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "conn_count",
+          "non_ikev2_count",
+          "weak_alg_count",
+          "no_pfs_count",
+          "crypto_issues",
+          "strong_bps",
+          "ikev2_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vpn-ipsec-ikev2-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_conf",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vpn-ipsec-ikev2-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "slo-error-budget-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "budget_mins": {
+            "type": "integer"
+          },
+          "remaining_mins": {
+            "type": "integer"
+          },
+          "burn_bps": {
+            "type": "integer"
+          },
+          "budget_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "budget_mins",
+          "remaining_mins",
+          "burn_bps",
+          "budget_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "slo-error-budget-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "slo-error-budget-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-swift-objc-bridge-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "decl_count": {
+            "type": "integer"
+          },
+          "exposed_count": {
+            "type": "integer"
+          },
+          "live_symbols": {
+            "type": "integer"
+          },
+          "dead_symbols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unresolved_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "objc_members_count": {
+            "type": "integer"
+          },
+          "dead_bps": {
+            "type": "integer"
+          },
+          "bridge_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "decl_count",
+          "exposed_count",
+          "live_symbols",
+          "dead_symbols",
+          "unresolved_refs",
+          "objc_members_count",
+          "dead_bps",
+          "bridge_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-swift-objc-bridge-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_decl",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-swift-objc-bridge-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tailscale-acl-policy-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "wildcard_rules": {
+            "type": "integer"
+          },
+          "tagged_rules": {
+            "type": "integer"
+          },
+          "least_priv_ok": {
+            "type": "boolean"
+          },
+          "hujson_acl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "wildcard_rules",
+          "tagged_rules",
+          "least_priv_ok",
+          "hujson_acl"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tailscale-acl-policy-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_rule",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tailscale-acl-policy-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "terraform-plan-risk-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_changes": {
+            "type": "integer"
+          },
+          "adds": {
+            "type": "integer"
+          },
+          "destroys": {
+            "type": "integer"
+          },
+          "replaces": {
+            "type": "integer"
+          },
+          "stateful_hits": {
+            "type": "integer"
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "auto_apply_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_changes",
+          "adds",
+          "destroys",
+          "replaces",
+          "stateful_hits",
+          "risk_score",
+          "auto_apply_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "terraform-plan-risk-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_plan",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "terraform-plan-risk-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "wireguard-mesh-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "peer_count": {
+            "type": "integer"
+          },
+          "mesh_links": {
+            "type": "integer"
+          },
+          "stanza_count": {
+            "type": "integer"
+          },
+          "dup_ips": {
+            "type": "integer"
+          },
+          "collision_free": {
+            "type": "boolean"
+          },
+          "mtu_safe": {
+            "type": "boolean"
+          },
+          "mesh_ready": {
+            "type": "boolean"
+          },
+          "configs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "peer_count",
+          "mesh_links",
+          "stanza_count",
+          "dup_ips",
+          "collision_free",
+          "mtu_safe",
+          "mesh_ready",
+          "configs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "wireguard-mesh-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_peer",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "wireguard-mesh-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "wireshark-display-filter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "term_count": {
+            "type": "integer"
+          },
+          "has_negation": {
+            "type": "boolean"
+          },
+          "has_tcp_analysis": {
+            "type": "boolean"
+          },
+          "display_filter": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "protocol",
+          "term_count",
+          "has_negation",
+          "has_tcp_analysis",
+          "display_filter"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "wireshark-display-filter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_triage"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "wireshark-display-filter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "yq-yaml-query-synth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "key_count": {
+            "type": "integer"
+          },
+          "match_count": {
+            "type": "integer"
+          },
+          "yq_expr": {
+            "type": "string"
+          },
+          "unique_match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "key_count",
+          "match_count",
+          "yq_expr",
+          "unique_match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "yq-yaml-query-synth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_yaml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "yq-yaml-query-synth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
