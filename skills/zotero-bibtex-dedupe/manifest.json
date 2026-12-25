@@ -1,0 +1,2214 @@
+{
+  "id": "zotero-bibtex-dedupe",
+  "name": "zotero-bibtex-dedupe",
+  "title": "Data Organization Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "data-organization",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-mdadm-raid-health-parse",
+    "sec-pacemaker-corosync-audit",
+    "sec-pam-limits-conf-lint",
+    "sec-pgbackrest-stanza-lint",
+    "sec-podman-quadlet-unit",
+    "sec-saltstack-pillar-lint",
+    "sec-samba-smbconf-audit",
+    "sec-xplat-wezterm-lua-lint",
+    "shortcuts-keybind-conflict",
+    "smartctl-disk-health",
+    "sw-git-worktree-gitignore-check",
+    "sw-git-worktree-lock-audit",
+    "sw-gitignore-dead-rule-prune",
+    "sysctl-tuning-lint",
+    "udev-rules-gen",
+    "win-task-scheduler-xml",
+    "window-func-sql-gen",
+    "winget-export-clean",
+    "xdg-desktop-entry-gen",
+    "zotero-bibtex-dedupe"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "data-organization",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsec-mdadm-raid-health-parse (/proc/mdstat & mdadm --detail dump to degraded-array report): needs mdstat_raw mdadm_raw. err=bad_input|bad_shape. out={md_name=string,raid_level=string,raid_disks,active_disks,spare_disks,missing_disks,degraded=boolean,can_rebuild=boolean,md_ok=boolean} dom:mdstat_raw=str(1..4000),mdadm_raw=str(1..2000),raid_disks in [1..64] rules:parse '|'-flattened /proc/mdstat header+status [total/active] [U_] and mdadm --detail key:value lines; require matching name/level/counts, degraded when missing_disks>0, can_rebuild when missing_disks>0 and spare_disks>=missing_disks, md_ok when missing_disks==0\nsec-pacemaker-corosync-audit (corosync.conf & pcs config to quorum & STONITH fencing audit): needs corosync_raw pcs_raw. err=bad_input|bad_shape. out={node_count,online_votes,quorum_needed,has_quorum=boolean,fencing_ok=boolean,cluster_healthy=boolean} dom:corosync_raw=str(1..180) node=name,votes|two_node=0|1, pcs_raw=str(1..180) online|stonith|fencing_devs rules:quorum_needed=1 if two_node==1 and 2 nodes else total_votes//2+1; fencing_ok when stonith=true and >=1 fencing_dev; cluster_healthy when both true\nsec-pam-limits-conf-lint (/etc/security/limits.d/*.conf to soft <= hard ulimit audit): needs limits_raw. err=bad_input|bad_shape. out={rule_count,pair_count,soft_gt_hard=[string],missing_hard=[any],limits_ok=boolean} dom:limits_raw=str(1..220) '|'-delimited 'domain soft|hard|- item val|unlimited' rules:pair soft/hard per domain.item, flag soft_gt_hard and missing_hard; limits_ok when both empty\nsec-pgbackrest-stanza-lint (pgBackRest /etc/pgbackrest.conf to cipher & retention audit): needs conf_raw. err=bad_input|bad_shape. out={stanza=string,cipher=string,ret_full,ret_diff,encrypted_strong=boolean,policy_ok=boolean} dom:conf_raw=str(1..220) '|'-delimited [stanza] + key=val rules:require repo1-retention-full, encrypted_strong=(cipher=='aes-256-cbc'), policy_ok=(encrypted_strong and ret_full>=2)\nsec-podman-quadlet-unit (Container runtime spec to valid Podman Quadlet .container INI): needs spec_raw. err=bad_input|bad_shape. out={unit_name=string,pinned_image=boolean,nonroot=boolean,ini_lines=[string],quadlet_ok=boolean} dom:spec_raw=str(1..200) ';'-delimited name,image,port,user(int),readonly(0|1) rules:emit [Unit]/[Container]/[Install] INI lines; pinned_image=(contains : and not :latest), nonroot=(user>0), quadlet_ok=(pinned_image and nonroot and readonly==1)\nsec-saltstack-pillar-lint (SaltStack top.sls + pillar YAML to template & ref audit): needs top_sls pillars refs. err=bad_input|bad_shape. out={module_count,ref_count,missing_modules=[any],undef_refs=[string],pillar_clean=boolean} dom:top_sls=str(1..160) tgt=mods, pillars=str(1..180) mod=keys, refs=str(1..180) '|'-delimited keys rules:flag missing_modules (in top_sls not pillars) and undef_refs (not in pillar keys); pillar_clean when both empty\nsec-samba-smbconf-audit (Samba /etc/samba/smb.conf to SMB3 & guest-disable audit): needs smb_raw. err=bad_input|bad_shape. out={min_protocol=string,share_count,guest_shares=[string],smb3_only=boolean,hardened=boolean} dom:smb_raw=str(1..220) '|'-delimited [global]/[share] + key=val rules:check server min protocol starts with SMB3, smb encrypt in {required|desired|mandatory}, flag guest_shares (guest ok=yes or public=yes); hardened when all pass\nsec-xplat-wezterm-lua-lint (WezTerm wezterm.lua config to keybind & multiplexer lint): needs wezterm_lua. err=bad_input|bad_shape. out={total_binds,unique_binds,duplicate_chords=[string],mux_domains,mux_enabled=boolean,lint_clean=boolean} dom:wezterm_lua=str(1..4000),mux_domains in [0..50] rules:parse wezterm.lua key/mods/action blocks, normalize chords, duplicate_chords sorted, unique_binds=total_binds-duplicate_occurrences, mux_domains counts unix_domains/ssh_domains/tls_clients assignments, lint_clean when duplicate_chords empty\nshortcuts-keybind-conflict (VS Code/Neovim/WM keybindings JSON to chord-collision audit): needs total_keys collisions unbound_act. err=bad_input|bad_shape. out={collision_bps,conflict_free=boolean} dom:total_keys in [1..5000],collisions in [0..5000],unbound_act in [0..5000] inv_if:(collisions>total_keys) calc:{collision_bps=div_he((10000*collisions),total_keys),conflict_free=((0==collisions) and (0==unbound_act))}\nsmartctl-disk-health (smartctl -j NVMe/SATA JSON dump to drive-failure risk scorecard): needs temp_c wear_pct realloc_sec. err=bad_input|bad_shape. out={life_rem_pct,risk_score,replace_soon=boolean} dom:temp_c in [0..120],wear_pct in [0..100],realloc_sec in [0..100000] calc:{life_rem_pct=(100-wear_pct),risk_score=(((1 if (65<=temp_c) else 0)+(1 if (80<=wear_pct) else 0))+(2 if (0<realloc_sec) else 0)),replace_soon=(2<=(((1 if (65<=temp_c) else 0)+(1 if (80<=wear_pct) else 0))+(2 if (0<realloc_sec) else 0)))}\nsw-git-worktree-gitignore-check (Local worktree paths & .git/info/exclude to untracked artifact leak scan): needs untracked_raw exclude_raw. err=bad_input|bad_shape. out={total_untracked,ignored_n,leaked_n,leaked_files=[string],leak_free=boolean} dom:untracked_raw=str(1..4000),exclude_raw=str(1..4000) rules:parse '|'-delimited untracked paths and .git/info/exclude patterns (# comments skipped, ! negation, trailing / dir-only, * ? ** globs); leaked_files sorted unmatched paths, leak_free when leaked_n==0\nsw-git-worktree-lock-audit (git worktree list --porcelain dump to prunable & branch-lock report): needs porcelain_raw. err=bad_input|bad_shape. out={worktrees,locked_wt,prunable_wt,unlocked_wt,active_wt,needs_prune=boolean,locked_paths=[string],prunable_paths=[string],locked_branches=[string]} dom:porcelain_raw=str(1..8000) rules:parse '|'-flattened git worktree list --porcelain blocks with worktree, HEAD, branch or detached, locked, prunable; unlocked_wt=worktrees-locked_wt, active_wt=worktrees-prunable_wt, needs_prune when prunable_wt>0\nsw-gitignore-dead-rule-prune (Repo tracked-file tree + .gitignore to shadowed & dead-glob report): needs tracked_raw gitignore_raw. err=bad_input|bad_shape. out={rules_tot,matched_r,shadowed_r,dead_rules,prunable_tot,matched_bps,dead_globs=[string],shadowed_globs=[string]} dom:tracked_raw=str(1..8000),gitignore_raw=str(1..8000),rules_tot in [1..2000] rules:parse '|'-delimited tracked paths and gitignore patterns; matched_r rules matching a tracked path, dead_rules unmatched, shadowed_r matched but never final match for any file, prunable_tot=dead_rules+shadowed_r, matched_bps=div_he(10000*matched_r,rules_tot)\nsysctl-tuning-lint (Linux /etc/sysctl.d config to duplicate-key & safe-range audit): needs conf_raw. err=bad_input|bad_shape. out={entry_count,effective_keys,duplicate_keys=[string],out_of_range_keys=[string],sysctl_ok=boolean} dom:conf_raw=str(1..220) '|'-delimited key=int lines rules:detect duplicate_keys and out_of_range_keys (vm.swappiness 0..100, net.core.somaxconn 128..65535, net.ipv4.ip_forward 0..1, fs.file-max 1024..10000000, kernel.sysrq 0..1); sysctl_ok when both empty\nudev-rules-gen (USB VID/PID & permission spec to valid Linux /etc/udev/rules.d file): needs rules_n mode_oct group_set. err=bad_input|bad_shape. out={world_writable=boolean,group_cov_bps,safe_mode=boolean} dom:rules_n in [1..500],mode_oct in [400..777],group_set in [0..500] inv_if:(group_set>rules_n)|(7<floor(mode_oct by 100))|(7<mod(floor(mode_oct by 10) by 10))|(7<mod(mode_oct by 10)) calc:{world_writable=(0!=(mod(mode_oct by 10)&2)),group_cov_bps=div_he((10000*group_set),rules_n),safe_mode=(0==(mod(mode_oct by 10)&2))}\nwin-task-scheduler-xml (Windows recurring job spec to valid Task Scheduler 1.2 XML): needs job_spec. err=bad_input|bad_shape. out={runs_per_day,overlap_risk=boolean,xml_lines=[string],xml_ok=boolean} dom:job_spec=str(1..200) ';'-delimited name,cmd,args,every_min(1..1440),timeout_min(1..1440) without <>& rules:emit Task Scheduler 1.2 XML lines, runs_per_day=1440//every_min, overlap_risk=(timeout_min>=every_min), xml_ok=(not overlap_risk)\nwindow-func-sql-gen (Ranking/rolling-window question to verified SQL window query): needs spec. err=bad_input|bad_shape. out={window_fn=string,has_frame=boolean,preceding_rows,sql_query=string,query_ok=boolean} dom:spec=str(1..200) ';'-delimited table,metric,part,order,fn in {row_number|rank|dense_rank|rolling_sum|rolling_avg},frame in [0..365] rules:ranking requires frame=0, rolling requires frame in [1..365] with preceding_rows=frame-1; emit verified SQL window query\nwinget-export-clean (Windows winget export JSON to minimal reproducible package manifest): needs export_raw. err=bad_input|bad_shape. out={raw_count,removed_dups,unpinned_ids=[string],clean_packages=[string],reproducible=boolean} dom:export_raw=str(1..220) '|'-delimited winget|msstore/id@ver rules:dedupe by source/id, flag empty/latest versions as unpinned_ids, emit sorted clean_packages; reproducible when removed_dups==0 and unpinned_ids empty\nxdg-desktop-entry-gen (Linux app metadata to valid FreeDesktop .desktop entry file): needs exec_args mime_cnt has_icon. err=bad_input|bad_shape. out={total_tokens,handles_files=boolean,launcher_ready=boolean} dom:exec_args in [0..50],mime_cnt in [0..200],has_icon in [0..10] calc:{total_tokens=(1+exec_args),handles_files=(0<mime_cnt),launcher_ready=(1<=has_icon)}\nzotero-bibtex-dedupe (BibTeX/Zotero library to deduplicated AuthorYear citation keys): needs bib_raw. err=bad_input|bad_shape. out={total_entries,unique_entries,dropped_dups,missing_year_count,canonical_keys=[string],bib_clean=boolean} dom:bib_raw=str(1..220) '|'-delimited @type{key,author=...,year=...,doi=...} rules:drop duplicate DOIs, assign AuthorYear keys with b/c/... suffixes for collisions, count missing_year_count; bib_clean when dropped_dups==0 and missing_year_count==0",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-mdadm-raid-health-parse",
+          "sec-pacemaker-corosync-audit",
+          "sec-pam-limits-conf-lint",
+          "sec-pgbackrest-stanza-lint",
+          "sec-podman-quadlet-unit",
+          "sec-saltstack-pillar-lint",
+          "sec-samba-smbconf-audit",
+          "sec-xplat-wezterm-lua-lint",
+          "shortcuts-keybind-conflict",
+          "smartctl-disk-health",
+          "sw-git-worktree-gitignore-check",
+          "sw-git-worktree-lock-audit",
+          "sw-gitignore-dead-rule-prune",
+          "sysctl-tuning-lint",
+          "udev-rules-gen",
+          "win-task-scheduler-xml",
+          "window-func-sql-gen",
+          "winget-export-clean",
+          "xdg-desktop-entry-gen",
+          "zotero-bibtex-dedupe"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-mdadm-raid-health-parse\",\"fields\":{}}",
+    "{\"workflow\":\"zotero-bibtex-dedupe\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: smartctl -j NVMe/SATA JSON dump to drive-failure risk scorecard\nReference parameters:\n- temp_c: 55\n- wear_pct: 40\n- realloc_sec: 0"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: USB VID/PID & permission spec to valid Linux /etc/udev/rules.d file\nReference parameters:\n- rules_n: 12\n- mode_oct: 640\n- group_set: 12"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mdadm-raid-health-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "md_name": {
+            "type": "string"
+          },
+          "raid_level": {
+            "type": "string"
+          },
+          "raid_disks": {
+            "type": "integer"
+          },
+          "active_disks": {
+            "type": "integer"
+          },
+          "spare_disks": {
+            "type": "integer"
+          },
+          "missing_disks": {
+            "type": "integer"
+          },
+          "degraded": {
+            "type": "boolean"
+          },
+          "can_rebuild": {
+            "type": "boolean"
+          },
+          "md_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "md_name",
+          "raid_level",
+          "raid_disks",
+          "active_disks",
+          "spare_disks",
+          "missing_disks",
+          "degraded",
+          "can_rebuild",
+          "md_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mdadm-raid-health-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mdadm-raid-health-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pacemaker-corosync-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "node_count": {
+            "type": "integer"
+          },
+          "online_votes": {
+            "type": "integer"
+          },
+          "quorum_needed": {
+            "type": "integer"
+          },
+          "has_quorum": {
+            "type": "boolean"
+          },
+          "fencing_ok": {
+            "type": "boolean"
+          },
+          "cluster_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "node_count",
+          "online_votes",
+          "quorum_needed",
+          "has_quorum",
+          "fencing_ok",
+          "cluster_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pacemaker-corosync-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pacemaker-corosync-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pam-limits-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rule_count": {
+            "type": "integer"
+          },
+          "pair_count": {
+            "type": "integer"
+          },
+          "soft_gt_hard": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_hard": {
+            "type": "array"
+          },
+          "limits_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rule_count",
+          "pair_count",
+          "soft_gt_hard",
+          "missing_hard",
+          "limits_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pam-limits-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pam-limits-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pgbackrest-stanza-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stanza": {
+            "type": "string"
+          },
+          "cipher": {
+            "type": "string"
+          },
+          "ret_full": {
+            "type": "integer"
+          },
+          "ret_diff": {
+            "type": "integer"
+          },
+          "encrypted_strong": {
+            "type": "boolean"
+          },
+          "policy_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stanza",
+          "cipher",
+          "ret_full",
+          "ret_diff",
+          "encrypted_strong",
+          "policy_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pgbackrest-stanza-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-pgbackrest-stanza-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-podman-quadlet-unit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unit_name": {
+            "type": "string"
+          },
+          "pinned_image": {
+            "type": "boolean"
+          },
+          "nonroot": {
+            "type": "boolean"
+          },
+          "ini_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "quadlet_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unit_name",
+          "pinned_image",
+          "nonroot",
+          "ini_lines",
+          "quadlet_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-podman-quadlet-unit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-podman-quadlet-unit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-saltstack-pillar-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "module_count": {
+            "type": "integer"
+          },
+          "ref_count": {
+            "type": "integer"
+          },
+          "missing_modules": {
+            "type": "array"
+          },
+          "undef_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pillar_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "module_count",
+          "ref_count",
+          "missing_modules",
+          "undef_refs",
+          "pillar_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-saltstack-pillar-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-saltstack-pillar-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-samba-smbconf-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_protocol": {
+            "type": "string"
+          },
+          "share_count": {
+            "type": "integer"
+          },
+          "guest_shares": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "smb3_only": {
+            "type": "boolean"
+          },
+          "hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_protocol",
+          "share_count",
+          "guest_shares",
+          "smb3_only",
+          "hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-samba-smbconf-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-samba-smbconf-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-wezterm-lua-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_binds": {
+            "type": "integer"
+          },
+          "unique_binds": {
+            "type": "integer"
+          },
+          "duplicate_chords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mux_domains": {
+            "type": "integer"
+          },
+          "mux_enabled": {
+            "type": "boolean"
+          },
+          "lint_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_binds",
+          "unique_binds",
+          "duplicate_chords",
+          "mux_domains",
+          "mux_enabled",
+          "lint_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-wezterm-lua-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-xplat-wezterm-lua-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "shortcuts-keybind-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "collision_bps": {
+            "type": "integer"
+          },
+          "conflict_free": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "collision_bps",
+          "conflict_free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "shortcuts-keybind-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "shortcuts-keybind-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "smartctl-disk-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "life_rem_pct": {
+            "type": "integer"
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "replace_soon": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "life_rem_pct",
+          "risk_score",
+          "replace_soon"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "smartctl-disk-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "smartctl-disk-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-worktree-gitignore-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_untracked": {
+            "type": "integer"
+          },
+          "ignored_n": {
+            "type": "integer"
+          },
+          "leaked_n": {
+            "type": "integer"
+          },
+          "leaked_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leak_free": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_untracked",
+          "ignored_n",
+          "leaked_n",
+          "leaked_files",
+          "leak_free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-worktree-gitignore-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-worktree-gitignore-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-worktree-lock-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "worktrees": {
+            "type": "integer"
+          },
+          "locked_wt": {
+            "type": "integer"
+          },
+          "prunable_wt": {
+            "type": "integer"
+          },
+          "unlocked_wt": {
+            "type": "integer"
+          },
+          "active_wt": {
+            "type": "integer"
+          },
+          "needs_prune": {
+            "type": "boolean"
+          },
+          "locked_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prunable_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "locked_branches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "worktrees",
+          "locked_wt",
+          "prunable_wt",
+          "unlocked_wt",
+          "active_wt",
+          "needs_prune",
+          "locked_paths",
+          "prunable_paths",
+          "locked_branches"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-worktree-lock-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-git-worktree-lock-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-gitignore-dead-rule-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rules_tot": {
+            "type": "integer"
+          },
+          "matched_r": {
+            "type": "integer"
+          },
+          "shadowed_r": {
+            "type": "integer"
+          },
+          "dead_rules": {
+            "type": "integer"
+          },
+          "prunable_tot": {
+            "type": "integer"
+          },
+          "matched_bps": {
+            "type": "integer"
+          },
+          "dead_globs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shadowed_globs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rules_tot",
+          "matched_r",
+          "shadowed_r",
+          "dead_rules",
+          "prunable_tot",
+          "matched_bps",
+          "dead_globs",
+          "shadowed_globs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-gitignore-dead-rule-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-gitignore-dead-rule-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sysctl-tuning-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entry_count": {
+            "type": "integer"
+          },
+          "effective_keys": {
+            "type": "integer"
+          },
+          "duplicate_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "out_of_range_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sysctl_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "entry_count",
+          "effective_keys",
+          "duplicate_keys",
+          "out_of_range_keys",
+          "sysctl_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sysctl-tuning-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sysctl-tuning-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "udev-rules-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "world_writable": {
+            "type": "boolean"
+          },
+          "group_cov_bps": {
+            "type": "integer"
+          },
+          "safe_mode": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "world_writable",
+          "group_cov_bps",
+          "safe_mode"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "udev-rules-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "udev-rules-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "win-task-scheduler-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "runs_per_day": {
+            "type": "integer"
+          },
+          "overlap_risk": {
+            "type": "boolean"
+          },
+          "xml_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "xml_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "runs_per_day",
+          "overlap_risk",
+          "xml_lines",
+          "xml_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "win-task-scheduler-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "win-task-scheduler-xml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "window-func-sql-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "window_fn": {
+            "type": "string"
+          },
+          "has_frame": {
+            "type": "boolean"
+          },
+          "preceding_rows": {
+            "type": "integer"
+          },
+          "sql_query": {
+            "type": "string"
+          },
+          "query_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "window_fn",
+          "has_frame",
+          "preceding_rows",
+          "sql_query",
+          "query_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "window-func-sql-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "window-func-sql-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "winget-export-clean"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "raw_count": {
+            "type": "integer"
+          },
+          "removed_dups": {
+            "type": "integer"
+          },
+          "unpinned_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clean_packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reproducible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "raw_count",
+          "removed_dups",
+          "unpinned_ids",
+          "clean_packages",
+          "reproducible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "winget-export-clean"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "winget-export-clean"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xdg-desktop-entry-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_tokens": {
+            "type": "integer"
+          },
+          "handles_files": {
+            "type": "boolean"
+          },
+          "launcher_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_tokens",
+          "handles_files",
+          "launcher_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xdg-desktop-entry-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xdg-desktop-entry-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "zotero-bibtex-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_entries": {
+            "type": "integer"
+          },
+          "unique_entries": {
+            "type": "integer"
+          },
+          "dropped_dups": {
+            "type": "integer"
+          },
+          "missing_year_count": {
+            "type": "integer"
+          },
+          "canonical_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bib_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_entries",
+          "unique_entries",
+          "dropped_dups",
+          "missing_year_count",
+          "canonical_keys",
+          "bib_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "zotero-bibtex-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "zotero-bibtex-dedupe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

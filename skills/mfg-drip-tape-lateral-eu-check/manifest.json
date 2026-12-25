@@ -1,0 +1,2252 @@
+{
+  "id": "mfg-drip-tape-lateral-eu-check",
+  "name": "mfg-drip-tape-lateral-eu-check",
+  "title": "Agriculture Env Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "agriculture-env-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-comp-exec-pay-ratio-sec",
+    "hr-comp-proxy-peer-percentile",
+    "hr-comp-spiif-sales-contest-tax",
+    "hr-compliance-osha-temp-worker",
+    "hr-compliance-whistleblower-sla",
+    "mfg-drip-tape-lateral-eu-check",
+    "mfg-drought-hay-days-destock-calc",
+    "mfg-epa-lcr-lead-90th-pct-calc",
+    "mfg-epa608-refrigerant-leak-rate",
+    "mfg-epcra-tier2-tri-threshold",
+    "mfg-equine-barn-ration-deworm-ics",
+    "mfg-fao56-eto-kc-water-balance",
+    "mfg-farm-pond-seepage-stage-bal",
+    "mfg-feedlot-adg-fcr-breakeven",
+    "mfg-field-coc-preserv-hold-qa",
+    "std-sql-cte-to-subquery-inline",
+    "std-sql-data-masking-view-gen",
+    "std-sql-dedup-latest-tiebreak",
+    "std-sql-distinct-count-exact-rollups",
+    "std-sql-duckdb-parquet-glob-copy"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "agriculture-env-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-comp-exec-pay-ratio-sec (Annual all-employee W-2/SCT total comp CSV to SEC CEO Pay Ratio calc): needs ceo_comp_cents opt=de_minimis_declared employees employees_csv alt=employees/employees_csv. err=bad_ceo_comp|bad_csv|bad_de_minimis|bad_employees|bad_row|bad_shape|de_minimis_exceeds_5pct|no_employees|no_us_employees|payload_not_dict|zero_median. out={employee_count,de_minimis_applied=boolean,median_comp_cents,ceo_comp_cents,ceo_ratio=string} def:de_minimis_declared=False dom:ceo_comp_cents in [1..10**15],comp_cents in [0..10**15],new_hire_months in [0..12],csv rows [1..50] rules: Parse employees_csv (header employee_id,country,comp_cents,new_hire_months) or employees dicts (empty -> no_employees). Annualize each employee: comp_cents if new_hire_months == 0 else div_he(comp_cents * 12, new_hire_months). If de_minimis_declared is true: require non-US count * 100 <= total * 5 (else de_minimis_exceeds_5pct) and filter to country == 'US' (empty -> no_us_employees). Sort remaining vals (count m): median = vals[m//2] if m odd else div_he(vals[m//2 - 1] + vals[m//2], 2); require median > 0 (zero_median). Let g = gcd(ceo_comp_cents, median); ceo_ratio = f'{ceo_comp_cents // g}:{median // g}'.\nhr-comp-proxy-peer-percentile (Proxy executive peer-group comp table CSV to P25/P50/P75 benchmark JSON): needs peer_group opt=companies companies_csv alt=companies/companies_csv. err=bad_companies|bad_csv|bad_peer_group|bad_row|bad_shape|no_approved_peers|payload_not_dict. out={peer_group=string,approved_count,base_p25,base_p50,base_p75,target_cash_p25,target_cash_p50,target_cash_p75,lti_p25,lti_p50,lti_p75} dom:base_cents target_cash_cents lti_cents in [0..10**15],csv rows [1..50] rules: Parse companies_csv (header company,approved,base_cents,target_cash_cents,lti_cents) or companies dicts. Keep rows with approved == true (none -> no_approved_peers). Sort base, target_cash, and lti arrays ascending; nearest-rank percentile rk(arr, p) uses index clamp((p * len(arr) + 99) // 100 - 1, 0, len(arr) - 1) for p in {25, 50, 75}.\nhr-comp-spiif-sales-contest-tax (Vendor/internal SPIFF cash & trip rewards CSV to W-2 vs 1099-NEC audit): needs plan_id opt=rewards rewards_csv alt=rewards/rewards_csv. err=bad_csv|bad_payer_type|bad_plan_id|bad_rewards|bad_row|bad_shape|no_rewards|payload_not_dict. out={plan_id=string,reward_count,w2_wages_cents,regular_rate_included_cents,nec_1099_cents,w2_reward_count,nec_reward_count} dom:payer_type in {employer|third_party},amount_cents in [0..10**15],csv rows [1..50] rules: Parse rewards_csv (header reward_id,payer_type,amount_cents,is_cash) or rewards dicts (empty -> no_rewards; other payer_type -> bad_payer_type). Employer rewards sum into w2_wages_cents (count w2_reward_count), and those with is_cash==true also sum into regular_rate_included_cents; third_party rewards sum into nec_1099_cents (count nec_reward_count). reward_count = len(rows).\nhr-compliance-osha-temp-worker (Staffing-agency temporary worker injury logs to host vs agency OSHA 300): needs day_to_day_supervision injuries. err=bad_day_to_day|bad_injuries|bad_row|bad_shape|payload_not_dict. out={day_to_day_supervision=boolean,injury_count,host_osha300_count,agency_osha300_count,double_count,misassigned_count,compliant=boolean} dom:day_to_day_supervision bool,worker_type in {temp|direct} rules: Each injury dict needs injury_id, worker_type in {temp|direct}, bool host_logged and agency_logged. Count host_logged, agency_logged, and double_count (both true). Expected host log iff worker_type=='direct' or day_to_day_supervision is true; misassigned_count counts injuries where logged flags do not match exclusive expected logger. compliant = (double_count == 0 and misassigned_count == 0).\nhr-compliance-whistleblower-sla (Ethics/hotline case intake log CSV to acknowledgment & triage SLA audit): needs policy_id opt=cases cases_csv alt=cases/cases_csv. err=bad_cases|bad_csv|bad_dates|bad_policy_id|bad_row|bad_shape|no_cases|payload_not_dict. out={policy_id=string,case_count,ack_sla_met_count,assign_sla_met_count,recusal_ok_count,violation_count,violations=[any],overall_ok=boolean} dom:csv rows [1..50],dates ISO YYYY-MM-DD rules: Parse cases_csv (header case_id,reported,acked,assigned,subject,investigator,conflict,recused) or cases dicts (empty -> no_cases). Business days bdays(a, b) counts Mon-Fri in (a, b] (if b < a -> bad_dates). Per case: ack_ok=(bdays(reported, acked) <= 2), assign_ok=(bdays(reported, assigned) <= 5), recusal_ok=(not ((conflict or subject==investigator) and not recused)). Collect sorted failing case_ids in violations; overall_ok=(violations empty).\nmfg-drip-tape-lateral-eu-check (Drip-tape emitter GPH, spacing, row length & slope to lateral pressure & EU%): needs emitter_gph emitter_spacing_in row_length_ft inlet_pressure_psi slope_pct lateral_id_mils. err=bad_emitter_gph|bad_emitter_spacing_in|bad_inlet_pressure_psi|bad_lateral|bad_lateral_id_mils|bad_payload|bad_row_length_ft|bad_shape|bad_slope_pct. out={emitter_count,christiansen_f_milli,friction_loss_psi_milli,slope_effect_psi_milli,pressure_variation_pct,emission_uniformity_pct,passes_eu_90=boolean} dom:emitter_gph in [1..20],emitter_spacing_in in [4..60],row_length_ft in [10..5000],inlet_pressure_psi in [1..100],slope_pct in [-20..20],lateral_id_mils in [300..3000] rules: n = (row_length_ft * 12) // emitter_spacing_in (require n >= 2, else bad_lateral). f_scaled = div_he(1000000, 3) + div_he(1000000, 2*n) + div_he(1000000, 6*n*n); christiansen_f_milli = div_he(f_scaled, 1000). total_gph = emitter_gph * n; friction_loss_psi_milli = div_he(total_gph * total_gph * row_length_ft * f_scaled * 12, 1000000000 * lateral_id_mils). sraw = slope_pct * row_length_ft * 433; slope_effect_psi_milli = div_he(sraw, 100) if sraw >= 0 else -div_he(-sraw, 100). pressure_variation_pct = div_he(abs(friction_loss_psi_milli + slope_effect_psi_milli) * 100, inlet_pressure_psi * 1000); emission_uniformity_pct = clamp(100 - div_he(pressure_variation_pct * 127, 100), 0, 100); passes_eu_90 = (emission_uniformity_pct >= 90).\nmfg-drought-hay-days-destock-calc (Bale inventory weights, forage quality & herd headcount to winter hay runway): needs bale_count avg_bale_weight_lb dry_matter_pct waste_pct herd_head lb_dm_per_head_day. err=bad_avg_bale_weight_lb|bad_bale_count|bad_dry_matter_pct|bad_herd_head|bad_lb_dm_per_head_day|bad_payload|bad_shape|bad_waste_pct. out={net_dm_lbs,net_dm_tons,daily_herd_dm_lbs,runway_days,winter_ready=boolean} dom:bale_count in [1..100000],avg_bale_weight_lb in [100..3000],dry_matter_pct in [1..100],waste_pct in [0..60],herd_head in [1..100000],lb_dm_per_head_day in [1..100] rules: net_dm_lbs = div_he(bale_count * avg_bale_weight_lb * dry_matter_pct * (100 - waste_pct), 10000); net_dm_tons = div_he(net_dm_lbs, 2000); daily_herd_dm_lbs = herd_head * lb_dm_per_head_day; runway_days = div_he(net_dm_lbs, daily_herd_dm_lbs); winter_ready = (runway_days >= 180).\nmfg-epa-lcr-lead-90th-pct-calc (Public water system Tier 1-3 tap Pb/Cu samples CSV to 90th-percentile AL QA): needs samples opt=samples_csv alt=samples/samples_csv. err=bad_payload|bad_samples|bad_samples_csv|bad_shape. out={sample_count,pb_90th_ppb,cu_90th_ppb,pb_al_exceed=boolean,cu_al_exceed=boolean} dom:pb in [0..100000],cu in [0..2000000],rows [1..50] rules: Parse samples list of {pb, cu} or samples_csv (header id,pb,cu). Sort pb and cu ascending (count n). Let k = (9 * n) // 10, rem = (9 * n) mod 10: 90th value is vals[0] if k <= 0, vals[min(k-1, n-1)] if rem == 0, vals[-1] if k >= n, else vals[k-1] + div_he(rem * (vals[k] - vals[k-1]), 10). pb_al_exceed = (pb_90th_ppb > 15), cu_al_exceed = (cu_90th_ppb > 1300).\nmfg-epa608-refrigerant-leak-rate (HVAC/chiller >=50-lb refrigerant service logs to EPA Sec 608 annualized leak%): needs charge_lb leak_lb period_days repair_days verify_days. err=bad_charge_lb|bad_leak_lb|bad_payload|bad_period_days|bad_repair_days|bad_shape|bad_verify_days. out={annual_leak_rate_bp,exceeds_10pct=boolean,exceeds_20pct=boolean,exceeds_30pct=boolean,repair_within_30d=boolean,verification_within_30d=boolean} dom:charge_lb in [50..1000000],leak_lb in [0..1000000],period_days in [1..366],repair_days in [0..365],verify_days in [0..365] rules: annual_leak_rate_bp = div_he(leak_lb * 365 * 10000, charge_lb * period_days); exceeds_10pct/20pct/30pct = (bp >= 1000 / 2000 / 3000); repair_within_30d = (repair_days <= 30); verification_within_30d = (verify_days <= 30).\nmfg-epcra-tier2-tri-threshold (Annual chemical purchase/inventory CSV to EPCRA 312 Tier II & 313 TRI triggers): needs chemicals opt=chemicals_csv alt=chemicals/chemicals_csv. err=bad_chemicals|bad_chemicals_csv|bad_payload|bad_shape. out={chemical_count,tier2_trigger_count,tri_trigger_count,tier2_required=boolean,tri_required=boolean} dom:daily mfg used tpq in [0..1000000000],rows [1..100] rules: Parse chemicals dicts or chemicals_csv (header chem,daily,mfg,used,tpq). For each chemical: tier2 limit is min(10000, tpq) if tpq > 0 else 10000; triggers Tier II if daily >= limit; triggers TRI if mfg >= 25000 or used >= 10000. tier2_required=(tier2_trigger_count > 0), tri_required=(tri_trigger_count > 0).\nmfg-equine-barn-ration-deworm-ics (Equine boarding stable horse weights, grain/hay specs & vet dates to feed/ics): needs stall_id weight_lb grain_scoop_lb grain_scoops_am grain_scoops_pm farrier_date coggins_date deworm_date. err=bad_shape|invalid_input. out={stall_id=string,grain_am_lb,grain_pm_lb,grain_day_lb,forage_min_lb,forage_max_lb,ics=string} dom:weight_lb in [100..4000],grain_scoop_lb in [1..20],grain_scoops_am and grain_scoops_pm in [0..30],dates ISO YYYY-MM-DD rules: grain_am_lb = grain_scoop_lb * grain_scoops_am; grain_pm_lb = grain_scoop_lb * grain_scoops_pm; grain_day_lb = grain_am_lb + grain_pm_lb; forage_min_lb = div_he(weight_lb * 15, 1000); forage_max_lb = div_he(weight_lb * 2, 100). Emit VCALENDAR (VERSION:2.0, PRODID:-//equine//EN) with 3 VEVENTs in order (Farrier, Coggins, Deworming): SUMMARY:<Name> <stall_id>, DTSTART;VALUE=DATE:YYYYMMDD.\nmfg-fao56-eto-kc-water-balance (Daily weather CSV (T, RH, u2, Rs) + crop Kc stages to FAO-56 ETo & ETc): needs kc_x1000 depletion_mm opt=weather weather_csv alt=weather/weather_csv. err=bad_shape|invalid_input. out={days,eto_mm_x100,etc_mm_x100,new_depletion_mm_x100} dom:kc_x1000 in [1..3000],depletion_mm in [0..100000],tmax and tmin in [-60..60],rh in [1..100],u2 and rs in [0..60],rows [1..50] rules: Parse weather dicts or weather_csv (header tmax,tmin,rh,u2,rs; require tmin <= tmax). For each day let tx2 = tmax + tmin: es = max(10, 61 + div_he(22*tx2, 10) + div_he(35*tx2*tx2, 1000) + div_he(tx2**3, 4000)); vpd = max(0, es - div_he(es*rh, 100)); dl = max(1, 44 + div_he(14*tx2, 10) + div_he(15*tx2*tx2, 1000)); rn10 = div_he(rs*77, 10); n1 = 408*dl*rn10; n2 = 118800*u2*vpd; d2 = 100000*(tx2+546); den = 100*dl + 6600 + 2244*u2; eto = max(0, div_he(n1*d2 + n2*10000000, d2*den)); etc = div_he(eto * kc_x1000, 1000). Sum eto -> eto_mm_x100, sum etc -> etc_mm_x100, new_depletion_mm_x100 = depletion_mm*100 + etc_mm_x100.\nmfg-farm-pond-seepage-stage-bal (Tailwater pond stage-area-volume table, inflow, pan evap & pumpout to balance): needs pond_id stage_cm table inflow_m3 pan_evap_mm kp_x100 seepage_m3 withdrawals_m3 low_pool_m3. err=bad_shape|invalid_input. out={pond_id=string,start_vol_m3,area_m2,evap_loss_m3,delta_vol_m3,end_vol_m3,low_pool_alert=boolean} dom:stage_cm in [0..100000],inflow_m3 seepage_m3 withdrawals_m3 low_pool_m3 in [0..1000000000],pan_evap_mm in [0..1000],kp_x100 in [1..200],table len [2..20],s in [0..100000],a in [0..10**9],v in [0..10**12] rules: table points {s,a,v} must strictly increase in s, a, and v, with table[0].s <= stage_cm <= table[-1].s. Linearly interpolate area_m2 and start_vol_m3 in the enclosing segment [s1, s2] using div_he((y2-y1)*(stage_cm-s1), s2-s1). evap_loss_m3 = div_he(area_m2 * pan_evap_mm * kp_x100, 100000); delta_vol_m3 = inflow_m3 - evap_loss_m3 - seepage_m3 - withdrawals_m3; end_vol_m3 = start_vol_m3 + delta_vol_m3; low_pool_alert = (end_vol_m3 < low_pool_m3).\nmfg-feedlot-adg-fcr-breakeven (Cattle lot in-weights, feed delivered & closeout weights to ADG, FCR & $/cwt): needs lot_id head_in head_out in_wt_lb out_wt_lb feed_lb feed_cost_c other_cost_c days. err=bad_shape|invalid_input. out={lot_id=string,head_days,death_loss_pct_x100,adg_x1000_lb,fcr_dm_x1000,breakeven_cents_per_cwt} dom:head_in in [1..100000],head_out in [0..100000],in_wt_lb in [1..1000000000],out_wt_lb in [1..1000000000],feed_lb in [1..1000000000],feed_cost_c in [0..1000000000000],other_cost_c in [0..1000000000000],days in [1..5000] inv_if:(head_out>head_in)|(out_wt_lb<=in_wt_lb)|(0>=div_he(((head_in+head_out)*days) by 2)) calc:{lot_id=lot_id,head_days=div_he(((head_in+head_out)*days) by 2),death_loss_pct_x100=div_he((10000*(head_in-head_out)),head_in),adg_x1000_lb=div_he((1000*(out_wt_lb-in_wt_lb)),div_he(((head_in+head_out)*days) by 2)),fcr_dm_x1000=div_he((1000*feed_lb),(out_wt_lb-in_wt_lb)),breakeven_cents_per_cwt=div_he((100*(feed_cost_c+other_cost_c)),out_wt_lb)}\nmfg-field-coc-preserv-hold-qa (Environmental Chain-of-Custody forms + cooler receipt temp CSV to lab log QA): needs samples opt=receipt_csv receipts alt=receipts/receipt_csv. err=bad_shape|invalid_input. out={sample_count,max_temp_c,max_hold_hours,ok=boolean} dom:samples and receipts len [1..50],an in {metal|cyanide|nutrient},pr in {HCl|HNO3|NaOH},temp_c in [0..6] rules: Each sample {id,an,pr,c,r} has unique id; parse receipt_csv (header id,temp_c) or receipts dicts with unique ids matching sample id set exactly. Required preservative: metal->HNO3, cyanide->NaOH, nutrient->HCl; require r >= c and hold hours = (r-c).days * 24 <= limit (336 for metal, 48 for cyanide/nutrient). Output sample_count, max_temp_c, max_hold_hours, ok=true.\nstd-sql-cte-to-subquery-inline (Chained CTE query refactored to single-pass derived subqueries): needs ctes main. err=bad_input|bad_shape. out={query=string,subquery_count} dom:ctes list len [1..8],main and cte expr non-blank str max len 160 without ';' rules: Each cte is [unique_str_id, expr]; forbid forward/self FROM/JOIN references to itself or later CTEs. Sequentially inline each earlier CTE into later CTEs and then into main by replacing case-insensitive '\\b(FROM|JOIN)(\\s+)<name>\\b' with '<kw><ws>(<resolved>) AS <name>'. subquery_count = len(ctes).\nstd-sql-data-masking-view-gen (DDL + PII column policy to analyst-safe masked CREATE VIEW SQL): needs table columns rules. err=bad_input|bad_shape. out={view=string,sql=string,columns=[string],dropped=[string]} dom:columns unique str_id len [1..12],rule values in {keep|hash|redact_email|truncate_date|drop} rules: Every key in rules dict must be in columns (unlisted defaults to 'keep'). Map each non-dropped column: keep->c, hash->sha256(CAST(c AS TEXT)), redact_email->'***@***', truncate_date->substr(CAST(c AS TEXT), 1, 7) with ' AS c'; require at least 1 kept column. view = table + '_masked'; sql = 'CREATE VIEW ' + view + ' AS SELECT ' + ', '.join(exprs) + ' FROM ' + table; output columns and dropped in input order.\nstd-sql-dedup-latest-tiebreak (Duplicate CDC feed to latest-per-key SQL via QUALIFY / ROW_NUMBER): needs table keys. err=bad_input|bad_shape. out={sql=string,partition_by=[string],tiebreak=[string]} dom:table str_id,keys unique str_id len [1..8] rules: sql = 'SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY ' + ', '.join(keys) + ' ORDER BY updated_at DESC, seq_no DESC, is_deleted ASC) AS rn FROM ' + table + ') AS dedup WHERE rn = 1'; partition_by = keys; tiebreak = ['updated_at','seq_no','is_deleted'].\nstd-sql-distinct-count-exact-rollups (Multi-grain unique user SQL avoiding additive COUNT(DISTINCT) error): needs table user_col date_col grains. err=bad_input|bad_shape. out={sql=string,grains=[string]} dom:table user_col date_col str_id (user_col != date_col),grains unique subset len [1..3] of {day|week|month} rules: Order grains canonically in [day, week, month]. Bucket expr: day->CAST(date_col AS DATE), week->date_trunc('week', date_col), month->date_trunc('month', date_col). CTE per grain: '<g> AS (SELECT '<g>' AS grain, <bucket> AS bucket, COUNT(DISTINCT <user_col>) AS users FROM <table> GROUP BY 1, 2)'. sql = 'WITH ' + ', '.join(ctes) + ' ' + ' UNION ALL '.join('SELECT grain, bucket, users FROM ' + g).\nstd-sql-duckdb-parquet-glob-copy (CSV/JSONL archive spec to DuckDB partitioned ZSTD Parquet COPY SQL): needs target partition_by opt=sources sources_csv alt=sources/sources_csv. err=bad_input|bad_shape. out={sql=string,source_count,total_rows,compressed_count,partition_by=[string]} dom:paths alnum/._-/ len [1..120],partition_by unique str_id len [1..4],format in {csv|jsonl|parquet},rows in [0..10**9],sources len [1..50] rules: Parse sources_csv (header path,format,rows,compressed) or sources list of dicts/4-lists. Map format to DuckDB reader: csv->read_csv_auto, jsonl->read_json_auto, parquet->read_parquet. sql = \"COPY (\" + ' UNION ALL '.join(\"SELECT * FROM reader('path')\") + \") TO '<target>' (FORMAT PARQUET, PARTITION_BY (<partition_by>), COMPRESSION ZSTD)\". Return source_count, total_rows, compressed_count, and partition_by.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-comp-exec-pay-ratio-sec",
+          "hr-comp-proxy-peer-percentile",
+          "hr-comp-spiif-sales-contest-tax",
+          "hr-compliance-osha-temp-worker",
+          "hr-compliance-whistleblower-sla",
+          "mfg-drip-tape-lateral-eu-check",
+          "mfg-drought-hay-days-destock-calc",
+          "mfg-epa-lcr-lead-90th-pct-calc",
+          "mfg-epa608-refrigerant-leak-rate",
+          "mfg-epcra-tier2-tri-threshold",
+          "mfg-equine-barn-ration-deworm-ics",
+          "mfg-fao56-eto-kc-water-balance",
+          "mfg-farm-pond-seepage-stage-bal",
+          "mfg-feedlot-adg-fcr-breakeven",
+          "mfg-field-coc-preserv-hold-qa",
+          "std-sql-cte-to-subquery-inline",
+          "std-sql-data-masking-view-gen",
+          "std-sql-dedup-latest-tiebreak",
+          "std-sql-distinct-count-exact-rollups",
+          "std-sql-duckdb-parquet-glob-copy"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-comp-exec-pay-ratio-sec\",\"fields\":{}}",
+    "{\"workflow\":\"std-sql-duckdb-parquet-glob-copy\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: HVAC/chiller >=50-lb refrigerant service logs to EPA Sec 608 annualized leak%\nReference parameters:\n- charge_lb: 750\n- leak_lb: 60\n- period_days: 120\n- repair_days: 15\n- verify_days: 20"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Equine boarding stable horse weights, grain/hay specs & vet dates to feed/ics\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-exec-pay-ratio-sec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_count": {
+            "type": "integer"
+          },
+          "de_minimis_applied": {
+            "type": "boolean"
+          },
+          "median_comp_cents": {
+            "type": "integer"
+          },
+          "ceo_comp_cents": {
+            "type": "integer"
+          },
+          "ceo_ratio": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_count",
+          "de_minimis_applied",
+          "median_comp_cents",
+          "ceo_comp_cents",
+          "ceo_ratio"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-exec-pay-ratio-sec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_ceo_comp",
+              "bad_csv",
+              "bad_de_minimis",
+              "bad_employees",
+              "bad_row",
+              "bad_shape",
+              "de_minimis_exceeds_5pct",
+              "no_employees",
+              "no_us_employees",
+              "payload_not_dict",
+              "zero_median"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-exec-pay-ratio-sec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-proxy-peer-percentile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "peer_group": {
+            "type": "string"
+          },
+          "approved_count": {
+            "type": "integer"
+          },
+          "base_p25": {
+            "type": "integer"
+          },
+          "base_p50": {
+            "type": "integer"
+          },
+          "base_p75": {
+            "type": "integer"
+          },
+          "target_cash_p25": {
+            "type": "integer"
+          },
+          "target_cash_p50": {
+            "type": "integer"
+          },
+          "target_cash_p75": {
+            "type": "integer"
+          },
+          "lti_p25": {
+            "type": "integer"
+          },
+          "lti_p50": {
+            "type": "integer"
+          },
+          "lti_p75": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "peer_group",
+          "approved_count",
+          "base_p25",
+          "base_p50",
+          "base_p75",
+          "target_cash_p25",
+          "target_cash_p50",
+          "target_cash_p75",
+          "lti_p25",
+          "lti_p50",
+          "lti_p75"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-proxy-peer-percentile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_companies",
+              "bad_csv",
+              "bad_peer_group",
+              "bad_row",
+              "bad_shape",
+              "no_approved_peers",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-proxy-peer-percentile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-spiif-sales-contest-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "reward_count": {
+            "type": "integer"
+          },
+          "w2_wages_cents": {
+            "type": "integer"
+          },
+          "regular_rate_included_cents": {
+            "type": "integer"
+          },
+          "nec_1099_cents": {
+            "type": "integer"
+          },
+          "w2_reward_count": {
+            "type": "integer"
+          },
+          "nec_reward_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "plan_id",
+          "reward_count",
+          "w2_wages_cents",
+          "regular_rate_included_cents",
+          "nec_1099_cents",
+          "w2_reward_count",
+          "nec_reward_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-spiif-sales-contest-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_payer_type",
+              "bad_plan_id",
+              "bad_rewards",
+              "bad_row",
+              "bad_shape",
+              "no_rewards",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-comp-spiif-sales-contest-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-compliance-osha-temp-worker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "day_to_day_supervision": {
+            "type": "boolean"
+          },
+          "injury_count": {
+            "type": "integer"
+          },
+          "host_osha300_count": {
+            "type": "integer"
+          },
+          "agency_osha300_count": {
+            "type": "integer"
+          },
+          "double_count": {
+            "type": "integer"
+          },
+          "misassigned_count": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "day_to_day_supervision",
+          "injury_count",
+          "host_osha300_count",
+          "agency_osha300_count",
+          "double_count",
+          "misassigned_count",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-compliance-osha-temp-worker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_day_to_day",
+              "bad_injuries",
+              "bad_row",
+              "bad_shape",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-compliance-osha-temp-worker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-compliance-whistleblower-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "policy_id": {
+            "type": "string"
+          },
+          "case_count": {
+            "type": "integer"
+          },
+          "ack_sla_met_count": {
+            "type": "integer"
+          },
+          "assign_sla_met_count": {
+            "type": "integer"
+          },
+          "recusal_ok_count": {
+            "type": "integer"
+          },
+          "violation_count": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "array"
+          },
+          "overall_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "policy_id",
+          "case_count",
+          "ack_sla_met_count",
+          "assign_sla_met_count",
+          "recusal_ok_count",
+          "violation_count",
+          "violations",
+          "overall_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-compliance-whistleblower-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cases",
+              "bad_csv",
+              "bad_dates",
+              "bad_policy_id",
+              "bad_row",
+              "bad_shape",
+              "no_cases",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-compliance-whistleblower-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drip-tape-lateral-eu-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "emitter_count": {
+            "type": "integer"
+          },
+          "christiansen_f_milli": {
+            "type": "integer"
+          },
+          "friction_loss_psi_milli": {
+            "type": "integer"
+          },
+          "slope_effect_psi_milli": {
+            "type": "integer"
+          },
+          "pressure_variation_pct": {
+            "type": "integer"
+          },
+          "emission_uniformity_pct": {
+            "type": "integer"
+          },
+          "passes_eu_90": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "emitter_count",
+          "christiansen_f_milli",
+          "friction_loss_psi_milli",
+          "slope_effect_psi_milli",
+          "pressure_variation_pct",
+          "emission_uniformity_pct",
+          "passes_eu_90"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drip-tape-lateral-eu-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_emitter_gph",
+              "bad_emitter_spacing_in",
+              "bad_inlet_pressure_psi",
+              "bad_lateral",
+              "bad_lateral_id_mils",
+              "bad_payload",
+              "bad_row_length_ft",
+              "bad_shape",
+              "bad_slope_pct"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drip-tape-lateral-eu-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drought-hay-days-destock-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_dm_lbs": {
+            "type": "integer"
+          },
+          "net_dm_tons": {
+            "type": "integer"
+          },
+          "daily_herd_dm_lbs": {
+            "type": "integer"
+          },
+          "runway_days": {
+            "type": "integer"
+          },
+          "winter_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_dm_lbs",
+          "net_dm_tons",
+          "daily_herd_dm_lbs",
+          "runway_days",
+          "winter_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drought-hay-days-destock-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_avg_bale_weight_lb",
+              "bad_bale_count",
+              "bad_dry_matter_pct",
+              "bad_herd_head",
+              "bad_lb_dm_per_head_day",
+              "bad_payload",
+              "bad_shape",
+              "bad_waste_pct"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-drought-hay-days-destock-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epa-lcr-lead-90th-pct-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_count": {
+            "type": "integer"
+          },
+          "pb_90th_ppb": {
+            "type": "integer"
+          },
+          "cu_90th_ppb": {
+            "type": "integer"
+          },
+          "pb_al_exceed": {
+            "type": "boolean"
+          },
+          "cu_al_exceed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_count",
+          "pb_90th_ppb",
+          "cu_90th_ppb",
+          "pb_al_exceed",
+          "cu_al_exceed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epa-lcr-lead-90th-pct-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_samples",
+              "bad_samples_csv",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epa-lcr-lead-90th-pct-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epa608-refrigerant-leak-rate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "annual_leak_rate_bp": {
+            "type": "integer"
+          },
+          "exceeds_10pct": {
+            "type": "boolean"
+          },
+          "exceeds_20pct": {
+            "type": "boolean"
+          },
+          "exceeds_30pct": {
+            "type": "boolean"
+          },
+          "repair_within_30d": {
+            "type": "boolean"
+          },
+          "verification_within_30d": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "annual_leak_rate_bp",
+          "exceeds_10pct",
+          "exceeds_20pct",
+          "exceeds_30pct",
+          "repair_within_30d",
+          "verification_within_30d"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epa608-refrigerant-leak-rate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_charge_lb",
+              "bad_leak_lb",
+              "bad_payload",
+              "bad_period_days",
+              "bad_repair_days",
+              "bad_shape",
+              "bad_verify_days"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epa608-refrigerant-leak-rate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epcra-tier2-tri-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chemical_count": {
+            "type": "integer"
+          },
+          "tier2_trigger_count": {
+            "type": "integer"
+          },
+          "tri_trigger_count": {
+            "type": "integer"
+          },
+          "tier2_required": {
+            "type": "boolean"
+          },
+          "tri_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chemical_count",
+          "tier2_trigger_count",
+          "tri_trigger_count",
+          "tier2_required",
+          "tri_required"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epcra-tier2-tri-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_chemicals",
+              "bad_chemicals_csv",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-epcra-tier2-tri-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-equine-barn-ration-deworm-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stall_id": {
+            "type": "string"
+          },
+          "grain_am_lb": {
+            "type": "integer"
+          },
+          "grain_pm_lb": {
+            "type": "integer"
+          },
+          "grain_day_lb": {
+            "type": "integer"
+          },
+          "forage_min_lb": {
+            "type": "integer"
+          },
+          "forage_max_lb": {
+            "type": "integer"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stall_id",
+          "grain_am_lb",
+          "grain_pm_lb",
+          "grain_day_lb",
+          "forage_min_lb",
+          "forage_max_lb",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-equine-barn-ration-deworm-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-equine-barn-ration-deworm-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fao56-eto-kc-water-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "days": {
+            "type": "integer"
+          },
+          "eto_mm_x100": {
+            "type": "integer"
+          },
+          "etc_mm_x100": {
+            "type": "integer"
+          },
+          "new_depletion_mm_x100": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "days",
+          "eto_mm_x100",
+          "etc_mm_x100",
+          "new_depletion_mm_x100"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fao56-eto-kc-water-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fao56-eto-kc-water-balance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-farm-pond-seepage-stage-bal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pond_id": {
+            "type": "string"
+          },
+          "start_vol_m3": {
+            "type": "integer"
+          },
+          "area_m2": {
+            "type": "integer"
+          },
+          "evap_loss_m3": {
+            "type": "integer"
+          },
+          "delta_vol_m3": {
+            "type": "integer"
+          },
+          "end_vol_m3": {
+            "type": "integer"
+          },
+          "low_pool_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pond_id",
+          "start_vol_m3",
+          "area_m2",
+          "evap_loss_m3",
+          "delta_vol_m3",
+          "end_vol_m3",
+          "low_pool_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-farm-pond-seepage-stage-bal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-farm-pond-seepage-stage-bal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-feedlot-adg-fcr-breakeven"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lot_id": {
+            "type": "string"
+          },
+          "head_days": {
+            "type": "integer"
+          },
+          "death_loss_pct_x100": {
+            "type": "integer"
+          },
+          "adg_x1000_lb": {
+            "type": "integer"
+          },
+          "fcr_dm_x1000": {
+            "type": "integer"
+          },
+          "breakeven_cents_per_cwt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lot_id",
+          "head_days",
+          "death_loss_pct_x100",
+          "adg_x1000_lb",
+          "fcr_dm_x1000",
+          "breakeven_cents_per_cwt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-feedlot-adg-fcr-breakeven"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-feedlot-adg-fcr-breakeven"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-field-coc-preserv-hold-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_count": {
+            "type": "integer"
+          },
+          "max_temp_c": {
+            "type": "integer"
+          },
+          "max_hold_hours": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_count",
+          "max_temp_c",
+          "max_hold_hours",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-field-coc-preserv-hold-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-field-coc-preserv-hold-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-cte-to-subquery-inline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "query": {
+            "type": "string"
+          },
+          "subquery_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "query",
+          "subquery_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-cte-to-subquery-inline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-cte-to-subquery-inline"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-data-masking-view-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "view": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dropped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "view",
+          "sql",
+          "columns",
+          "dropped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-data-masking-view-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-data-masking-view-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-dedup-latest-tiebreak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sql": {
+            "type": "string"
+          },
+          "partition_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tiebreak": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sql",
+          "partition_by",
+          "tiebreak"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-dedup-latest-tiebreak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-dedup-latest-tiebreak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-distinct-count-exact-rollups"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sql": {
+            "type": "string"
+          },
+          "grains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sql",
+          "grains"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-distinct-count-exact-rollups"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-distinct-count-exact-rollups"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-duckdb-parquet-glob-copy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sql": {
+            "type": "string"
+          },
+          "source_count": {
+            "type": "integer"
+          },
+          "total_rows": {
+            "type": "integer"
+          },
+          "compressed_count": {
+            "type": "integer"
+          },
+          "partition_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sql",
+          "source_count",
+          "total_rows",
+          "compressed_count",
+          "partition_by"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-duckdb-parquet-glob-copy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-sql-duckdb-parquet-glob-copy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

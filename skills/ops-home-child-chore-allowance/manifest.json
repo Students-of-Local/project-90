@@ -1,0 +1,1859 @@
+{
+  "id": "ops-home-child-chore-allowance",
+  "name": "ops-home-child-chore-allowance",
+  "title": "Personal Admin Deterministic Suite (16 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "personal-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-home-child-chore-allowance",
+    "ops-home-college-dorm-checklist",
+    "ops-home-commute-ev-vs-gas-cost",
+    "ops-home-coupon-unit-stack-calc",
+    "ops-home-credit-freeze-status-log",
+    "ops-home-solar-battery-backup-hr",
+    "ops-home-sourdough-baker-pct",
+    "ops-home-split-household-bills",
+    "ops-home-storage-bin-qr-index",
+    "ops-home-subscription-annual-audit",
+    "ops-home-wedding-guest-seating",
+    "ops-home-yard-fertilizer-spreader",
+    "pack-list-weather-days",
+    "pantry-freezer-inventory",
+    "passport-doc-expiry",
+    "vehicle-service-log"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 16 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "personal-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing (null or empty-string required fields count as missing).\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nops-home-child-chore-allowance (Weekly kids chore completion CSV + point rates to spend/save/give split): needs spend_pct save_pct give_pct opt=chores chores_csv alt=chores/chores_csv. err=bad_input|bad_shape. out={children=[{child=string,earned_cents,spend_cents,save_cents,give_cents}],total_earned_cents} dom:spend_pct,save_pct,give_pct in [0..100] summing to 100,points,rate_cents in [0..10**5],chores_csv max 50 rules: sum points*rate_cents per child; per child sorted alphabetically: spend=div_he(e*sp,100), save=min(e-spend,div_he(e*sv,100)), give=e-spend-save; total_earned_cents=sum(e).\nops-home-college-dorm-checklist (Dorm room rules + roommate item claims CSV to zero-dup move-in buy list): needs roommates max_watts opt=items items_csv alt=items/items_csv. err=bad_input|bad_shape. out={items=[{item=string,watts,price_cents,shared=boolean,per_roommate_cents,remainder_cents}],total_cents,shared_total_cents} dom:roommates in [1..50],max_watts in [1..5000],watts in [0..10000],price_cents in [0..10**8],items_csv max 50 rules: reject case-insensitive dup items or watts>max_watts; if shared: per=div_he(price,roommates), rem=price-per*roommates, else 0,0; sort items by item.lower(); sum total_cents and shared_total_cents.\nops-home-commute-ev-vs-gas-cost (Daily commute miles, off-peak $/kWh, EV mi/kWh & gas $/gal to cost diff): needs daily_miles_x10 days kwh_cents ev_mi_x10 eff_pct gas_cents mpg_x10. err=bad_input|bad_shape. out={ev_annual_cents,gas_annual_cents,savings_cents,ev_cost_per_mile_cents_x100,gas_cost_per_mile_cents_x100,total_miles_x10} dom:daily_miles_x10 in [1..100000],days in [1..366],kwh_cents in [1..1000],ev_mi_x10 in [1..1000],eff_pct in [1..100],gas_cents in [1..5000],mpg_x10 in [1..2000] calc:{ev_annual_cents=div_he(((100*(daily_miles_x10*days))*kwh_cents),(ev_mi_x10*eff_pct)),gas_annual_cents=div_he(((daily_miles_x10*days)*gas_cents),mpg_x10),savings_cents=(div_he(((daily_miles_x10*days)*gas_cents),mpg_x10)-div_he(((100*(daily_miles_x10*days))*kwh_cents),(ev_mi_x10*eff_pct))),ev_cost_per_mile_cents_x100=div_he((1000*div_he(((100*(daily_miles_x10*days))*kwh_cents),(ev_mi_x10*eff_pct))),(daily_miles_x10*days)),gas_cost_per_mile_cents_x100=div_he((1000*div_he(((daily_miles_x10*days)*gas_cents),mpg_x10)),(daily_miles_x10*days)),total_miles_x10=(daily_miles_x10*days)}\nops-home-coupon-unit-stack-calc (Grocery basket CSV + BOGO/percent coupons + tax rate to checkout total): needs tax_bps opt=items items_csv alt=items/items_csv. err=bad_input|bad_shape. out={subtotal_cents,taxable_base_cents,tax_cents,total_cents,line_count} dom:tax_bps in [0..2000],unit_cents in [1..10**7],qty in [1..100],mfr_cents in [0..10**7],store_pct in [0..100],items_csv max 50 rules: per line paid_qty=qty-(qty//2 if bogo else 0), after_mfr=max(0,unit*paid_qty-mfr), line=after_mfr-div_he(after_mfr*spct,100); subtotal+=line, taxable_base+=line if taxable; tax=div_he(taxable_base*tax_bps,10000), total=subtotal+tax.\nops-home-credit-freeze-status-log (Household Equifax/Experian/TransUnion/Innovis log (no PINs) to status QA): needs records opt=notes pin. err=bad_input|bad_shape|pin_forbidden. out={members=[string],bureaus,record_count} dom:records non-empty list of {m<=80,b,s},bureaus={Equifax,Experian,TransUnion,Innovis},s in {FROZEN,UNFROZEN} rules: check pin field, 'pin'+digit in notes, or 4-8 digit strings in notes BEFORE missing records (pin_forbidden); reject 'pin' in record keys or 4-8 digit strings in record values (pin_forbidden); reject duplicate (m,b) pairs (bad_input); every member must have all 4 bureaus FROZEN else needs_more_data sorted 'member:bureau'; return sorted members, bureaus=4, record_count.\nops-home-solar-battery-backup-hr (Critical circuit watts + battery kWh usable capacity to runtime hours): needs load_watts battery_wh dod_pct inv_pct. err=bad_input|bad_shape. out={runtime_hours_x1000,runtime_hours=string} dom:load_watts in [1..100000],battery_wh in [1..10**7],dod_pct,inv_pct in [1..100] rules: runtime_hours_x1000=div_he(battery_wh*dod_pct*inv_pct,10*load_watts); runtime_hours formatted as '%d.%03d' of (q//1000,q%1000).\nops-home-sourdough-baker-pct (Bread dough ingredient grams (flour/water/levain/salt) to baker's %): needs flour_g water_g levain_flour_g levain_water_g salt_g. err=bad_input|bad_shape. out={hydration_pct_x10,salt_pct_x10,inoculation_pct_x10} dom:flour_g in [0..10000000],water_g in [0..10000000],levain_flour_g in [0..10000000],levain_water_g in [0..10000000],salt_g in [0..1000000] inv_if:(0>=(flour_g+levain_flour_g)) calc:{hydration_pct_x10=div_he((1000*(water_g+levain_water_g)),(flour_g+levain_flour_g)),salt_pct_x10=div_he((1000*salt_g),(flour_g+levain_flour_g)),inoculation_pct_x10=div_he((1000*(levain_flour_g+levain_water_g)),(flour_g+levain_flour_g))}\nops-home-split-household-bills (Shared household utility/rent CSV + split ratios to penny settle-up): needs bills ratios opt=bills_csv alt=bills/bills_csv. err=bad_input|bad_shape. out={total_active_cents,transfers=[{from=string,to=string,cents}],balances={k:integer}} dom:ratio weights in [1..10**6],bill cents in [0..10**8],bills_csv max 50 rules: keep shared=true bills (non-empty); per bill credit payer, split by weights using floor(c*w/wsum) giving leftover pennies to largest remainder (tie name asc); greedy settle sorted debtors against sorted creditors for transfers; return total_active_cents, transfers, balances.\nops-home-storage-bin-qr-index (Attic/garage storage tote contents CSV to bin-ID label & item index): needs bins opt=bins_csv alt=bins/bins_csv. err=bad_input|bad_shape. out={labels=[string],index={k:string},bin_count} dom:loc<=16 (stripped upper len>=2, first 3 chars alpha),tote<=32,item<=80,bins_csv max 50 rules: group by (loc.upper(),tote.strip()) sorted by (loc[:3],loc,tote); assign sequential 'PRE-NN' bin IDs per 3-char prefix; reject duplicate item across different bins; labels='bid | loc | tote | uniq_count', index sorted item->bid.\nops-home-subscription-annual-audit (Bank/card recurring charge CSV to annualized spend & duplicate-tier list): needs charges opt=charges_csv alt=charges/charges_csv. err=bad_input|bad_shape. out={total_annual_cents,charge_count,duplicate_categories=[string]} dom:cents in [0..10**8],cycle in {weekly:52,monthly:12,quarterly:4,yearly:1},category in {streaming,cloud,other},csv max 50 rules: total_annual_cents=sum(cents*mult[cycle]); duplicate_categories=sorted subset of {streaming,cloud} appearing >=2 times; charge_count=len(rows).\nops-home-wedding-guest-seating (Confirmed RSVP guests + table caps + pair constraints to valid seat map): needs guests tables opt=avoid pairs. err=bad_input|bad_shape. out={seating=[{guest=string,table=string}]} dom:guests len [1..100] unique<=80,tables len [0..100] unique id cap in [1..1000],pairs/avoid len<=100 rules: union-find guests by pairs; sort components by lowest member name; reject avoid edge inside component; place each component in first table in input order with enough remaining cap and no avoid conflict with already seated guests; return seating sorted by guest.\nops-home-yard-fertilizer-spreader (Lawn sqft, bag N-P-K % & target lb-N/1000sqft to exact lbs & bags math): needs sqft n_pct target_n bag_lbs opt=p_max_lbs p_pct. err=bad_input|bad_shape. out={product_lbs,bags,p_applied_lbs} def:p_pct=0 dom:sqft in [1..1000000],n_pct in [1..100],target_n in [1..1000],bag_lbs in [1..10000],p_pct in [0..100],opt p_max_lbs in [0..1000000] rules: product_lbs=div_he(100*sqft*target_n,1000*n_pct); bags=(product_lbs+bag_lbs-1)//bag_lbs if product_lbs>0 else 0; p_applied_lbs=div_he(product_lbs*p_pct,100); invalid (bad_input) if p_max_lbs is not None and p_applied_lbs>p_max_lbs.\npack-list-weather-days (Trip days, weather & activities to quantity-verified packing checklist): needs days weather opt=activities. err=bad_input|bad_shape. out={nights,items=[{item=string,qty}]} dom:days in [1..60],weather in {cold,mild,hot},activities len<=10 in {hike,beach,formal,gym} rules: nights=days-1; base items shirts/socks/underwear/daily_meds=days, pajamas=max(1,nights); add jacket=1 if cold, sunscreen=1 if hot; add boots/swimsuit/formal_outfit/gym_clothes=1 per activity; output items sorted by item name.\npantry-freezer-inventory (Home freezer/pantry CSV to eat-first expiry queue & meal-match list): needs as_of opt=inventory_csv items alt=items/inventory_csv. err=bad_input|bad_shape. out={items=[{item=string,zone=string,use_by=string,qty,expired=boolean}],zone_totals=[{zone=string,qty}]} dom:items len<=50 (csv max 50),zone in {pantry,freezer},qty in [0..1000],unique item<=80,ISO dates rules: require exactly one of items/inventory_csv; sort items by (use_by,item); expired=(use_by<as_of); zone_totals=sorted sums of qty per present zone.\npassport-doc-expiry (Family ID/passport/license dates to 6-month travel-rule renewal .ics): needs today docs. err=bad_input|bad_shape. out={cutoff=string,docs=[{doc=string,expires=string,renew=boolean}],ics=string} dom:docs len<=100 unique<=80,kind in {passport,license,id},ISO dates (today+6mo year<=9999) rules: cutoff=today+6 calendar months (day clamped); sort docs by (doc,kind,expires); renew=(expires<=cutoff); build CRLF-terminated VCALENDAR with lines BEGIN:VCALENDAR, VERSION:2.0, PRODID:-//blitz//doc-expiry//EN, then for each renew doc in sorted order: BEGIN:VEVENT, UID:<doc>-renew@blitz, DTSTART;VALUE=DATE:YYYYMMDD (expires-6 calendar months day-clamped; bad_input if year<1), SUMMARY:Renew <kind> <doc>, END:VEVENT, then END:VCALENDAR (joined with \\r\\n plus trailing \\r\\n).\nvehicle-service-log (Car repair receipts + odometer readings to service-due schedule JSON): needs records opt=brake_interval oil_interval tire_interval. err=bad_interval|bad_payload|bad_record|bad_records|bad_service|bad_shape|duplicate_date|odometer_not_monotonic|too_many_records. out={record_count,first_date=string,last_date=string,latest_odometer,total_cost_cents,avg_cost_cents,oil_due=integer|null,tire_due=integer|null,brake_due=integer|null,log=[{date=string,odo,cost,svc=string}]} dom:records len [1..20],odo in [0..2000000],cost in [0..10**8],svc in {oil,tire,brake},opt intervals in [100..100000] (defaults oil 5000,tire 10000,brake 20000) rules: sort by (date,odo); check all dates unique first (duplicate_date), then strictly increasing odo (odometer_not_monotonic); avg_cost_cents=div_he(total,n); each *_due=last odo for svc + interval or null if never serviced.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-home-child-chore-allowance",
+          "ops-home-college-dorm-checklist",
+          "ops-home-commute-ev-vs-gas-cost",
+          "ops-home-coupon-unit-stack-calc",
+          "ops-home-credit-freeze-status-log",
+          "ops-home-solar-battery-backup-hr",
+          "ops-home-sourdough-baker-pct",
+          "ops-home-split-household-bills",
+          "ops-home-storage-bin-qr-index",
+          "ops-home-subscription-annual-audit",
+          "ops-home-wedding-guest-seating",
+          "ops-home-yard-fertilizer-spreader",
+          "pack-list-weather-days",
+          "pantry-freezer-inventory",
+          "passport-doc-expiry",
+          "vehicle-service-log"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"ops-home-child-chore-allowance\",\"fields\":{}}",
+    "{\"workflow\":\"vehicle-service-log\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Daily commute miles, off-peak $/kWh, EV mi/kWh & gas $/gal to cost diff\nReference parameters:\n- daily_miles_x10: 420\n- days: 220\n- kwh_cents: 13\n- ev_mi_x10: 38\n- eff_pct: 88\n- gas_cents: 310\n- mpg_x10: 290"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Shared household utility/rent CSV + split ratios to penny settle-up\nReference parameters:\n- bills: [{\"label\":\"power\",\"cents\":9000,\"payer\":\"x\",\"shared\":true}]\n- ratios: {\"x\":1,\"y\":2}"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-child-chore-allowance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "child": {
+                  "type": "string"
+                },
+                "earned_cents": {
+                  "type": "integer"
+                },
+                "spend_cents": {
+                  "type": "integer"
+                },
+                "save_cents": {
+                  "type": "integer"
+                },
+                "give_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "child",
+                "earned_cents",
+                "spend_cents",
+                "save_cents",
+                "give_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_earned_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "children",
+          "total_earned_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-child-chore-allowance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-child-chore-allowance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-college-dorm-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "watts": {
+                  "type": "integer"
+                },
+                "price_cents": {
+                  "type": "integer"
+                },
+                "shared": {
+                  "type": "boolean"
+                },
+                "per_roommate_cents": {
+                  "type": "integer"
+                },
+                "remainder_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "item",
+                "watts",
+                "price_cents",
+                "shared",
+                "per_roommate_cents",
+                "remainder_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "shared_total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "items",
+          "total_cents",
+          "shared_total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-college-dorm-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-college-dorm-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-commute-ev-vs-gas-cost"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ev_annual_cents": {
+            "type": "integer"
+          },
+          "gas_annual_cents": {
+            "type": "integer"
+          },
+          "savings_cents": {
+            "type": "integer"
+          },
+          "ev_cost_per_mile_cents_x100": {
+            "type": "integer"
+          },
+          "gas_cost_per_mile_cents_x100": {
+            "type": "integer"
+          },
+          "total_miles_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ev_annual_cents",
+          "gas_annual_cents",
+          "savings_cents",
+          "ev_cost_per_mile_cents_x100",
+          "gas_cost_per_mile_cents_x100",
+          "total_miles_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-commute-ev-vs-gas-cost"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-commute-ev-vs-gas-cost"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-coupon-unit-stack-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "taxable_base_cents": {
+            "type": "integer"
+          },
+          "tax_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "line_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "subtotal_cents",
+          "taxable_base_cents",
+          "tax_cents",
+          "total_cents",
+          "line_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-coupon-unit-stack-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-coupon-unit-stack-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-credit-freeze-status-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bureaus": {
+            "type": "integer"
+          },
+          "record_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "members",
+          "bureaus",
+          "record_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-credit-freeze-status-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "pin_forbidden"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-credit-freeze-status-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-solar-battery-backup-hr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "runtime_hours_x1000": {
+            "type": "integer"
+          },
+          "runtime_hours": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "runtime_hours_x1000",
+          "runtime_hours"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-solar-battery-backup-hr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-solar-battery-backup-hr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-sourdough-baker-pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hydration_pct_x10": {
+            "type": "integer"
+          },
+          "salt_pct_x10": {
+            "type": "integer"
+          },
+          "inoculation_pct_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hydration_pct_x10",
+          "salt_pct_x10",
+          "inoculation_pct_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-sourdough-baker-pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-sourdough-baker-pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-split-household-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_active_cents": {
+            "type": "integer"
+          },
+          "transfers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "balances": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_active_cents",
+          "transfers",
+          "balances"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-split-household-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-split-household-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-storage-bin-qr-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "index": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "bin_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "labels",
+          "index",
+          "bin_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-storage-bin-qr-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-storage-bin-qr-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-subscription-annual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_annual_cents": {
+            "type": "integer"
+          },
+          "charge_count": {
+            "type": "integer"
+          },
+          "duplicate_categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_annual_cents",
+          "charge_count",
+          "duplicate_categories"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-subscription-annual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-subscription-annual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-wedding-guest-seating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "seating": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "guest": {
+                  "type": "string"
+                },
+                "table": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "guest",
+                "table"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "seating"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-wedding-guest-seating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-wedding-guest-seating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-yard-fertilizer-spreader"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "product_lbs": {
+            "type": "integer"
+          },
+          "bags": {
+            "type": "integer"
+          },
+          "p_applied_lbs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "product_lbs",
+          "bags",
+          "p_applied_lbs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-yard-fertilizer-spreader"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-yard-fertilizer-spreader"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pack-list-weather-days"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nights": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "item",
+                "qty"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nights",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pack-list-weather-days"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pack-list-weather-days"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pantry-freezer-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "zone": {
+                  "type": "string"
+                },
+                "use_by": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                },
+                "expired": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "item",
+                "zone",
+                "use_by",
+                "qty",
+                "expired"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "zone_totals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "zone": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "zone",
+                "qty"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "items",
+          "zone_totals"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pantry-freezer-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pantry-freezer-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "passport-doc-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cutoff": {
+            "type": "string"
+          },
+          "docs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "doc": {
+                  "type": "string"
+                },
+                "expires": {
+                  "type": "string"
+                },
+                "renew": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "doc",
+                "expires",
+                "renew"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cutoff",
+          "docs",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "passport-doc-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "passport-doc-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vehicle-service-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "record_count": {
+            "type": "integer"
+          },
+          "first_date": {
+            "type": "string"
+          },
+          "last_date": {
+            "type": "string"
+          },
+          "latest_odometer": {
+            "type": "integer"
+          },
+          "total_cost_cents": {
+            "type": "integer"
+          },
+          "avg_cost_cents": {
+            "type": "integer"
+          },
+          "oil_due": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tire_due": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "brake_due": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "log": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "odo": {
+                  "type": "integer"
+                },
+                "cost": {
+                  "type": "integer"
+                },
+                "svc": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date",
+                "odo",
+                "cost",
+                "svc"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "record_count",
+          "first_date",
+          "last_date",
+          "latest_odometer",
+          "total_cost_cents",
+          "avg_cost_cents",
+          "oil_due",
+          "tire_due",
+          "brake_due",
+          "log"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vehicle-service-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_interval",
+              "bad_payload",
+              "bad_record",
+              "bad_records",
+              "bad_service",
+              "bad_shape",
+              "duplicate_date",
+              "odometer_not_monotonic",
+              "too_many_records"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vehicle-service-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

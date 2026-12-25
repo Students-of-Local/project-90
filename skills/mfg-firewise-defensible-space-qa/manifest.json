@@ -1,0 +1,2338 @@
+{
+  "id": "mfg-firewise-defensible-space-qa",
+  "name": "mfg-firewise-defensible-space-qa",
+  "title": "Agriculture Env Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "agriculture-env-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-firewise-defensible-space-qa",
+    "mfg-flare-thermal-ox-dre-nhv",
+    "mfg-foodwaste-depack-tipfee-tie",
+    "mfg-forest-carbon-allometric-tco2",
+    "mfg-fsma-ag-water-ecoli-gm-stv",
+    "mfg-hydrocooler-78-cooling-btu",
+    "mfg-hydroponic-ab-stock-ec-ppm",
+    "mfg-invasive-herbicide-polygon-log",
+    "mfg-irrig-pump-wire-to-water-eff",
+    "mfg-irrigation-sar-leaching-frac",
+    "mfg-isco-oxidant-stoich-dose",
+    "mfg-jar-test-alum-coagulant-opt",
+    "mfg-lab-edv-ms-msd-rpd-holdtime",
+    "mfg-landfill-airspace-compaction",
+    "mfg-landfill-gas-nmoc-tier2-qa",
+    "mfg-layer-flock-henday-packout",
+    "mfg-ldar-method21-leak-repair",
+    "mfg-livestock-trailer-tqa-density",
+    "mfg-logging-bmp-waterbar-culvert",
+    "mfg-maple-sugarbush-tap-brix86"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "agriculture-env-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads, unknown keys, or providing both non-null keys of alt=A/B).\nFor alt=A/B (JSON array A or CSV string B, mutually exclusive): omit both or pass A=null -> missing includes A; pass only B=null -> missing includes B; pass one non-null and the other null -> use the non-null key; empty A=[] or empty B='' is invalid (not missing).\nmfg-firewise-defensible-space-qa: needs parcel_id slope_pct zone0_ok zone1_ok zone2_ok opt=trees trees_csv alt=trees/trees_csv. err=bad_input|bad_shape. out={required_sep_ft,tree_count,spacing_ok=boolean,ladder_ok=boolean,zone_ok=boolean,compliant=boolean} dom:slope_pct in [0..100] rules: parcel_id str_id<=80; zone0/1/2_ok bools; accept 1..50 trees (list of {crown_ft 1..500, spacing_ft 0..500, ladder bool}) or trees_csv (crown_ft,spacing_ft,ladder); required_sep_ft=10 if slope_pct<=20 else (20 if slope_pct<=40 else 30); spacing_ok=all(spacing_ft>=required_sep_ft); ladder_ok=all(not ladder); zone_ok=(zone0_ok and zone1_ok and zone2_ok); compliant=(spacing_ok and ladder_ok and zone_ok).\nmfg-flare-thermal-ox-dre-nhv: needs ch4_pct c2h6_pct comb_temp_f inlet_thc_ppm outlet_thc_ppm opt=dre_limit_pct. err=bad_input|bad_shape. out={nhvcz_btu_scf,dre_pct,dre_limit_pct,nhv_ok=boolean,temp_ok=boolean,dre_ok=boolean,compliant=boolean} dom:ch4_pct in [0..100],c2h6_pct in [0..100],comb_temp_f in [500..4000],inlet_thc_ppm in [1..1000000],outlet_thc_ppm in [0..1000000],dre_limit_pct in [95..100] rules: ch4_pct+c2h6_pct<=100, outlet_thc_ppm<=inlet_thc_ppm; optional dre_limit_pct defaults to 98 in [95..100]; nhvcz_btu_scf=div_he(1010*ch4_pct+1760*c2h6_pct, 100); dre_pct=div_he(100*(inlet_thc_ppm-outlet_thc_ppm), inlet_thc_ppm); nhv_ok=(nhvcz>=270); temp_ok=(comb_temp_f>=1500); dre_ok=(dre_pct>=dre_limit_pct); compliant=(nhv_ok and temp_ok and dre_ok).\nmfg-foodwaste-depack-tipfee-tie: needs load_id gross_lbs contamination_lbs reject_threshold_pct tip_rate_cents_per_ton surcharge_cents. err=bad_input|bad_shape. out={contam_pct,accepted=boolean,slurry_centitons,residue_centitons,surcharge_applied_cents,total_tip_cents} dom:gross_lbs in [1..200000],contamination_lbs in [0..200000],reject_threshold_pct in [0..100],tip_rate_cents_per_ton in [0..1000000],surcharge_cents in [0..1000000] inv_if:(contamination_lbs>gross_lbs) rules: contam_pct=div_he(100*contamination_lbs,gross_lbs); accepted=(contam_pct<=reject_threshold_pct); slurry_centitons=div_he(100*(gross_lbs-contamination_lbs),2000); residue_centitons=div_he(100*contamination_lbs,2000); surcharge_applied_cents=0 if accepted else surcharge_cents; total_tip_cents=div_he(gross_lbs*tip_rate_cents_per_ton,2000)+surcharge_applied_cents.\nmfg-forest-carbon-allometric-tco2: needs plot_id dbh_in species_group trees buffer_pct. err=bad_input|bad_shape. out={per_tree_biomass_kg,total_biomass_kg,carbon_kg,co2e_kg,buffer_deduction_kg,net_co2e_kg,tco2e_centi} dom:dbh_in in [1..120],trees in [1..100000],buffer_pct in [0..40] rules: species_group coeffs (a,b): pine=(11,40), oak=(16,50), mixed=(13,45), fir=(10,35); per_tree_biomass_kg=div_he(a*dbh_in^2+b*dbh_in, 10); total_biomass_kg=per_tree*trees; carbon_kg=div_he(total_biomass_kg, 2); co2e_kg=div_he(3667*carbon_kg, 1000); buffer_deduction_kg=div_he(co2e_kg*buffer_pct, 100); net_co2e_kg=co2e_kg-buffer_deduction_kg; tco2e_centi=div_he(100*net_co2e_kg, 1000).\nmfg-fsma-ag-water-ecoli-gm-stv: needs site_id dieoff_days opt=samples samples_csv alt=samples/samples_csv. err=bad_input|bad_shape. out={sample_count,gm_cfu,stv_cfu,gm_ok=boolean,stv_ok=boolean,dieoff_required_days,effective_gm_cfu,dieoff_ok=boolean,compliant=boolean} dom:dieoff_days in [0..60] rules: accept 1..50 samples (ints 1..10^6) or samples_csv (ecoli); gm_cfu=floor(product^(1/n)); stv_cfu=sorted[clamp(ceil(0.9*n),1,n)-1]; gm_ok=(gm_cfu<=126); stv_ok=(stv_cfu<=410); daily dieoff applies eff=div_he(1000*eff, 3162); dieoff_required_days=min days (<=120) until eff<=126; effective_gm_cfu=gm after dieoff_days steps; dieoff_ok=(effective_gm_cfu<=126); compliant=(gm_ok and stv_ok).\nmfg-hydrocooler-78-cooling-btu: needs lbs_hr field_temp_f target_temp_f resp_btu_ton_hr. err=bad_shape|bad_value|temp_order. out={sensible_btu_hr,respiration_btu_hr,total_btu_hr,cooling_tons,dwell_minutes} dom:lbs_hr in [1..200000],field_temp_f in [32..130],target_temp_f in [32..80],resp_btu_ton_hr in [0..20000] inv_if:(target_temp_f>field_temp_f) rules: out-of-range/non-int->bad_value; target_temp_f>field_temp_f->temp_order; dt=field_temp_f-target_temp_f; sensible_btu_hr=div_he(85*lbs_hr*dt,100); respiration_btu_hr=div_he(lbs_hr*resp_btu_ton_hr,2000); total_btu_hr=sensible_btu_hr+respiration_btu_hr; cooling_tons=div_he(total_btu_hr,12000); dwell_minutes=div_he(7*dt,8).\nmfg-hydroponic-ab-stock-ec-ppm: needs n_ppm p_ppm k_ppm ca_ppm mg_ppm s_ppm alk_ppm tank_l ratio. err=bad_shape|bad_value|k_low. out={ca_no3_g,kno3_g,kh2po4_g,mgso4_g,tank_a_g,tank_b_g,bicarb_ppm,s_supplied_ppm,s_gap_ppm} dom:n_ppm in [0..1000],p_ppm in [0..1000],k_ppm in [0..2000],ca_ppm in [0..1000],mg_ppm in [0..1000],s_ppm in [0..1000],alk_ppm in [0..2000],tank_l in [1..100000],ratio in [1..1000] inv_if:((31*k_ppm)<(39*p_ppm)) err_map:(out-of-range/non-int->bad_value,inv_if->k_low) calc:{ca_no3_g=div_he((164*(ca_ppm*(tank_l*ratio))),(40*1000)),kno3_g=div_he((101*(((31*k_ppm)-(39*p_ppm))*(tank_l*ratio))),(1000*(31*39))),kh2po4_g=div_he((136*(p_ppm*(tank_l*ratio))),(31*1000)),mgso4_g=div_he((120*(mg_ppm*(tank_l*ratio))),(24*1000)),tank_a_g=div_he((164*(ca_ppm*(tank_l*ratio))),(40*1000)),tank_b_g=((div_he((101*(((31*k_ppm)-(39*p_ppm))*(tank_l*ratio))),(1000*(31*39)))+div_he((136*(p_ppm*(tank_l*ratio))),(31*1000)))+div_he((120*(mg_ppm*(tank_l*ratio))),(24*1000))),bicarb_ppm=div_he((61*alk_ppm) by 50),s_supplied_ppm=div_he((4*mg_ppm) by 3),s_gap_ppm=(s_ppm-div_he((4*mg_ppm) by 3))}\nmfg-invasive-herbicide-polygon-log: needs polys mix_oz spray_oz mix_pct_bp buffer_ft aquatic. err=bad_polys|bad_shape|bad_value. out={groups=[{sp=string,me=string,ac}],total_acres_milli,tank_delta_oz,conc_mixed_oz,conc_sprayed_oz,conc_delta_oz,required_buffer_ft,buffer_ok,reconciled} dom:ac in [1..1000000],mix_oz in [0..1000000],spray_oz in [0..1000000],mix_pct_bp in [0..10000],buffer_ft in [0..10000],aquatic in [0..1] rules: polys is 1..50 dicts {sp<=40, me<=40, ac in [1..10^6]} (else bad_polys); out-of-range/non-int scalar->bad_value; sum ac by sorted (sp,me) into groups and total_acres_milli; tank_delta_oz=mix_oz-spray_oz; conc_mixed_oz=div_he(mix_oz*mix_pct_bp, 10000); conc_sprayed_oz=div_he(spray_oz*mix_pct_bp, 10000); conc_delta_oz=conc_mixed_oz-conc_sprayed_oz; required_buffer_ft=50 if aquatic==1 else 100; buffer_ok=1 if buffer_ft>=required_buffer_ft else 0; reconciled=1 if mix_oz==spray_oz else 0.\nmfg-irrig-pump-wire-to-water-eff: needs gpm tdh_ft kwh_hr diesel_gph rate_cents_kwh diesel_cents_gal. err=bad_shape|bad_value|energy_conflict|no_energy. out={whp_hp_x1000,pump_eff_pct,cost_cents_per_af,energy_cost_cents_hr,meets_ne_65} dom:gpm in [1..50000],tdh_ft in [1..1000],kwh_hr in [0..20000],diesel_gph in [0..2000],rate_cents_kwh in [1..100],diesel_cents_gal in [1..3000] rules: out-of-range/non-int->bad_value; exactly one of kwh_hr, diesel_gph must be >0 (both 0->no_energy, both >0->energy_conflict); whp_hp_x1000=div_he(1000*gpm*tdh_ft, 3960); if kwh_hr>0: pump_eff_pct=div_he(gpm*tdh_ft*254500, 3960*kwh_hr*3412), energy_cost_cents_hr=kwh_hr*rate_cents_kwh; else: pump_eff_pct=div_he(gpm*tdh_ft*25450000, 3960*diesel_gph*129500*35), energy_cost_cents_hr=diesel_gph*diesel_cents_gal; cost_cents_per_af=div_he(325851*energy_cost_cents_hr, 60*gpm); meets_ne_65=1 if pump_eff_pct>=65 else 0.\nmfg-irrigation-sar-leaching-frac: needs ca_meq mg_meq na_meq ecw_centi ece_centi. err=bad_shape|bad_value|ca_mg_zero|ec_order. out={sar_x100,leaching_frac_pct} dom:ca_meq in [0..400],mg_meq in [0..400],na_meq in [0..1000],ecw_centi in [1..1000],ece_centi in [1..4000] rules: out-of-range/non-int->bad_value; require ca_meq+mg_meq>0 (else ca_mg_zero) and 5*ece_centi-ecw_centi>0 (else ec_order); sar_x100=isqrt(div_he(20000*na_meq^2, ca_meq+mg_meq)); leaching_frac_pct=div_he(100*ecw_centi, 5*ece_centi-ecw_centi).\nmfg-isco-oxidant-stoich-dose: needs area_ft2 thickness_ft porosity_pct pce_kg tce_kg soil_tons nod_g_per_kg solution_pct. err=bad_input|bad_shape. out={pore_ft3,pore_gal,stoich_kmno4_kg,nod_kg,total_kmno4_kg,solution_kg,solution_gal} dom:area_ft2 in [1..100000000],thickness_ft in [1..10000],porosity_pct in [1..100],pce_kg in [0..100000000],tce_kg in [0..100000000],soil_tons in [0..1000000000],nod_g_per_kg in [0..100000],solution_pct in [1..100] calc:{pore_ft3=div_he(((area_ft2*thickness_ft)*porosity_pct) by 100),pore_gal=div_he((748052*div_he(((area_ft2*thickness_ft)*porosity_pct) by 100)) by 100000),stoich_kmno4_kg=div_he(((381*pce_kg)+(258*tce_kg)) by 100),nod_kg=div_he((907185*(soil_tons*nod_g_per_kg)) by 1000000),total_kmno4_kg=(div_he(((381*pce_kg)+(258*tce_kg)) by 100)+div_he((907185*(soil_tons*nod_g_per_kg)) by 1000000)),solution_kg=div_he((100*(div_he(((381*pce_kg)+(258*tce_kg)) by 100)+div_he((907185*(soil_tons*nod_g_per_kg)) by 1000000))),solution_pct),solution_gal=div_he((264172*div_he((100*(div_he(((381*pce_kg)+(258*tce_kg)) by 100)+div_he((907185*(soil_tons*nod_g_per_kg)) by 1000000))),solution_pct)) by 1000000)}\nmfg-jar-test-alum-coagulant-opt: needs target_ntu raw_uv min_removal_pct flow_mgd liquid_pct opt=jars jar_csv alt=jars/jar_csv. err=bad_input|bad_shape. out={selected_dose_mg_l,selected_ntu,uv_removal_pct,dry_lb_day,liquid_lb_day,jars_tested} dom:target_ntu in [0..100000],raw_uv in [1..1000000],min_removal_pct in [0..100],flow_mgd in [1..10000],liquid_pct in [1..100] rules: accept 1..50 jars ({dose 0..10^5, ntu 0..10^6, uv 0..10^6}) or jar_csv (dose,ntu,uv); per jar uv_removal_pct=div_he(100*(raw_uv-uv), raw_uv); pick minimum dose with ntu<=target_ntu and uv_removal_pct>=min_removal_pct (none -> bad_input); dry_lb_day=div_he(834*dose*flow_mgd, 100); liquid_lb_day=div_he(100*dry_lb_day, liquid_pct); jars_tested=len(rows).\nmfg-lab-edv-ms-msd-rpd-holdtime: needs hold_days_limit opt=edd_rows edd_csv alt=edd_rows/edd_csv. err=bad_input|bad_shape. out={sample_flag=string,qa_flag=string,ms_recovery_pct,msd_recovery_pct,rpd_pct,blank_hit=boolean,expired=boolean} dom:hold_days_limit in [0..3650] rules: accept 1..50 edd_rows ({t in {S,B,M,D,L}, v/s in [0..10^8], sd/ad ISO dates}) or edd_csv (t,v,s,sd,ad); require S, M (s>0), D (s>0); expired=((S.ad-S.sd).days>hold_days_limit); blank_hit=(B.v>0 and S.v>B.v); sample_flag='R' if expired else ('J' if blank_hit else ('U' if S.v==0 else 'OK')); ms_recovery_pct=div_he(100*M.v, M.s), msd_recovery_pct=div_he(100*D.v, D.s) (sum>0); rpd_pct=div_he(200*|ms-msd|, ms+msd); qa_flag='R' if ms/msd outside [50..150] or rpd>30 else 'OK'.\nmfg-landfill-airspace-compaction: needs waste_tons void_cy cover_soil_cy annual_tons remaining_airspace_cy. err=bad_input|bad_shape. out={waste_void_cy,density_lb_yd3,cover_ratio_pct,remaining_years,remaining_years_x10} dom:waste_tons in [1..1000000000],void_cy in [1..1000000000],cover_soil_cy in [0..1000000000],annual_tons in [1..1000000000],remaining_airspace_cy in [1..1000000000] inv_if:(0>=(void_cy-cover_soil_cy))|(0>=div_he((annual_tons*(void_cy-cover_soil_cy)),waste_tons)) calc:{waste_void_cy=(void_cy-cover_soil_cy),density_lb_yd3=div_he((2000*waste_tons),(void_cy-cover_soil_cy)),cover_ratio_pct=div_he((100*cover_soil_cy),(void_cy-cover_soil_cy)),remaining_years=div_he(remaining_airspace_cy,div_he((annual_tons*(void_cy-cover_soil_cy)),waste_tons)),remaining_years_x10=div_he((10*remaining_airspace_cy),div_he((annual_tons*(void_cy-cover_soil_cy)),waste_tons))}\nmfg-landfill-gas-nmoc-tier2-qa: needs nmoc_ppm gas_flow_scfm flare_scfm opt=wells well_csv alt=wells/well_csv. err=bad_input|bad_shape. out={wellhead_ok=boolean,max_o2_pct,max_temp_f,max_ch4_pct,nmoc_mg_yr,www_threshold_met=boolean,xxx_threshold_met=boolean,monthly_gas_mmcf,flare_balance_ok=boolean} dom:nmoc_ppm in [1..100000],gas_flow_scfm in [1..1000000],flare_scfm in [1..1000000] rules: accept 1..50 wells ({o2 in [0..100], temp in [0..500], ch4 in [0..100]}) or well_csv (o2,temp,ch4); wellhead_ok=all(o2<5 and temp<131); max_o2_pct=max(o2); max_temp_f=max(temp); max_ch4_pct=max(ch4); nmoc_mg_yr=div_he(34*gas_flow_scfm*nmoc_ppm, 100000); www_threshold_met=(nmoc_mg_yr>=34); xxx_threshold_met=(nmoc_mg_yr>=50); monthly_gas_mmcf=div_he(30*24*60*gas_flow_scfm, 1000000); flare_balance_ok=(gas_flow_scfm<=flare_scfm).\nmfg-layer-flock-henday-packout: needs hens cum_eggs opt=rows rows_csv alt=rows/rows_csv. err=bad_shape|invalid. out={eggs_total,grade_a,grade_b,checks,feed_lbs,hen_day_pct_x100,hen_housed_cum_eggs_x100,feed_lbs_per_dozen_x100,fcr_x100,grade_conserved=boolean} dom:hens in [1..10000000],cum_eggs in [0..10000000000] rules: accept 1..50 rows ({grade_a, grade_b, checks, feed_lbs} each in [0..100000000]) or rows_csv (grade_a,grade_b,checks,feed_lbs); sum grade_a, grade_b, checks, feed_lbs across rows; eggs_total=grade_a+grade_b+checks; invalid if eggs_total<=0 or cum_eggs<eggs_total; hen_day_pct_x100=div_he(10000*eggs_total, hens); hen_housed_cum_eggs_x100=div_he(100*cum_eggs, hens); feed_lbs_per_dozen_x100=div_he(1200*feed_lbs, eggs_total); fcr_x100=div_he(100*feed_lbs, eggs_total); grade_conserved=true.\nmfg-ldar-method21-leak-repair: needs as_of opt=rows rows_csv alt=rows/rows_csv. err=bad_shape|invalid. out={components,leaks,valve_leaks,flange_leaks,first_attempt_overdue,final_repair_overdue,open_leaks,dor_backlog,repaired_within_15d,qa_ok=boolean} dom:ppm in [0..1000000] rules: as_of ISO date; accept 1..50 rows or rows_csv with (component_id, kind in {valve,flange}, ppm 0..10^6, inspected_on<=as_of, optional first_attempt_on>=inspected_on, optional final_repair_on>=inspected_on); leak if ppm>=500 (valve) or >=10000 (flange); first_attempt_overdue if (fin is None or (fin-insp)>5) and ((fa is None and (as_of-insp)>5) or (fa and (fa-insp)>5)); if fin is None: open_leaks+=1 and if (as_of-insp)>15: final_repair_overdue+=1, dor_backlog+=1; else if (fin-insp)>15: final_repair_overdue+=1 else repaired_within_15d+=1; qa_ok=(first_attempt_overdue==0 and final_repair_overdue==0).\nmfg-livestock-trailer-tqa-density: needs deck_sqft head_count avg_weight_lb temp_f humidity_pct. err=bad_shape|invalid. out={sqft_per_head_x100,weight_class,min_sqft_per_head,density_ok=boolean,thi_x10,heat_status,danger=boolean,emergency=boolean,board_ok=boolean} dom:deck_sqft in [1..10000000],head_count in [1..1000000],avg_weight_lb in [1..5000],temp_f in [-40..140],humidity_pct in [0..100] rules: sqft_per_head_x100=div_he(100*deck_sqft, head_count); weight_class/min_sqft_per_head: <400->(0,6), <700->(1,8), <1000->(2,10), >=1000->(3,12); density_ok=(deck_sqft>=min_sqft*head_count); thi_x10=div_he(10000*temp_f-55*(100-humidity_pct)*(temp_f-58), 1000); heat_status=3 if thi_x10>=900 else (2 if >=780 else (1 if >=720 else 0)); danger=(heat>=2), emergency=(heat==3), board_ok=(heat<2).\nmfg-logging-bmp-waterbar-culvert: needs slope_pct opt=crossings crossings_csv alt=crossings/crossings_csv. err=bad_shape|invalid. out={slope_pct,waterbar_interval_ft,crossing_count,total_q10_cfs_x100,max_culvert_in,total_culvert_in,bmp_ok=boolean} dom:slope_pct in [0..100] rules: accept 1..50 crossings or crossings_csv (crossing_id, drainage_acres 1..10^5, rain_in_100 1..10^4); waterbar_interval_ft=100(<=5),75(<=10),50(<=15),40(<=20),30(<=25),20(>25); per crossing q=div_he(35*rain_in_100*drainage_acres, 100), dia=12(<=100),18(<=300),24(<=600),30(<=1200),36(<=2500),48(<=5000),60(>5000); sum q and dia, max dia; bmp_ok=(slope_pct<=25).\nmfg-maple-sugarbush-tap-brix86: needs sap_gal brix opt=trees trees_csv alt=trees/trees_csv. err=bad_shape|invalid. out={tree_count,legal_taps,planned_taps,over_tapped_trees,taps_ok=boolean,syrup_gal_x100,sap_per_syrup_x100} dom:sap_gal in [1..1000000000],brix in [1..100] rules: accept 1..50 trees or trees_csv (dbh_in 1..200, taps 0..10); per tree legal cap=0(<10), 1(10..17), 2(>=18); sum legal_taps, planned_taps, over_tapped_trees=count(taps>cap); taps_ok=(over_tapped_trees==0); syrup_gal_x100=div_he(100*sap_gal*brix, 86); sap_per_syrup_x100=div_he(8600, brix).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-firewise-defensible-space-qa",
+          "mfg-flare-thermal-ox-dre-nhv",
+          "mfg-foodwaste-depack-tipfee-tie",
+          "mfg-forest-carbon-allometric-tco2",
+          "mfg-fsma-ag-water-ecoli-gm-stv",
+          "mfg-hydrocooler-78-cooling-btu",
+          "mfg-hydroponic-ab-stock-ec-ppm",
+          "mfg-invasive-herbicide-polygon-log",
+          "mfg-irrig-pump-wire-to-water-eff",
+          "mfg-irrigation-sar-leaching-frac",
+          "mfg-isco-oxidant-stoich-dose",
+          "mfg-jar-test-alum-coagulant-opt",
+          "mfg-lab-edv-ms-msd-rpd-holdtime",
+          "mfg-landfill-airspace-compaction",
+          "mfg-landfill-gas-nmoc-tier2-qa",
+          "mfg-layer-flock-henday-packout",
+          "mfg-ldar-method21-leak-repair",
+          "mfg-livestock-trailer-tqa-density",
+          "mfg-logging-bmp-waterbar-culvert",
+          "mfg-maple-sugarbush-tap-brix86"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-firewise-defensible-space-qa\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-maple-sugarbush-tap-brix86\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Packaged food-waste depackager inbound loads & contamination % to billing tie\nReference parameters:\n- load_id: PROBE-9\n- gross_lbs: 8000\n- contamination_lbs: 400\n- reject_threshold_pct: 5\n- tip_rate_cents_per_ton: 3000\n- surcharge_cents: 1500"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Produce harvest lbs/hr, field temp, target temp & respiration to cooling tons\nReference parameters:\n- lbs_hr: 15000\n- field_temp_f: 95\n- target_temp_f: 38\n- resp_btu_ton_hr: 2000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-firewise-defensible-space-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_sep_ft": {
+            "type": "integer"
+          },
+          "tree_count": {
+            "type": "integer"
+          },
+          "spacing_ok": {
+            "type": "boolean"
+          },
+          "ladder_ok": {
+            "type": "boolean"
+          },
+          "zone_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_sep_ft",
+          "tree_count",
+          "spacing_ok",
+          "ladder_ok",
+          "zone_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-firewise-defensible-space-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-firewise-defensible-space-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-flare-thermal-ox-dre-nhv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nhvcz_btu_scf": {
+            "type": "integer"
+          },
+          "dre_pct": {
+            "type": "integer"
+          },
+          "dre_limit_pct": {
+            "type": "integer"
+          },
+          "nhv_ok": {
+            "type": "boolean"
+          },
+          "temp_ok": {
+            "type": "boolean"
+          },
+          "dre_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nhvcz_btu_scf",
+          "dre_pct",
+          "dre_limit_pct",
+          "nhv_ok",
+          "temp_ok",
+          "dre_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-flare-thermal-ox-dre-nhv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-flare-thermal-ox-dre-nhv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-foodwaste-depack-tipfee-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contam_pct": {
+            "type": "integer"
+          },
+          "accepted": {
+            "type": "boolean"
+          },
+          "slurry_centitons": {
+            "type": "integer"
+          },
+          "residue_centitons": {
+            "type": "integer"
+          },
+          "surcharge_applied_cents": {
+            "type": "integer"
+          },
+          "total_tip_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contam_pct",
+          "accepted",
+          "slurry_centitons",
+          "residue_centitons",
+          "surcharge_applied_cents",
+          "total_tip_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-foodwaste-depack-tipfee-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-foodwaste-depack-tipfee-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-forest-carbon-allometric-tco2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "per_tree_biomass_kg": {
+            "type": "integer"
+          },
+          "total_biomass_kg": {
+            "type": "integer"
+          },
+          "carbon_kg": {
+            "type": "integer"
+          },
+          "co2e_kg": {
+            "type": "integer"
+          },
+          "buffer_deduction_kg": {
+            "type": "integer"
+          },
+          "net_co2e_kg": {
+            "type": "integer"
+          },
+          "tco2e_centi": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "per_tree_biomass_kg",
+          "total_biomass_kg",
+          "carbon_kg",
+          "co2e_kg",
+          "buffer_deduction_kg",
+          "net_co2e_kg",
+          "tco2e_centi"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-forest-carbon-allometric-tco2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-forest-carbon-allometric-tco2"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fsma-ag-water-ecoli-gm-stv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_count": {
+            "type": "integer"
+          },
+          "gm_cfu": {
+            "type": "integer"
+          },
+          "stv_cfu": {
+            "type": "integer"
+          },
+          "gm_ok": {
+            "type": "boolean"
+          },
+          "stv_ok": {
+            "type": "boolean"
+          },
+          "dieoff_required_days": {
+            "type": "integer"
+          },
+          "effective_gm_cfu": {
+            "type": "integer"
+          },
+          "dieoff_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_count",
+          "gm_cfu",
+          "stv_cfu",
+          "gm_ok",
+          "stv_ok",
+          "dieoff_required_days",
+          "effective_gm_cfu",
+          "dieoff_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fsma-ag-water-ecoli-gm-stv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fsma-ag-water-ecoli-gm-stv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-hydrocooler-78-cooling-btu"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sensible_btu_hr": {
+            "type": "integer"
+          },
+          "respiration_btu_hr": {
+            "type": "integer"
+          },
+          "total_btu_hr": {
+            "type": "integer"
+          },
+          "cooling_tons": {
+            "type": "integer"
+          },
+          "dwell_minutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sensible_btu_hr",
+          "respiration_btu_hr",
+          "total_btu_hr",
+          "cooling_tons",
+          "dwell_minutes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-hydrocooler-78-cooling-btu"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value",
+              "temp_order"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-hydrocooler-78-cooling-btu"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-hydroponic-ab-stock-ec-ppm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ca_no3_g": {
+            "type": "integer"
+          },
+          "kno3_g": {
+            "type": "integer"
+          },
+          "kh2po4_g": {
+            "type": "integer"
+          },
+          "mgso4_g": {
+            "type": "integer"
+          },
+          "tank_a_g": {
+            "type": "integer"
+          },
+          "tank_b_g": {
+            "type": "integer"
+          },
+          "bicarb_ppm": {
+            "type": "integer"
+          },
+          "s_supplied_ppm": {
+            "type": "integer"
+          },
+          "s_gap_ppm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ca_no3_g",
+          "kno3_g",
+          "kh2po4_g",
+          "mgso4_g",
+          "tank_a_g",
+          "tank_b_g",
+          "bicarb_ppm",
+          "s_supplied_ppm",
+          "s_gap_ppm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-hydroponic-ab-stock-ec-ppm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value",
+              "k_low"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-hydroponic-ab-stock-ec-ppm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-invasive-herbicide-polygon-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sp": {
+                  "type": "string"
+                },
+                "me": {
+                  "type": "string"
+                },
+                "ac": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "sp",
+                "me",
+                "ac"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_acres_milli": {
+            "type": "integer"
+          },
+          "tank_delta_oz": {
+            "type": "integer"
+          },
+          "conc_mixed_oz": {
+            "type": "integer"
+          },
+          "conc_sprayed_oz": {
+            "type": "integer"
+          },
+          "conc_delta_oz": {
+            "type": "integer"
+          },
+          "required_buffer_ft": {
+            "type": "integer"
+          },
+          "buffer_ok": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "groups",
+          "total_acres_milli",
+          "tank_delta_oz",
+          "conc_mixed_oz",
+          "conc_sprayed_oz",
+          "conc_delta_oz",
+          "required_buffer_ft",
+          "buffer_ok",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-invasive-herbicide-polygon-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_polys",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-invasive-herbicide-polygon-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-irrig-pump-wire-to-water-eff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "whp_hp_x1000": {
+            "type": "integer"
+          },
+          "pump_eff_pct": {
+            "type": "integer"
+          },
+          "cost_cents_per_af": {
+            "type": "integer"
+          },
+          "energy_cost_cents_hr": {
+            "type": "integer"
+          },
+          "meets_ne_65": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "whp_hp_x1000",
+          "pump_eff_pct",
+          "cost_cents_per_af",
+          "energy_cost_cents_hr",
+          "meets_ne_65"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-irrig-pump-wire-to-water-eff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value",
+              "energy_conflict",
+              "no_energy"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-irrig-pump-wire-to-water-eff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-irrigation-sar-leaching-frac"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sar_x100": {
+            "type": "integer"
+          },
+          "leaching_frac_pct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sar_x100",
+          "leaching_frac_pct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-irrigation-sar-leaching-frac"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value",
+              "ca_mg_zero",
+              "ec_order"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-irrigation-sar-leaching-frac"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-isco-oxidant-stoich-dose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pore_ft3": {
+            "type": "integer"
+          },
+          "pore_gal": {
+            "type": "integer"
+          },
+          "stoich_kmno4_kg": {
+            "type": "integer"
+          },
+          "nod_kg": {
+            "type": "integer"
+          },
+          "total_kmno4_kg": {
+            "type": "integer"
+          },
+          "solution_kg": {
+            "type": "integer"
+          },
+          "solution_gal": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pore_ft3",
+          "pore_gal",
+          "stoich_kmno4_kg",
+          "nod_kg",
+          "total_kmno4_kg",
+          "solution_kg",
+          "solution_gal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-isco-oxidant-stoich-dose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-isco-oxidant-stoich-dose"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-jar-test-alum-coagulant-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "selected_dose_mg_l": {
+            "type": "integer"
+          },
+          "selected_ntu": {
+            "type": "integer"
+          },
+          "uv_removal_pct": {
+            "type": "integer"
+          },
+          "dry_lb_day": {
+            "type": "integer"
+          },
+          "liquid_lb_day": {
+            "type": "integer"
+          },
+          "jars_tested": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "selected_dose_mg_l",
+          "selected_ntu",
+          "uv_removal_pct",
+          "dry_lb_day",
+          "liquid_lb_day",
+          "jars_tested"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-jar-test-alum-coagulant-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-jar-test-alum-coagulant-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-lab-edv-ms-msd-rpd-holdtime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_flag": {
+            "type": "string"
+          },
+          "qa_flag": {
+            "type": "string"
+          },
+          "ms_recovery_pct": {
+            "type": "integer"
+          },
+          "msd_recovery_pct": {
+            "type": "integer"
+          },
+          "rpd_pct": {
+            "type": "integer"
+          },
+          "blank_hit": {
+            "type": "boolean"
+          },
+          "expired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_flag",
+          "qa_flag",
+          "ms_recovery_pct",
+          "msd_recovery_pct",
+          "rpd_pct",
+          "blank_hit",
+          "expired"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-lab-edv-ms-msd-rpd-holdtime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-lab-edv-ms-msd-rpd-holdtime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-landfill-airspace-compaction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "waste_void_cy": {
+            "type": "integer"
+          },
+          "density_lb_yd3": {
+            "type": "integer"
+          },
+          "cover_ratio_pct": {
+            "type": "integer"
+          },
+          "remaining_years": {
+            "type": "integer"
+          },
+          "remaining_years_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "waste_void_cy",
+          "density_lb_yd3",
+          "cover_ratio_pct",
+          "remaining_years",
+          "remaining_years_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-landfill-airspace-compaction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-landfill-airspace-compaction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-landfill-gas-nmoc-tier2-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wellhead_ok": {
+            "type": "boolean"
+          },
+          "max_o2_pct": {
+            "type": "integer"
+          },
+          "max_temp_f": {
+            "type": "integer"
+          },
+          "max_ch4_pct": {
+            "type": "integer"
+          },
+          "nmoc_mg_yr": {
+            "type": "integer"
+          },
+          "www_threshold_met": {
+            "type": "boolean"
+          },
+          "xxx_threshold_met": {
+            "type": "boolean"
+          },
+          "monthly_gas_mmcf": {
+            "type": "integer"
+          },
+          "flare_balance_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wellhead_ok",
+          "max_o2_pct",
+          "max_temp_f",
+          "max_ch4_pct",
+          "nmoc_mg_yr",
+          "www_threshold_met",
+          "xxx_threshold_met",
+          "monthly_gas_mmcf",
+          "flare_balance_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-landfill-gas-nmoc-tier2-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-landfill-gas-nmoc-tier2-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-layer-flock-henday-packout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eggs_total": {
+            "type": "integer"
+          },
+          "grade_a": {
+            "type": "integer"
+          },
+          "grade_b": {
+            "type": "integer"
+          },
+          "checks": {
+            "type": "integer"
+          },
+          "feed_lbs": {
+            "type": "integer"
+          },
+          "hen_day_pct_x100": {
+            "type": "integer"
+          },
+          "hen_housed_cum_eggs_x100": {
+            "type": "integer"
+          },
+          "feed_lbs_per_dozen_x100": {
+            "type": "integer"
+          },
+          "fcr_x100": {
+            "type": "integer"
+          },
+          "grade_conserved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eggs_total",
+          "grade_a",
+          "grade_b",
+          "checks",
+          "feed_lbs",
+          "hen_day_pct_x100",
+          "hen_housed_cum_eggs_x100",
+          "feed_lbs_per_dozen_x100",
+          "fcr_x100",
+          "grade_conserved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-layer-flock-henday-packout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-layer-flock-henday-packout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ldar-method21-leak-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "components": {
+            "type": "integer"
+          },
+          "leaks": {
+            "type": "integer"
+          },
+          "valve_leaks": {
+            "type": "integer"
+          },
+          "flange_leaks": {
+            "type": "integer"
+          },
+          "first_attempt_overdue": {
+            "type": "integer"
+          },
+          "final_repair_overdue": {
+            "type": "integer"
+          },
+          "open_leaks": {
+            "type": "integer"
+          },
+          "dor_backlog": {
+            "type": "integer"
+          },
+          "repaired_within_15d": {
+            "type": "integer"
+          },
+          "qa_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "components",
+          "leaks",
+          "valve_leaks",
+          "flange_leaks",
+          "first_attempt_overdue",
+          "final_repair_overdue",
+          "open_leaks",
+          "dor_backlog",
+          "repaired_within_15d",
+          "qa_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ldar-method21-leak-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ldar-method21-leak-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-livestock-trailer-tqa-density"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sqft_per_head_x100": {
+            "type": "integer"
+          },
+          "weight_class": {
+            "type": "integer"
+          },
+          "min_sqft_per_head": {
+            "type": "integer"
+          },
+          "density_ok": {
+            "type": "boolean"
+          },
+          "thi_x10": {
+            "type": "integer"
+          },
+          "heat_status": {
+            "type": "integer"
+          },
+          "danger": {
+            "type": "boolean"
+          },
+          "emergency": {
+            "type": "boolean"
+          },
+          "board_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sqft_per_head_x100",
+          "weight_class",
+          "min_sqft_per_head",
+          "density_ok",
+          "thi_x10",
+          "heat_status",
+          "danger",
+          "emergency",
+          "board_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-livestock-trailer-tqa-density"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-livestock-trailer-tqa-density"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-logging-bmp-waterbar-culvert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "slope_pct": {
+            "type": "integer"
+          },
+          "waterbar_interval_ft": {
+            "type": "integer"
+          },
+          "crossing_count": {
+            "type": "integer"
+          },
+          "total_q10_cfs_x100": {
+            "type": "integer"
+          },
+          "max_culvert_in": {
+            "type": "integer"
+          },
+          "total_culvert_in": {
+            "type": "integer"
+          },
+          "bmp_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "slope_pct",
+          "waterbar_interval_ft",
+          "crossing_count",
+          "total_q10_cfs_x100",
+          "max_culvert_in",
+          "total_culvert_in",
+          "bmp_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-logging-bmp-waterbar-culvert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-logging-bmp-waterbar-culvert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-maple-sugarbush-tap-brix86"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tree_count": {
+            "type": "integer"
+          },
+          "legal_taps": {
+            "type": "integer"
+          },
+          "planned_taps": {
+            "type": "integer"
+          },
+          "over_tapped_trees": {
+            "type": "integer"
+          },
+          "taps_ok": {
+            "type": "boolean"
+          },
+          "syrup_gal_x100": {
+            "type": "integer"
+          },
+          "sap_per_syrup_x100": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tree_count",
+          "legal_taps",
+          "planned_taps",
+          "over_tapped_trees",
+          "taps_ok",
+          "syrup_gal_x100",
+          "sap_per_syrup_x100"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-maple-sugarbush-tap-brix86"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-maple-sugarbush-tap-brix86"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

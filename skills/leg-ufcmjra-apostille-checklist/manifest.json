@@ -1,0 +1,2037 @@
+{
+  "id": "leg-ufcmjra-apostille-checklist",
+  "name": "leg-ufcmjra-apostille-checklist",
+  "title": "Public Admin Gov Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "public-admin-gov",
+  "version": "1.0.0",
+  "fulfills": [
+    "leg-ufcmjra-apostille-checklist",
+    "leg-uspto-sou-extension-cap",
+    "leg-uspto-st26-xml-header-qa",
+    "leg-uspto-tm-letter-protest",
+    "leg-uspto-tmep904-specimen-qa",
+    "leg-uspto-ttab-trial-schedule",
+    "leg-va-ama-appeal-rating-calc",
+    "leg-xbrl-calc-linkbase-verify",
+    "onet-13095-write-reports-case-summaries-document",
+    "onet-15255-record-prisoner-identification-charges-incidents",
+    "onet-17544-design-use-maintain-databases-software",
+    "onet-17546-evaluate-records-communications-telephone-calls",
+    "onet-17555-validate-known-intelligence-data-sources",
+    "onet-17559-study-communication-code-languages-foreign",
+    "onet-17560-implement-monitor-reduce-property-financial",
+    "onet-17563-conduct-store-audits-identify-problem",
+    "onet-17567-maintain-documentation-reports-security-incidents",
+    "onet-17568-monitor-compliance-standard-operating-loss",
+    "onet-17570-prepare-written-reports-investigations",
+    "onet-17576-conduct-employee-background-investigations-review"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "public-admin-gov",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nleg-ufcmjra-apostille-checklist (Foreign court judgment enforcement packet to Hague Apostille & UFCMJRA): needs docs_req docs_ok seal_cnt age_days. err=bad_input|bad_shape. out={miss_docs,comp_bps,packet_ok=boolean} dom:docs_req in [1..100],docs_ok in [0..100],seal_cnt in [0..100],age_days in [0..3650] inv_if:(docs_ok>docs_req) calc:{miss_docs=(docs_req-docs_ok),comp_bps=div_he((10000*docs_ok),docs_req),packet_ok=((0==(docs_req-docs_ok)) and (1<=seal_cnt) and (180>=age_days))}\nleg-uspto-sou-extension-cap (Intent-to-Use 1(b) trademark NOA dates + extension log to 36m max .ics): needs serial_no noa_date ext_dates classes fee_cls. err=bad_input|bad_shape. out={ext_used,ext_left,next_due=string,max_36m_date=string,fee_usd,can_ext=boolean,ics_text=string} dom:serial_no=8 ASCII digits, noa_date=YYYY-MM-DD, ext_dates=single-line ASCII with 0..5 ';'-separated YYYY-MM-DD dates (each >= prev and <= noa_date + 6*(i+1) months, day clamped to month end), classes in [1..45], fee_cls in [50..2000]. rules:ext_used=len(ext_list), ext_left=5-ext_used, max_36m_date=add_months(noa_date,36), next_due=add_months(noa_date,6*(ext_used+1)) if ext_used<5 else max_36m_date, fee_usd=classes*fee_cls, can_ext=(ext_left>0), ics_text=VCALENDAR with PRODID:-//P90//USPTO-SOU//EN, UID:sou-{serial_no}, DTSTART;VALUE=DATE:{YYYYMMDD}, SUMMARY:USPTO SOU Due {serial_no}.\nleg-uspto-st26-xml-header-qa (WIPO ST.26 biosequence listing XML header vs patent spec to parity lint): needs st26_xml spec_seqs spec_ref. err=bad_input|bad_shape|bad_xml. out={xml_seqs,declared_total,seq_diff,dtd_ok=boolean,ref_match=boolean,ids_contiguous=boolean,parity_ok=boolean} dom:st26_xml=single-line printable ASCII wrapped in <ST26SequenceListing ...>...</ST26SequenceListing> with <ApplicantFileReference>, numeric <SequenceTotalQuantity>, and <SequenceData sequenceIDNumber='N'> tags; spec_seqs in [1..10000]; spec_ref=non-empty id (<=40 chars). rules:xml_seqs=count of SequenceData tags, declared_total=int(SequenceTotalQuantity), seq_diff=abs(xml_seqs-spec_seqs), dtd_ok=(dtdVersion in {V1_3,V1_4}), ref_match=(ApplicantFileReference==spec_ref), ids_contiguous=(seq_ids==1..xml_seqs and xml_seqs==declared_total), parity_ok=(dtd_ok and ref_match and ids_contiguous and seq_diff==0).\nleg-uspto-tm-letter-protest (Third-party TM application watch + prior-use dossier to 30d post-pub): needs post_days evid_cnt prior_yr app_yr. err=bad_input|bad_shape. out={days_left,prior_lead,protest_ok=boolean} dom:post_days in [0..365],evid_cnt in [0..500],prior_yr in [1950..2026],app_yr in [1950..2026] calc:{days_left=max(0,(30-post_days)),prior_lead=(app_yr-prior_yr),protest_ok=((30>=post_days) and (0<(app_yr-prior_yr)) and (3<=evid_cnt))}\nleg-uspto-tmep904-specimen-qa (Webpage trademark specimen metadata JSON to TMEP 904.03(i) validity QA): needs url_len cap_days cart_ok marks_ok. err=bad_input|bad_shape. out={proof_pts,fresh_cap=boolean,spec_ok=boolean} dom:url_len in [5..500],cap_days in [0..1000],cart_ok in [0..100],marks_ok in [0..100] calc:{proof_pts=(cart_ok+marks_ok),fresh_cap=(90>=cap_days),spec_ok=((90>=cap_days) and (1<=cart_ok) and (1<=marks_ok))}\nleg-uspto-ttab-trial-schedule (TTAB Opposition/Cancellation institution date to Rule 2.120 trial .ics): needs proceeding_no inst_date ext_days. err=bad_input|bad_shape. out={answer_due=string,discovery_opens=string,discovery_closes=string,plaintiff_trial_ends=string,defendant_trial_ends=string,ics_text=string} dom:ext_days in [0..365] inv_if:(not u.digits(proceeding_no))|(8!=len(proceeding_no))\nleg-va-ama-appeal-rating-calc (VA rating decision percentages + decision dates to combined math & 1yr): needs r1_pct r2_pct elap_d depend_n. err=bad_input|bad_shape. out={raw_pct,comb_pct,ama_ok=boolean} dom:r1_pct in [10..90],r2_pct in [10..90],elap_d in [0..1000],depend_n in [0..20] calc:{raw_pct=(max(r1_pct,r2_pct)+floor((((100-max(r1_pct,r2_pct))*min(r1_pct,r2_pct))+50) by 100)),comb_pct=(10*floor(((max(r1_pct,r2_pct)+floor((((100-max(r1_pct,r2_pct))*min(r1_pct,r2_pct))+50) by 100))+5) by 10)),ama_ok=(365>=elap_d)}\nleg-xbrl-calc-linkbase-verify (SEC XBRL instance + _cal.xml linkbase to parent-child arithmetic check): needs facts_xml cal_arcs tol. err=bad_input|bad_shape|bad_xml. out={facts_n,parents_n,mismatch_n,max_diff,calc_ok=boolean} dom:tol in [0..1000] inv_if:(not facts)|(not (1<=len([x.strip() for x in carcs.strip().split(';') if x.strip()])<=30))\nonet-13095-write-reports-case-summaries-document (Write reports or case summaries to document investigations): needs cases_n done_n pages_n rev_err. err=bad_input|bad_shape. out={open_cases,done_bps,doc_ok=boolean} dom:cases_n in [1..5000],done_n in [0..5000],pages_n in [1..50000],rev_err in [0..1000] inv_if:(done_n>cases_n) calc:{open_cases=(cases_n-done_n),done_bps=div_he((10000*done_n),cases_n),doc_ok=((0==(cases_n-done_n)) and (0==rev_err))}\nonet-15255-record-prisoner-identification-charges-incidents (Record information, such as prisoner identification, charges, and incidents of inmate disturbance): needs inmates id_ok charges inc_cnt. err=bad_input|bad_shape. out={miss_id,id_bps,log_clean=boolean} dom:inmates in [1..10000],id_ok in [0..10000],charges in [0..50000],inc_cnt in [0..5000] inv_if:(id_ok>inmates) calc:{miss_id=(inmates-id_ok),id_bps=div_he((10000*id_ok),inmates),log_clean=((0==(inmates-id_ok)) and (0==inc_cnt))}\nonet-17544-design-use-maintain-databases-software (Design, use, or maintain databases and software applications): needs tables_n idx_ok q_ms sla_ms. err=bad_input|bad_shape. out={miss_idx,idx_bps,db_ok=boolean} dom:tables_n in [1..5000],idx_ok in [0..5000],q_ms in [1..60000],sla_ms in [10..60000] inv_if:(idx_ok>tables_n) calc:{miss_idx=(tables_n-idx_ok),idx_bps=div_he((10000*idx_ok),tables_n),db_ok=((0==(tables_n-idx_ok)) and (q_ms<=sla_ms))}\nonet-17546-evaluate-records-communications-telephone-calls (Evaluate records of communications): needs calls_n flagged dur_min rev_n. err=bad_input|bad_shape. out={flag_bps,avg_min,all_rev=boolean} dom:calls_n in [1..100000],flagged in [0..100000],dur_min in [1..500000],rev_n in [0..100000] inv_if:(flagged>calls_n)|(rev_n>calls_n) calc:{flag_bps=div_he((10000*flagged),calls_n),avg_min=div_he(dur_min,calls_n),all_rev=(rev_n==calls_n)}\nonet-17555-validate-known-intelligence-data-sources (Validate known intelligence with data from other sources): needs claims_n corrob src_cnt conf_cnt. err=bad_input|bad_shape. out={uncorrob,corrob_bps,intel_ok=boolean} dom:claims_n in [1..5000],corrob in [0..5000],src_cnt in [1..200],conf_cnt in [0..5000] inv_if:(corrob>claims_n) calc:{uncorrob=(claims_n-corrob),corrob_bps=div_he((10000*corrob),claims_n),intel_ok=((0==(claims_n-corrob)) and (0==conf_cnt) and (2<=src_cnt))}\nonet-17559-study-communication-code-languages-foreign (Study communication code languages or foreign languages to translate intelligence): needs segs_n trans_n uncert langs_n. err=bad_input|bad_shape. out={rem_segs,trans_bps,clear_ok=boolean} dom:segs_n in [1..50000],trans_n in [0..50000],uncert in [0..50000],langs_n in [1..50] inv_if:(trans_n>segs_n)|(uncert>trans_n) calc:{rem_segs=(segs_n-trans_n),trans_bps=div_he((10000*trans_n),segs_n),clear_ok=((0==(segs_n-trans_n)) and (0==uncert))}\nonet-17560-implement-monitor-reduce-property-financial (Implement or monitor processes to reduce property or financial losses): needs base_k curr_k tgt_bps ctrl_n. err=bad_input|bad_shape. out={saved_k,red_bps,goal_met=boolean} dom:base_k in [1..10000000],curr_k in [0..10000000],tgt_bps in [100..9000],ctrl_n in [1..500] calc:{saved_k=(base_k-curr_k),red_bps=div_he((10000*(base_k-curr_k)),base_k),goal_met=(div_he((10000*(base_k-curr_k)),base_k)>=tgt_bps)}\nonet-17563-conduct-store-audits-identify-problem (Conduct store audits to identify problem areas or procedural deficiencies): needs checks passed crit_n stores. err=bad_input|bad_shape. out={failed_n,pass_bps,audit_ok=boolean} dom:checks in [1..5000],passed in [0..5000],crit_n in [0..500],stores in [1..2000] inv_if:(passed>checks) calc:{failed_n=(checks-passed),pass_bps=div_he((10000*passed),checks),audit_ok=((9000<=div_he((10000*passed),checks)) and (0==crit_n))}\nonet-17567-maintain-documentation-reports-security-incidents (Maintain documentation or reports on security-related incidents or investigations): needs inc_n closed hrs_sum sla_hr. err=bad_input|bad_shape. out={open_inc,avg_hr,sla_ok=boolean} dom:inc_n in [1..10000],closed in [0..10000],hrs_sum in [1..500000],sla_hr in [1..720] inv_if:(closed>inc_n) calc:{open_inc=(inc_n-closed),avg_hr=div_he(hrs_sum,inc_n),sla_ok=((div_he(hrs_sum,inc_n)<=sla_hr) and (0==(inc_n-closed)))}\nonet-17568-monitor-compliance-standard-operating-loss (Monitor compliance with standard operating procedures for loss prevention, physical security, or risk management): needs rules_n met_n waiv_n sites_n. err=bad_input|bad_shape. out={gap_cnt,comp_bps,sop_ok=boolean} dom:rules_n in [1..5000],met_n in [0..5000],waiv_n in [0..500],sites_n in [1..1000] inv_if:(met_n>rules_n) calc:{gap_cnt=(rules_n-met_n),comp_bps=div_he((10000*met_n),rules_n),sop_ok=((9500<=div_he((10000*met_n),rules_n)) and (2>=waiv_n))}\nonet-17570-prepare-written-reports-investigations (Prepare written reports on investigations): needs files_n signed days_el lim_d. err=bad_input|bad_shape. out={unsigned,sign_bps,on_sched=boolean} dom:files_n in [1..5000],signed in [0..5000],days_el in [0..365],lim_d in [1..365] inv_if:(signed>files_n) calc:{unsigned=(files_n-signed),sign_bps=div_he((10000*signed),files_n),on_sched=((0==(files_n-signed)) and (days_el<=lim_d))}\nonet-17576-conduct-employee-background-investigations-review (Conduct employee background investigations and review reports with operational or human resources managers): needs cands_n cleared adverse tat_d. err=bad_input|bad_shape. out={pend_cnt,clear_bps,tat_ok=boolean} dom:cands_n in [1..10000],cleared in [0..10000],adverse in [0..10000],tat_d in [1..180] inv_if:((cleared+adverse)>cands_n) calc:{pend_cnt=((cands_n-cleared)-adverse),clear_bps=div_he((10000*cleared),cands_n),tat_ok=((10>=tat_d) and (0==((cands_n-cleared)-adverse)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "leg-ufcmjra-apostille-checklist",
+          "leg-uspto-sou-extension-cap",
+          "leg-uspto-st26-xml-header-qa",
+          "leg-uspto-tm-letter-protest",
+          "leg-uspto-tmep904-specimen-qa",
+          "leg-uspto-ttab-trial-schedule",
+          "leg-va-ama-appeal-rating-calc",
+          "leg-xbrl-calc-linkbase-verify",
+          "onet-13095-write-reports-case-summaries-document",
+          "onet-15255-record-prisoner-identification-charges-incidents",
+          "onet-17544-design-use-maintain-databases-software",
+          "onet-17546-evaluate-records-communications-telephone-calls",
+          "onet-17555-validate-known-intelligence-data-sources",
+          "onet-17559-study-communication-code-languages-foreign",
+          "onet-17560-implement-monitor-reduce-property-financial",
+          "onet-17563-conduct-store-audits-identify-problem",
+          "onet-17567-maintain-documentation-reports-security-incidents",
+          "onet-17568-monitor-compliance-standard-operating-loss",
+          "onet-17570-prepare-written-reports-investigations",
+          "onet-17576-conduct-employee-background-investigations-review"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"leg-ufcmjra-apostille-checklist\",\"fields\":{}}",
+    "{\"workflow\":\"onet-17576-conduct-employee-background-investigations-review\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Foreign court judgment enforcement packet to Hague Apostille & UFCMJRA\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: VA rating decision percentages + decision dates to combined math & 1yr\nReference parameters:\n- r1_pct: 40\n- r2_pct: 20\n- elap_d: 120\n- depend_n: 3"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ufcmjra-apostille-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_docs": {
+            "type": "integer"
+          },
+          "comp_bps": {
+            "type": "integer"
+          },
+          "packet_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_docs",
+          "comp_bps",
+          "packet_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ufcmjra-apostille-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ufcmjra-apostille-checklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-sou-extension-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ext_used": {
+            "type": "integer"
+          },
+          "ext_left": {
+            "type": "integer"
+          },
+          "next_due": {
+            "type": "string"
+          },
+          "max_36m_date": {
+            "type": "string"
+          },
+          "fee_usd": {
+            "type": "integer"
+          },
+          "can_ext": {
+            "type": "boolean"
+          },
+          "ics_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ext_used",
+          "ext_left",
+          "next_due",
+          "max_36m_date",
+          "fee_usd",
+          "can_ext",
+          "ics_text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-sou-extension-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-sou-extension-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-st26-xml-header-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "xml_seqs": {
+            "type": "integer"
+          },
+          "declared_total": {
+            "type": "integer"
+          },
+          "seq_diff": {
+            "type": "integer"
+          },
+          "dtd_ok": {
+            "type": "boolean"
+          },
+          "ref_match": {
+            "type": "boolean"
+          },
+          "ids_contiguous": {
+            "type": "boolean"
+          },
+          "parity_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "xml_seqs",
+          "declared_total",
+          "seq_diff",
+          "dtd_ok",
+          "ref_match",
+          "ids_contiguous",
+          "parity_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-st26-xml-header-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-st26-xml-header-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-tm-letter-protest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "days_left": {
+            "type": "integer"
+          },
+          "prior_lead": {
+            "type": "integer"
+          },
+          "protest_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "days_left",
+          "prior_lead",
+          "protest_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-tm-letter-protest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-tm-letter-protest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-tmep904-specimen-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "proof_pts": {
+            "type": "integer"
+          },
+          "fresh_cap": {
+            "type": "boolean"
+          },
+          "spec_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "proof_pts",
+          "fresh_cap",
+          "spec_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-tmep904-specimen-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-tmep904-specimen-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-ttab-trial-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "answer_due": {
+            "type": "string"
+          },
+          "discovery_opens": {
+            "type": "string"
+          },
+          "discovery_closes": {
+            "type": "string"
+          },
+          "plaintiff_trial_ends": {
+            "type": "string"
+          },
+          "defendant_trial_ends": {
+            "type": "string"
+          },
+          "ics_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "answer_due",
+          "discovery_opens",
+          "discovery_closes",
+          "plaintiff_trial_ends",
+          "defendant_trial_ends",
+          "ics_text"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-ttab-trial-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uspto-ttab-trial-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-va-ama-appeal-rating-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "raw_pct": {
+            "type": "integer"
+          },
+          "comb_pct": {
+            "type": "integer"
+          },
+          "ama_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "raw_pct",
+          "comb_pct",
+          "ama_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-va-ama-appeal-rating-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-va-ama-appeal-rating-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-xbrl-calc-linkbase-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "facts_n": {
+            "type": "integer"
+          },
+          "parents_n": {
+            "type": "integer"
+          },
+          "mismatch_n": {
+            "type": "integer"
+          },
+          "max_diff": {
+            "type": "integer"
+          },
+          "calc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "facts_n",
+          "parents_n",
+          "mismatch_n",
+          "max_diff",
+          "calc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-xbrl-calc-linkbase-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_xml"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-xbrl-calc-linkbase-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13095-write-reports-case-summaries-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_cases": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "doc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_cases",
+          "done_bps",
+          "doc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13095-write-reports-case-summaries-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13095-write-reports-case-summaries-document"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15255-record-prisoner-identification-charges-incidents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_id": {
+            "type": "integer"
+          },
+          "id_bps": {
+            "type": "integer"
+          },
+          "log_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_id",
+          "id_bps",
+          "log_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15255-record-prisoner-identification-charges-incidents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15255-record-prisoner-identification-charges-incidents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17544-design-use-maintain-databases-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_idx": {
+            "type": "integer"
+          },
+          "idx_bps": {
+            "type": "integer"
+          },
+          "db_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_idx",
+          "idx_bps",
+          "db_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17544-design-use-maintain-databases-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17544-design-use-maintain-databases-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17546-evaluate-records-communications-telephone-calls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flag_bps": {
+            "type": "integer"
+          },
+          "avg_min": {
+            "type": "integer"
+          },
+          "all_rev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flag_bps",
+          "avg_min",
+          "all_rev"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17546-evaluate-records-communications-telephone-calls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17546-evaluate-records-communications-telephone-calls"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17555-validate-known-intelligence-data-sources"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncorrob": {
+            "type": "integer"
+          },
+          "corrob_bps": {
+            "type": "integer"
+          },
+          "intel_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncorrob",
+          "corrob_bps",
+          "intel_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17555-validate-known-intelligence-data-sources"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17555-validate-known-intelligence-data-sources"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17559-study-communication-code-languages-foreign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_segs": {
+            "type": "integer"
+          },
+          "trans_bps": {
+            "type": "integer"
+          },
+          "clear_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_segs",
+          "trans_bps",
+          "clear_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17559-study-communication-code-languages-foreign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17559-study-communication-code-languages-foreign"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17560-implement-monitor-reduce-property-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "saved_k": {
+            "type": "integer"
+          },
+          "red_bps": {
+            "type": "integer"
+          },
+          "goal_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "saved_k",
+          "red_bps",
+          "goal_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17560-implement-monitor-reduce-property-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17560-implement-monitor-reduce-property-financial"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17563-conduct-store-audits-identify-problem"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed_n": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "audit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed_n",
+          "pass_bps",
+          "audit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17563-conduct-store-audits-identify-problem"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17563-conduct-store-audits-identify-problem"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17567-maintain-documentation-reports-security-incidents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_inc": {
+            "type": "integer"
+          },
+          "avg_hr": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_inc",
+          "avg_hr",
+          "sla_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17567-maintain-documentation-reports-security-incidents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17567-maintain-documentation-reports-security-incidents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17568-monitor-compliance-standard-operating-loss"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_cnt": {
+            "type": "integer"
+          },
+          "comp_bps": {
+            "type": "integer"
+          },
+          "sop_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_cnt",
+          "comp_bps",
+          "sop_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17568-monitor-compliance-standard-operating-loss"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17568-monitor-compliance-standard-operating-loss"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17570-prepare-written-reports-investigations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unsigned": {
+            "type": "integer"
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "on_sched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unsigned",
+          "sign_bps",
+          "on_sched"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17570-prepare-written-reports-investigations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17570-prepare-written-reports-investigations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17576-conduct-employee-background-investigations-review"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pend_cnt": {
+            "type": "integer"
+          },
+          "clear_bps": {
+            "type": "integer"
+          },
+          "tat_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pend_cnt",
+          "clear_bps",
+          "tat_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17576-conduct-employee-background-investigations-review"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17576-conduct-employee-background-investigations-review"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
