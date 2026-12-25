@@ -1,0 +1,1977 @@
+{
+  "id": "rental-cap-rate-calc",
+  "name": "rental-cap-rate-calc",
+  "title": "Real Estate Property Deterministic Suite (18 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "real-estate-property",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-hw-saas-quote-tax-split",
+    "cx-hybrid-new-renew-comm-split",
+    "cx-icp-fit-score-calc",
+    "cx-inbox-warmup-bounce-guard",
+    "cx-opp-close-date-slip-audit",
+    "cx-partner-mdf-claim-audit",
+    "cx-partner-revshare-cap-tie",
+    "cx-partner-tier-matrix-check",
+    "cx-partner-withholding-tax",
+    "cx-payment-terms-approval-gate",
+    "mfg-iata-dgd-qvalue-math",
+    "mfg-iata-lithium-pi965-audit",
+    "mfg-ibc-tank-hydrotest-expiry",
+    "mfg-imdg-container-segregate",
+    "mfg-incoterms-cost-risk-split",
+    "rental-cap-rate-calc",
+    "security-deposit-ledger",
+    "short-term-occupancy-calendar"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 18 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "real-estate-property",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncx-hw-saas-quote-tax-split (Hardware + SaaS + implementation hybrid quote to taxable vs exempt line split): needs state tax_bps lines. err=bad_line|bad_lines|bad_shape|bad_state|bad_tax_bps|not_object|unexpected_field. out={hardware_cents,saas_cents,services_cents,taxable_cents,exempt_cents,tax_cents,grand_total_cents} dom:state in {TX|CA|NY|FL},tax_bps in [0..5000],len(lines) in [1..50],each cents in [0..10**15] rules: each line has exact keys {kind in {hw|saas|ps},cents}; sum into hardware_cents/saas_cents/services_cents; taxability masks (hw,saas,ps): TX(1,1,0), CA(1,0,0), NY(1,1,1), FL(1,1,0); exempt_cents=subtotal-taxable_cents; tax_cents=div_he(taxable_cents*tax_bps by 10000); grand_total_cents=subtotal+tax_cents.\ncx-hybrid-new-renew-comm-split (Hybrid expansion+early-renewal contract JSON to net-new vs base-renewal split): needs base_renewal_cents expansion_cents renew_rate_bps new_rate_bps. err=bad_arr|bad_rate|bad_shape|not_object|unexpected_field. out={renewal_arr_cents,net_new_arr_cents,renewal_comm_cents,net_new_comm_cents,total_comm_cents} dom:base_renewal_cents in [0..10**15],expansion_cents in [0..10**15],renew_rate_bps in [0..10000],new_rate_bps in [0..10000] calc:{renewal_arr_cents=base_renewal_cents,net_new_arr_cents=expansion_cents,renewal_comm_cents=div_he((base_renewal_cents*renew_rate_bps) by 10000),net_new_comm_cents=div_he((expansion_cents*new_rate_bps) by 10000),total_comm_cents=(div_he((base_renewal_cents*renew_rate_bps) by 10000)+div_he((expansion_cents*new_rate_bps) by 10000))}\ncx-icp-fit-score-calc (Enriched account CSV (headcount, NAICS, geo, stack) to bounded ICP A-D tier): needs w_head w_naics w_geo w_stack opt=accounts accounts_csv alt=accounts/accounts_csv. err=bad_account|bad_accounts|bad_csv|bad_shape|bad_weights|both_sources|not_object|unexpected_field. out={results=[{score,tier=string}]} dom:weights w_head/w_naics/w_geo/w_stack in [0..100] summing to 100,len(accounts) in [1..50],headcount in [0..10**7],naics in [0..999999] rules: accept exactly one of accounts or accounts_csv (both_sources if both); geo in {US|CA|GB|DE|AU|FR|other}, stack in {cloud|hybrid|none}; subscores: headcount (>=1000:100,>=200:70,>=50:40,else 10), naics 2-digit prefix via //100 loop ({51,54,33}:100,{31,42}:60,else 30), geo ({US,CA,GB}:100,{DE,AU,FR}:60,else 30), stack (cloud:100,hybrid:60,none:0); score=div_he(weighted sum by 100); tier A(>=80)/B(>=60)/C(>=40)/D.\ncx-inbox-warmup-bounce-guard (Outbound SDR sender domains daily stats CSV to bounce >2% circuit-breaker): needs org_domain opt=senders senders_csv alt=senders/senders_csv. err=bad_bounce|bad_csv|bad_org|bad_row|bad_senders|bad_shape|both_sources|not_object|unexpected_field. out={inboxes,cap_violations,bounce_alerts,max_bounce_bps} dom:len(senders) in [1..100] (csv max 50),sent/bounced in [0..10**6],warmup_day in [0..60] rules: accept org_domain plus exactly one of senders/senders_csv; bad_bounce if bounced exceeds sent; cap_violations counts rows where sent exceeds min(200, 30+10*warmup_day); aggregate sent/bounced per unique inbox; for inboxes with sent>0 compute bps=div_he(10000*bounced by sent), track max_bounce_bps, and count bounce_alerts where 50*bounced exceeds sent.\ncx-opp-close-date-slip-audit (CRM opportunity field-history CSV to close-date push count & chronic-slip flag): needs review_date opt=events events_csv alt=events/events_csv. err=bad_csv|bad_date|bad_event|bad_events|bad_forecast|bad_shape|both_sources|not_object|unexpected_field. out={open_deals,total_pushes,chronic_flagged} dom:review_date ISO date,len(events) in [1..50],forecast in {Commit|Best-Case|Pipeline|Closed},is_open bool rules: accept review_date plus exactly one of events/events_csv with ISO old_close/new_close; ignore rows with is_open false; per open opp_id count pushes where new_close exceeds old_close and record latest forecast; open_deals=unique open opp_ids, total_pushes=sum of pushes, chronic_flagged counts open deals with >=3 pushes and latest forecast in {Commit|Best-Case}.\ncx-partner-mdf-claim-audit (Partner Market Development Fund (MDF) claims CSV to pre-approval & receipt QA): needs partner_id budget_cents approved_ids claims opt=claims_csv alt=claims/claims_csv. err=CLAIM_NOT_APPROVED|INVALID_APPROVED_IDS|INVALID_BUDGET|INVALID_CLAIMS|INVALID_PARTNER|INVALID_PAYLOAD|INVOICE_INVALID|LEADS_MISSING|OVER_BUDGET|bad_shape. out={total_cents,remaining_cents,claim_count} dom:budget_cents in [0..10**15],len(approved_ids) in [0..100],len(claims) in [1..100],each amt in [0..10**15] rules: accept partner_id, budget_cents, approved_ids, and claims or claims_csv (id,inv:bool,lead:bool,amt); in row order check id in approved_ids (CLAIM_NOT_APPROVED), inv true (INVOICE_INVALID), lead true (LEADS_MISSING), running total<=budget_cents (OVER_BUDGET); return total_cents, remaining_cents=budget_cents-total_cents, claim_count.\ncx-partner-revshare-cap-tie (OEM embedded rev-share deals + annual ceiling/floor clauses to partner settle): needs p rev ytd_rev ytd_paid cap floor tiers. err=CAP_EXCEEDED|FLOOR_EXCEEDS_CAP|INVALID_AMOUNT|INVALID_PARTNER|INVALID_PAYLOAD|INVALID_TIERS|bad_shape. out={raw_cents,payout_cents,remaining_cap_cents} dom:rev in [0..1000000000000000],ytd_rev in [0..1000000000000000],ytd_paid in [0..1000000000000000],cap in [0..1000000000000000],floor in [0..1000000000000000],rec.get('u') in [0..1000000000000000],rec.get('bps') in [0..10000] inv_if:(0==len(tiers))|(50<len(tiers))|(0>(cap-ytd_paid))|(floor>(cap-ytd_paid)) rules:{raw_cents=raw,payout_cents=min((cap-ytd_paid),max(floor,raw)),remaining_cap_cents=((cap-ytd_paid)-min((cap-ytd_paid),max(floor,raw)))}\ncx-partner-tier-matrix-check (Partner contract agreements (Referral/Reseller/OEM) to payout-rule lint): needs p kind exp rates sched. err=EXPIRY_MONTHS_INVALID|INVALID_PARTNER|INVALID_PAYLOAD|INVALID_RATES|INVALID_SCHEDULE|KIND_INVALID|SCHEDULE_OVERLAP|bad_shape. out={rate_count,expiry_months,schedule_count} dom:exp in [1..360],each rates in [0..10000],rec.get('s') in [0..1200],rec.get('e') in [0..1200] inv_if:(kind not in {referral|reseller|oem})|(exp not in (12,24))|(0==len(rates))|(50<len(rates))|(0==len(sched))|(100<len(sched)) calc:{rate_count=len(rates),expiry_months=exp,schedule_count=len(sched)}\ncx-partner-withholding-tax (Cross-border affiliate/partner payouts + W-8BEN tax treaties to net wire cents): needs p gross treaty_bps w8. err=GROSS_INVALID|INVALID_PARTNER|INVALID_PAYLOAD|TREATY_RATE_INVALID|W8_INVALID|bad_shape. out={withhold_cents,net_cents} dom:gross in [0..1000000000000000],treaty_bps in [0..10000] inv_if:(treaty_bps not in (0,1500,3000)) calc:{withhold_cents=div_he((gross*(treaty_bps if w8 else 3000)) by 10000),net_cents=(gross-div_he((gross*(treaty_bps if w8 else 3000)) by 10000))}\ncx-payment-terms-approval-gate (CPQ quote payment terms (Net 60/90, quarterly) to Finance approval routing): needs q acv net_days freq. err=ACV_INVALID|FREQUENCY_INVALID|INVALID_PAYLOAD|NET_DAYS_INVALID|QUOTE_INVALID|bad_shape. out={approval_gate=string} dom:acv in [0..10**15],net_days in [0..365],freq in {monthly|quarterly|annual} rules: validate quote str_id/acv/net_days/freq; approval_gate='CFO' if acv>25000000 or net_days>90 or (freq=='quarterly' and acv>10000000), else 'VP' if acv>5000000 or net_days>30 or freq!='monthly', else 'AUTO'.\nmfg-iata-dgd-qvalue-math (Mixed-hazmat air outer box lines to IATA DGD Q-value <= 1.0 compliance math): needs items. err=bad_class|bad_item|bad_items|bad_num|bad_shape. out={q_tenths,q_le_1=boolean,incompatible=boolean,compliant=boolean} dom:len(items) in [1..50],each n/m in [1..10**6],cls in {2.1|3|4.1|5.1|8} rules: sum exact fractions n/m across items; q_tenths=ceil(10*total_fraction); q_le_1 iff q_tenths<=10; incompatible iff pair {3,5.1}, {4.1,5.1}, or {2.1,5.1} appears among items; compliant iff q_le_1 and not incompatible.\nmfg-iata-lithium-pi965-audit (Lithium-ion battery specs (Wh, cells, kg) to IATA PI 965-967 Section check): needs un wh cell_wh net_g. err=bad_num|bad_shape|bad_un. out={section=string,limit_g,cao_only=boolean,compliant=boolean} dom:un in {3480|3481},wh/cell_wh in [1..100000],net_g in [1..10**6] rules: if wh>100 or cell_wh>20 -> section='IA', limit_g=35000, cao_only=true; else ii_limit is 2500 for 3480 or 5000 for 3481, if net_g>ii_limit -> section='IB', limit_g=35000, cao_only=true, else section='II', limit_g=ii_limit, cao_only=false; compliant iff net_g<=limit_g.\nmfg-ibc-tank-hydrotest-expiry (UN-spec IBC/drum/tank fleet CSV to 2.5-yr leakproof & 5-yr hydro expiry audit): needs as_of opt=vessels vessels_csv alt=vessels/vessels_csv. err=bad_csv|bad_date|bad_id|bad_shape|bad_vessels|dup_id. out={rows=[{id=string,leak_overdue=boolean,hydro_overdue=boolean}],overdue_ids=[any],overdue_count,ok=boolean} dom:as_of/leak_date/hydro_date ISO dates,vessels_csv max 50 rows,unique vessel ids rules: accept as_of plus vessels or vessels_csv (id,leak_date,hydro_date), dup_id on duplicate id; add 30 calendar months to leak_date and 60 to hydro_date (clamping day to month end); flag leak_overdue/hydro_overdue when as_of exceeds due date; overdue_ids sorted ascending, ok iff empty.\nmfg-imdg-container-segregate (Ocean dangerous goods container manifest to IMDG 7.2 segregation audit): needs classes. err=bad_class|bad_classes|bad_shape. out={pairs,max_code,illegal_pairs,compliant=boolean} dom:classes list len [1..50] in {2.1,3,4.1,5.1,8} rules: pairs=n*(n-1)//2; segregation code is 0 if same class, 3 for any pair involving 5.1 (with 2.1/3/4.1/8), else 2; max_code=max pair code (0 if n==1), illegal_pairs=count(code>=3), compliant=(illegal_pairs==0).\nmfg-incoterms-cost-risk-split (Freight quote line items + Incoterms 2020 rule to buyer/seller cost ledger): needs incoterm items. err=bad_cents|bad_incoterm|bad_item|bad_items|bad_kind|bad_shape. out={seller_cents,buyer_cents,total_cents} dom:incoterm in {EXW|FCA|FOB|CIF|CIP|DAP|DPU|DDP},len(items) in [1..50],each cents in [0..10**9],kind in {origin|export|main|insurance|duty} rules: seller covers EXW:{}, FCA/FOB:{origin,export}, DAP/DPU:{origin,export,main}, CIF/CIP:{origin,export,main,insurance}, DDP:{origin,export,main,duty}; sum item cents into seller_cents vs buyer_cents and total_cents.\nrental-cap-rate-calc (Property purchase & expense inputs to NOI, cap rate, DSCR & CoC JSON): needs purchase_price monthly_rent vacancy_bp annual_opex loan_amount interest_bp cash_invested. err=bad_annual_opex|bad_cash_invested|bad_interest_bp|bad_loan_amount|bad_monthly_rent|bad_payload|bad_purchase_price|bad_shape|bad_vacancy_bp. out={gross_annual_rent,vacancy_allowance,effective_gross_income,noi,cap_rate_bp,annual_debt_service,dscr_bp,cash_flow,cash_on_cash_bp} dom:purchase_price in [1..10**12],monthly_rent in [0..10**11],vacancy_bp in [0..10000],annual_opex in [0..10**12],loan_amount in [0..10**12],interest_bp in [0..10000],cash_invested in [1..10**12] calc:{gross_annual_rent=(12*monthly_rent),vacancy_allowance=div_he(((12*monthly_rent)*vacancy_bp) by 10000),effective_gross_income=((12*monthly_rent)-div_he(((12*monthly_rent)*vacancy_bp) by 10000)),noi=(((12*monthly_rent)-div_he(((12*monthly_rent)*vacancy_bp) by 10000))-annual_opex),cap_rate_bp=div_he((10000*(((12*monthly_rent)-div_he(((12*monthly_rent)*vacancy_bp) by 10000))-annual_opex)),purchase_price),annual_debt_service=div_he((loan_amount*interest_bp) by 10000),dscr_bp=(div_he((10000*(((12*monthly_rent)-div_he(((12*monthly_rent)*vacancy_bp) by 10000))-annual_opex)),div_he((loan_amount*interest_bp) by 10000)) if (0<div_he((loan_amount*interest_bp) by 10000)) else 0),cash_flow=((((12*monthly_rent)-div_he(((12*monthly_rent)*vacancy_bp) by 10000))-annual_opex)-div_he((loan_amount*interest_bp) by 10000)),cash_on_cash_bp=div_he((10000*((((12*monthly_rent)-div_he(((12*monthly_rent)*vacancy_bp) by 10000))-annual_opex)-div_he((loan_amount*interest_bp) by 10000))),cash_invested)}\nsecurity-deposit-ledger (Deposit held + itemized repair invoices to statutory refund statement): needs deposit_cents interest_cents move_out_date deadline_days deductions. err=bad_deadline_days|bad_deductions|bad_deposit|bad_interest|bad_move_out_date|bad_payload|bad_shape. out={total_deductions_cents,refund_due_cents,balance_due_cents,deadline_date=string} dom:deposit_cents/interest_cents/each deduction cents in [0..10**12],move_out_date ISO date,deadline_days in [1..365],len(deductions) in [0..50] rules: each deduction needs str_id label and cents; total_deductions_cents=sum(cents); net=deposit_cents+interest_cents-total_deductions_cents; refund_due_cents=max(0,net); balance_due_cents=max(0,-net); deadline_date=ISO(move_out_date+deadline_days).\nshort-term-occupancy-calendar (Multi-channel iCal feeds (Airbnb/VRBO/Direct) to unified conflict-free .ics): needs month rs. err=bad_month|bad_payload|bad_reservation|bad_reservations|bad_shape|double_booked. out={occupied_nights,nights_in_month,occupancy_bp,revenue_cents,adr_cents,ics=string} dom:month YYYY-MM (year 1900..2100,month 01..12),len(rs) in [0..50],ch in {airbnb|vrbo|direct},rate in [0..10**9],ISO ci<co rules: sort rs by (ci,co,id,ch), double_booked if any ci precedes prior max co; clip stays to month [start,end) for occupied_nights and revenue_cents=sum(nights*rate); occupancy_bp=div_he(10000*occupied_nights by nights_in_month), adr_cents=div_he(revenue_cents by occupied_nights) or 0; build CRLF-terminated VCALENDAR (VERSION:2.0, PRODID:-//blitz-factory//occupancy-calendar//EN) with VEVENT UID:<id>-<ch>@blitz, DTSTART/DTEND VALUE=DATE:YYYYMMDD, SUMMARY:<ch>.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-hw-saas-quote-tax-split",
+          "cx-hybrid-new-renew-comm-split",
+          "cx-icp-fit-score-calc",
+          "cx-inbox-warmup-bounce-guard",
+          "cx-opp-close-date-slip-audit",
+          "cx-partner-mdf-claim-audit",
+          "cx-partner-revshare-cap-tie",
+          "cx-partner-tier-matrix-check",
+          "cx-partner-withholding-tax",
+          "cx-payment-terms-approval-gate",
+          "mfg-iata-dgd-qvalue-math",
+          "mfg-iata-lithium-pi965-audit",
+          "mfg-ibc-tank-hydrotest-expiry",
+          "mfg-imdg-container-segregate",
+          "mfg-incoterms-cost-risk-split",
+          "rental-cap-rate-calc",
+          "security-deposit-ledger",
+          "short-term-occupancy-calendar"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-hw-saas-quote-tax-split\",\"fields\":{}}",
+    "{\"workflow\":\"short-term-occupancy-calendar\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Property purchase & expense inputs to NOI, cap rate, DSCR & CoC JSON\nReference parameters:\n- purchase_price: 25000000\n- monthly_rent: 200000\n- vacancy_bp: 400\n- annual_opex: 500000\n- loan_amount: 15000000\n- interest_bp: 400\n- cash_invested: 10000000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Hardware + SaaS + implementation hybrid quote to taxable vs exempt line split\nReference parameters:\n- state: NY\n- tax_bps: 600\n- lines: [{\"kind\":\"hw\",\"cents\":5000},{\"kind\":\"saas\",\"cents\":2500},{\"kind\":\"ps\",\"cents\":1000}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hw-saas-quote-tax-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hardware_cents": {
+            "type": "integer"
+          },
+          "saas_cents": {
+            "type": "integer"
+          },
+          "services_cents": {
+            "type": "integer"
+          },
+          "taxable_cents": {
+            "type": "integer"
+          },
+          "exempt_cents": {
+            "type": "integer"
+          },
+          "tax_cents": {
+            "type": "integer"
+          },
+          "grand_total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hardware_cents",
+          "saas_cents",
+          "services_cents",
+          "taxable_cents",
+          "exempt_cents",
+          "tax_cents",
+          "grand_total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hw-saas-quote-tax-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_line",
+              "bad_lines",
+              "bad_shape",
+              "bad_state",
+              "bad_tax_bps",
+              "not_object",
+              "unexpected_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hw-saas-quote-tax-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hybrid-new-renew-comm-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "renewal_arr_cents": {
+            "type": "integer"
+          },
+          "net_new_arr_cents": {
+            "type": "integer"
+          },
+          "renewal_comm_cents": {
+            "type": "integer"
+          },
+          "net_new_comm_cents": {
+            "type": "integer"
+          },
+          "total_comm_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "renewal_arr_cents",
+          "net_new_arr_cents",
+          "renewal_comm_cents",
+          "net_new_comm_cents",
+          "total_comm_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hybrid-new-renew-comm-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_arr",
+              "bad_rate",
+              "bad_shape",
+              "not_object",
+              "unexpected_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-hybrid-new-renew-comm-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-icp-fit-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "score": {
+                  "type": "integer"
+                },
+                "tier": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "score",
+                "tier"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "results"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-icp-fit-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_account",
+              "bad_accounts",
+              "bad_csv",
+              "bad_shape",
+              "bad_weights",
+              "both_sources",
+              "not_object",
+              "unexpected_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-icp-fit-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-inbox-warmup-bounce-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inboxes": {
+            "type": "integer"
+          },
+          "cap_violations": {
+            "type": "integer"
+          },
+          "bounce_alerts": {
+            "type": "integer"
+          },
+          "max_bounce_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inboxes",
+          "cap_violations",
+          "bounce_alerts",
+          "max_bounce_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-inbox-warmup-bounce-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bounce",
+              "bad_csv",
+              "bad_org",
+              "bad_row",
+              "bad_senders",
+              "bad_shape",
+              "both_sources",
+              "not_object",
+              "unexpected_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-inbox-warmup-bounce-guard"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-opp-close-date-slip-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_deals": {
+            "type": "integer"
+          },
+          "total_pushes": {
+            "type": "integer"
+          },
+          "chronic_flagged": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_deals",
+          "total_pushes",
+          "chronic_flagged"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-opp-close-date-slip-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_event",
+              "bad_events",
+              "bad_forecast",
+              "bad_shape",
+              "both_sources",
+              "not_object",
+              "unexpected_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-opp-close-date-slip-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-mdf-claim-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "remaining_cents": {
+            "type": "integer"
+          },
+          "claim_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cents",
+          "remaining_cents",
+          "claim_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-mdf-claim-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "CLAIM_NOT_APPROVED",
+              "INVALID_APPROVED_IDS",
+              "INVALID_BUDGET",
+              "INVALID_CLAIMS",
+              "INVALID_PARTNER",
+              "INVALID_PAYLOAD",
+              "INVOICE_INVALID",
+              "LEADS_MISSING",
+              "OVER_BUDGET",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-mdf-claim-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-revshare-cap-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "raw_cents": {
+            "type": "integer"
+          },
+          "payout_cents": {
+            "type": "integer"
+          },
+          "remaining_cap_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "raw_cents",
+          "payout_cents",
+          "remaining_cap_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-revshare-cap-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "CAP_EXCEEDED",
+              "FLOOR_EXCEEDS_CAP",
+              "INVALID_AMOUNT",
+              "INVALID_PARTNER",
+              "INVALID_PAYLOAD",
+              "INVALID_TIERS",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-revshare-cap-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-tier-matrix-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rate_count": {
+            "type": "integer"
+          },
+          "expiry_months": {
+            "type": "integer"
+          },
+          "schedule_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rate_count",
+          "expiry_months",
+          "schedule_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-tier-matrix-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EXPIRY_MONTHS_INVALID",
+              "INVALID_PARTNER",
+              "INVALID_PAYLOAD",
+              "INVALID_RATES",
+              "INVALID_SCHEDULE",
+              "KIND_INVALID",
+              "SCHEDULE_OVERLAP",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-tier-matrix-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-withholding-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "withhold_cents": {
+            "type": "integer"
+          },
+          "net_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "withhold_cents",
+          "net_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-withholding-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "GROSS_INVALID",
+              "INVALID_PARTNER",
+              "INVALID_PAYLOAD",
+              "TREATY_RATE_INVALID",
+              "W8_INVALID",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-partner-withholding-tax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-payment-terms-approval-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "approval_gate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "approval_gate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-payment-terms-approval-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ACV_INVALID",
+              "FREQUENCY_INVALID",
+              "INVALID_PAYLOAD",
+              "NET_DAYS_INVALID",
+              "QUOTE_INVALID",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-payment-terms-approval-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iata-dgd-qvalue-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "q_tenths": {
+            "type": "integer"
+          },
+          "q_le_1": {
+            "type": "boolean"
+          },
+          "incompatible": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "q_tenths",
+          "q_le_1",
+          "incompatible",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iata-dgd-qvalue-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_class",
+              "bad_item",
+              "bad_items",
+              "bad_num",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iata-dgd-qvalue-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iata-lithium-pi965-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "section": {
+            "type": "string"
+          },
+          "limit_g": {
+            "type": "integer"
+          },
+          "cao_only": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "section",
+          "limit_g",
+          "cao_only",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iata-lithium-pi965-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_num",
+              "bad_shape",
+              "bad_un"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iata-lithium-pi965-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-tank-hydrotest-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "leak_overdue": {
+                  "type": "boolean"
+                },
+                "hydro_overdue": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "leak_overdue",
+                "hydro_overdue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "overdue_ids": {
+            "type": "array"
+          },
+          "overdue_count": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows",
+          "overdue_ids",
+          "overdue_count",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-tank-hydrotest-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_id",
+              "bad_shape",
+              "bad_vessels",
+              "dup_id"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-tank-hydrotest-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-imdg-container-segregate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pairs": {
+            "type": "integer"
+          },
+          "max_code": {
+            "type": "integer"
+          },
+          "illegal_pairs": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pairs",
+          "max_code",
+          "illegal_pairs",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-imdg-container-segregate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_class",
+              "bad_classes",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-imdg-container-segregate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-incoterms-cost-risk-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "seller_cents": {
+            "type": "integer"
+          },
+          "buyer_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "seller_cents",
+          "buyer_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-incoterms-cost-risk-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cents",
+              "bad_incoterm",
+              "bad_item",
+              "bad_items",
+              "bad_kind",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-incoterms-cost-risk-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rental-cap-rate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_annual_rent": {
+            "type": "integer"
+          },
+          "vacancy_allowance": {
+            "type": "integer"
+          },
+          "effective_gross_income": {
+            "type": "integer"
+          },
+          "noi": {
+            "type": "integer"
+          },
+          "cap_rate_bp": {
+            "type": "integer"
+          },
+          "annual_debt_service": {
+            "type": "integer"
+          },
+          "dscr_bp": {
+            "type": "integer"
+          },
+          "cash_flow": {
+            "type": "integer"
+          },
+          "cash_on_cash_bp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_annual_rent",
+          "vacancy_allowance",
+          "effective_gross_income",
+          "noi",
+          "cap_rate_bp",
+          "annual_debt_service",
+          "dscr_bp",
+          "cash_flow",
+          "cash_on_cash_bp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rental-cap-rate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_annual_opex",
+              "bad_cash_invested",
+              "bad_interest_bp",
+              "bad_loan_amount",
+              "bad_monthly_rent",
+              "bad_payload",
+              "bad_purchase_price",
+              "bad_shape",
+              "bad_vacancy_bp"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "rental-cap-rate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "security-deposit-ledger"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_deductions_cents": {
+            "type": "integer"
+          },
+          "refund_due_cents": {
+            "type": "integer"
+          },
+          "balance_due_cents": {
+            "type": "integer"
+          },
+          "deadline_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_deductions_cents",
+          "refund_due_cents",
+          "balance_due_cents",
+          "deadline_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "security-deposit-ledger"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_deadline_days",
+              "bad_deductions",
+              "bad_deposit",
+              "bad_interest",
+              "bad_move_out_date",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "security-deposit-ledger"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "short-term-occupancy-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "occupied_nights": {
+            "type": "integer"
+          },
+          "nights_in_month": {
+            "type": "integer"
+          },
+          "occupancy_bp": {
+            "type": "integer"
+          },
+          "revenue_cents": {
+            "type": "integer"
+          },
+          "adr_cents": {
+            "type": "integer"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "occupied_nights",
+          "nights_in_month",
+          "occupancy_bp",
+          "revenue_cents",
+          "adr_cents",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "short-term-occupancy-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_month",
+              "bad_payload",
+              "bad_reservation",
+              "bad_reservations",
+              "bad_shape",
+              "double_booked"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "short-term-occupancy-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
