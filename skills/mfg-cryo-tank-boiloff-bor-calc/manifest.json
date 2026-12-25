@@ -1,0 +1,2019 @@
+{
+  "id": "mfg-cryo-tank-boiloff-bor-calc",
+  "name": "mfg-cryo-tank-boiloff-bor-calc",
+  "title": "Architecture Engineering Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "architecture-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-cryo-tank-boiloff-bor-calc",
+    "mfg-culvert-inlet-outlet-hwd",
+    "mfg-cyclone-lapple-d50-cutsize",
+    "mfg-detention-pond-pulsorouting",
+    "mfg-slope-stability-bishop-fs",
+    "mfg-solar-overhang-shading-geom",
+    "mfg-spread-footing-bearing-shear",
+    "mfg-stairwell-pressurization-cfm",
+    "mfg-terzaghi-meyerhof-bearing",
+    "mfg-thermal-bridge-psi-effective",
+    "mfg-timber-shearwall-holdown",
+    "onet-130-prepare-regarding-design-structure-specifications",
+    "onet-134-prepare-contract-documents-building-contractors",
+    "onet-140-prepare-operating-maintenance-manuals-studies",
+    "onet-1447-develop-detailed-design-drawings-specifications",
+    "onet-1449-review-analyze-specifications-sketches-drawings",
+    "onet-1450-compute-mathematical-formulas-develop-design",
+    "onet-1453-design-scale-full-size-blueprints",
+    "onet-16290-distribute-compiled-geodetic-data-government",
+    "onet-16292-verify-mathematical-correctness-newly-collected"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "architecture-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-cryo-tank-boiloff-bor-calc (Cryogenic LN2/LOX/LH2 tank geometry, MLI U-value & h_fg to %/day boil-off): needs fluid tank_spec. err=bad_input|bad_shape. out={fluid=string,area_dm2=number,liq_mass_kg,heat_leak_mw=number,boiloff_g_day=number,bor_bps=number} dom:valid non-empty strings/dates/records inv_if:(fluid not in {'LN2': (77.4, 808.0, 199.1), 'LOX': (90.2, 1141.0, 213.0), 'LH2': (20.3, 70.8, 446.0)})|(set(kv)!={shape|d_m|len_m|u_mw|t_amb_k|fill_pct})|(kv['shape'] not in {sphere|cyl})|any(((not u.digits(kv[k])) for k in {u_mw|t_amb_k|fill_pct}))\nmfg-culvert-inlet-outlet-hwd (Culvert barrel size, length, slope, Ke & tailwater to FHWA HW/D headwater): needs hw_mm dia_mm max_rat q_lps. err=bad_input|bad_shape. out={hwd_x100,submerged=boolean,culv_ok=boolean} dom:hw_mm in [100..20000],dia_mm in [100..10000],max_rat in [50..500],q_lps in [1..500000] calc:{hwd_x100=div_he((100*hw_mm),dia_mm),submerged=(hw_mm>dia_mm),culv_ok=(div_he((100*hw_mm),dia_mm)<=max_rat)}\nmfg-cyclone-lapple-d50-cutsize (Gas dust stream ACFM, viscosity, particle SG & cyclone D to Lapple d50 & dP): needs cyclone_spec. err=bad_input|bad_shape. out={inlet_v_cms=number,d50_um_x10=number,dp_pa} dom:valid non-empty strings/dates/records inv_if:(set(kv)!={acfm|mu_e7|sg|d_in|rho_g_gm3|ne|k_dp})|any(((not u.digits(kv[k])) for k in {acfm|mu_e7|d_in|rho_g_gm3|ne|k_dp}))|(not (0.5<=_pf(kv['sg'])<=15.0))\nmfg-detention-pond-pulsorouting (Pond stage-storage table + orifice/weir outlet + inflow to Modified Puls route): needs in_m3 out_m3 cap_m3 peak_q. err=bad_input|bad_shape. out={req_stor,free_m3,pond_ok=boolean} dom:in_m3 in [1..10**7],out_m3 in [0..10**7],cap_m3 in [1..10**7],peak_q in [1..100000] calc:{req_stor=max(0,(in_m3-out_m3)),free_m3=(cap_m3-max(0,(in_m3-out_m3))),pond_ok=(0<=(cap_m3-max(0,(in_m3-out_m3))))}\nmfg-slope-stability-bishop-fs (Slope slice geometry (W, b, alpha, c', phi', u) to Ordinary/Bishop FS): needs res_kn drv_kn min_fs slices. err=bad_input|bad_shape. out={fs_x100,fs_margin,slope_ok=boolean} dom:res_kn in [1..10**7],drv_kn in [1..10**7],min_fs in [100..300],slices in [5..200] calc:{fs_x100=div_he((100*res_kn),drv_kn),fs_margin=(div_he((100*res_kn),drv_kn)-min_fs),slope_ok=(div_he((100*res_kn),drv_kn)>=min_fs)}\nmfg-solar-overhang-shading-geom (Site latitude, window height, azimuth & overhang depth to solstice shade %): needs geom_spec. err=bad_input|bad_shape. out={alt_deg_x10=number,prof_deg_x10=number,eff_shd_mm=number,shd_bps=number} dom:valid non-empty strings/dates/records inv_if:(set(kv)!={lat|win_mm|gap_mm|ovh_mm|az_off|season})|(kv['season'] not in {summer|equinox|winter})\nmfg-spread-footing-bearing-shear (Column P/Mx/My + soil q_allow & footing LxBxT to bearing, shear & flexural QA): needs q_kpa qa_kpa vu_kn phi_vc. err=bad_input|bad_shape. out={bear_bps,shear_bps,ftg_ok=boolean} dom:q_kpa in [10..5000],qa_kpa in [10..5000],vu_kn in [10..50000],phi_vc in [10..50000] calc:{bear_bps=div_he((10000*q_kpa),qa_kpa),shear_bps=div_he((10000*vu_kn),phi_vc),ftg_ok=((q_kpa<=qa_kpa) and (vu_kn<=phi_vc))}\nmfg-stairwell-pressurization-cfm (High-rise stair shaft doors, crack leakage area & stack temp to fan CFM): needs shaft_spec. err=bad_input|bad_shape. out={shaft_ft,dp_stack_e3=number,dp_top_e3=number,closed_cfm,total_cfm,door_force_ok=boolean} dom:valid non-empty strings/dates/records inv_if:(set(kv)!={floors|fl_ft|crack_sf2|open_doors|open_sf|t_in_f|t_out_f|dp_e3})\nmfg-terzaghi-meyerhof-bearing (Soil c', phi', gamma, water-table depth & footing B/L/Df to q_ult & q_allow): needs soil_spec. err=bad_input|bad_shape. out={nc_x10=number,nq_x10=number,ng_x10=number,q_ult_kpa,q_allow_kpa} dom:valid non-empty strings/dates/records inv_if:(set(kv)!={c_kpa|phi|gam|gam_sat|dw_m|b_m|l_m|df_m|fs_x10})|(not u.digits(kv['fs_x10']))\nmfg-thermal-bridge-psi-effective (Wall/slab assembly clear-field R + slab-edge/balcony psi-values to U_eff): needs u_wall psi_add u_lim len_m. err=bad_input|bad_shape. out={u_eff,u_margin,code_ok=boolean} dom:u_wall in [50..5000],psi_add in [0..2000],u_lim in [50..5000],len_m in [1..5000] calc:{u_eff=(u_wall+psi_add),u_margin=(u_lim-(u_wall+psi_add)),code_ok=(0<=(u_lim-(u_wall+psi_add)))}\nmfg-timber-shearwall-holdown (Wood-frame shear-wall line loads + aspect ratio to SDPWS unit shear & hold-down): needs v_kn h_mm l_mm cap_kn. err=bad_input|bad_shape. out={hold_kn,margin_kn,hd_ok=boolean} dom:v_kn in [1..5000],h_mm in [1000..10000],l_mm in [500..20000],cap_kn in [1..5000] calc:{hold_kn=div_he((v_kn*h_mm),l_mm),margin_kn=(cap_kn-div_he((v_kn*h_mm),l_mm)),hd_ok=(0<=(cap_kn-div_he((v_kn*h_mm),l_mm)))}\nonet-130-prepare-regarding-design-structure-specifications (Prepare information regarding design, structure specifications, materials, color, equipment, estimated costs): needs sects done_s revs open_rfi. err=bad_input|bad_shape. out={done_bps,rem_sects,spec_ready=boolean} dom:sects in [1..500],done_s in [0..500],revs in [0..5000],open_rfi in [0..500] inv_if:(done_s>sects) calc:{done_bps=div_he((10000*done_s),sects),rem_sects=(sects-done_s),spec_ready=((done_s==sects) and (0==open_rfi))}\nonet-134-prepare-contract-documents-building-contractors (Prepare contract documents for building contractors): needs docs signed addenda gaps. err=bad_input|bad_shape. out={sign_bps,unsigned,bid_ready=boolean} dom:docs in [1..5000],signed in [0..5000],addenda in [0..500],gaps in [0..5000] inv_if:(signed>docs) calc:{sign_bps=div_he((10000*signed),docs),unsigned=(docs-signed),bid_ready=((signed==docs) and (0==gaps))}\nonet-140-prepare-operating-maintenance-manuals-studies (Prepare operating and maintenance manuals, studies, or reports): needs assets manuals pages errs. err=bad_input|bad_shape. out={cov_bps,missing_m,om_ready=boolean} dom:assets in [1..5000],manuals in [0..5000],pages in [1..200000],errs in [0..5000] inv_if:(manuals>assets) calc:{cov_bps=div_he((10000*manuals),assets),missing_m=(assets-manuals),om_ready=((manuals==assets) and (0==errs))}\nonet-1447-develop-detailed-design-drawings-specifications (Develop detailed design drawings and specifications for mechanical equipment, dies, tools, and controls): needs sheets issued clashes hrs_rem. err=bad_input|bad_shape. out={iss_bps,rem_sh,set_ready=boolean} dom:sheets in [1..5000],issued in [0..5000],clashes in [0..5000],hrs_rem in [0..50000] inv_if:(issued>sheets) calc:{iss_bps=div_he((10000*issued),sheets),rem_sh=(sheets-issued),set_ready=((issued==sheets) and (0==clashes))}\nonet-1449-review-analyze-specifications-sketches-drawings (Review and analyze specifications, sketches, drawings, ideas): needs items checked defects crit_n. err=bad_input|bad_shape. out={chk_bps,unchk_n,rev_ok=boolean} dom:items in [1..50000],checked in [0..50000],defects in [0..50000],crit_n in [0..50000] inv_if:(checked>items)|(crit_n>defects) calc:{chk_bps=div_he((10000*checked),items),unchk_n=(items-checked),rev_ok=((checked==items) and (0==crit_n))}\nonet-1450-compute-mathematical-formulas-develop-design (Compute mathematical formulas to develop and design detailed specifications for components or machinery): needs force_n arm_mm cap_nm sf_x10. err=bad_input|bad_shape. out={mom_nm,allow_nm,des_ok=boolean} dom:force_n in [1..100000],arm_mm in [10..50000],cap_nm in [1..10**7],sf_x10 in [10..100] calc:{mom_nm=div_he((force_n*arm_mm) by 1000),allow_nm=div_he((10*cap_nm),sf_x10),des_ok=(div_he((force_n*arm_mm) by 1000)<=div_he((10*cap_nm),sf_x10))}\nonet-1453-design-scale-full-size-blueprints (Design scale or full-size blueprints of specialty items): needs part_mm scale_n plot_mm views. err=bad_input|bad_shape. out={draw_mm,margin_mm,fits_plot=boolean} dom:part_mm in [10..10**6],scale_n in [1..500],plot_mm in [50..5000],views in [1..32] calc:{draw_mm=div_he(part_mm,scale_n),margin_mm=(plot_mm-div_he(part_mm,scale_n)),fits_plot=(0<=(plot_mm-div_he(part_mm,scale_n)))}\nonet-16290-distribute-compiled-geodetic-data-government (Distribute compiled geodetic data to government agencies or the general public): needs pkgs sent_n ack_n err_n. err=bad_input|bad_shape. out={ack_bps,pending_n,dist_ok=boolean} dom:pkgs in [1..5000],sent_n in [0..5000],ack_n in [0..5000],err_n in [0..5000] inv_if:(sent_n>pkgs)|(ack_n>sent_n) calc:{ack_bps=div_he((10000*ack_n),pkgs),pending_n=(pkgs-ack_n),dist_ok=((ack_n==pkgs) and (0==err_n))}\nonet-16292-verify-mathematical-correctness-newly-collected (Verify the mathematical correctness of newly collected survey data): needs pts_n pass_n rms_mm max_mm. err=bad_input|bad_shape. out={pass_bps,rms_margin,geo_ok=boolean} dom:pts_n in [1..50000],pass_n in [0..50000],rms_mm in [0..5000],max_mm in [1..5000] inv_if:(pass_n>pts_n) calc:{pass_bps=div_he((10000*pass_n),pts_n),rms_margin=(max_mm-rms_mm),geo_ok=((pass_n==pts_n) and (rms_mm<=max_mm))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-cryo-tank-boiloff-bor-calc",
+          "mfg-culvert-inlet-outlet-hwd",
+          "mfg-cyclone-lapple-d50-cutsize",
+          "mfg-detention-pond-pulsorouting",
+          "mfg-slope-stability-bishop-fs",
+          "mfg-solar-overhang-shading-geom",
+          "mfg-spread-footing-bearing-shear",
+          "mfg-stairwell-pressurization-cfm",
+          "mfg-terzaghi-meyerhof-bearing",
+          "mfg-thermal-bridge-psi-effective",
+          "mfg-timber-shearwall-holdown",
+          "onet-130-prepare-regarding-design-structure-specifications",
+          "onet-134-prepare-contract-documents-building-contractors",
+          "onet-140-prepare-operating-maintenance-manuals-studies",
+          "onet-1447-develop-detailed-design-drawings-specifications",
+          "onet-1449-review-analyze-specifications-sketches-drawings",
+          "onet-1450-compute-mathematical-formulas-develop-design",
+          "onet-1453-design-scale-full-size-blueprints",
+          "onet-16290-distribute-compiled-geodetic-data-government",
+          "onet-16292-verify-mathematical-correctness-newly-collected"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-cryo-tank-boiloff-bor-calc\",\"fields\":{}}",
+    "{\"workflow\":\"onet-16292-verify-mathematical-correctness-newly-collected\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Slope slice geometry (W, b, alpha, c', phi', u) to Ordinary/Bishop FS\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Soil c', phi', gamma, water-table depth & footing B/L/Df to q_ult & q_allow\nReference parameters:\n- soil_spec: \"c_kpa=20; phi=25; gam=18; gam_sat=20; dw_m=0.5; b_m=2.5; l_m=4.0; df_m=1.5; fs_x10=25\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cryo-tank-boiloff-bor-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fluid": {
+            "type": "string"
+          },
+          "area_dm2": {
+            "type": "number"
+          },
+          "liq_mass_kg": {
+            "type": "integer"
+          },
+          "heat_leak_mw": {
+            "type": "number"
+          },
+          "boiloff_g_day": {
+            "type": "number"
+          },
+          "bor_bps": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fluid",
+          "area_dm2",
+          "liq_mass_kg",
+          "heat_leak_mw",
+          "boiloff_g_day",
+          "bor_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cryo-tank-boiloff-bor-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cryo-tank-boiloff-bor-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-culvert-inlet-outlet-hwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hwd_x100": {
+            "type": "integer"
+          },
+          "submerged": {
+            "type": "boolean"
+          },
+          "culv_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hwd_x100",
+          "submerged",
+          "culv_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-culvert-inlet-outlet-hwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-culvert-inlet-outlet-hwd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cyclone-lapple-d50-cutsize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "inlet_v_cms": {
+            "type": "number"
+          },
+          "d50_um_x10": {
+            "type": "number"
+          },
+          "dp_pa": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "inlet_v_cms",
+          "d50_um_x10",
+          "dp_pa"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cyclone-lapple-d50-cutsize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cyclone-lapple-d50-cutsize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-detention-pond-pulsorouting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_stor": {
+            "type": "integer"
+          },
+          "free_m3": {
+            "type": "integer"
+          },
+          "pond_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_stor",
+          "free_m3",
+          "pond_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-detention-pond-pulsorouting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-detention-pond-pulsorouting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-slope-stability-bishop-fs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fs_x100": {
+            "type": "integer"
+          },
+          "fs_margin": {
+            "type": "integer"
+          },
+          "slope_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fs_x100",
+          "fs_margin",
+          "slope_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-slope-stability-bishop-fs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-slope-stability-bishop-fs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-solar-overhang-shading-geom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "alt_deg_x10": {
+            "type": "number"
+          },
+          "prof_deg_x10": {
+            "type": "number"
+          },
+          "eff_shd_mm": {
+            "type": "number"
+          },
+          "shd_bps": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "alt_deg_x10",
+          "prof_deg_x10",
+          "eff_shd_mm",
+          "shd_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-solar-overhang-shading-geom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-solar-overhang-shading-geom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spread-footing-bearing-shear"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bear_bps": {
+            "type": "integer"
+          },
+          "shear_bps": {
+            "type": "integer"
+          },
+          "ftg_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bear_bps",
+          "shear_bps",
+          "ftg_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spread-footing-bearing-shear"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spread-footing-bearing-shear"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stairwell-pressurization-cfm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shaft_ft": {
+            "type": "integer"
+          },
+          "dp_stack_e3": {
+            "type": "number"
+          },
+          "dp_top_e3": {
+            "type": "number"
+          },
+          "closed_cfm": {
+            "type": "integer"
+          },
+          "total_cfm": {
+            "type": "integer"
+          },
+          "door_force_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shaft_ft",
+          "dp_stack_e3",
+          "dp_top_e3",
+          "closed_cfm",
+          "total_cfm",
+          "door_force_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stairwell-pressurization-cfm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-stairwell-pressurization-cfm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-terzaghi-meyerhof-bearing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nc_x10": {
+            "type": "number"
+          },
+          "nq_x10": {
+            "type": "number"
+          },
+          "ng_x10": {
+            "type": "number"
+          },
+          "q_ult_kpa": {
+            "type": "integer"
+          },
+          "q_allow_kpa": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nc_x10",
+          "nq_x10",
+          "ng_x10",
+          "q_ult_kpa",
+          "q_allow_kpa"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-terzaghi-meyerhof-bearing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-terzaghi-meyerhof-bearing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-thermal-bridge-psi-effective"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "u_eff": {
+            "type": "integer"
+          },
+          "u_margin": {
+            "type": "integer"
+          },
+          "code_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "u_eff",
+          "u_margin",
+          "code_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-thermal-bridge-psi-effective"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-thermal-bridge-psi-effective"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-timber-shearwall-holdown"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hold_kn": {
+            "type": "integer"
+          },
+          "margin_kn": {
+            "type": "integer"
+          },
+          "hd_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hold_kn",
+          "margin_kn",
+          "hd_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-timber-shearwall-holdown"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-timber-shearwall-holdown"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-130-prepare-regarding-design-structure-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "rem_sects": {
+            "type": "integer"
+          },
+          "spec_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "done_bps",
+          "rem_sects",
+          "spec_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-130-prepare-regarding-design-structure-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-130-prepare-regarding-design-structure-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-134-prepare-contract-documents-building-contractors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sign_bps": {
+            "type": "integer"
+          },
+          "unsigned": {
+            "type": "integer"
+          },
+          "bid_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sign_bps",
+          "unsigned",
+          "bid_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-134-prepare-contract-documents-building-contractors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-134-prepare-contract-documents-building-contractors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-140-prepare-operating-maintenance-manuals-studies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "missing_m": {
+            "type": "integer"
+          },
+          "om_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "missing_m",
+          "om_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-140-prepare-operating-maintenance-manuals-studies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-140-prepare-operating-maintenance-manuals-studies"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1447-develop-detailed-design-drawings-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "iss_bps": {
+            "type": "integer"
+          },
+          "rem_sh": {
+            "type": "integer"
+          },
+          "set_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "iss_bps",
+          "rem_sh",
+          "set_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1447-develop-detailed-design-drawings-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1447-develop-detailed-design-drawings-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1449-review-analyze-specifications-sketches-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chk_bps": {
+            "type": "integer"
+          },
+          "unchk_n": {
+            "type": "integer"
+          },
+          "rev_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chk_bps",
+          "unchk_n",
+          "rev_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1449-review-analyze-specifications-sketches-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1449-review-analyze-specifications-sketches-drawings"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1450-compute-mathematical-formulas-develop-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mom_nm": {
+            "type": "integer"
+          },
+          "allow_nm": {
+            "type": "integer"
+          },
+          "des_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mom_nm",
+          "allow_nm",
+          "des_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1450-compute-mathematical-formulas-develop-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1450-compute-mathematical-formulas-develop-design"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1453-design-scale-full-size-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "draw_mm": {
+            "type": "integer"
+          },
+          "margin_mm": {
+            "type": "integer"
+          },
+          "fits_plot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "draw_mm",
+          "margin_mm",
+          "fits_plot"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1453-design-scale-full-size-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1453-design-scale-full-size-blueprints"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16290-distribute-compiled-geodetic-data-government"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ack_bps": {
+            "type": "integer"
+          },
+          "pending_n": {
+            "type": "integer"
+          },
+          "dist_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ack_bps",
+          "pending_n",
+          "dist_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16290-distribute-compiled-geodetic-data-government"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16290-distribute-compiled-geodetic-data-government"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16292-verify-mathematical-correctness-newly-collected"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "rms_margin": {
+            "type": "integer"
+          },
+          "geo_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "rms_margin",
+          "geo_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16292-verify-mathematical-correctness-newly-collected"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16292-verify-mathematical-correctness-newly-collected"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

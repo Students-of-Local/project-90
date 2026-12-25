@@ -1,0 +1,1971 @@
+{
+  "id": "mfg-cmu-masonry-mortar-grout-qty",
+  "name": "mfg-cmu-masonry-mortar-grout-qty",
+  "title": "Construction Trades Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "construction-trades",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-cmu-masonry-mortar-grout-qty",
+    "mfg-commercial-irrigation-takeoff",
+    "mfg-concrete-formwork-tie-press",
+    "mfg-mwbc-neutral-handle-tie-qa",
+    "mfg-nec-ch9-conduit-fill-size",
+    "mfg-nec220-kitchen-welder-demand",
+    "mfg-nec250-gec-egc-ground-size",
+    "mfg-retaining-wall-geogrid-qty",
+    "mfg-roof-drain-scupper-ipc-calc",
+    "mfg-roof-uplift-zone-nail-calc",
+    "onet-11628-test-new-they-working-order",
+    "onet-11631-maintain-records-equipment-maintenance-repairs",
+    "onet-11633-maintain-parts-inventories-order-any",
+    "onet-11638-complete-repair-bills-shop-records",
+    "onet-11641-enter-computers-copy-programs-one",
+    "onet-11642-read-specifications-blueprints-charts-schematics",
+    "onet-11644-analyze-equipment-performance-records-assess",
+    "onet-13837-collect-coins-bills-machines-prepare",
+    "onet-13843-record-transaction-forms-logs-notify",
+    "onet-13845-maintain-records-machine-maintenance-repair"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "construction-trades",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 2048,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-cmu-masonry-mortar-grout-qty (CMU wall areas, lintels & rebar-cell spacing to block, mortar & grout CY): needs wall_sf rebar_oc waste_pct. err=bad_input|bad_shape. out={cmu_blocks,mortar_bags,grout_cf} dom:wall_sf in [10..100000],rebar_oc in [8..48],waste_pct in [0..25] calc:{cmu_blocks=div_he((div_he((1125*wall_sf) by 1000)*(100+waste_pct)) by 100),mortar_bags=floor((div_he((div_he((1125*wall_sf) by 1000)*(100+waste_pct)) by 100) plus 11) by 12),grout_cf=div_he((12*wall_sf),rebar_oc)}\nmfg-commercial-irrigation-takeoff (Landscape irrigation zone schedule to PVC pipe LF, valves, heads & 14AWG wire): needs zones pipe_lf heads_n. err=bad_input|bad_shape. out={pvc_sticks_20ft,wire_14awg_lf,heads_per_zone} dom:zones in [1..200],pipe_lf in [20..100000],heads_n in [1..5000] calc:{pvc_sticks_20ft=floor((pipe_lf plus 19) by 20),wire_14awg_lf=(pipe_lf+(10*zones)),heads_per_zone=div_he(heads_n,zones)}\nmfg-concrete-formwork-tie-press (Concrete wall height, pour rate (ft/hr) & temp to ACI 347 pressure & form ties): needs pour_fph temp_f tie_cap_lb. err=bad_input|bad_shape. out={design_psf,max_trib_sf10,tie_ok_4sf=boolean} dom:pour_fph in [1..20],temp_f in [35..110],tie_cap_lb in [1000..20000] calc:{design_psf=min(2000,(150+div_he((9000*pour_fph),temp_f))),max_trib_sf10=div_he((10*tie_cap_lb),min(2000,(150+div_he((9000*pour_fph),temp_f)))),tie_ok_4sf=(40<=div_he((10*tie_cap_lb),min(2000,(150+div_he((9000*pour_fph),temp_f)))))}\nmfg-mwbc-neutral-handle-tie-qa (Panel multi-wire branch circuit wiring table to handle-tie & neutral load QA): needs circuits tied_ok neut_amps. err=bad_input|bad_shape. out={untied_mwbcs,tied_bps,nec_210_4_pass=boolean} dom:circuits in [1..200],tied_ok in [0..200],neut_amps in [0..200] inv_if:(tied_ok>circuits) calc:{untied_mwbcs=(circuits-tied_ok),tied_bps=div_he((10000*tied_ok),circuits),nec_210_4_pass=((0==(circuits-tied_ok)) and (20>=neut_amps))}\nmfg-nec-ch9-conduit-fill-size (Conductor count, AWG & insulation (THHN/XHHW) to NEC Ch.9 <=40% conduit size): needs wire_area cond_area wires_n. err=bad_input|bad_shape. out={fill_bps,limit_bps,nec_ch9_pass=boolean} dom:wire_area in [1..50000],cond_area in [10..500000],wires_n in [1..100] calc:{fill_bps=div_he((10000*(wire_area*wires_n)),cond_area),limit_bps=(5300 if (1==wires_n) else (3100 if (2==wires_n) else 4000)),nec_ch9_pass=(div_he((10000*(wire_area*wires_n)),cond_area)<=(5300 if (1==wires_n) else (3100 if (2==wires_n) else 4000)))}\nmfg-nec220-kitchen-welder-demand (Commercial kitchen equipment / welder schedules to NEC 220.56 & 630 demand): needs units conn_kva demand_pct. err=bad_input|bad_shape. out={demand_kva,diversity_saved_kva} dom:units in [1..50],conn_kva in [1..5000],demand_pct in [50..100] calc:{demand_kva=div_he((conn_kva*demand_pct) by 100),diversity_saved_kva=(conn_kva-div_he((conn_kva*demand_pct) by 100))}\nmfg-nec250-gec-egc-ground-size (Service conductor size & feeder OCPD amps to NEC 250.66 GEC & 250.122 EGC): needs ocpd_amps egc_awg gec_awg. err=bad_input|bad_shape. out={req_egc_awg,egc_compliant=boolean,nec_250_pass=boolean} dom:ocpd_amps in [15..1200],egc_awg in [1..14],gec_awg in [1..10] calc:{req_egc_awg=(12 if (20>=ocpd_amps) else (10 if (60>=ocpd_amps) else (8 if (100>=ocpd_amps) else 6))),egc_compliant=(egc_awg<=(12 if (20>=ocpd_amps) else (10 if (60>=ocpd_amps) else (8 if (100>=ocpd_amps) else 6)))),nec_250_pass=((egc_awg<=(12 if (20>=ocpd_amps) else (10 if (60>=ocpd_amps) else (8 if (100>=ocpd_amps) else 6)))) and (6>=gec_awg))}\nmfg-retaining-wall-geogrid-qty (Segmental retaining-wall profile LxH to block, geogrid layers & #57 gravel): needs len_ft hgt_ft grid_step. err=bad_input|bad_shape. out={face_sf,geogrid_layers,gravel_cy} dom:len_ft in [5..2000],hgt_ft in [2..20],grid_step in [1..4] calc:{face_sf=(len_ft*hgt_ft),geogrid_layers=((hgt_ft minus 1)//grid_step),gravel_cy=floor(((len_ft*hgt_ft) plus 26) by 27)}\nmfg-roof-drain-scupper-ipc-calc (Roof tributary areas + 100-yr rainfall in/hr to IPC primary & scupper sizing): needs area_sf rain_in10 drain_gpm. err=bad_input|bad_shape. out={design_gpm,min_drains} dom:area_sf in [100..500000],rain_in10 in [10..120],drain_gpm in [20..2000] calc:{design_gpm=div_he((area_sf*rain_in10) by 962),min_drains=max(2,(((div_he((area_sf*rain_in10) by 962)+drain_gpm) minus 1)//drain_gpm))}\nmfg-roof-uplift-zone-nail-calc (Roof dimensions + ASCE edge zone width to Zone 1/2/3 fastener spacing BOM): needs roof_l roof_w edge_ft. err=bad_input|bad_shape. out={zone1_sf,zone2_sf,zone3_sf} dom:roof_l in [20..1000],roof_w in [20..1000],edge_ft in [3..40] inv_if:((2*edge_ft)>=min(roof_l,roof_w)) calc:{zone1_sf=(((roof_l*roof_w)-(((2*edge_ft)*(roof_l-(2*edge_ft)))+((2*edge_ft)*(roof_w-(2*edge_ft)))))-((4*edge_ft)*edge_ft)),zone2_sf=(((2*edge_ft)*(roof_l-(2*edge_ft)))+((2*edge_ft)*(roof_w-(2*edge_ft)))),zone3_sf=((4*edge_ft)*edge_ft)}\nonet-11628-test-new-they-working-order (Test new systems to ensure that they are in working order): needs checks passed crit_fail. err=bad_input|bad_shape. out={failed_checks,pass_bps,system_ready=boolean} dom:checks in [1..10000],passed in [0..10000],crit_fail in [0..10000] inv_if:((passed+crit_fail)>checks) calc:{failed_checks=(checks-passed),pass_bps=div_he((10000*passed),checks),system_ready=((0==(checks-passed)) and (0==crit_fail))}\nonet-11631-maintain-records-equipment-maintenance-repairs (Maintain records of equipment maintenance work or repairs): needs work_ord closed_wo overdue_wo. err=bad_input|bad_shape. out={open_work_orders,closed_bps,backlog_clean=boolean} dom:work_ord in [1..50000],closed_wo in [0..50000],overdue_wo in [0..50000] inv_if:((closed_wo+overdue_wo)>work_ord) calc:{open_work_orders=(work_ord-closed_wo),closed_bps=div_he((10000*closed_wo),work_ord),backlog_clean=(0==overdue_wo)}\nonet-11633-maintain-parts-inventories-order-any (Maintain parts inventories and order any additional parts needed for repairs): needs on_hand min_par unit_cost. err=bad_input|bad_shape. out={reorder_qty,reorder_cost,needs_order=boolean} dom:on_hand in [0..100000],min_par in [1..100000],unit_cost in [1..1000000] calc:{reorder_qty=max(0,(min_par-on_hand)),reorder_cost=(max(0,(min_par-on_hand))*unit_cost),needs_order=(0<max(0,(min_par-on_hand)))}\nonet-11638-complete-repair-bills-shop-records (Complete repair bills, shop records, time cards, or expense reports): needs labor_min rate_hr parts_cts. err=bad_input|bad_shape. out={labor_cents,total_bill_cents} dom:labor_min in [1..10000],rate_hr in [1000..50000],parts_cts in [0..10000000] calc:{labor_cents=div_he((labor_min*rate_hr) by 60),total_bill_cents=(div_he((labor_min*rate_hr) by 60)+parts_cts)}\nonet-11641-enter-computers-copy-programs-one (Enter information into computers to copy programs from one electronic component to another or to draw, modify): needs blocks_n verified crc_err. err=bad_input|bad_shape. out={pending_blocks,verified_bps,flash_verified=boolean} dom:blocks_n in [1..100000],verified in [0..100000],crc_err in [0..100000] inv_if:((verified+crc_err)>blocks_n) calc:{pending_blocks=((blocks_n-verified)-crc_err),verified_bps=div_he((10000*verified),blocks_n),flash_verified=((0==((blocks_n-verified)-crc_err)) and (0==crc_err))}\nonet-11642-read-specifications-blueprints-charts-schematics (Read specifications, such as blueprints, charts, or schematics, to determine machine settings or adjustments): needs nom_um meas_um tol_um. err=bad_input|bad_shape. out={offset_um,in_tolerance=boolean,needs_adjust=boolean} dom:nom_um in [100..1000000],meas_um in [100..1000000],tol_um in [1..50000] calc:{offset_um=(meas_um-nom_um),in_tolerance=(abs((meas_um-nom_um))<=tol_um),needs_adjust=(not (abs((meas_um-nom_um))<=tol_um))}\nonet-11644-analyze-equipment-performance-records-assess (Analyze equipment performance records to assess equipment functioning): needs run_min down_min faults. err=bad_input|bad_shape. out={availability_bps,mtbf_min,meets_sla=boolean} dom:run_min in [1..500000],down_min in [0..500000],faults in [0..10000] calc:{availability_bps=div_he((10000*run_min),(run_min+down_min)),mtbf_min=(run_min if (0==faults) else div_he(run_min,faults)),meets_sla=(9500<=div_he((10000*run_min),(run_min+down_min)))}\nonet-13837-collect-coins-bills-machines-prepare (Collect coins and bills from machines, prepare invoices, and settle accounts with concessionaires): needs coins_cts bills_cts comm_bps. err=bad_input|bad_shape. out={gross_cents,commission_cents,net_settle_cents} dom:coins_cts in [0..10000000],bills_cts in [0..10000000],comm_bps in [0..5000] inv_if:(0==(coins_cts+bills_cts)) calc:{gross_cents=(coins_cts+bills_cts),commission_cents=div_he(((coins_cts+bills_cts)*comm_bps) by 10000),net_settle_cents=((coins_cts+bills_cts)-div_he(((coins_cts+bills_cts)*comm_bps) by 10000))}\nonet-13843-record-transaction-forms-logs-notify (Record transaction information on forms or logs, and notify designated personnel of discrepancies): needs tx_count matched notified. err=bad_input|bad_shape. out={discrepancies,unnotified_disc,logs_reconciled=boolean} dom:tx_count in [1..100000],matched in [0..100000],notified in [0..100000] inv_if:(matched>tx_count)|(notified>(tx_count-matched)) calc:{discrepancies=(tx_count-matched),unnotified_disc=((tx_count-matched)-notified),logs_reconciled=(0==((tx_count-matched)-notified))}\nonet-13845-maintain-records-machine-maintenance-repair (Maintain records of machine maintenance and repair): needs machines serviced repairs. err=bad_input|bad_shape. out={unserviced_machines,serviced_bps,pm_complete=boolean} dom:machines in [1..10000],serviced in [0..10000],repairs in [0..50000] inv_if:(serviced>machines) calc:{unserviced_machines=(machines-serviced),serviced_bps=div_he((10000*serviced),machines),pm_complete=(0==(machines-serviced))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-cmu-masonry-mortar-grout-qty",
+          "mfg-commercial-irrigation-takeoff",
+          "mfg-concrete-formwork-tie-press",
+          "mfg-mwbc-neutral-handle-tie-qa",
+          "mfg-nec-ch9-conduit-fill-size",
+          "mfg-nec220-kitchen-welder-demand",
+          "mfg-nec250-gec-egc-ground-size",
+          "mfg-retaining-wall-geogrid-qty",
+          "mfg-roof-drain-scupper-ipc-calc",
+          "mfg-roof-uplift-zone-nail-calc",
+          "onet-11628-test-new-they-working-order",
+          "onet-11631-maintain-records-equipment-maintenance-repairs",
+          "onet-11633-maintain-parts-inventories-order-any",
+          "onet-11638-complete-repair-bills-shop-records",
+          "onet-11641-enter-computers-copy-programs-one",
+          "onet-11642-read-specifications-blueprints-charts-schematics",
+          "onet-11644-analyze-equipment-performance-records-assess",
+          "onet-13837-collect-coins-bills-machines-prepare",
+          "onet-13843-record-transaction-forms-logs-notify",
+          "onet-13845-maintain-records-machine-maintenance-repair"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-cmu-masonry-mortar-grout-qty\",\"fields\":{}}",
+    "{\"workflow\":\"onet-13845-maintain-records-machine-maintenance-repair\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: CMU wall areas, lintels & rebar-cell spacing to block, mortar & grout CY\nReference parameters:\n- wall_sf: 250\n- rebar_oc: 32\n- waste_pct: 8"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Commercial kitchen equipment / welder schedules to NEC 220.56 & 630 demand\nReference parameters:\n- units: 5\n- conn_kva: 100\n- demand_pct: 70"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cmu-masonry-mortar-grout-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cmu_blocks": {
+            "type": "integer"
+          },
+          "mortar_bags": {
+            "type": "integer"
+          },
+          "grout_cf": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cmu_blocks",
+          "mortar_bags",
+          "grout_cf"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cmu-masonry-mortar-grout-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cmu-masonry-mortar-grout-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-commercial-irrigation-takeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pvc_sticks_20ft": {
+            "type": "integer"
+          },
+          "wire_14awg_lf": {
+            "type": "integer"
+          },
+          "heads_per_zone": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pvc_sticks_20ft",
+          "wire_14awg_lf",
+          "heads_per_zone"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-commercial-irrigation-takeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-commercial-irrigation-takeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-formwork-tie-press"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "design_psf": {
+            "type": "integer"
+          },
+          "max_trib_sf10": {
+            "type": "integer"
+          },
+          "tie_ok_4sf": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "design_psf",
+          "max_trib_sf10",
+          "tie_ok_4sf"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-formwork-tie-press"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-concrete-formwork-tie-press"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-mwbc-neutral-handle-tie-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "untied_mwbcs": {
+            "type": "integer"
+          },
+          "tied_bps": {
+            "type": "integer"
+          },
+          "nec_210_4_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "untied_mwbcs",
+          "tied_bps",
+          "nec_210_4_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-mwbc-neutral-handle-tie-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-mwbc-neutral-handle-tie-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec-ch9-conduit-fill-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "limit_bps": {
+            "type": "integer"
+          },
+          "nec_ch9_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fill_bps",
+          "limit_bps",
+          "nec_ch9_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec-ch9-conduit-fill-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec-ch9-conduit-fill-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec220-kitchen-welder-demand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "demand_kva": {
+            "type": "integer"
+          },
+          "diversity_saved_kva": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "demand_kva",
+          "diversity_saved_kva"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec220-kitchen-welder-demand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec220-kitchen-welder-demand"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec250-gec-egc-ground-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_egc_awg": {
+            "type": "integer"
+          },
+          "egc_compliant": {
+            "type": "boolean"
+          },
+          "nec_250_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_egc_awg",
+          "egc_compliant",
+          "nec_250_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec250-gec-egc-ground-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec250-gec-egc-ground-size"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-retaining-wall-geogrid-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "face_sf": {
+            "type": "integer"
+          },
+          "geogrid_layers": {
+            "type": "integer"
+          },
+          "gravel_cy": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "face_sf",
+          "geogrid_layers",
+          "gravel_cy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-retaining-wall-geogrid-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-retaining-wall-geogrid-qty"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-roof-drain-scupper-ipc-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "design_gpm": {
+            "type": "integer"
+          },
+          "min_drains": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "design_gpm",
+          "min_drains"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-roof-drain-scupper-ipc-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-roof-drain-scupper-ipc-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-roof-uplift-zone-nail-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "zone1_sf": {
+            "type": "integer"
+          },
+          "zone2_sf": {
+            "type": "integer"
+          },
+          "zone3_sf": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "zone1_sf",
+          "zone2_sf",
+          "zone3_sf"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-roof-uplift-zone-nail-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-roof-uplift-zone-nail-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11628-test-new-they-working-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed_checks": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "system_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed_checks",
+          "pass_bps",
+          "system_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11628-test-new-they-working-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11628-test-new-they-working-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11631-maintain-records-equipment-maintenance-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_work_orders": {
+            "type": "integer"
+          },
+          "closed_bps": {
+            "type": "integer"
+          },
+          "backlog_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_work_orders",
+          "closed_bps",
+          "backlog_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11631-maintain-records-equipment-maintenance-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11631-maintain-records-equipment-maintenance-repairs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11633-maintain-parts-inventories-order-any"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reorder_qty": {
+            "type": "integer"
+          },
+          "reorder_cost": {
+            "type": "integer"
+          },
+          "needs_order": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reorder_qty",
+          "reorder_cost",
+          "needs_order"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11633-maintain-parts-inventories-order-any"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11633-maintain-parts-inventories-order-any"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11638-complete-repair-bills-shop-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "labor_cents": {
+            "type": "integer"
+          },
+          "total_bill_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "labor_cents",
+          "total_bill_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11638-complete-repair-bills-shop-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11638-complete-repair-bills-shop-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11641-enter-computers-copy-programs-one"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_blocks": {
+            "type": "integer"
+          },
+          "verified_bps": {
+            "type": "integer"
+          },
+          "flash_verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_blocks",
+          "verified_bps",
+          "flash_verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11641-enter-computers-copy-programs-one"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11641-enter-computers-copy-programs-one"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11642-read-specifications-blueprints-charts-schematics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "offset_um": {
+            "type": "integer"
+          },
+          "in_tolerance": {
+            "type": "boolean"
+          },
+          "needs_adjust": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "offset_um",
+          "in_tolerance",
+          "needs_adjust"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11642-read-specifications-blueprints-charts-schematics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11642-read-specifications-blueprints-charts-schematics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11644-analyze-equipment-performance-records-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "availability_bps": {
+            "type": "integer"
+          },
+          "mtbf_min": {
+            "type": "integer"
+          },
+          "meets_sla": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "availability_bps",
+          "mtbf_min",
+          "meets_sla"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11644-analyze-equipment-performance-records-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11644-analyze-equipment-performance-records-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13837-collect-coins-bills-machines-prepare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_cents": {
+            "type": "integer"
+          },
+          "commission_cents": {
+            "type": "integer"
+          },
+          "net_settle_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_cents",
+          "commission_cents",
+          "net_settle_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13837-collect-coins-bills-machines-prepare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13837-collect-coins-bills-machines-prepare"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13843-record-transaction-forms-logs-notify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "discrepancies": {
+            "type": "integer"
+          },
+          "unnotified_disc": {
+            "type": "integer"
+          },
+          "logs_reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "discrepancies",
+          "unnotified_disc",
+          "logs_reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13843-record-transaction-forms-logs-notify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13843-record-transaction-forms-logs-notify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13845-maintain-records-machine-maintenance-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unserviced_machines": {
+            "type": "integer"
+          },
+          "serviced_bps": {
+            "type": "integer"
+          },
+          "pm_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unserviced_machines",
+          "serviced_bps",
+          "pm_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13845-maintain-records-machine-maintenance-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13845-maintain-records-machine-maintenance-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

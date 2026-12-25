@@ -1,0 +1,2197 @@
+{
+  "id": "mfg-niosh-lifting-rwl-li-calc",
+  "name": "mfg-niosh-lifting-rwl-li-calc",
+  "title": "Manufacturing Qa Cad Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "manufacturing-qa-cad",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-niosh-lifting-rwl-li-calc",
+    "mfg-nonnormal-weibull-ppk-calc",
+    "mfg-oil-analysis-wear-alarm",
+    "mfg-optical-flatness-fringe-qa",
+    "mfg-osha-300a-trir-dart-calc",
+    "mfg-pm-compliance-wrench-kpi",
+    "mfg-pneumatic-cylinder-scfm-calc",
+    "mfg-powdercoat-surface-film-calc",
+    "mfg-ppap-18element-level-audit",
+    "mfg-press-shrink-fit-stress",
+    "mfg-pump-affinity-npsh-margin",
+    "mfg-rbd-series-parallel-avail",
+    "mfg-rcra-hazwaste-90day-clock",
+    "mfg-reflow-jstd020-profile-qa",
+    "mfg-robot-cell-payload-inertia",
+    "mfg-sls-dmls-build-tray-pack",
+    "mfg-smed-changeover-split-calc",
+    "mfg-smt-cpl-centroid-alignment",
+    "mfg-spc-ewma-cusum-drift-qa",
+    "mfg-spc-imr-individual-chart"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "manufacturing-qa-cad",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-niosh-lifting-rwl-li-calc: needs load_lb hm_micro vm_micro dm_micro am_micro fm_micro cm_micro. err=bad|bad_shape. out={rwl_micro_lb,li_exceeds_one} dom:k in [rng[k][0]..rng[k][1]] rules: load_lb in [1..1000], hm/vm/dm/am/fm/cm_micro in [0..1000000]; prod=hm*vm*dm*am*fm*cm; rwl_micro_lb=div_he(51*prod, 10^30); li_exceeds_one=1 if load_lb*10^36 > 51*prod else 0.\nmfg-nonnormal-weibull-ppk-calc: needs lower_limit upper_limit opt=measurements_csv values alt=values/measurements_csv. err=bad|bad_shape. out={pp_micro,ppk_micro,ppm_defect,capable} dom:lower_limit in [-10**9..10**9],upper_limit in [-10**9..10**9] rules: lower_limit<upper_limit; accept 2..50 ints in [-10^9..10^9] via values or measurements_csv (value); sort xs; interpolate quantiles qlo (135/100000), qmid (1/2), qhi (99865/100000) via xs[i]+div_he((xs[i+1]-xs[i])*rem, den); spread=qhi-qlo>0; pp_micro=div_he(10^6*(upper-lower), spread); side=min(upper-qmid, qmid-lower); ppk_micro=div_he(2*10^6*side, spread); ppm_defect=div_he(10^6*count(outside [lower..upper]), n); capable=1 if 3*side>=2*spread else 0.\nmfg-oil-analysis-wear-alarm: needs baseline_visc_cst baseline_tan_centi opt=lab_csv readings alt=readings/lab_csv. err=bad|bad_shape. out={sample_count,alert_mask} dom:baseline_visc_cst in [1..100000],baseline_tan_centi in [0..100000] rules: accept 0..50 readings of [fe,cu,cr,visc,water,tan] (fe/cu/cr/water/tan 0..10^5, visc 1..10^5) via readings or lab_csv; bitmask alert_mask ORs: 1 if |visc-baseline_visc_cst|*100>=15*baseline_visc_cst, 2 if water>500, 4 if tan>2*baseline_tan_centi, 8 if fe>150, 16 if cu>25, 32 if cr>15; sample_count=len(rows).\nmfg-optical-flatness-fringe-qa: needs wavelength_nm tolerance_nm opt=curvature_counts fringes_csv alt=curvature_counts/fringes_csv. err=bad|bad_shape. out={flatness_nm_x2,flatness_um_micro,within_tolerance} dom:wavelength_nm in [100..2000],tolerance_nm in [0..1000000] rules: accept 1..50 ints in [-10^5..10^5] via curvature_counts or fringes_csv; flatness_nm_x2=(max-min)*wavelength_nm; flatness_um_micro=div_he(10^6*flatness_nm_x2, 2000); within_tolerance=1 if flatness_nm_x2<=2*tolerance_nm else 0.\nmfg-osha-300a-trir-dart-calc: needs hours_worked opt=incidents log_csv alt=incidents/log_csv. err=bad|bad_shape. out={recordable_cases,dart_cases,lost_time_cases,severity_days_total,trir_micro,dart_micro,ltir_micro} dom:hours_worked in [1..10000000] inv_if:(50<len(rows)) rules:{recordable_cases=rec,dart_cases=dart,lost_time_cases=lost,severity_days_total=sev,trir_micro=div_he((rec*(200000*1000000)),hours_worked),dart_micro=div_he((dart*(200000*1000000)),hours_worked),ltir_micro=div_he((lost*(200000*1000000)),hours_worked)}\nmfg-pm-compliance-wrench-kpi: needs work_orders opt=work_orders_csv alt=work_orders/work_orders_csv. err=bad_csv|bad_flag|bad_row|bad_shape|bad_val. out={pm_total,pm_ok,pm_pct,planned_h,emerg_h,total_h,wrench_pct} dom:non-empty rules: accept 1..50 work_orders ({id<=40, t in {pm,rx}, due/done ISO, f 0..3650 (>=1 if pm), h 0..10^5, v==true}) or work_orders_csv, not both; pm_ok=count(pm with |done-due|*10<=f); planned_h=sum(h for pm), emerg_h=sum(h for rx), total_h=planned_h+emerg_h; pm_pct=div_he(100*pm_ok, pm_total) if pm_total else 0; wrench_pct=div_he(100*planned_h, total_h) if total_h else 0.\nmfg-pneumatic-cylinder-scfm-calc: needs bore rod stroke psi cpm. err=bad_csv|bad_flag|bad_row|bad_shape|bad_val. out={extend_lbf,retract_lbf,buckling_sf_x100,buckling_ok=boolean,scfm_x100} dom:bore in [1..12],rod in [1..11],stroke in [1..120],psi in [10..300],cpm in [1..600] inv_if:(rod>=bore) calc:{extend_lbf=div_he((355*((psi*bore)*bore)),(4*113)),retract_lbf=div_he((355*(psi*((bore*bore)-(rod*rod)))),(4*113)),buckling_sf_x100=div_he((100*div_he((((((30000000*(355*(355*355)))*rod)*rod)*rod)*rod),(((64*(113*(113*113)))*stroke)*stroke))),div_he((355*((psi*bore)*bore)),(4*113))),buckling_ok=bool((div_he((((((30000000*(355*(355*355)))*rod)*rod)*rod)*rod),(((64*(113*(113*113)))*stroke)*stroke))>=(3*div_he((355*((psi*bore)*bore)),(4*113))))),scfm_x100=div_he((100*(((355*(stroke*(((2*bore)*bore)-(rod*rod))))*cpm)*((10*psi) plus 147))),(147*(1728*(4*113))))}\nmfg-powdercoat-surface-film-calc: needs area mils sg100 eff rack_density cost_cents. err=bad_csv|bad_flag|bad_row|bad_shape|bad_val. out={total_area_ft2,coverage_x100,lbs_x100,total_cost_cents} dom:area in [1..1000000],mils in [1..100],sg100 in [50..300],eff in [1..100],rack_density in [1..200],cost_cents in [1..100000] calc:{total_area_ft2=(area*rack_density),coverage_x100=div_he(((1604*100)*eff),(sg100*mils)),lbs_x100=div_he((100*(((area*rack_density)*sg100)*mils)),(1604*eff)),total_cost_cents=div_he(((((area*rack_density)*sg100)*mils)*cost_cents),(1604*eff))}\nmfg-ppap-18element-level-audit: needs level flags. err=bad_csv|bad_flag|bad_row|bad_shape|bad_val. out={level,complete=boolean,submitted,retained,waived,missing,noncompliant} dom:level in [1..5] rules: flags is 18 chars in {S,R,W,N}; required indices: level 1/4->{17}, level 2->{8,9,12,13,17}, level 3/5->{0..17}; noncompliant=count(i in req and f!='S') + count(i not in req and f=='N'); count S/R/W/N; complete=(noncompliant==0).\nmfg-press-shrink-fit-stress: needs ds dh interf e_mpsi nu100 sy_ksi sf mu100 len_in. err=bad_csv|bad_flag|bad_row|bad_shape|bad_val. out={pressure_psi,hoop_psi,hoop_ok=boolean,slip_force_lbf,delta_t_f} dom:ds in [100..20000],dh in [101..50000],interf in [1..500],e_mpsi in [1..100],nu100 in [10..49],sy_ksi in [10..300],sf in [1..10],mu100 in [5..80],len_in in [1..100] inv_if:(dh<=ds) calc:{pressure_psi=div_he(((interf*(1000000*e_mpsi))*((dh*dh)-(ds*ds))),(((2*ds)*dh)*dh)),hoop_psi=div_he((div_he(((interf*(1000000*e_mpsi))*((dh*dh)-(ds*ds))),(((2*ds)*dh)*dh))*((dh*dh)+(ds*ds))),((dh*dh)-(ds*ds))),hoop_ok=bool(((div_he((div_he(((interf*(1000000*e_mpsi))*((dh*dh)-(ds*ds))),(((2*ds)*dh)*dh))*((dh*dh)+(ds*ds))),((dh*dh)-(ds*ds)))*sf)<=(1000*sy_ksi))),slip_force_lbf=div_he(((((355*div_he(((interf*(1000000*e_mpsi))*((dh*dh)-(ds*ds))),(((2*ds)*dh)*dh)))*ds)*len_in)*mu100),(100*(113*1000))),delta_t_f=div_he((10000000*interf),(65*ds))}\nmfg-pump-affinity-npsh-margin: needs q_rated_gpm h_rated_ft bhp_rated rpm_rated rpm_new npsha_ft npshr_ft. err=bad_input|bad_shape. out={q_new_gpm,h_new_ft,bhp_new,npsh_ok=boolean,margin_tenths_ft} dom:q_rated_gpm in [1..1000000],h_rated_ft in [1..1000000],bhp_rated in [1..1000000],rpm_rated in [1..60000],rpm_new in [1..60000],npsha_ft in [0..100000],npshr_ft in [0..100000] calc:{q_new_gpm=div_he((q_rated_gpm*rpm_new),rpm_rated),h_new_ft=div_he(((h_rated_ft*rpm_new)*rpm_new),(rpm_rated*rpm_rated)),bhp_new=div_he((((bhp_rated*rpm_new)*rpm_new)*rpm_new),((rpm_rated*rpm_rated)*rpm_rated)),npsh_ok=(0<=((10*npsha_ft)-(11*npshr_ft))),margin_tenths_ft=((10*npsha_ft)-(11*npshr_ft))}\nmfg-rbd-series-parallel-avail: needs rbd blocks target_ppm. err=bad_input|bad_shape. out={availability_ppm,availability_num,availability_den,meets_target=boolean} dom:target_ppm in [0..1000000] rules: blocks maps 1..40 ids (<=40) to availability in [0..10^6] ppm; evaluate rbd tree (depth<=8): str/leaf/block -> Fraction(ppm,10^6); series -> prod(ch); parallel -> 1-prod(1-ch); koon (1..10 children, k in 1..len) -> exact DP prob >=k up; return availability_ppm=div_he(10^6*num, den), reduced num/den, meets_target=(10^6*num>=target_ppm*den).\nmfg-rcra-hazwaste-90day-clock: needs month_kg generated_on as_of waste_code. err=bad_input|bad_shape. out={generator_tier=string,storage_limit_days,days_in_storage,days_remaining,within_limit=boolean,nearing_limit=boolean} dom:month_kg in [0..1000000000] rules: waste_code is 4 chars [DFKU]+3 digits; days_in_storage=(as_of-generated_on).days>=0; generator_tier='VSQG'(<=100), 'SQG'(<=1000), 'LQG'(>1000); storage_limit_days=90 if LQG else 180; days_remaining=limit-days; within_limit=(rem>=0); nearing_limit=(0<=rem<=14).\nmfg-reflow-jstd020-profile-qa: needs samples opt=samples_csv alt=samples/samples_csv. err=bad_input|bad_shape. out={max_heat_mc_per_s,max_cool_mc_per_s,soak_ms=integer|null,soak_s,tal_217_ms,tal_217_s,peak_c,peak_ok=boolean} dom:non-empty rules: accept 2..200 strictly increasing (t_ms 0..10^7, temp_c 0..400) via samples or samples_csv; per segment slope s=div_he(10^6*dc, dt), track max_heat_mc_per_s=max(0,s) and max_cool_mc_per_s=max(0,-s); linearly interpolate first upward crossing of 150C and 200C for soak_ms=max(0,t200-t150); tal_217_ms=interpolated time above 217C; soak_s/tal_217_s=div_he(ms,1000); peak_c=max(temp_c); peak_ok=(235<=peak_c<=250).\nmfg-robot-cell-payload-inertia: needs eoat_mass_g eoat_c_mm part_mass_g part_c_mm rated_mass_g rated_j_g_mm2. err=bad_input|bad_shape. out={combined_mass_g,combined_cog_x_mm,combined_cog_y_mm,combined_cog_z_mm,jx_g_mm2,jy_g_mm2,jz_g_mm2,mass_ok=boolean,inertia_ok=boolean,payload_ok=boolean} dom:eoat_mass_g in [1..200000],part_mass_g in [1..200000],rated_mass_g in [1..500000],rated_j_g_mm2 in [1..1000000000000000000] rules: eoat_c_mm and part_c_mm are 3-int lists in [-5000..5000]; combined_mass_g=eoat_mass_g+part_mass_g; combined_cog_{x,y,z}_mm=div_he(em*ec[i]+pm*pc[i], combined_mass_g); jx=em*(ey^2+ez^2)+pm*(py^2+pz^2), jy=em*(ex^2+ez^2)+pm*(px^2+pz^2), jz=em*(ex^2+ey^2)+pm*(px^2+py^2); mass_ok=(combined_mass_g<=rated_mass_g), inertia_ok=(jx,jy,jz<=rated_j_g_mm2), payload_ok=(mass_ok and inertia_ok).\nmfg-sls-dmls-build-tray-pack: needs bx by bz clr layer_um refresh_pct parts. err=bad_number|bad_part|bad_parts|bad_payload|bad_shape|exceeds_xy|exceeds_z. out={layers,used_z_mm,refresh_g,parts_total} dom:bx in [1..2000],by in [1..2000],bz in [1..2000],clr in [0..100],layer_um in [10..500],refresh_pct in [0..100],dx in [1..2000],dy in [1..2000],dz in [1..2000],qty in [1..1000] rules: parts is 1..50 dicts {dx,dy,dz in [1..2000], qty in [1..1000]}; require dx+clr<=bx and dy+clr<=by (exceeds_xy); parts_total=sum(qty); used_z_mm=sum(dz*qty)+clr*(parts_total-1); require used_z_mm+clr<=bz (exceeds_z); layers=ceil(1000*used_z_mm/layer_um); refresh_g=div_he(bx*by*used_z_mm*refresh_pct, 100000).\nmfg-smed-changeover-split-calc: needs shift_min tasks opt=tasks_csv alt=tasks/tasks_csv. err=bad_csv|bad_number|bad_payload|bad_precedence|bad_shape|bad_task|bad_tasks|bad_transition|negative_saving. out={downtime_before,downtime_after,saved_min,oee_lift_bp,count} dom:shift_min in [1..1440] rules: accept 1..50 tasks ({task<=80, cls in {in,ext}, after in {in,ext}, min 0..10000, pred -1..49}) or tasks_csv; pred==-1 or 0<=pred<i (bad_precedence); reject ext->in (bad_transition); downtime_before=sum(min where cls=='in'), downtime_after=sum(min where after=='in'); saved_min=before-after>=0 (negative_saving); oee_lift_bp=div_he(10000*saved_min, shift_min); count=len(rows).\nmfg-smt-cpl-centroid-alignment: needs board_w board_h min_sep parts opt=parts_csv alt=parts/parts_csv. err=bad_csv|bad_number|bad_part|bad_parts|bad_payload|bad_shape|dup_ref|out_of_board|xy_collision. out={count,min_dist2} dom:board_w in [1..5000],board_h in [1..5000],min_sep in [1..500] rules: accept 1..50 parts ({ref<=80 unique (dup_ref), x/y 0..4999, side in {top,bottom}, rot 0..359}) or parts_csv; require x<board_w and y<board_h (out_of_board); min_dist2=min squared distance across all pairs (-1 if <2 parts), requiring d2>=min_sep^2 (xy_collision); count=len(parts).\nmfg-spc-ewma-cusum-drift-qa: needs target sigma k_milli h_milli lam_milli l_milli readings opt=readings_csv alt=readings/readings_csv. err=bad_csv|bad_number|bad_payload|bad_readings|bad_shape. out={cusum_idx,ewma_idx,final_s_hi,final_s_lo,final_ewma} dom:target in [-100000..100000],sigma in [10..100000],k_milli in [100..1000],h_milli in [100..10000],lam_milli in [10..990],l_milli in [100..10000] rules:{cusum_idx=ci,ewma_idx=ei,final_s_hi=shi,final_s_lo=slo,final_ewma=z}\nmfg-spc-imr-individual-chart: needs readings opt=readings_csv alt=readings/readings_csv. err=bad_csv|bad_payload|bad_readings|bad_shape. out={mean_milli,mr_bar_milli,sigma_milli,i_ucl_milli,i_lcl_milli,mr_ucl_milli,mr_lcl_milli,violations=[any]} dom:non-empty rules: accept 2..50 ints in [-10^5..10^5] via readings or readings_csv (v); mean_milli=div_he(1000*sum,n); mr_bar_milli=div_he(1000*sum(|diff|),n-1); sigma_milli=div_he(10^6*sum(|diff|),1128*(n-1)); i_ucl=mean+3*sig, i_lcl=mean-3*sig, mr_ucl=div_he(3267*mr_bar,1000), mr_lcl=0; violations lists [rule,idx] for Nelson rules 1..8 (1: outside 3sig; 2: 9 same side; 3: 6 monotonic; 4: 14 alternating; 5: 2/3 >2sig same side; 6: 4/5 >1sig same side; 7: 15 within 1sig; 8: 8 outside 1sig both sides).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-niosh-lifting-rwl-li-calc",
+          "mfg-nonnormal-weibull-ppk-calc",
+          "mfg-oil-analysis-wear-alarm",
+          "mfg-optical-flatness-fringe-qa",
+          "mfg-osha-300a-trir-dart-calc",
+          "mfg-pm-compliance-wrench-kpi",
+          "mfg-pneumatic-cylinder-scfm-calc",
+          "mfg-powdercoat-surface-film-calc",
+          "mfg-ppap-18element-level-audit",
+          "mfg-press-shrink-fit-stress",
+          "mfg-pump-affinity-npsh-margin",
+          "mfg-rbd-series-parallel-avail",
+          "mfg-rcra-hazwaste-90day-clock",
+          "mfg-reflow-jstd020-profile-qa",
+          "mfg-robot-cell-payload-inertia",
+          "mfg-sls-dmls-build-tray-pack",
+          "mfg-smed-changeover-split-calc",
+          "mfg-smt-cpl-centroid-alignment",
+          "mfg-spc-ewma-cusum-drift-qa",
+          "mfg-spc-imr-individual-chart"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-niosh-lifting-rwl-li-calc\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-spc-imr-individual-chart\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Monochromatic optical-flat fringe-band CSV to flatness error (um/in)\nReference parameters:\n- wavelength_nm: 633\n- tolerance_nm: 200\n- curvature_counts: [0,3,0]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: CMMS monthly PM vs reactive work-orders CSV to 10%-rule compliance & wrench %\nReference parameters:\n- work_orders: [{\"id\":\"p1\",\"t\":\"pm\",\"due\":\"2026-04-01\",\"done\":\"2026-04-03\",\"f\":30,\"h\":4,\"v\":true},{\"id\":\"p2\",\"t\":\"rx\",\"due\":\"2026-04-05\",\"done\":\"2026-04-05\",\"f\":0,\"h\":6,\"v\":true}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-niosh-lifting-rwl-li-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rwl_micro_lb": {
+            "type": "integer"
+          },
+          "li_exceeds_one": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rwl_micro_lb",
+          "li_exceeds_one"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-niosh-lifting-rwl-li-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-niosh-lifting-rwl-li-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nonnormal-weibull-ppk-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pp_micro": {
+            "type": "integer"
+          },
+          "ppk_micro": {
+            "type": "integer"
+          },
+          "ppm_defect": {
+            "type": "integer"
+          },
+          "capable": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pp_micro",
+          "ppk_micro",
+          "ppm_defect",
+          "capable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nonnormal-weibull-ppk-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nonnormal-weibull-ppk-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-oil-analysis-wear-alarm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sample_count": {
+            "type": "integer"
+          },
+          "alert_mask": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sample_count",
+          "alert_mask"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-oil-analysis-wear-alarm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-oil-analysis-wear-alarm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-optical-flatness-fringe-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flatness_nm_x2": {
+            "type": "integer"
+          },
+          "flatness_um_micro": {
+            "type": "integer"
+          },
+          "within_tolerance": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flatness_nm_x2",
+          "flatness_um_micro",
+          "within_tolerance"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-optical-flatness-fringe-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-optical-flatness-fringe-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-osha-300a-trir-dart-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "recordable_cases": {
+            "type": "integer"
+          },
+          "dart_cases": {
+            "type": "integer"
+          },
+          "lost_time_cases": {
+            "type": "integer"
+          },
+          "severity_days_total": {
+            "type": "integer"
+          },
+          "trir_micro": {
+            "type": "integer"
+          },
+          "dart_micro": {
+            "type": "integer"
+          },
+          "ltir_micro": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "recordable_cases",
+          "dart_cases",
+          "lost_time_cases",
+          "severity_days_total",
+          "trir_micro",
+          "dart_micro",
+          "ltir_micro"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-osha-300a-trir-dart-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-osha-300a-trir-dart-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pm-compliance-wrench-kpi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pm_total": {
+            "type": "integer"
+          },
+          "pm_ok": {
+            "type": "integer"
+          },
+          "pm_pct": {
+            "type": "integer"
+          },
+          "planned_h": {
+            "type": "integer"
+          },
+          "emerg_h": {
+            "type": "integer"
+          },
+          "total_h": {
+            "type": "integer"
+          },
+          "wrench_pct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pm_total",
+          "pm_ok",
+          "pm_pct",
+          "planned_h",
+          "emerg_h",
+          "total_h",
+          "wrench_pct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pm-compliance-wrench-kpi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_flag",
+              "bad_row",
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pm-compliance-wrench-kpi"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pneumatic-cylinder-scfm-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "extend_lbf": {
+            "type": "integer"
+          },
+          "retract_lbf": {
+            "type": "integer"
+          },
+          "buckling_sf_x100": {
+            "type": "integer"
+          },
+          "buckling_ok": {
+            "type": "boolean"
+          },
+          "scfm_x100": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "extend_lbf",
+          "retract_lbf",
+          "buckling_sf_x100",
+          "buckling_ok",
+          "scfm_x100"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pneumatic-cylinder-scfm-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_flag",
+              "bad_row",
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pneumatic-cylinder-scfm-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-powdercoat-surface-film-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_area_ft2": {
+            "type": "integer"
+          },
+          "coverage_x100": {
+            "type": "integer"
+          },
+          "lbs_x100": {
+            "type": "integer"
+          },
+          "total_cost_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_area_ft2",
+          "coverage_x100",
+          "lbs_x100",
+          "total_cost_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-powdercoat-surface-film-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_flag",
+              "bad_row",
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-powdercoat-surface-film-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ppap-18element-level-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "level": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "submitted": {
+            "type": "integer"
+          },
+          "retained": {
+            "type": "integer"
+          },
+          "waived": {
+            "type": "integer"
+          },
+          "missing": {
+            "type": "integer"
+          },
+          "noncompliant": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "level",
+          "complete",
+          "submitted",
+          "retained",
+          "waived",
+          "missing",
+          "noncompliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ppap-18element-level-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_flag",
+              "bad_row",
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ppap-18element-level-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-press-shrink-fit-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pressure_psi": {
+            "type": "integer"
+          },
+          "hoop_psi": {
+            "type": "integer"
+          },
+          "hoop_ok": {
+            "type": "boolean"
+          },
+          "slip_force_lbf": {
+            "type": "integer"
+          },
+          "delta_t_f": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pressure_psi",
+          "hoop_psi",
+          "hoop_ok",
+          "slip_force_lbf",
+          "delta_t_f"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-press-shrink-fit-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_flag",
+              "bad_row",
+              "bad_shape",
+              "bad_val"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-press-shrink-fit-stress"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pump-affinity-npsh-margin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "q_new_gpm": {
+            "type": "integer"
+          },
+          "h_new_ft": {
+            "type": "integer"
+          },
+          "bhp_new": {
+            "type": "integer"
+          },
+          "npsh_ok": {
+            "type": "boolean"
+          },
+          "margin_tenths_ft": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "q_new_gpm",
+          "h_new_ft",
+          "bhp_new",
+          "npsh_ok",
+          "margin_tenths_ft"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pump-affinity-npsh-margin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-pump-affinity-npsh-margin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rbd-series-parallel-avail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "availability_ppm": {
+            "type": "integer"
+          },
+          "availability_num": {
+            "type": "integer"
+          },
+          "availability_den": {
+            "type": "integer"
+          },
+          "meets_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "availability_ppm",
+          "availability_num",
+          "availability_den",
+          "meets_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rbd-series-parallel-avail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rbd-series-parallel-avail"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rcra-hazwaste-90day-clock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "generator_tier": {
+            "type": "string"
+          },
+          "storage_limit_days": {
+            "type": "integer"
+          },
+          "days_in_storage": {
+            "type": "integer"
+          },
+          "days_remaining": {
+            "type": "integer"
+          },
+          "within_limit": {
+            "type": "boolean"
+          },
+          "nearing_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "generator_tier",
+          "storage_limit_days",
+          "days_in_storage",
+          "days_remaining",
+          "within_limit",
+          "nearing_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rcra-hazwaste-90day-clock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rcra-hazwaste-90day-clock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-reflow-jstd020-profile-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_heat_mc_per_s": {
+            "type": "integer"
+          },
+          "max_cool_mc_per_s": {
+            "type": "integer"
+          },
+          "soak_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "soak_s": {
+            "type": "integer"
+          },
+          "tal_217_ms": {
+            "type": "integer"
+          },
+          "tal_217_s": {
+            "type": "integer"
+          },
+          "peak_c": {
+            "type": "integer"
+          },
+          "peak_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_heat_mc_per_s",
+          "max_cool_mc_per_s",
+          "soak_ms",
+          "soak_s",
+          "tal_217_ms",
+          "tal_217_s",
+          "peak_c",
+          "peak_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-reflow-jstd020-profile-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-reflow-jstd020-profile-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-robot-cell-payload-inertia"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "combined_mass_g": {
+            "type": "integer"
+          },
+          "combined_cog_x_mm": {
+            "type": "integer"
+          },
+          "combined_cog_y_mm": {
+            "type": "integer"
+          },
+          "combined_cog_z_mm": {
+            "type": "integer"
+          },
+          "jx_g_mm2": {
+            "type": "integer"
+          },
+          "jy_g_mm2": {
+            "type": "integer"
+          },
+          "jz_g_mm2": {
+            "type": "integer"
+          },
+          "mass_ok": {
+            "type": "boolean"
+          },
+          "inertia_ok": {
+            "type": "boolean"
+          },
+          "payload_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "combined_mass_g",
+          "combined_cog_x_mm",
+          "combined_cog_y_mm",
+          "combined_cog_z_mm",
+          "jx_g_mm2",
+          "jy_g_mm2",
+          "jz_g_mm2",
+          "mass_ok",
+          "inertia_ok",
+          "payload_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-robot-cell-payload-inertia"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-robot-cell-payload-inertia"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sls-dmls-build-tray-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "layers": {
+            "type": "integer"
+          },
+          "used_z_mm": {
+            "type": "integer"
+          },
+          "refresh_g": {
+            "type": "integer"
+          },
+          "parts_total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "layers",
+          "used_z_mm",
+          "refresh_g",
+          "parts_total"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sls-dmls-build-tray-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_number",
+              "bad_part",
+              "bad_parts",
+              "bad_payload",
+              "bad_shape",
+              "exceeds_xy",
+              "exceeds_z"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sls-dmls-build-tray-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smed-changeover-split-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "downtime_before": {
+            "type": "integer"
+          },
+          "downtime_after": {
+            "type": "integer"
+          },
+          "saved_min": {
+            "type": "integer"
+          },
+          "oee_lift_bp": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "downtime_before",
+          "downtime_after",
+          "saved_min",
+          "oee_lift_bp",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smed-changeover-split-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_number",
+              "bad_payload",
+              "bad_precedence",
+              "bad_shape",
+              "bad_task",
+              "bad_tasks",
+              "bad_transition",
+              "negative_saving"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smed-changeover-split-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smt-cpl-centroid-alignment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "min_dist2": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "min_dist2"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smt-cpl-centroid-alignment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_number",
+              "bad_part",
+              "bad_parts",
+              "bad_payload",
+              "bad_shape",
+              "dup_ref",
+              "out_of_board",
+              "xy_collision"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-smt-cpl-centroid-alignment"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spc-ewma-cusum-drift-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cusum_idx": {
+            "type": "integer"
+          },
+          "ewma_idx": {
+            "type": "integer"
+          },
+          "final_s_hi": {
+            "type": "integer"
+          },
+          "final_s_lo": {
+            "type": "integer"
+          },
+          "final_ewma": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cusum_idx",
+          "ewma_idx",
+          "final_s_hi",
+          "final_s_lo",
+          "final_ewma"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spc-ewma-cusum-drift-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_number",
+              "bad_payload",
+              "bad_readings",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spc-ewma-cusum-drift-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spc-imr-individual-chart"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mean_milli": {
+            "type": "integer"
+          },
+          "mr_bar_milli": {
+            "type": "integer"
+          },
+          "sigma_milli": {
+            "type": "integer"
+          },
+          "i_ucl_milli": {
+            "type": "integer"
+          },
+          "i_lcl_milli": {
+            "type": "integer"
+          },
+          "mr_ucl_milli": {
+            "type": "integer"
+          },
+          "mr_lcl_milli": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mean_milli",
+          "mr_bar_milli",
+          "sigma_milli",
+          "i_ucl_milli",
+          "i_lcl_milli",
+          "mr_ucl_milli",
+          "mr_lcl_milli",
+          "violations"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spc-imr-individual-chart"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_payload",
+              "bad_readings",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-spc-imr-individual-chart"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
