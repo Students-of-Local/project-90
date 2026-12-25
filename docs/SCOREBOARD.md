@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 6,921 canonical workflows packaged & verified (408 skills) · 4,099 awaiting tests
+- **Status:** P90 Certified: 7,200 canonical workflows packaged & verified (422 skills) · 3,820 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 408
-- **Unique blind held-out cases (certified skills):** 16,845
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 50,535 (0 failures on held-out gates)
+- **Verified skills (Zero-Failure Release Bar):** 422
+- **Unique blind held-out cases (certified skills):** 17,417
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 52,251 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 272 | 4,593 | 10,809 | 32,427 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 286 | 4,872 | 11,381 | 34,143 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **408** | **6,921** | **16,845** | **50,535** | **0** |
+| **Total Monorepo Certified** | **422** | **7,200** | **17,417** | **52,251** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -49,6 +49,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `ble-gatt-profile-lint` | `embedded-firmware-hw` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.8 pp (vs bare+schema) | 0 | 1.00 | 102.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `branch-name-gen` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12 | 3 | 0/36 (0.0%) | 36/36 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 89.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `bug-duplicate-link` | `customer-support-cx` | `lfm-3-1.7b` | - | 41 | 3 | 25/123 (20.3%) | 123/123 (100.0%) | +77.2 pp (vs bare+schema) | 0 | 1.00 | 225.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `calendar-ics` | `personal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.02 | 43.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `calibration-due-schedule` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 1/120 (0.8%) | 120/120 (100.0%) | +94.2 pp (vs bare+schema) | 0 | 1.03 | 66.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cap-table-dilution-check` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.9 pp (vs bare+schema) | 0 | 1.00 | 126.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `carrier-rate-compare` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 20 | 3 | 0/60 (0.0%) | 60/60 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 58.2 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -77,6 +78,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `editorial-chart-spec` | `data-viz` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 111.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-ap-early-term-buyout-calc` | `accounting-bookkeeping` | `lfm-3-1.7b` | - | 41 | 3 | 10/123 (8.1%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 230.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-ar-lockbox-cash-app-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 30 | 3 | 0/90 (0.0%) | 90/90 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 80.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `fin-ar-multi-rate-tax-refund` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 38 | 3 | 0/114 (0.0%) | 114/114 (100.0%) | +89.5 pp (vs bare+schema) | 0 | 1.03 | 102.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-ar-retro-volume-rebate-ar` | `accounting-bookkeeping` | `lfm-3-1.7b` | - | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.03 | 218.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-fpa-bank-nim-efficiency-tier1` | `finance-accounting` | `lfm-3-1.7b` | - | 41 | 3 | 6/123 (4.9%) | 123/123 (100.0%) | +99.2 pp (vs bare+schema) | 0 | 1.00 | 231.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-gl-accrued-payroll-split` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.02 | 31.9 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -102,6 +104,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `hr-deduct-arrears-recovery-cap` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.20 | 19.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-flsa-ak-co-daily-overtime` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.02 | 15.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-flsa-retro-raise-ot-recalc` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 15.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `hr-garnish-state-stricter-caps` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +92.5 pp (vs bare+schema) | 0 | 1.00 | 78.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-immig-itar-ear-deemed-export` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.05 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-jd-wa-epoa-benefits-lint` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.18 | 21.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-offer-relocation-grossup` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | +98.3 pp (vs bare+schema) | 0 | 1.03 | 360.2 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -116,6 +119,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 10 | 3 | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 72.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `json-card-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 14 | 3 | 39/42 (92.9%) | 42/42 (100.0%) | +7.1 pp | 0 | 1.00 | 34.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `json-repair-validate` | `data-config` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 16 | 3 | 48/48 (100.0%) | 48/48 (100.0%) | +0.0 pp | 0 | 1.12 | 31.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `junit-flaky-test-rollup` | `qa-testing-release` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 18.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `k8s-networkpolicy-gen` | `cloud-infra-net` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +92.5 pp (vs bare+schema) | 0 | 1.01 | 49.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-api-openapi-auth-coverage` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 60 | 3 | 0/180 (0.0%) | 180/180 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 34.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-c2pa-content-cred-verify` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 126.2 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -131,6 +135,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `leg-subpoena-cloud-tenant-audit` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +91.1 pp (vs bare+schema) | 0 | 1.00 | 93.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-subpoena-request-matrix` | `legal-admin` | `lfm-3-1.7b` | - | 41 | 3 | 16/123 (13.0%) | 123/123 (100.0%) | +87.0 pp (vs bare+schema) | 0 | 1.00 | 245.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `loan-amortization-calc` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 81.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-bloodbank-isbt128-barcode-parse` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +92.7 pp (vs bare+schema) | 0 | 1.02 | 67.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-caqh-provider-id-npi-link-audit` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 25.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-ccda-schematron-error-triage` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 3/120 (2.5%) | 120/120 (100.0%) | +81.7 pp (vs bare+schema) | 0 | 1.01 | 86.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-cms-hcc-risk-score-calc` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.8 pp (vs bare+schema) | 0 | 1.00 | 101.2 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -138,6 +143,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `med-cpt-em-new-vs-established-3yr` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.02 | 61.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-hipaa-roi-authorization-lint` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.00 | 77.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-hospice-noe-5day-timely-calc` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 3/120 (2.5%) | 120/120 (100.0%) | +91.7 pp (vs bare+schema) | 0 | 1.00 | 78.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-ihe-pix-pdq-iti-trace-match` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +87.5 pp (vs bare+schema) | 0 | 1.00 | 53.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-lab-clia-pt-sdi-80pct-eval` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 46 | 3 | 4/138 (2.9%) | 138/138 (100.0%) | +93.5 pp (vs bare+schema) | 0 | 1.00 | 105.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-ngs-undetermined-barcode-audit` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 5/123 (4.1%) | 123/123 (100.0%) | +85.4 pp (vs bare+schema) | 0 | 1.00 | 115.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-uscdi-v4-data-class-compliance` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +82.1 pp (vs bare+schema) | 0 | 1.00 | 64.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `meeting-tz-overlap-grid` | `office-spreadsheets-docs` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 125.9 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -147,6 +154,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `mfg-horizontal-circular-curve` | `architecture-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.05 | 25.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-lcl-wm-revenue-ton-audit` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +96.8 pp (vs bare+schema) | 0 | 1.00 | 136.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-nec3005-trench-cover-depth` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 3/120 (2.5%) | 120/120 (100.0%) | +90.8 pp (vs bare+schema) | 0 | 1.00 | 117.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-poultry-house-nh3-water-feed` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 3/120 (2.5%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.00 | 36.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-smacna-duct-gauge-hanger-bom` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 1/120 (0.8%) | 120/120 (100.0%) | +87.5 pp (vs bare+schema) | 0 | 1.02 | 30.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-wire-harness-cut-crimp-bom` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.04 | 99.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-1009-evaluate-instructor-performance-effectiveness-trai` | `business-ops` | `lfm-3-1.7b` | - | 40 | 3 | 13/120 (10.8%) | 120/120 (100.0%) | +86.7 pp (vs bare+schema) | 0 | 1.00 | 239.6 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -266,6 +274,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `sales-tax-nexus-check` | `tax-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 39.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sbom-license-policy` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +92.7 pp (vs bare+schema) | 0 | 1.00 | 126.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-age-encrypt-decrypt-argv` | `cli-shell-automation` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 82.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sec-cis-etcd-flag-audit` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 97.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sec-codecov-yaml-lint` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 31.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-cpu-numa-thread-pin` | `ml-ai-local-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 95 | 3 | 0/285 (0.0%) | 285/285 (100.0%) | +88.1 pp (vs bare+schema) | 0 | 1.00 | 85.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-imatrix-calib-corpus-qa` | `ml-ai-local-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 9/123 (7.3%) | 123/123 (100.0%) | +86.2 pp (vs bare+schema) | 0 | 1.00 | 87.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sec-kubectl-jsonpath-argv` | `cli-shell-automation` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 91.7 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -282,6 +292,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `std-aba-routing-check-digit` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 80 | 3 | 0/240 (0.0%) | 240/240 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.26 | 182.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-base85-ascii85-z85` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +92.5 pp (vs bare+schema) | 0 | 1.02 | 86.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-duckdb-csv-sniff-override` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 20 | 3 | 0/60 (0.0%) | 60/60 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.00 | 61.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `std-excel-serial-date-convert` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.00 | 98.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-geojson-to-wkb-ewkb-hex` | `science-gis-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.00 | 196.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-lcov-coverage-rollup` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 30 | 3 | 0/90 (0.0%) | 90/90 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.27 | 75.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-pcb-creepage-clearance-ipc2221b` | `science-gis-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 26.0 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -290,13 +301,16 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `support-ticket-route` | `comms-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 95.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-api-openapi-server-env-lint` | `backend-api-db` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 100 | 3 | 0/300 (0.0%) | 300/300 (100.0%) | +89.0 pp (vs bare+schema) | 0 | 1.00 | 66.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-auth-rbac-privilege-audit` | `backend-api-db` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +92.7 pp (vs bare+schema) | 0 | 1.00 | 54.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sw-db-pg-plan-skew-nodes` | `backend-api-db` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.1 pp (vs bare+schema) | 0 | 1.00 | 97.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-fw-c-header-abi-size-asserts` | `embedded-firmware-hw` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 100.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-game-bmfont-fnt-atlas-qa` | `gamedev-asset-pipeline` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +85.0 pp (vs bare+schema) | 0 | 1.04 | 79.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-game-lightmap-uv2-overlap-qa` | `gamedev-asset-pipeline` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 93.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-game-quest-dag-softlock-qa` | `gamedev-asset-pipeline` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 34 | 3 | 0/102 (0.0%) | 102/102 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.00 | 171.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-git-monorepo-pkg-changelog` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +94.3 pp (vs bare+schema) | 0 | 1.00 | 89.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-jvm-slf4j-concat-fix` | `code-maint` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +92.7 pp (vs bare+schema) | 0 | 1.00 | 51.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sw-mob-ios-bg-modes-audit` | `mobile-app-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 101.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `sw-ui-fetch-abort-signal-audit` | `web-frontend-ui` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +98.4 pp (vs bare+schema) | 0 | 1.00 | 94.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `sw-ui-popover-anchor-a11y-check` | `web-frontend-ui` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.05 | 20.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `tax-1099-extract` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 12 | 3 | 0/36 (0.0%) | 36/36 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 210.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `txn-rule-categorize` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 108.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `us-federal-tax-estimator` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.06 | 106.7 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -465,6 +479,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `bill-due-tracker` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `ble-gatt-profile-lint` | 0/120 (0.0%) | 5/120 (4.2%) | 120/120 (100.0%) | +4.2 pp | +95.8 pp |
 | `bug-duplicate-link` | 25/123 (20.3%) | 28/123 (22.8%) | 123/123 (100.0%) | +2.4 pp | +77.2 pp |
+| `calendar-ics` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `calibration-due-schedule` | 1/120 (0.8%) | 7/120 (5.8%) | 120/120 (100.0%) | +5.0 pp | +94.2 pp |
 | `cap-table-dilution-check` | 0/123 (0.0%) | 5/123 (4.1%) | 123/123 (100.0%) | +4.1 pp | +95.9 pp |
 | `carrier-rate-compare` | 0/60 (0.0%) | 0/60 (0.0%) | 60/60 (100.0%) | +0.0 pp | +100.0 pp |
@@ -482,6 +497,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `cx-sub-box-cutoff-bill-calc` | 0/126 (0.0%) | 3/126 (2.4%) | 126/126 (100.0%) | +2.4 pp | +97.6 pp |
 | `cx-vip-entitlement-route` | 33/123 (26.8%) | 37/123 (30.1%) | 123/123 (100.0%) | +3.2 pp | +69.9 pp |
 | `fin-ap-early-term-buyout-calc` | 10/123 (8.1%) | 12/123 (9.8%) | 123/123 (100.0%) | +1.6 pp | +90.2 pp |
+| `fin-ar-multi-rate-tax-refund` | 0/114 (0.0%) | 12/114 (10.5%) | 114/114 (100.0%) | +10.5 pp | +89.5 pp |
 | `fin-ar-retro-volume-rebate-ar` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `fin-fpa-bank-nim-efficiency-tier1` | 6/123 (4.9%) | 1/123 (0.8%) | 123/123 (100.0%) | -4.1 pp | +99.2 pp |
 | `fin-gl-accrued-payroll-split` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
@@ -494,11 +510,13 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `hr-403b-15yr-catchup-calc` | 0/123 (0.0%) | 5/123 (4.1%) | 123/123 (100.0%) | +4.1 pp | +95.9 pp |
 | `hr-aca-4980h-98pct-exempt-cert` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `hr-analytics-sick-day-cluster` | 3/123 (2.4%) | 2/123 (1.6%) | 123/123 (100.0%) | -0.8 pp | +98.4 pp |
+| `hr-garnish-state-stricter-caps` | 0/120 (0.0%) | 9/120 (7.5%) | 120/120 (100.0%) | +7.5 pp | +92.5 pp |
 | `hr-offer-relocation-grossup` | 0/180 (0.0%) | 3/180 (1.7%) | 180/180 (100.0%) | +1.7 pp | +98.3 pp |
 | `hr-resume-cover-letter-claims` | 3/123 (2.4%) | 7/123 (5.7%) | 123/123 (100.0%) | +3.3 pp | +94.3 pp |
 | `hr-sep-fsa-underspent-cobra` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `hr-soc-eldercare-24x7-rn-floor` | 18/123 (14.6%) | 10/123 (8.1%) | 123/123 (100.0%) | -6.5 pp | +91.9 pp |
 | `hr-soc-transit-fta-drug-pool-50` | 6/123 (4.9%) | 5/123 (4.1%) | 123/123 (100.0%) | -0.8 pp | +95.9 pp |
+| `junit-flaky-test-rollup` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
 | `k8s-networkpolicy-gen` | 0/120 (0.0%) | 9/120 (7.5%) | 120/120 (100.0%) | +7.5 pp | +92.5 pp |
 | `leg-c2pa-content-cred-verify` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `leg-dpia-trigger-screener` | 3/120 (2.5%) | 5/120 (4.2%) | 120/120 (100.0%) | +1.7 pp | +95.8 pp |
@@ -511,6 +529,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `leg-source-escrow-triggers` | 0/120 (0.0%) | 19/120 (15.8%) | 120/120 (100.0%) | +15.8 pp | +84.2 pp |
 | `leg-subpoena-cloud-tenant-audit` | 0/123 (0.0%) | 11/123 (8.9%) | 123/123 (100.0%) | +8.9 pp | +91.1 pp |
 | `leg-subpoena-request-matrix` | 16/123 (13.0%) | 16/123 (13.0%) | 123/123 (100.0%) | +0.0 pp | +87.0 pp |
+| `med-bloodbank-isbt128-barcode-parse` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
 | `med-caqh-provider-id-npi-link-audit` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `med-ccda-schematron-error-triage` | 3/120 (2.5%) | 22/120 (18.3%) | 120/120 (100.0%) | +15.8 pp | +81.7 pp |
 | `med-cms-hcc-risk-score-calc` | 0/120 (0.0%) | 5/120 (4.2%) | 120/120 (100.0%) | +4.2 pp | +95.8 pp |
@@ -518,6 +537,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `med-cpt-em-new-vs-established-3yr` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `med-hipaa-roi-authorization-lint` | 0/120 (0.0%) | 6/120 (5.0%) | 120/120 (100.0%) | +5.0 pp | +95.0 pp |
 | `med-hospice-noe-5day-timely-calc` | 3/120 (2.5%) | 10/120 (8.3%) | 120/120 (100.0%) | +5.8 pp | +91.7 pp |
+| `med-ihe-pix-pdq-iti-trace-match` | 0/120 (0.0%) | 15/120 (12.5%) | 120/120 (100.0%) | +12.5 pp | +87.5 pp |
+| `med-lab-clia-pt-sdi-80pct-eval` | 4/138 (2.9%) | 9/138 (6.5%) | 138/138 (100.0%) | +3.6 pp | +93.5 pp |
 | `med-ngs-undetermined-barcode-audit` | 5/123 (4.1%) | 18/123 (14.6%) | 123/123 (100.0%) | +10.6 pp | +85.4 pp |
 | `med-uscdi-v4-data-class-compliance` | 1/123 (0.8%) | 22/123 (17.9%) | 123/123 (100.0%) | +17.1 pp | +82.1 pp |
 | `meeting-tz-overlap-grid` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
@@ -527,6 +548,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `mfg-horizontal-circular-curve` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `mfg-lcl-wm-revenue-ton-audit` | 0/123 (0.0%) | 4/123 (3.2%) | 123/123 (100.0%) | +3.2 pp | +96.8 pp |
 | `mfg-nec3005-trench-cover-depth` | 3/120 (2.5%) | 11/120 (9.2%) | 120/120 (100.0%) | +6.7 pp | +90.8 pp |
+| `mfg-poultry-house-nh3-water-feed` | 3/120 (2.5%) | 6/120 (5.0%) | 120/120 (100.0%) | +2.5 pp | +95.0 pp |
 | `mfg-smacna-duct-gauge-hanger-bom` | 1/120 (0.8%) | 15/120 (12.5%) | 120/120 (100.0%) | +11.7 pp | +87.5 pp |
 | `mfg-wire-harness-cut-crimp-bom` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
 | `onet-1009-evaluate-instructor-performance-effectiveness-trai` | 13/120 (10.8%) | 16/120 (13.3%) | 120/120 (100.0%) | +2.5 pp | +86.7 pp |
@@ -630,6 +652,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `po-to-json` | 0/300 (0.0%) | 18/300 (6.0%) | 300/300 (100.0%) | +6.0 pp | +94.0 pp |
 | `sbom-license-policy` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
 | `sec-age-encrypt-decrypt-argv` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
+| `sec-cis-etcd-flag-audit` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
+| `sec-codecov-yaml-lint` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
 | `sec-cpu-numa-thread-pin` | 0/285 (0.0%) | 34/285 (11.9%) | 285/285 (100.0%) | +11.9 pp | +88.1 pp |
 | `sec-imatrix-calib-corpus-qa` | 9/123 (7.3%) | 17/123 (13.8%) | 123/123 (100.0%) | +6.5 pp | +86.2 pp |
 | `sec-kubectl-jsonpath-argv` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
@@ -643,17 +667,21 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `soil-npk-fertilizer-calc` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `std-base85-ascii85-z85` | 0/120 (0.0%) | 9/120 (7.5%) | 120/120 (100.0%) | +7.5 pp | +92.5 pp |
 | `std-duckdb-csv-sniff-override` | 0/60 (0.0%) | 3/60 (5.0%) | 60/60 (100.0%) | +5.0 pp | +95.0 pp |
+| `std-excel-serial-date-convert` | 0/120 (0.0%) | 6/120 (5.0%) | 120/120 (100.0%) | +5.0 pp | +95.0 pp |
 | `std-geojson-to-wkb-ewkb-hex` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `std-pcb-creepage-clearance-ipc2221b` | 0/123 (0.0%) | 0/123 (0.0%) | 123/123 (100.0%) | +0.0 pp | +100.0 pp |
 | `sw-api-openapi-server-env-lint` | 0/300 (0.0%) | 33/300 (11.0%) | 300/300 (100.0%) | +11.0 pp | +89.0 pp |
 | `sw-auth-rbac-privilege-audit` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
+| `sw-db-pg-plan-skew-nodes` | 0/123 (0.0%) | 6/123 (4.9%) | 123/123 (100.0%) | +4.9 pp | +95.1 pp |
 | `sw-fw-c-header-abi-size-asserts` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `sw-game-bmfont-fnt-atlas-qa` | 0/120 (0.0%) | 18/120 (15.0%) | 120/120 (100.0%) | +15.0 pp | +85.0 pp |
 | `sw-game-lightmap-uv2-overlap-qa` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 | `sw-game-quest-dag-softlock-qa` | 0/102 (0.0%) | 0/102 (0.0%) | 102/102 (100.0%) | +0.0 pp | +100.0 pp |
 | `sw-git-monorepo-pkg-changelog` | 0/123 (0.0%) | 7/123 (5.7%) | 123/123 (100.0%) | +5.7 pp | +94.3 pp |
 | `sw-jvm-slf4j-concat-fix` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
+| `sw-mob-ios-bg-modes-audit` | 0/123 (0.0%) | 12/123 (9.8%) | 123/123 (100.0%) | +9.8 pp | +90.2 pp |
 | `sw-ui-fetch-abort-signal-audit` | 0/123 (0.0%) | 2/123 (1.6%) | 123/123 (100.0%) | +1.6 pp | +98.4 pp |
+| `sw-ui-popover-anchor-a11y-check` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |
 
 ## Reproduce Any Row
 

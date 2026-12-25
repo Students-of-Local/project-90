@@ -1,0 +1,2128 @@
+{
+  "id": "fin-ar-multi-rate-tax-refund",
+  "name": "fin-ar-multi-rate-tax-refund",
+  "title": "Accounting Bookkeeping Deterministic Suite (19 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "fin-ar-multi-rate-tax-refund",
+    "fin-ar-oem-warranty-backcharge",
+    "fin-ar-overpay-refund-batch",
+    "fin-ar-retail-pct-rent-overage",
+    "fin-ar-retainer-deplete-overage",
+    "fin-gl-stripe-connect-dest-je",
+    "fin-gl-stripe-dispute-reserve",
+    "fin-gl-sublease-net-inv-asc842",
+    "fin-gl-subsidiary-coa-mapping",
+    "fin-gl-suspense-clearing-audit",
+    "fin-tax-vat-partial-exemption",
+    "fin-tax-w2-w3-4q-941-recon",
+    "fin-tax-w4-pub15t-withholding",
+    "fin-tax-wa-cares-ltc-exempt",
+    "fin-tax-worker-abc-20factor",
+    "payroll-register-verify",
+    "sales-tax-nexus-rollup",
+    "stripe-payout-reconcile",
+    "trial-balance-check"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 19 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "accounting-bookkeeping",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nfin-ar-multi-rate-tax-refund (Partial invoice refund + state/county/city tax components to exact tax credit): needs refund_cents taxable_cents exempt_cents state_tax_cents county_tax_cents city_tax_cents. err=bad_rows|bad_shape. out={taxable_refund_cents,exempt_refund_cents,state_credit_cents,county_credit_cents,city_credit_cents,total_tax_credit_cents,refund_total_cents} dom:all 6 fields in [0..10**12],refund_cents <= gross + tax rules: gross = taxable + exempt; tax = state + county + city; total = gross + tax (if total==0 require refund==0 -> all zeros). total_tax_credit_cents = div_he(refund * tax, total); sales_refund = refund - total_tax_credit_cents; taxable_refund_cents = div_he(sales_refund * taxable, gross) if gross > 0 else 0; exempt_refund_cents = sales_refund - taxable_refund_cents. If tax > 0: state_credit = div_he(total_tax_credit * state, tax), rem = total_tax_credit - state_credit, county_credit = div_he(rem * county, county + city) if county + city > 0 else 0, city_credit = rem - county_credit; else all 0.\nfin-ar-oem-warranty-backcharge (Warranty repair labor/parts log + OEM recovery rules to supplier AR claim): needs labor_minutes oem_labor_rate_cents parts_cost_cents parts_markup_bps. err=bad_rows|bad_shape. out={labor_cents,parts_cents,total_claim_cents} dom:labor_minutes in [0..10**9],oem_labor_rate_cents in [0..10**9],parts_cost_cents in [0..10**12],parts_markup_bps in [0..10000] calc:{labor_cents=div_he((labor_minutes*oem_labor_rate_cents) by 60),parts_cents=div_he((parts_cost_cents*(10000+parts_markup_bps)) by 10000),total_claim_cents=(div_he((labor_minutes*oem_labor_rate_cents) by 60)+div_he((parts_cost_cents*(10000+parts_markup_bps)) by 10000))}\nfin-ar-overpay-refund-batch (Aged customer credit balances (>30d) to verified AP refund disbursement CSV): needs items opt=items_csv alt=items/items_csv. err=bad_rows|bad_shape. out={refund_count,total_refund_cents,refunds=[{customer_id=string,refund_cents}]} dom:credit_cents in [0..10**12],age_days in [0..100000],rows [0..50] rules: Parse items_csv (header customer_id,credit_cents,age_days,cash,has_open_debit) or items exact-key dicts; reject duplicate customer_id. Include rows where cash==true, has_open_debit==false, age_days > 30, and credit_cents > 0; sort refunds by customer_id, return refund_count and total_refund_cents.\nfin-ar-retail-pct-rent-overage (Retail tenant monthly sales CSV vs natural/artificial breakpoint to % rent): needs breakpoint_cents overage_bps sales opt=sales_csv alt=sales/sales_csv. err=bad_rows|bad_shape. out={tenants=[{tenant_id=string,ytd_sales_cents,excess_cents,pct_rent_cents}],total_pct_rent_cents} dom:breakpoint_cents in [0..10**12],overage_bps in [0..10000],sales_cents in [0..10**12],rows [0..50] rules: Parse sales_csv (header tenant_id,sales_cents) or sales exact-key dicts. Sum ytd_sales_cents per tenant_id; for each sorted tenant_id: excess_cents = max(0, ytd_sales_cents - breakpoint_cents), pct_rent_cents = div_he(excess_cents * overage_bps, 10000). total_pct_rent_cents = sum(pct_rent_cents).\nfin-ar-retainer-deplete-overage (Client upfront retainer balances + approved time/expense log to overage AR): needs retainer_cents hourly_rate_cents entries. err=bad_rows|bad_shape. out={retainer_applied_cents,overage_cents,remaining_retainer_cents,approved_total_cents} dom:retainer_cents and value in [0..10**12],hourly_rate_cents in [0..10**9],entries len [0..50],kind in {time|expense} rules: Each entry dict has exact keys {approved, kind, value}. Skip unapproved entries. For approved entries: cost = div_he(value * hourly_rate_cents, 60) if kind=='time' else value; sum into approved_total_cents and draw down retainer_cents sequentially -> retainer_applied_cents, remaining_retainer_cents; overage_cents = approved_total_cents - retainer_applied_cents.\nfin-gl-stripe-connect-dest-je (Stripe Connect destination-charge CSV to platform fee & transfer journal): needs payouts opt=payouts_csv alt=payouts/payouts_csv. err=bad_input|bad_shape. out={total_gross,total_app_fee,total_stripe_fee,total_connected,total_net} dom:all 5 columns in [0..10**12],rows [1..50] rules: Parse payouts list or payouts_csv (header gross,app_fee,stripe_fee,connected,net; missing both -> need ['payouts']). Every row must satisfy gross == app_fee + stripe_fee + connected + net. Sum each of the 5 columns.\nfin-gl-stripe-dispute-reserve (Stripe dispute & balance-tx CSV to chargeback reserve & won-fee reversal JE): needs opening_reserve closing_reserve events opt=events_csv alt=events/events_csv. err=bad_input|bad_shape. out={opening_reserve,closing_reserve,opened_total,won_total,dispute_fees,net_change} dom:opening_reserve and closing_reserve in [0..10**15],kind in {opened|won},amount in [0..10**12],rows [1..100] rules: Parse events dicts or events_csv (header kind,amount). Sum opened_total (count opened events) and won_total; dispute_fees = 1500 * opened_count. Require opening_reserve + opened_total + dispute_fees - won_total == closing_reserve; net_change = closing_reserve - opening_reserve.\nfin-gl-sublease-net-inv-asc842 (Head-lease ROU vs sublease PV receipts to intermediate-lessor schedule): needs fair_value carrying_value rou sublease_pv. err=bad_input|bad_shape. out={classification=string,rou_derecognized,net_investment,gain_loss} dom:fair_value in [1..10**15],carrying_value rou sublease_pv in [0..10**15] rules: If sublease_pv * 10 >= fair_value * 9 then classification is 'sales_type' if sublease_pv >= carrying_value else 'direct_financing', else 'operating'. If financed (not operating): rou_derecognized = rou, net_investment = sublease_pv; else both 0. gain_loss = (sublease_pv - carrying_value) if sales_type else 0.\nfin-gl-subsidiary-coa-mapping (Acquired entity CoA trial balance + crosswalk map to parent GAAP TB rollup): needs rows pre_net_income post_net_income. err=bad_input|bad_shape. out={accounts_mapped,total_debit,total_credit,pre_net_income,post_net_income} dom:rows len [1..100],pre_net_income and post_net_income in [-10**15..10**15],debit and credit in [0..10**15] rules: Each row {code, parent, debit, credit} needs non-empty str_id code and parent; all codes must be unique and all parents must be unique. Require sum(debit) == sum(credit) and pre_net_income == post_net_income. Return accounts_mapped = len(rows), total_debit, total_credit, pre_net_income, post_net_income.\nfin-gl-suspense-clearing-audit (GL suspense & ask-my-accountant ledgers to non-zero & >30d stale flags): needs as_of accounts items. err=bad_input|bad_shape. out={nonzero_accounts=[string],stale_items=[string],nonzero_count,stale_count} dom:accounts and items len [0..100],balance in [-10**15..10**15],debit and credit in [0..10**15],dates ISO YYYY-MM-DD rules: nonzero_accounts = sorted unique names of accounts with balance != 0; stale_items = sorted unique ids of items with cleared==false and (as_of - date).days > 30. Return deduplicated lists and counts.\nfin-tax-vat-partial-exemption (Taxable vs exempt revenues + residual input VAT pool to pro-rata reclaim): needs taxable_supplies exempt_supplies residual_input_vat de_minimis_cap. err=bad_input|bad_shape. out={recoverable_pct,de_minimis_applies=boolean,reclaimable_vat,unrecoverable_vat} dom:all 4 fields in [0..10**12],taxable_supplies + exempt_supplies > 0 rules: total = taxable_supplies + exempt_supplies; recoverable_pct = ceil(taxable_supplies * 100 / total) = (taxable_supplies * 100 + total - 1) // total. de_minimis_applies = (residual_input_vat <= de_minimis_cap and exempt_supplies * 2 <= total); reclaimable_vat = residual_input_vat if de_minimis_applies else div_he(residual_input_vat * recoverable_pct, 100); unrecoverable_vat = residual_input_vat - reclaimable_vat.\nfin-tax-w2-w3-4q-941-recon (4 quarters of Form 941 vs annual W-2/W-3 Box 1/2/3/4/5/6 exact tie-out): needs q1 q2 q3 q4 w1 w2 w3 w4 w5 w6 sh gtl hsa. err=bad_input|bad_shape. out={total_941,box1_diff,fica_wage_diff,medicare_wage_diff,box2_withheld,ss_tax_diff,medicare_tax_diff,tied_out=boolean} dom:all 13 fields in [0..10**12] rules: total_941 = q1 + q2 + q3 + q4; box1_diff = w1 - (total_941 + sh + gtl - hsa); fica_exp = total_941 + gtl - hsa; fica_wage_diff = w3 - fica_exp; medicare_wage_diff = w5 - fica_exp; box2_withheld = w2; ss_tax_diff = w4 - div_he(w3 * 62, 1000); medicare_tax_diff = w6 - div_he(w5 * 145, 10000); tied_out = all 5 diffs == 0.\nfin-tax-w4-pub15t-withholding (Employee 2020+ W-4 Steps 2-4 + pre-tax deductions + pay freq to Pub 15-T): needs wages periods pre_tax step2 step3 step4. err=bad_input|bad_shape. out={annual_wages,taxable_wages,annual_tax,withholding_per_period,periods} dom:wages pre_tax step3 step4 in [0..10**12],pre_tax <= wages,periods in {1|2|4|12|24|26|52},step2 bool rules: annual_wages = (wages - pre_tax) * periods; taxable_wages = max(0, annual_wages - (750000 if step2 else 1500000)). Progressive tax brackets (halved limits when step2 true): limits [1192500, 4847500, 10335000, 19730000, 25052500, 62635000] at rates (10, 12, 22, 24, 32, 35)% plus 37% above top limit (each slice div_he(slice*rate, 100)). annual_tax = max(0, tax - step3); withholding_per_period = div_he(annual_tax, periods) + step4.\nfin-tax-wa-cares-ltc-exempt (Washington employee payroll + verified ESD exemption letters to WA Cares): needs wages exempt letter_date pay_date. err=bad_input|bad_shape. out={withholding,exempt_applied=boolean,rate_bps} dom:wages in [0..10**12],exempt bool,dates ISO YYYY-MM-DD rules: exempt_applied = (exempt and letter_date <= pay_date); withholding = 0 if exempt_applied else div_he(wages * 58, 10000); rate_bps = 58.\nfin-tax-worker-abc-20factor (1099 contractor engagement facts (control/tools/exclusivity) to ABC audit): needs control usual_course independent_trade. err=bad_input|bad_shape. out={prong_a=boolean,prong_b=boolean,prong_c=boolean,fail_count,misclassified=boolean} dom:control usual_course independent_trade bool rules: prong_a = not control; prong_b = not usual_course; prong_c = independent_trade; fail_count = count of false prongs; misclassified = (fail_count > 0).\npayroll-register-verify (Payroll run CSV to gross/employer-tax/net journal & tie-out): needs j_gross j_fica j_futa j_suta j_ded j_net rows opt=rows_csv alt=rows/rows_csv. err=bad_input|bad_shape. out={gross,fica,futa,suta,deductions,net,tied=boolean} dom:j_* in [-10**12..10**12],row cells in [0..10**12],rows len [0..50] rules: Parse rows 6-lists or rows_csv (header gross,fica,futa,suta,ded,net). Sum the 6 columns -> gross, fica, futa, suta, deductions, net; tied is true iff all 6 equal j_gross..j_net.\nsales-tax-nexus-rollup (State-by-state order CSV to economic-nexus threshold & tax rollup): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_input|bad_shape. out={states={k:{sales,txns,tax,nexus=boolean}},nexus_states=[string]} dom:state 2 uppercase ASCII letters,sales txns tax in [0..10**15],rows len [0..50] rules: Parse rows 4-lists or rows_csv (header state,sales,txns,tax). Sum sales, txns, tax per state sorted by state; nexus = (sales >= 10000000 or txns >= 200). Return states dict and sorted nexus_states.\nstripe-payout-reconcile (Stripe/Square payout CSV to gross/fee/refund/net journal summary): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_input|bad_shape. out={gross,fees,refunds,disputes,net,expected_net,reconciled=boolean} dom:all 5 columns in [0..10**12],rows len [0..50] rules: Parse rows 5-lists or rows_csv (header gross,fees,refunds,disputes,net). Sum the 5 columns; expected_net = gross - fees - refunds - disputes; reconciled = (expected_net == net).\ntrial-balance-check (GL account balances CSV to balanced Trial Balance & anomaly report): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_input|bad_shape. out={total_debit,total_credit,balanced=boolean,groups={balance_sheet={debit,credit},income_statement={debit,credit}},anomalies=[any]} dom:account str len [1..64],type in {asset|liability|equity|revenue|expense},debit and credit in [0..10**12],rows len [0..50] rules: Parse rows 4-lists or rows_csv (header account,type,debit,credit). Sum total_debit, total_credit, balanced=(total_debit==total_credit). Group asset/liability/equity into balance_sheet and revenue/expense into income_statement. Flag account in sorted anomalies if (asset/expense and debit < credit) or (liability/equity/revenue and debit > credit).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "fin-ar-multi-rate-tax-refund",
+          "fin-ar-oem-warranty-backcharge",
+          "fin-ar-overpay-refund-batch",
+          "fin-ar-retail-pct-rent-overage",
+          "fin-ar-retainer-deplete-overage",
+          "fin-gl-stripe-connect-dest-je",
+          "fin-gl-stripe-dispute-reserve",
+          "fin-gl-sublease-net-inv-asc842",
+          "fin-gl-subsidiary-coa-mapping",
+          "fin-gl-suspense-clearing-audit",
+          "fin-tax-vat-partial-exemption",
+          "fin-tax-w2-w3-4q-941-recon",
+          "fin-tax-w4-pub15t-withholding",
+          "fin-tax-wa-cares-ltc-exempt",
+          "fin-tax-worker-abc-20factor",
+          "payroll-register-verify",
+          "sales-tax-nexus-rollup",
+          "stripe-payout-reconcile",
+          "trial-balance-check"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"fin-ar-multi-rate-tax-refund\",\"fields\":{}}",
+    "{\"workflow\":\"trial-balance-check\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Partial invoice refund + state/county/city tax components to exact tax credit\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Stripe Connect destination-charge CSV to platform fee & transfer journal\nReference parameters:\n- payouts_csv: \"gross,app_fee,stripe_fee,connected,net\\n30000,2500,900,20000,6600\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-multi-rate-tax-refund"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "taxable_refund_cents": {
+            "type": "integer"
+          },
+          "exempt_refund_cents": {
+            "type": "integer"
+          },
+          "state_credit_cents": {
+            "type": "integer"
+          },
+          "county_credit_cents": {
+            "type": "integer"
+          },
+          "city_credit_cents": {
+            "type": "integer"
+          },
+          "total_tax_credit_cents": {
+            "type": "integer"
+          },
+          "refund_total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "taxable_refund_cents",
+          "exempt_refund_cents",
+          "state_credit_cents",
+          "county_credit_cents",
+          "city_credit_cents",
+          "total_tax_credit_cents",
+          "refund_total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-multi-rate-tax-refund"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-multi-rate-tax-refund"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-oem-warranty-backcharge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "labor_cents": {
+            "type": "integer"
+          },
+          "parts_cents": {
+            "type": "integer"
+          },
+          "total_claim_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "labor_cents",
+          "parts_cents",
+          "total_claim_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-oem-warranty-backcharge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-oem-warranty-backcharge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-overpay-refund-batch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "refund_count": {
+            "type": "integer"
+          },
+          "total_refund_cents": {
+            "type": "integer"
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "customer_id": {
+                  "type": "string"
+                },
+                "refund_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "customer_id",
+                "refund_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "refund_count",
+          "total_refund_cents",
+          "refunds"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-overpay-refund-batch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-overpay-refund-batch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-retail-pct-rent-overage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tenant_id": {
+                  "type": "string"
+                },
+                "ytd_sales_cents": {
+                  "type": "integer"
+                },
+                "excess_cents": {
+                  "type": "integer"
+                },
+                "pct_rent_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "tenant_id",
+                "ytd_sales_cents",
+                "excess_cents",
+                "pct_rent_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total_pct_rent_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tenants",
+          "total_pct_rent_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-retail-pct-rent-overage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-retail-pct-rent-overage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-retainer-deplete-overage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "retainer_applied_cents": {
+            "type": "integer"
+          },
+          "overage_cents": {
+            "type": "integer"
+          },
+          "remaining_retainer_cents": {
+            "type": "integer"
+          },
+          "approved_total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "retainer_applied_cents",
+          "overage_cents",
+          "remaining_retainer_cents",
+          "approved_total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-retainer-deplete-overage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-ar-retainer-deplete-overage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stripe-connect-dest-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_gross": {
+            "type": "integer"
+          },
+          "total_app_fee": {
+            "type": "integer"
+          },
+          "total_stripe_fee": {
+            "type": "integer"
+          },
+          "total_connected": {
+            "type": "integer"
+          },
+          "total_net": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_gross",
+          "total_app_fee",
+          "total_stripe_fee",
+          "total_connected",
+          "total_net"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stripe-connect-dest-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stripe-connect-dest-je"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stripe-dispute-reserve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "opening_reserve": {
+            "type": "integer"
+          },
+          "closing_reserve": {
+            "type": "integer"
+          },
+          "opened_total": {
+            "type": "integer"
+          },
+          "won_total": {
+            "type": "integer"
+          },
+          "dispute_fees": {
+            "type": "integer"
+          },
+          "net_change": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "opening_reserve",
+          "closing_reserve",
+          "opened_total",
+          "won_total",
+          "dispute_fees",
+          "net_change"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stripe-dispute-reserve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-stripe-dispute-reserve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sublease-net-inv-asc842"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "classification": {
+            "type": "string"
+          },
+          "rou_derecognized": {
+            "type": "integer"
+          },
+          "net_investment": {
+            "type": "integer"
+          },
+          "gain_loss": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "classification",
+          "rou_derecognized",
+          "net_investment",
+          "gain_loss"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sublease-net-inv-asc842"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sublease-net-inv-asc842"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-subsidiary-coa-mapping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "accounts_mapped": {
+            "type": "integer"
+          },
+          "total_debit": {
+            "type": "integer"
+          },
+          "total_credit": {
+            "type": "integer"
+          },
+          "pre_net_income": {
+            "type": "integer"
+          },
+          "post_net_income": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "accounts_mapped",
+          "total_debit",
+          "total_credit",
+          "pre_net_income",
+          "post_net_income"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-subsidiary-coa-mapping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-subsidiary-coa-mapping"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-suspense-clearing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nonzero_accounts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stale_items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nonzero_count": {
+            "type": "integer"
+          },
+          "stale_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nonzero_accounts",
+          "stale_items",
+          "nonzero_count",
+          "stale_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-suspense-clearing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-suspense-clearing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-vat-partial-exemption"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "recoverable_pct": {
+            "type": "integer"
+          },
+          "de_minimis_applies": {
+            "type": "boolean"
+          },
+          "reclaimable_vat": {
+            "type": "integer"
+          },
+          "unrecoverable_vat": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "recoverable_pct",
+          "de_minimis_applies",
+          "reclaimable_vat",
+          "unrecoverable_vat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-vat-partial-exemption"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-vat-partial-exemption"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-w2-w3-4q-941-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_941": {
+            "type": "integer"
+          },
+          "box1_diff": {
+            "type": "integer"
+          },
+          "fica_wage_diff": {
+            "type": "integer"
+          },
+          "medicare_wage_diff": {
+            "type": "integer"
+          },
+          "box2_withheld": {
+            "type": "integer"
+          },
+          "ss_tax_diff": {
+            "type": "integer"
+          },
+          "medicare_tax_diff": {
+            "type": "integer"
+          },
+          "tied_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_941",
+          "box1_diff",
+          "fica_wage_diff",
+          "medicare_wage_diff",
+          "box2_withheld",
+          "ss_tax_diff",
+          "medicare_tax_diff",
+          "tied_out"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-w2-w3-4q-941-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-w2-w3-4q-941-recon"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-w4-pub15t-withholding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "annual_wages": {
+            "type": "integer"
+          },
+          "taxable_wages": {
+            "type": "integer"
+          },
+          "annual_tax": {
+            "type": "integer"
+          },
+          "withholding_per_period": {
+            "type": "integer"
+          },
+          "periods": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "annual_wages",
+          "taxable_wages",
+          "annual_tax",
+          "withholding_per_period",
+          "periods"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-w4-pub15t-withholding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-w4-pub15t-withholding"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-wa-cares-ltc-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "withholding": {
+            "type": "integer"
+          },
+          "exempt_applied": {
+            "type": "boolean"
+          },
+          "rate_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "withholding",
+          "exempt_applied",
+          "rate_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-wa-cares-ltc-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-wa-cares-ltc-exempt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-worker-abc-20factor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prong_a": {
+            "type": "boolean"
+          },
+          "prong_b": {
+            "type": "boolean"
+          },
+          "prong_c": {
+            "type": "boolean"
+          },
+          "fail_count": {
+            "type": "integer"
+          },
+          "misclassified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prong_a",
+          "prong_b",
+          "prong_c",
+          "fail_count",
+          "misclassified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-worker-abc-20factor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tax-worker-abc-20factor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "payroll-register-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross": {
+            "type": "integer"
+          },
+          "fica": {
+            "type": "integer"
+          },
+          "futa": {
+            "type": "integer"
+          },
+          "suta": {
+            "type": "integer"
+          },
+          "deductions": {
+            "type": "integer"
+          },
+          "net": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross",
+          "fica",
+          "futa",
+          "suta",
+          "deductions",
+          "net",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "payroll-register-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "payroll-register-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-tax-nexus-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "states": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "sales": {
+                  "type": "integer"
+                },
+                "txns": {
+                  "type": "integer"
+                },
+                "tax": {
+                  "type": "integer"
+                },
+                "nexus": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "sales",
+                "txns",
+                "tax",
+                "nexus"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nexus_states": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "states",
+          "nexus_states"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-tax-nexus-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sales-tax-nexus-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "stripe-payout-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross": {
+            "type": "integer"
+          },
+          "fees": {
+            "type": "integer"
+          },
+          "refunds": {
+            "type": "integer"
+          },
+          "disputes": {
+            "type": "integer"
+          },
+          "net": {
+            "type": "integer"
+          },
+          "expected_net": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross",
+          "fees",
+          "refunds",
+          "disputes",
+          "net",
+          "expected_net",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "stripe-payout-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "stripe-payout-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trial-balance-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_debit": {
+            "type": "integer"
+          },
+          "total_credit": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "groups": {
+            "type": "object",
+            "properties": {
+              "balance_sheet": {
+                "type": "object",
+                "properties": {
+                  "debit": {
+                    "type": "integer"
+                  },
+                  "credit": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "debit",
+                  "credit"
+                ],
+                "additionalProperties": false
+              },
+              "income_statement": {
+                "type": "object",
+                "properties": {
+                  "debit": {
+                    "type": "integer"
+                  },
+                  "credit": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "debit",
+                  "credit"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "balance_sheet",
+              "income_statement"
+            ],
+            "additionalProperties": false
+          },
+          "anomalies": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_debit",
+          "total_credit",
+          "balanced",
+          "groups",
+          "anomalies"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trial-balance-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "trial-balance-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

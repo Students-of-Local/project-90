@@ -1,0 +1,2332 @@
+{
+  "id": "calendar-ics",
+  "name": "calendar-ics",
+  "title": "Personal Admin Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "personal-admin",
+  "version": "1.0.0",
+  "fulfills": [
+    "calendar-ics",
+    "emergency-contact-card",
+    "file-rename-plan",
+    "folder-sort-rules",
+    "gift-budget-tracker",
+    "grocery-list-merge",
+    "home-inventory-insure",
+    "library-due-date-ics",
+    "meal-plan-macro-sum",
+    "moving-truck-volume-calc",
+    "ops-home-aquaponics-water-topoff",
+    "ops-home-babysitter-care-sheet",
+    "ops-home-dog-boarding-pack-list",
+    "ops-home-eldercare-med-pillbox",
+    "ops-home-estate-contact-asset-map",
+    "ops-home-firewood-cord-volume",
+    "ops-home-garden-seed-frost-plan",
+    "ops-home-generator-load-plan",
+    "ops-home-home-gym-rack-clearance",
+    "ops-home-home-paint-gallon-calc"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "personal-admin",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 540,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 540,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncalendar-ics (Event text to valid RFC 5545 .ics calendar file): needs event_text. err=bad_input|bad_shape. out={summary=string,dtstart=string,dtend=string,dur_min,has_alarm=boolean,ics_lines=[string]} dom:event_text semicolon-separated title/date(YYYY-MM-DD)/start(HHMM)/end(HHMM)[/loc][/alarm_min(0..1440)] (<=200c; end>start) rules:dtstart='<YYYYMMDD>T<start>00Z', dtend='<YYYYMMDD>T<end>00Z', dur_min=end_min-start_min, has_alarm=(alarm_min>0); RFC 5545 escape \\,; in SUMMARY/LOCATION; ics_lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//P90//Cal//EN','BEGIN:VEVENT','UID:<YYYYMMDD>-<start>@p90.local','DTSTART:<dtstart>','DTEND:<dtend>','SUMMARY:<esc_title>', optional 'LOCATION:<esc_loc>', optional VALARM ('BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-PT<alarm_min>M','END:VALARM'),'END:VEVENT','END:VCALENDAR']\nemergency-contact-card (Family contacts, doctors & policies to printable structured ICE JSON): needs contacts_raw. err=bad_input|bad_shape. out={contact_count,miss_phones,miss_policies,ice_cards=[{role=string,name=string,phone=string,policy=string}],card_ready=boolean} dom:contacts_raw pipe-separated 'role;name;phone;policy' (<=210c; phone='none' or >=7 digits with digits/-+() ; policy='none' or non-empty) rules:sort ice_cards by (role,name); count miss_phones (phone=='none') & miss_policies (policy=='none'); card_ready=(miss_phones==0 and miss_policies==0)\nfile-rename-plan (Messy filenames to collision-free rename manifest): needs files_raw style. err=bad_input|bad_shape. out={file_count,renamed_count,collisions_resolved,manifest=[{src=string,dst=string}]} dom:files_raw pipe-separated filenames (<=210c, no '/' or '\\'), style in {snake,kebab} rules:sep='_' (snake) or '-' (kebab); lowercase stem keeping [a-z0-9] collapsing non-alnum runs to sep (fallback 'file'), lowercase alnum ext; resolve duplicate dst by appending '<sep>2', '<sep>3' before '.ext' incrementing collisions_resolved; renamed_count=count(dst!=src)\nfolder-sort-rules (File listing to deterministic folder-move plan): needs files_raw rules_raw. err=bad_input|bad_shape. out={file_count,matched_count,unmatched_files=[string],move_plan=[{file=string,folder=string}],all_routed=boolean} dom:files_raw comma-separated filenames (<=200c, no slash), rules_raw pipe-separated unique 'ext=folder' rules (<=200c, no slash in folder) rules:match lowercase file extension after last '.' against rules_raw (fallback folder='Unsorted'); preserve input order in move_plan; unmatched_files=sorted unmatched filenames; all_routed=(unmatched_files==[])\ngift-budget-tracker (Recipient list + spending caps to reconciled holiday/event budget JSON): needs people_cnt spent_cents cap_cents. err=bad_input|bad_shape. out={rem_cents,avg_cents,util_bps,under_cap=boolean} dom:people_cnt in [1..500],spent_cents in [0..100000000],cap_cents in [1..100000000] calc:{rem_cents=(cap_cents-spent_cents),avg_cents=div_he(spent_cents,people_cnt),util_bps=div_he((10000*spent_cents),cap_cents),under_cap=(0<=(cap_cents-spent_cents))}\ngrocery-list-merge (Recipe ingredients to deduplicated aisle list): needs items_raw. err=bad_input|bad_shape. out={raw_count,merged_count,aisle_count,aisle_list=[{aisle=string,item=string,qty,unit=string}]} dom:items_raw pipe-separated 'item;qty;unit;aisle' (<=210c, qty int [1..999]) rules:group by lowercase (aisle,item,unit) summing qty; sort aisle_list by (aisle,item,unit); raw_count=input rows, merged_count=len(aisle_list), aisle_count=distinct aisles\nhome-inventory-insure (Room-by-room item list to replacement-value insurance ledger JSON): needs items_raw limit_cents. err=bad_input|bad_shape. out={item_count,total_repl_cents,coverage_gap_cents,room_totals=[{room=string,items,repl_cents}],fully_insured=boolean} dom:items_raw pipe-separated 'room;item;repl_cents' (<=210c, repl_cents in [1..100000000]), limit_cents in [1..1000000000] rules:aggregate item count & repl_cents per room sorted by room in room_totals; total_repl_cents=sum(repl_cents); coverage_gap_cents=max(0,total_repl_cents-limit_cents); fully_insured=(coverage_gap_cents==0)\nlibrary-due-date-ics (Public library checkout receipt text to return/renewal-reminder .ics): needs receipt_text remind_days. err=bad_input|bad_shape. out={item_count,renewable_count,earliest_due=string,reminders=[{book=string,due=string,remind=string,can_renew=boolean}],ics_lines=[string]} dom:receipt_text pipe-separated 'bk=<title>; due=<YYYY-MM-DD>; ren=<0..10>' (<=210c), remind_days in [1..14] rules:remind=due-remind_days, can_renew=(ren>0); sort reminders by (due,book); earliest_due=reminders[0].due; emit VCALENDAR (PRODID:-//P90//LibDue//EN) with VEVENTs UID:lib-<i>-<remind8>@p90.local, DTSTART;VALUE=DATE:<remind8>, SUMMARY:<RENEW_OR_RETURN|RETURN_DUE> <RFC5545_esc(book)> (due <due>)\nmeal-plan-macro-sum (Daily meal entries + nutrition table to exact calorie & macro totals): needs prot_g carb_g fat_g kcal_cap. err=bad_input|bad_shape. out={total_kcal,prot_kcal_bps,under_kcal=boolean} dom:prot_g in [0..1000],carb_g in [0..2000],fat_g in [0..1000],kcal_cap in [500..10000] inv_if:(0==((prot_g+carb_g)+fat_g)) calc:{total_kcal=(((4*prot_g)+(4*carb_g))+(9*fat_g)),prot_kcal_bps=div_he((10000*(4*prot_g)),(((4*prot_g)+(4*carb_g))+(9*fat_g))),under_kcal=((((4*prot_g)+(4*carb_g))+(9*fat_g))<=kcal_cap)}\nmoving-truck-volume-calc (Room furniture & box counts to cubic-feet sum & truck-size match JSON): needs furn_cf boxes_cnt box_cf truck_cf. err=bad_input|bad_shape. out={total_cf,spare_cf,fill_bps,fits_truck=boolean} dom:furn_cf in [0..5000],boxes_cnt in [0..2000],box_cf in [1..20],truck_cf in [100..5000] calc:{total_cf=(furn_cf+(boxes_cnt*box_cf)),spare_cf=(truck_cf-(furn_cf+(boxes_cnt*box_cf))),fill_bps=div_he((10000*(furn_cf+(boxes_cnt*box_cf))),truck_cf),fits_truck=(0<=(truck_cf-(furn_cf+(boxes_cnt*box_cf))))}\nops-home-aquaponics-water-topoff (Aquaponics tank evaporation & fish-feed grams to top-off & ratio check): needs tank_l evap_l feed_g bed_m2. err=bad_input|bad_shape. out={topoff_l,evap_bps,feed_per_m2,ratio_ok=boolean} dom:tank_l in [20..50000],evap_l in [0..50000],feed_g in [1..50000],bed_m2 in [1..1000] inv_if:(evap_l>=tank_l) calc:{topoff_l=evap_l,evap_bps=div_he((10000*evap_l),tank_l),feed_per_m2=div_he(feed_g,bed_m2),ratio_ok=(40<=div_he(feed_g,bed_m2)<=80)}\nops-home-babysitter-care-sheet (Child allergies, schedules & emergency contacts to structured sitter JSON): needs kids_raw ice_phone. err=bad_input|bad_shape. out={kid_count,allergy_count,med_count,has_ice=boolean,sitter_sheet=[{kid=string,allergy=string,med_time=string}],sheet_ready=boolean} dom:kids_raw pipe-separated 'kid;allergy;med_time' (<=210c; 'none' allowed), ice_phone='none' or >=7-digit phone (<=40c) rules:sort sitter_sheet by kid; allergy_count=count(allergy!='none'), med_count=count(med_time!='none'), has_ice=(ice_phone!='none'), sheet_ready=(has_ice and kid_count>=1)\nops-home-dog-boarding-pack-list (Pet boarding nights + daily kibble cups & med doses to exact bag counts): needs nights cups_day doses_day. err=bad_input|bad_shape. out={total_cups,pack_cups,total_doses,needs_meds=boolean} dom:nights in [1..90],cups_day in [1..20],doses_day in [0..10] calc:{total_cups=(nights*cups_day),pack_cups=((nights*cups_day)+cups_day),total_doses=(nights*doses_day),needs_meds=(0<(nights*doses_day))}\nops-home-eldercare-med-pillbox (Daily prescription schedule JSON to 7-day AM/Noon/PM/Bed pillbox chart): needs rx_raw. err=bad_input|bad_shape. out={daily_pills,weekly_pills,heavy_day=boolean,pillbox_chart={AM=[string],Noon=[string],PM=[string],Bed=[string]}} dom:rx_raw pipe-separated 'med;slot;pills' (<=210c; slot in AM|Noon|PM|Bed; pills in [1..20]) rules:place '<med> (<pills>)' into pillbox_chart[slot] sorted ascending per slot; daily_pills=sum(pills), weekly_pills=daily_pills*7, heavy_day=(daily_pills>=8)\nops-home-estate-contact-asset-map (Family institution & policy list (zero secrets) to executor readiness QA): needs assets_raw. err=bad_input|bad_shape. out={account_count,miss_benef,miss_docs,asset_map=[{inst=string,kind=string,benef=string,doc_filed=boolean}],exec_ready=boolean} dom:assets_raw pipe-separated 'inst;kind;benef;doc_filed' (<=210c; benef='none' or non-empty; doc_filed in yes|no) rules:sort asset_map by (inst,kind); miss_benef=count(benef=='none'), miss_docs=count(doc_filed==false); exec_ready=(miss_benef==0 and miss_docs==0)\nops-home-firewood-cord-volume (Stacked firewood pile LxHxW dimensions + wood species to cords & BTU): needs len_ft ht_ft wid_ft mbtu_cord. err=bad_input|bad_shape. out={vol_cf,centi_cords,total_mbtu,full_cord=boolean} dom:len_ft in [1..200],ht_ft in [1..20],wid_ft in [1..20],mbtu_cord in [10..40] calc:{vol_cf=((len_ft*ht_ft)*wid_ft),centi_cords=div_he((100*((len_ft*ht_ft)*wid_ft)) by 128),total_mbtu=div_he((((len_ft*ht_ft)*wid_ft)*mbtu_cord) by 128),full_cord=(128<=((len_ft*ht_ft)*wid_ft))}\nops-home-garden-seed-frost-plan (Seed packet frost-offset weeks + local last-frost date to planting .ics): needs last_frost packets_raw. err=bad_input|bad_shape. out={packet_count,indoor_count,earliest_date=string,latest_date=string,schedule=[{crop=string,mode=string,offset_wks,plant_date=string}],ics_lines=[string]} dom:last_frost ISO YYYY-MM-DD, packets_raw pipe-separated 'crop=<name>; wk=<-12..12>; mode=<indoor|direct|transplant>' (<=210c) rules:plant_date=last_frost+wk*7d; sort schedule by (plant_date,crop); emit VCALENDAR (PRODID:-//P90//Garden//EN) with VEVENTs UID:seed-<i>-<plant8>@p90.local, DTSTART;VALUE=DATE:<plant8>, SUMMARY:<MODE_UPPER> <RFC5545_esc(crop)>\nops-home-generator-load-plan (Backup generator watts + home appliance running/surge watts to load plan): needs gen_run gen_surge app_run app_surge. err=bad_input|bad_shape. out={run_margin_w,surge_margin_w,load_bps,plan_safe=boolean} dom:gen_run in [500..100000],gen_surge in [500..150000],app_run in [100..100000],app_surge in [100..150000] inv_if:(gen_surge<gen_run)|(app_surge<app_run) calc:{run_margin_w=(gen_run-app_run),surge_margin_w=(gen_surge-app_surge),load_bps=div_he((10000*app_run),gen_run),plan_safe=((0<=(gen_run-app_run)) and (0<=(gen_surge-app_surge)))}\nops-home-home-gym-rack-clearance (Room LxWxH dims + 7ft barbell + rack specs to plate-loading clearance QA): needs room_in bar_in rack_in ceil_in. err=bad_input|bad_shape. out={side_clear_in,top_clear_in,clear_pass=boolean} dom:room_in in [60..600],bar_in in [48..120],rack_in in [60..120],ceil_in in [72..240] calc:{side_clear_in=div_he((room_in-bar_in) by 2),top_clear_in=(ceil_in-rack_in),clear_pass=((18<=div_he((room_in-bar_in) by 2)) and (6<=(ceil_in-rack_in)))}\nops-home-home-paint-gallon-calc (Room wall dimensions, openings & coats to exact paint gallons & cost): needs wall_sf open_sf coats gal_cents. err=bad_input|bad_shape. out={paint_sf,gallons,cost_cents} dom:wall_sf in [50..50000],open_sf in [0..50000],coats in [1..6],gal_cents in [500..20000] inv_if:(open_sf>=wall_sf) calc:{paint_sf=((wall_sf-open_sf)*coats),gallons=floor((((wall_sf-open_sf)*coats) plus 349) by 350),cost_cents=(floor((((wall_sf-open_sf)*coats) plus 349) by 350)*gal_cents)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "calendar-ics",
+          "emergency-contact-card",
+          "file-rename-plan",
+          "folder-sort-rules",
+          "gift-budget-tracker",
+          "grocery-list-merge",
+          "home-inventory-insure",
+          "library-due-date-ics",
+          "meal-plan-macro-sum",
+          "moving-truck-volume-calc",
+          "ops-home-aquaponics-water-topoff",
+          "ops-home-babysitter-care-sheet",
+          "ops-home-dog-boarding-pack-list",
+          "ops-home-eldercare-med-pillbox",
+          "ops-home-estate-contact-asset-map",
+          "ops-home-firewood-cord-volume",
+          "ops-home-garden-seed-frost-plan",
+          "ops-home-generator-load-plan",
+          "ops-home-home-gym-rack-clearance",
+          "ops-home-home-paint-gallon-calc"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"calendar-ics\",\"fields\":{}}",
+    "{\"workflow\":\"ops-home-home-paint-gallon-calc\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Event text to valid RFC 5545 .ics calendar file\nReference parameters:\n- event_text: \"title=Board Call; date=2026-07-20; start=1100; end=1200; loc=Hall A; alarm_min=5\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Recipe ingredients to deduplicated aisle list\nReference parameters:\n- items_raw: \"Rice;2;bag;Grains|Beans;3;can;Pantry\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "calendar-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "dtstart": {
+            "type": "string"
+          },
+          "dtend": {
+            "type": "string"
+          },
+          "dur_min": {
+            "type": "integer"
+          },
+          "has_alarm": {
+            "type": "boolean"
+          },
+          "ics_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "summary",
+          "dtstart",
+          "dtend",
+          "dur_min",
+          "has_alarm",
+          "ics_lines"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "calendar-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "calendar-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "emergency-contact-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "contact_count": {
+            "type": "integer"
+          },
+          "miss_phones": {
+            "type": "integer"
+          },
+          "miss_policies": {
+            "type": "integer"
+          },
+          "ice_cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "phone": {
+                  "type": "string"
+                },
+                "policy": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "role",
+                "name",
+                "phone",
+                "policy"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "card_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "contact_count",
+          "miss_phones",
+          "miss_policies",
+          "ice_cards",
+          "card_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "emergency-contact-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "emergency-contact-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "file-rename-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "renamed_count": {
+            "type": "integer"
+          },
+          "collisions_resolved": {
+            "type": "integer"
+          },
+          "manifest": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "src": {
+                  "type": "string"
+                },
+                "dst": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "src",
+                "dst"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "file_count",
+          "renamed_count",
+          "collisions_resolved",
+          "manifest"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "file-rename-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "file-rename-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "folder-sort-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "matched_count": {
+            "type": "integer"
+          },
+          "unmatched_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "move_plan": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "folder": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "folder"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "all_routed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "file_count",
+          "matched_count",
+          "unmatched_files",
+          "move_plan",
+          "all_routed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "folder-sort-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "folder-sort-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gift-budget-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_cents": {
+            "type": "integer"
+          },
+          "avg_cents": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "under_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_cents",
+          "avg_cents",
+          "util_bps",
+          "under_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gift-budget-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gift-budget-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grocery-list-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "raw_count": {
+            "type": "integer"
+          },
+          "merged_count": {
+            "type": "integer"
+          },
+          "aisle_count": {
+            "type": "integer"
+          },
+          "aisle_list": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "aisle": {
+                  "type": "string"
+                },
+                "item": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                },
+                "unit": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "aisle",
+                "item",
+                "qty",
+                "unit"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "raw_count",
+          "merged_count",
+          "aisle_count",
+          "aisle_list"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grocery-list-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grocery-list-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-inventory-insure"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "total_repl_cents": {
+            "type": "integer"
+          },
+          "coverage_gap_cents": {
+            "type": "integer"
+          },
+          "room_totals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "room": {
+                  "type": "string"
+                },
+                "items": {
+                  "type": "integer"
+                },
+                "repl_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "room",
+                "items",
+                "repl_cents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "fully_insured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "item_count",
+          "total_repl_cents",
+          "coverage_gap_cents",
+          "room_totals",
+          "fully_insured"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-inventory-insure"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "home-inventory-insure"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "library-due-date-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "renewable_count": {
+            "type": "integer"
+          },
+          "earliest_due": {
+            "type": "string"
+          },
+          "reminders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "book": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string"
+                },
+                "remind": {
+                  "type": "string"
+                },
+                "can_renew": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "book",
+                "due",
+                "remind",
+                "can_renew"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ics_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "item_count",
+          "renewable_count",
+          "earliest_due",
+          "reminders",
+          "ics_lines"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "library-due-date-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "library-due-date-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meal-plan-macro-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_kcal": {
+            "type": "integer"
+          },
+          "prot_kcal_bps": {
+            "type": "integer"
+          },
+          "under_kcal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_kcal",
+          "prot_kcal_bps",
+          "under_kcal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meal-plan-macro-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meal-plan-macro-sum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "moving-truck-volume-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cf": {
+            "type": "integer"
+          },
+          "spare_cf": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "fits_truck": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cf",
+          "spare_cf",
+          "fill_bps",
+          "fits_truck"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "moving-truck-volume-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "moving-truck-volume-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-aquaponics-water-topoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "topoff_l": {
+            "type": "integer"
+          },
+          "evap_bps": {
+            "type": "integer"
+          },
+          "feed_per_m2": {
+            "type": "integer"
+          },
+          "ratio_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "topoff_l",
+          "evap_bps",
+          "feed_per_m2",
+          "ratio_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-aquaponics-water-topoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-aquaponics-water-topoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-babysitter-care-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kid_count": {
+            "type": "integer"
+          },
+          "allergy_count": {
+            "type": "integer"
+          },
+          "med_count": {
+            "type": "integer"
+          },
+          "has_ice": {
+            "type": "boolean"
+          },
+          "sitter_sheet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kid": {
+                  "type": "string"
+                },
+                "allergy": {
+                  "type": "string"
+                },
+                "med_time": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kid",
+                "allergy",
+                "med_time"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sheet_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "kid_count",
+          "allergy_count",
+          "med_count",
+          "has_ice",
+          "sitter_sheet",
+          "sheet_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-babysitter-care-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-babysitter-care-sheet"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-dog-boarding-pack-list"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cups": {
+            "type": "integer"
+          },
+          "pack_cups": {
+            "type": "integer"
+          },
+          "total_doses": {
+            "type": "integer"
+          },
+          "needs_meds": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cups",
+          "pack_cups",
+          "total_doses",
+          "needs_meds"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-dog-boarding-pack-list"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-dog-boarding-pack-list"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-eldercare-med-pillbox"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "daily_pills": {
+            "type": "integer"
+          },
+          "weekly_pills": {
+            "type": "integer"
+          },
+          "heavy_day": {
+            "type": "boolean"
+          },
+          "pillbox_chart": {
+            "type": "object",
+            "properties": {
+              "AM": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "Noon": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "PM": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "Bed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "AM",
+              "Noon",
+              "PM",
+              "Bed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "daily_pills",
+          "weekly_pills",
+          "heavy_day",
+          "pillbox_chart"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-eldercare-med-pillbox"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-eldercare-med-pillbox"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-estate-contact-asset-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "account_count": {
+            "type": "integer"
+          },
+          "miss_benef": {
+            "type": "integer"
+          },
+          "miss_docs": {
+            "type": "integer"
+          },
+          "asset_map": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inst": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "benef": {
+                  "type": "string"
+                },
+                "doc_filed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "inst",
+                "kind",
+                "benef",
+                "doc_filed"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "exec_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "account_count",
+          "miss_benef",
+          "miss_docs",
+          "asset_map",
+          "exec_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-estate-contact-asset-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-estate-contact-asset-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-firewood-cord-volume"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vol_cf": {
+            "type": "integer"
+          },
+          "centi_cords": {
+            "type": "integer"
+          },
+          "total_mbtu": {
+            "type": "integer"
+          },
+          "full_cord": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vol_cf",
+          "centi_cords",
+          "total_mbtu",
+          "full_cord"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-firewood-cord-volume"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-firewood-cord-volume"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-garden-seed-frost-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "packet_count": {
+            "type": "integer"
+          },
+          "indoor_count": {
+            "type": "integer"
+          },
+          "earliest_date": {
+            "type": "string"
+          },
+          "latest_date": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "crop": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "offset_wks": {
+                  "type": "integer"
+                },
+                "plant_date": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "crop",
+                "mode",
+                "offset_wks",
+                "plant_date"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ics_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "packet_count",
+          "indoor_count",
+          "earliest_date",
+          "latest_date",
+          "schedule",
+          "ics_lines"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-garden-seed-frost-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-garden-seed-frost-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-generator-load-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "run_margin_w": {
+            "type": "integer"
+          },
+          "surge_margin_w": {
+            "type": "integer"
+          },
+          "load_bps": {
+            "type": "integer"
+          },
+          "plan_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "run_margin_w",
+          "surge_margin_w",
+          "load_bps",
+          "plan_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-generator-load-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-generator-load-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-home-gym-rack-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "side_clear_in": {
+            "type": "integer"
+          },
+          "top_clear_in": {
+            "type": "integer"
+          },
+          "clear_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "side_clear_in",
+          "top_clear_in",
+          "clear_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-home-gym-rack-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-home-gym-rack-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-home-paint-gallon-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "paint_sf": {
+            "type": "integer"
+          },
+          "gallons": {
+            "type": "integer"
+          },
+          "cost_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "paint_sf",
+          "gallons",
+          "cost_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-home-paint-gallon-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-home-paint-gallon-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
