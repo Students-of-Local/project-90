@@ -1,0 +1,2073 @@
+{
+  "id": "sw-mob-ios-bg-modes-audit",
+  "name": "sw-mob-ios-bg-modes-audit",
+  "title": "Mobile App Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "mobile-app-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-mob-ios-bg-modes-audit",
+    "sw-mob-ios-carplay-siri-entitlement",
+    "sw-mob-ios-deployment-target-floor",
+    "sw-mob-ios-dsym-uuid-match",
+    "sw-mob-ios-sdk-xcprivacy-merge",
+    "sw-mob-ios-skadnetwork-ids-lint",
+    "sw-mob-ios-universal-link-cache-qa",
+    "sw-mob-ios-url-schemes-audit",
+    "sw-mob-play-billing-sku-parity",
+    "sw-mob-podfile-spm-dup-audit",
+    "sw-mob-push-loc-key-parity",
+    "sw-mob-push-token-staleness-prune",
+    "sw-mob-reinstall-keychain-reset",
+    "sw-mob-release-train-calendar",
+    "sw-mob-remote-config-default-lint",
+    "sw-mob-store-privacy-nutrition-label",
+    "sw-mob-sub-grace-billing-fsm",
+    "sw-mob-swiftui-preview-build-audit",
+    "sw-mob-tablet-foldable-breakpoint",
+    "sw-mob-thirdparty-sdk-sunset-plan"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "mobile-app-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-mob-ios-bg-modes-audit (iOS Info.plist UIBackgroundModes + code API calls to App Review risk check): needs plist_xml api_calls. err=bad_input|bad_shape. out={declared_count,unused_count,undeclared_count,unknown_count,used_bps,review_safe=boolean} dom:valid non-empty strings/dates/records inv_if:(not px.startswith('<'))|(not modes)\nsw-mob-ios-carplay-siri-entitlement (iOS CarPlay/HealthKit/SiriKit usage code vs entitlements to audit JSON): needs code_imports ent_plist. err=bad_input|bad_shape. out={used_count,entitled_ok,missing_count,extra_count,entitle_bps,ent_pass=boolean} dom:valid non-empty strings/dates/records inv_if:(not ep.startswith('<'))|(not ent_keys)\nsw-mob-ios-deployment-target-floor (Xcode target + Podfile + Package.swift to iOS min-version drift audit): needs xcode_ver pod_ver spm_ver. err=bad_input|bad_shape. out={min_ver,max_ver,drift_span,aligned=boolean} dom:xcode_ver in [120..260],pod_ver in [120..260],spm_ver in [120..260] calc:{min_ver=min(xcode_ver,pod_ver,spm_ver),max_ver=max(xcode_ver,pod_ver,spm_ver),drift_span=(max(xcode_ver,pod_ver,spm_ver)-min(xcode_ver,pod_ver,spm_ver)),aligned=(0==(max(xcode_ver,pod_ver,spm_ver)-min(xcode_ver,pod_ver,spm_ver)))}\nsw-mob-ios-dsym-uuid-match (dwarfdump --uuid outputs vs .ipa binary slice UUIDs to symbolication check): needs slices uuid_match miss_dsym. err=bad_input|bad_shape. out={mismatched_uuid,match_bps,sym_ready=boolean} dom:slices in [1..500],uuid_match in [0..500],miss_dsym in [0..500] inv_if:((uuid_match+miss_dsym)>slices) calc:{mismatched_uuid=((slices-uuid_match)-miss_dsym),match_bps=div_he((10000*uuid_match),slices),sym_ready=((0==miss_dsym) and (0==((slices-uuid_match)-miss_dsym)))}\nsw-mob-ios-sdk-xcprivacy-merge (App + third-party SDK PrivacyInfo.xcprivacy files to merged app manifest): needs manifests_raw. err=bad_input|bad_shape. out={manifest_count,tracking_enabled=boolean,merged_domains=[string],merged_reasons=[string],dup_reasons_removed,merge_clean=boolean} dom:valid non-empty strings/dates/records inv_if:(0==len(raw.split('|')))\nsw-mob-ios-skadnetwork-ids-lint (iOS Info.plist SKAdNetworkItems array to duplicate & 50-char ID lint): needs plist_xml. err=bad_input|bad_shape. out={item_count,unique_ids,dup_count,bad_format_count,uppercase_count,clean_bps,skad_pass=boolean} dom:valid non-empty strings/dates/records inv_if:(not px.startswith('<'))|(not ids)\nsw-mob-ios-universal-link-cache-qa (AASA JSON + HTTP headers + CDN redirects to Apple CDN fetch readiness QA): needs aasa_bytes redirects age_sec. err=bad_input|bad_shape. out={over_bytes,util_bps,aasa_ready=boolean} dom:aasa_bytes in [1..500000],redirects in [0..50],age_sec in [0..31536000] calc:{over_bytes=max(0,(aasa_bytes minus 131072)),util_bps=div_he((10000*aasa_bytes) by 131072),aasa_ready=((0==max(0,(aasa_bytes minus 131072))) and (0==redirects) and (300<=age_sec))}\nsw-mob-ios-url-schemes-audit (iOS Info.plist CFBundleURLTypes & LSApplicationQueriesSchemes to audit): needs plist_spec. err=bad_input|bad_shape. out={bundle_count,query_count,dup_count,bad_scheme_count,forbidden_bundle_count,over_50_cap,scheme_pass=boolean} dom:valid non-empty strings/dates/records inv_if:(set(kv)!={bundle|query})\nsw-mob-play-billing-sku-parity (Google Play Billing product export JSON vs backend catalog to offer parity): needs skus matched_sku price_drift. err=bad_input|bad_shape. out={missing_skus,match_bps,sku_pass=boolean} dom:skus in [1..5000],matched_sku in [0..5000],price_drift in [0..5000] inv_if:(matched_sku>skus)|(price_drift>matched_sku) calc:{missing_skus=(skus-matched_sku),match_bps=div_he((10000*matched_sku),skus),sku_pass=((0==(skus-matched_sku)) and (0==price_drift))}\nsw-mob-podfile-spm-dup-audit (Podfile.lock + Package.resolved to duplicate native SDK & version drift): needs pod_pkgs spm_pkgs dup_pkgs. err=bad_input|bad_shape. out={unique_pkgs,dup_bps,graph_clean=boolean} dom:pod_pkgs in [1..2000],spm_pkgs in [1..2000],dup_pkgs in [0..2000] inv_if:(dup_pkgs>min(pod_pkgs,spm_pkgs)) calc:{unique_pkgs=((pod_pkgs+spm_pkgs)-dup_pkgs),dup_bps=div_he((10000*dup_pkgs),((pod_pkgs+spm_pkgs)-dup_pkgs)),graph_clean=(0==dup_pkgs)}\nsw-mob-push-loc-key-parity (Backend push loc-key/loc-args map vs iOS/Android string tables to audit): needs loc_keys ios_ok and_ok. err=bad_input|bad_shape. out={miss_ios,miss_android,parity_bps,push_l10n_ok=boolean} dom:loc_keys in [1..5000],ios_ok in [0..5000],and_ok in [0..5000] inv_if:(ios_ok>loc_keys)|(and_ok>loc_keys) calc:{miss_ios=(loc_keys-ios_ok),miss_android=(loc_keys-and_ok),parity_bps=div_he((10000*min(ios_ok,and_ok)),loc_keys),push_l10n_ok=((0==(loc_keys-ios_ok)) and (0==(loc_keys-and_ok)))}\nsw-mob-push-token-staleness-prune (APNs/FCM delivery feedback logs JSONL to Unregistered token prune list): needs tokens unreg_cnt pruned_cnt. err=bad_input|bad_shape. out={stale_left,active_tokens,unreg_bps,prune_done=boolean} dom:tokens in [1..10000000],unreg_cnt in [0..10000000],pruned_cnt in [0..10000000] inv_if:(unreg_cnt>tokens)|(pruned_cnt>unreg_cnt) calc:{stale_left=(unreg_cnt-pruned_cnt),active_tokens=(tokens-unreg_cnt),unreg_bps=div_he((10000*unreg_cnt),tokens),prune_done=(0==(unreg_cnt-pruned_cnt))}\nsw-mob-reinstall-keychain-reset (iOS Keychain vs UserDefaults auth state spec to post-reinstall wipe plan): needs kc_items wiped_cnt stale_tok. err=bad_input|bad_shape. out={leftover_items,wipe_bps,reset_clean=boolean} dom:kc_items in [1..500],wiped_cnt in [0..500],stale_tok in [0..500] inv_if:(wiped_cnt>kc_items)|(stale_tok>kc_items) calc:{leftover_items=(kc_items-wiped_cnt),wipe_bps=div_he((10000*wiped_cnt),kc_items),reset_clean=((0==(kc_items-wiped_cnt)) and (0==stale_tok))}\nsw-mob-release-train-calendar (Biweekly mobile train spec + store review buffers to cutover schedule): needs cadence_days review_days qa_days. err=bad_input|bad_shape. out={dev_days,buffer_bps,train_viable=boolean} dom:cadence_days in [7..90],review_days in [1..30],qa_days in [1..30] inv_if:((review_days+qa_days)>cadence_days) calc:{dev_days=((cadence_days-review_days)-qa_days),buffer_bps=div_he((10000*(review_days+qa_days)),cadence_days),train_viable=(5<=((cadence_days-review_days)-qa_days))}\nsw-mob-remote-config-default-lint (Firebase/Statsig mobile remote-config defaults vs schema to null-crash lint): needs flags defaulted null_risks. err=bad_input|bad_shape. out={missing_defaults,default_bps,rc_safe=boolean} dom:flags in [1..5000],defaulted in [0..5000],null_risks in [0..5000] inv_if:(defaulted>flags)|(null_risks>flags) calc:{missing_defaults=(flags-defaulted),default_bps=div_he((10000*defaulted),flags),rc_safe=((0==(flags-defaulted)) and (0==null_risks))}\nsw-mob-store-privacy-nutrition-label (iOS App Privacy JSON + SDK data inventory to Apple nutrition-label audit): needs sdk_types disclosed undeclared. err=bad_input|bad_shape. out={unmapped_types,disclosed_bps,label_pass=boolean} dom:sdk_types in [1..500],disclosed in [0..500],undeclared in [0..500] inv_if:((disclosed+undeclared)>sdk_types) calc:{unmapped_types=((sdk_types-disclosed)-undeclared),disclosed_bps=div_he((10000*disclosed),sdk_types),label_pass=((0==undeclared) and (0==((sdk_types-disclosed)-undeclared)))}\nsw-mob-sub-grace-billing-fsm (App Store / Play subscription webhook events to entitlement FSM tests): needs events entitled_ok bad_hops. err=bad_input|bad_shape. out={missed_events,fsm_bps,fsm_pass=boolean} dom:events in [1..50000],entitled_ok in [0..50000],bad_hops in [0..50000] inv_if:(entitled_ok>events)|(bad_hops>events) calc:{missed_events=(events-entitled_ok),fsm_bps=div_he((10000*(events-bad_hops)),events),fsm_pass=((0==bad_hops) and (0==(events-entitled_ok)))}\nsw-mob-swiftui-preview-build-audit (SwiftUI #Preview blocks to network/singleton dependency & crash audit): needs previews pure_prev net_calls. err=bad_input|bad_shape. out={impure_previews,pure_bps,preview_clean=boolean} dom:previews in [1..5000],pure_prev in [0..5000],net_calls in [0..5000] inv_if:(pure_prev>previews) calc:{impure_previews=(previews-pure_prev),pure_bps=div_he((10000*pure_prev),previews),preview_clean=((0==(previews-pure_prev)) and (0==net_calls))}\nsw-mob-tablet-foldable-breakpoint (Mobile layout specs across 320dp..1200dp widths to size-class & fold QA): needs width_dp cols_cnt hinge_dp. err=bad_input|bad_shape. out={usable_dp,col_dp,expanded_class=boolean,col_readable=boolean} dom:width_dp in [320..1200],cols_cnt in [1..12],hinge_dp in [0..120] inv_if:(hinge_dp>=width_dp) calc:{usable_dp=(width_dp-hinge_dp),col_dp=div_he((width_dp-hinge_dp),cols_cnt),expanded_class=(840<=width_dp),col_readable=(160<=div_he((width_dp-hinge_dp),cols_cnt))}\nsw-mob-thirdparty-sdk-sunset-plan (Mobile Podfile/Gradle SDK versions + vendor EOL table to upgrade queue): needs sdks eol_sdks upgraded. err=bad_input|bad_shape. out={rem_eol,eol_bps,sunset_clear=boolean} dom:sdks in [1..1000],eol_sdks in [0..1000],upgraded in [0..1000] inv_if:(eol_sdks>sdks)|(upgraded>eol_sdks) calc:{rem_eol=(eol_sdks-upgraded),eol_bps=div_he((10000*eol_sdks),sdks),sunset_clear=(0==(eol_sdks-upgraded))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-mob-ios-bg-modes-audit",
+          "sw-mob-ios-carplay-siri-entitlement",
+          "sw-mob-ios-deployment-target-floor",
+          "sw-mob-ios-dsym-uuid-match",
+          "sw-mob-ios-sdk-xcprivacy-merge",
+          "sw-mob-ios-skadnetwork-ids-lint",
+          "sw-mob-ios-universal-link-cache-qa",
+          "sw-mob-ios-url-schemes-audit",
+          "sw-mob-play-billing-sku-parity",
+          "sw-mob-podfile-spm-dup-audit",
+          "sw-mob-push-loc-key-parity",
+          "sw-mob-push-token-staleness-prune",
+          "sw-mob-reinstall-keychain-reset",
+          "sw-mob-release-train-calendar",
+          "sw-mob-remote-config-default-lint",
+          "sw-mob-store-privacy-nutrition-label",
+          "sw-mob-sub-grace-billing-fsm",
+          "sw-mob-swiftui-preview-build-audit",
+          "sw-mob-tablet-foldable-breakpoint",
+          "sw-mob-thirdparty-sdk-sunset-plan"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-mob-ios-bg-modes-audit\",\"fields\":{}}",
+    "{\"workflow\":\"sw-mob-thirdparty-sdk-sunset-plan\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: iOS Info.plist UIBackgroundModes + code API calls to App Review risk check\nReference parameters:\n- plist_xml: \"<array><string>location</string></array>\"\n- api_calls: CLLocationManager"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: iOS Info.plist SKAdNetworkItems array to duplicate & 50-char ID lint\nReference parameters:\n- plist_xml: \"<array><string>v72qych5uu.skadnetwork</string></array>\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-bg-modes-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "declared_count": {
+            "type": "integer"
+          },
+          "unused_count": {
+            "type": "integer"
+          },
+          "undeclared_count": {
+            "type": "integer"
+          },
+          "unknown_count": {
+            "type": "integer"
+          },
+          "used_bps": {
+            "type": "integer"
+          },
+          "review_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "declared_count",
+          "unused_count",
+          "undeclared_count",
+          "unknown_count",
+          "used_bps",
+          "review_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-bg-modes-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-bg-modes-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-carplay-siri-entitlement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "used_count": {
+            "type": "integer"
+          },
+          "entitled_ok": {
+            "type": "integer"
+          },
+          "missing_count": {
+            "type": "integer"
+          },
+          "extra_count": {
+            "type": "integer"
+          },
+          "entitle_bps": {
+            "type": "integer"
+          },
+          "ent_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "used_count",
+          "entitled_ok",
+          "missing_count",
+          "extra_count",
+          "entitle_bps",
+          "ent_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-carplay-siri-entitlement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-carplay-siri-entitlement"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-deployment-target-floor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_ver": {
+            "type": "integer"
+          },
+          "max_ver": {
+            "type": "integer"
+          },
+          "drift_span": {
+            "type": "integer"
+          },
+          "aligned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_ver",
+          "max_ver",
+          "drift_span",
+          "aligned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-deployment-target-floor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-deployment-target-floor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-dsym-uuid-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mismatched_uuid": {
+            "type": "integer"
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "sym_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mismatched_uuid",
+          "match_bps",
+          "sym_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-dsym-uuid-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-dsym-uuid-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-sdk-xcprivacy-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "manifest_count": {
+            "type": "integer"
+          },
+          "tracking_enabled": {
+            "type": "boolean"
+          },
+          "merged_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "merged_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dup_reasons_removed": {
+            "type": "integer"
+          },
+          "merge_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "manifest_count",
+          "tracking_enabled",
+          "merged_domains",
+          "merged_reasons",
+          "dup_reasons_removed",
+          "merge_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-sdk-xcprivacy-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-sdk-xcprivacy-merge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-skadnetwork-ids-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "unique_ids": {
+            "type": "integer"
+          },
+          "dup_count": {
+            "type": "integer"
+          },
+          "bad_format_count": {
+            "type": "integer"
+          },
+          "uppercase_count": {
+            "type": "integer"
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "skad_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "item_count",
+          "unique_ids",
+          "dup_count",
+          "bad_format_count",
+          "uppercase_count",
+          "clean_bps",
+          "skad_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-skadnetwork-ids-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-skadnetwork-ids-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-universal-link-cache-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_bytes": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "aasa_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_bytes",
+          "util_bps",
+          "aasa_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-universal-link-cache-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-universal-link-cache-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-url-schemes-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "bundle_count": {
+            "type": "integer"
+          },
+          "query_count": {
+            "type": "integer"
+          },
+          "dup_count": {
+            "type": "integer"
+          },
+          "bad_scheme_count": {
+            "type": "integer"
+          },
+          "forbidden_bundle_count": {
+            "type": "integer"
+          },
+          "over_50_cap": {
+            "type": "integer"
+          },
+          "scheme_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "bundle_count",
+          "query_count",
+          "dup_count",
+          "bad_scheme_count",
+          "forbidden_bundle_count",
+          "over_50_cap",
+          "scheme_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-url-schemes-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-ios-url-schemes-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-play-billing-sku-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_skus": {
+            "type": "integer"
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "sku_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_skus",
+          "match_bps",
+          "sku_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-play-billing-sku-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-play-billing-sku-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-podfile-spm-dup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unique_pkgs": {
+            "type": "integer"
+          },
+          "dup_bps": {
+            "type": "integer"
+          },
+          "graph_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unique_pkgs",
+          "dup_bps",
+          "graph_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-podfile-spm-dup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-podfile-spm-dup-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-push-loc-key-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "miss_ios": {
+            "type": "integer"
+          },
+          "miss_android": {
+            "type": "integer"
+          },
+          "parity_bps": {
+            "type": "integer"
+          },
+          "push_l10n_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "miss_ios",
+          "miss_android",
+          "parity_bps",
+          "push_l10n_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-push-loc-key-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-push-loc-key-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-push-token-staleness-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stale_left": {
+            "type": "integer"
+          },
+          "active_tokens": {
+            "type": "integer"
+          },
+          "unreg_bps": {
+            "type": "integer"
+          },
+          "prune_done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stale_left",
+          "active_tokens",
+          "unreg_bps",
+          "prune_done"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-push-token-staleness-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-push-token-staleness-prune"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-reinstall-keychain-reset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "leftover_items": {
+            "type": "integer"
+          },
+          "wipe_bps": {
+            "type": "integer"
+          },
+          "reset_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "leftover_items",
+          "wipe_bps",
+          "reset_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-reinstall-keychain-reset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-reinstall-keychain-reset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-release-train-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dev_days": {
+            "type": "integer"
+          },
+          "buffer_bps": {
+            "type": "integer"
+          },
+          "train_viable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dev_days",
+          "buffer_bps",
+          "train_viable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-release-train-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-release-train-calendar"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-remote-config-default-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_defaults": {
+            "type": "integer"
+          },
+          "default_bps": {
+            "type": "integer"
+          },
+          "rc_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_defaults",
+          "default_bps",
+          "rc_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-remote-config-default-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-remote-config-default-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-store-privacy-nutrition-label"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmapped_types": {
+            "type": "integer"
+          },
+          "disclosed_bps": {
+            "type": "integer"
+          },
+          "label_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmapped_types",
+          "disclosed_bps",
+          "label_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-store-privacy-nutrition-label"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-store-privacy-nutrition-label"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-sub-grace-billing-fsm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missed_events": {
+            "type": "integer"
+          },
+          "fsm_bps": {
+            "type": "integer"
+          },
+          "fsm_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missed_events",
+          "fsm_bps",
+          "fsm_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-sub-grace-billing-fsm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-sub-grace-billing-fsm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-swiftui-preview-build-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "impure_previews": {
+            "type": "integer"
+          },
+          "pure_bps": {
+            "type": "integer"
+          },
+          "preview_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "impure_previews",
+          "pure_bps",
+          "preview_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-swiftui-preview-build-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-swiftui-preview-build-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-tablet-foldable-breakpoint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "usable_dp": {
+            "type": "integer"
+          },
+          "col_dp": {
+            "type": "integer"
+          },
+          "expanded_class": {
+            "type": "boolean"
+          },
+          "col_readable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "usable_dp",
+          "col_dp",
+          "expanded_class",
+          "col_readable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-tablet-foldable-breakpoint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-tablet-foldable-breakpoint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-thirdparty-sdk-sunset-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_eol": {
+            "type": "integer"
+          },
+          "eol_bps": {
+            "type": "integer"
+          },
+          "sunset_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_eol",
+          "eol_bps",
+          "sunset_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-thirdparty-sdk-sunset-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-mob-thirdparty-sdk-sunset-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

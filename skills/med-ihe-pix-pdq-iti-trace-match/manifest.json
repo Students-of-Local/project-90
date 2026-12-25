@@ -1,0 +1,2036 @@
+{
+  "id": "med-ihe-pix-pdq-iti-trace-match",
+  "name": "med-ihe-pix-pdq-iti-trace-match",
+  "title": "Laboratory Clinical Data Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "laboratory-clinical-data",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-ihe-pix-pdq-iti-trace-match",
+    "med-ihe-xdm-direct-zip-validator",
+    "med-ihe-xdsb-ebxml-submission-lint",
+    "med-illumina-samplesheet-hamming",
+    "med-irb-continuing-review-cap-ics",
+    "med-lab-stability-ich-q1a-shelf-life",
+    "med-lab-tat-percentile-stat-routine",
+    "med-lab-tb-afbsmear-culture-tat",
+    "med-lab-thermometer-nist-cal-offset",
+    "med-lab-toxicology-uds-lcms-reflex",
+    "med-lims-liquid-handler-worklist",
+    "med-lis-compendium-interface-audit",
+    "med-loinc-code-mod10-check-digit",
+    "med-loinc-document-ontology-class",
+    "med-loinc-local-compendium-audit",
+    "med-loinc-panel-hierarchy-tree-check",
+    "med-loinc-panel-order-obs-split",
+    "med-loinc-to-cpt-lab-mapping-check",
+    "med-loinc-ucum-hl7-result-unit-audit",
+    "med-loinc-ucum-property-unit-check"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "laboratory-clinical-data",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmed-ihe-pix-pdq-iti-trace-match (IHE PIXm/PDQm & PIX/PDQ HL7/FHIR query-response trace audit table): needs trace_id query_ids response_ids. err=bad_input|bad_shape|bad_value. out={matched} dom:valid non-empty strings/dates/records rules: trace_id str_id; split comma-separated query_ids and response_ids (each trimmed non-empty str_id); require unique IDs in each and identical sets (else bad_value); matched=len(query_ids).\nmed-ihe-xdm-direct-zip-validator (Direct Secure Messaging / IHE XDM ZIP package METADATA.XML & hash audit): needs index_ok readme_ok refs files. err=bad_input|bad_shape|bad_value. out={matched} dom:index_ok,readme_ok in {0,1}, refs/files ';'-sep '<path>,<40-hex-sha1>,<size 0..10**9>' with unique paths rules:require index_ok==1, readme_ok==1, and every ref path present in files with matching lowercase sha1 and size; valid returns matched=len(refs).\nmed-ihe-xdsb-ebxml-submission-lint (IHE XDS.b ProvideAndRegister ebXML submission-set & UUID/OID audit): needs submission_uuid doc_uuid patient_id author class_code type_code mime_type. err=bad_input|bad_shape|bad_value. out={checks} dom:submission_uuid/doc_uuid 36-char hyphenated UUID hex; patient_id 4-part '^'-sep CX with non-empty id and part[3]='&<oid>&ISO'; author >=5-part '^'-sep XCN with non-empty parts 0,1 and '&<oid>&ISO' in parts[4:]; class_code/type_code '<digits>-<digits>'; mime_type '<type>/<sub_type>' with type in {application,text,image,audio,video} rules:valid returns checks=5.\nmed-illumina-samplesheet-hamming (Illumina SampleSheet.csv (v1/v2) index-barcode Hamming-distance collision): needs rows opt=rows_csv alt=rows/rows_csv. err=bad_input|bad_shape|bad_value. out={min_distance,samples} dom:valid non-empty strings/dates/records rules: accept non-empty rows (<=50 dicts {lane 1..8, index1, optional index2}) or rows_csv; index1 required (index2 optional), even length 4..24 of ACGT; per lane compute min pairwise Hamming distance (d1 + (d2 if both have index2 else 0), 999 if no pairs); require min_distance>=3 (else bad_value); return min_distance, samples.\nmed-irb-continuing-review-cap-ics (Active IRB study registry CSV to continuing-review .ics & enrollment cap): needs studies opt=studies_csv alt=studies/studies_csv. err=bad_input|bad_shape|bad_value. out={studies,events=integer|null} dom:valid non-empty strings/dates/records rules: accept non-empty studies (<=50 dicts {protocol, approved_n 1..10^6, enrolled_n 0..10^6 <= approved_n, active bool, approval_date ISO, optional ind_date ISO}) or studies_csv; events=sum((2 if active else 0)+(2 if active and ind_date present else 0)); studies=len(entries).\nmed-lab-stability-ich-q1a-shelf-life (ICH Q1A stability timepoint assay CSV (0/3/6/12/24m) to trend & spec check): needs lab opt=condition pulls pulls_csv alt=pulls/pulls_csv. err=bad_shape|invalid_input. out={n,fail_rows,within_spec=boolean,potency_min,potency_slope} dom:valid non-empty strings/dates/records rules: lab str_id (optional condition str_id); accept 2..50 pulls ({m 0..120, p/i/w 0..20000}) or pulls_csv (month,potency,impurity,moisture); fail_rows=count(p<9500 or i>300 or w>500); within_spec=(fail_rows==0); potency_min=min(p); require den=n*sum(m^2)-sum(m)^2>0; potency_slope=div_he(n*sum(m*p)-sum(m)*sum(p), den).\nmed-lab-tat-percentile-stat-routine (LIS specimen accession-receive-verify log to p50/p90/p95 TAT & % on-time): needs lab specs. err=bad_shape|invalid_input. out={n,on_time_pct,cr_p50,cr_p90,cr_p95,rv_p50,rv_p90,rv_p95} dom:lab str_id, specs 1..50 dicts {a in {C,H}, p in {S,R}, c in [0..10000], r in [0..10000]} rules:on_time if c+r < (60 if p=='S' else 240); on_time_pct=div_he(100*on_time, n); cr_p{50,90,95} and rv_p{50,90,95} are sorted values at index ceil(pct*n/100)-1; n=len(specs).\nmed-lab-tb-afbsmear-culture-tat (Mycobacteriology AFB smear 24h & TB PCR/culture reporting SLA audit): needs lab recs. err=bad_shape|invalid_input. out={n,smear_fail,culture_fail,elr_missing,all_ok=boolean} dom:lab str_id, recs 1..50 dicts {s in [0..1000], w in [0..52], e bool} rules:smear_fail=count(s>24), culture_fail=count(w>8), elr_missing=count(not e), all_ok=(smear_fail==0 and culture_fail==0 and elr_missing==0), n=len(recs).\nmed-lab-thermometer-nist-cal-offset (Lab NIST-traceable thermometer calibration certificate offset adjustment): needs lab cal read r pts. err=bad_shape|invalid_input. out={offset_mc,corrected_mc,expired=boolean} dom:lab str_id, ISO dates cal<=read, r in [-200000..200000], pts 2..20 dicts {t in [-200000..200000] unique, o in [-20000..20000]} rules:sort pts by t; offset_mc clamps to endpoint o outside [t_min,t_max] else linear interpolation o1+div_he((o2-o1)*(r-t1),t2-t1); corrected_mc=r+offset_mc; expired=((read-cal).days>365).\nmed-lab-toxicology-uds-lcms-reflex (Urine drug screen immunoassay positives vs LC-MS/MS confirmatory & SVT): needs lab c sg ph nit scr. err=bad_shape|invalid_input. out={svt_ok=boolean,confirmed,unconfirmed,missed,all_match=boolean} dom:lab str_id, c in [0..1000], sg in [900..1100], ph in [300..1000], nit bool, scr 1..50 dicts {d str_id, ia bool, q in [0..10000000], cut in [1..10000000]} rules:svt_ok=(c>=20 and 1003<=sg<=1030 and 450<=ph<=800 and not nit); for each item in scr: if ia and q>=cut -> confirmed+=1, if ia and q<cut -> unconfirmed+=1, if not ia and q>=cut -> missed+=1; all_match=(unconfirmed==0 and missed==0).\nmed-lims-liquid-handler-worklist (Sample pooling/normalization spec to Hamilton/Tecan/Opentrons worklist): needs transfers pipette_min_uL pipette_max_uL well_capacity_uL. err=bad_id|bad_limit|bad_row|bad_rows|bad_shape|bad_vol|dup_src|vol_range|well_cap. out={rows,total_uL,worklist_csv=string} dom:pipette_min_uL in [1..10000],pipette_max_uL in [1..10000],well_capacity_uL in [1..100000],item.get('vol_uL') in [-1000000..1000000],item.get('diluent_uL') in [-1000000..1000000] rules: pipette_min_uL<=pipette_max_uL (bad_limit); transfers is 1..50 dicts {src_rack,src_well,dst_rack,dst_well (<=40, no comma/quote/newline), vol_uL in [pmin..pmax], diluent_uL==0 or in [pmin..pmax]}; unique (src_rack,src_well) (dup_src); per (dst_rack,dst_well) sum(vol+diluent)<=well_capacity_uL (well_cap); sort by (dst_rack,dst_well,src_rack,src_well,vol_uL,diluent_uL); emit CSV with header 'src_rack,src_well,dst_rack,dst_well,vol_uL,diluent_uL', rows, total_uL.\nmed-lis-compendium-interface-audit (Hospital LIS test compendium table (Code/CPT/LOINC/Container/Temp) lint): needs rows. err=bad_code|bad_cont|bad_cpt|bad_loinc|bad_row|bad_rows|bad_shape|bad_spec|bad_stab|dup_code. out={rows} dom:rows 1..50 dicts with exact keys {local_code,specimen,container,cpt,loinc,stability_hours} rules:local_code unique str_id<=40 (bad_code/dup_code); cpt 5 ASCII digits starting '8' (bad_cpt); loinc '<1..5 digits>-<digit>' passing Luhn mod-10 doubling check on reversed stem (bad_loinc); specimen->container in {serum:{SST},plasma:{EDTA,HEPARIN,CITRATE},whole_blood:{EDTA,CITRATE},urine:{URINE}} (bad_spec/bad_cont); stability_hours in [1..720] (bad_stab); valid returns rows=len(rows).\nmed-loinc-code-mod10-check-digit (LOINC code ([0-9]{1,5}-[0-9]) Luhn/Mod-10 check-digit & 6-part axis lint): needs code component property time system scale method. err=bad_axis|bad_chk|bad_code|bad_prop|bad_scale|bad_shape. out={code=string,check_digit,axis_count} dom:code '<1..5 digits>-<digit>' (bad_code), 6 axes str_id<=80 (bad_axis) rules:compute Luhn mod-10 check_digit by traversing stem right-to-left doubling indices 0,2,4 (subtract 9 if >9), check_digit=(10-sum%10)%10 (bad_chk); property in {MCnc,SCnc,ACnc,CCnc,NCnc,Mass,NCnt,Prct,Qn,Ord,Nom,Find,Imp,Ratio,Time,Vol,Len,Temp,Pres,Vel,Type,Num,Cnt,Nar,Doc,Fcn,Prid,Inv,MRat,Catalog} (bad_prop); scale in {Qn,Ord,Nom,Doc,Nar,Text,Set,Mul,Time,Type,Num} (bad_scale); return code, check_digit, axis_count=6.\nmed-loinc-document-ontology-class (Clinical document header codes to LOINC Document Ontology 5-axis table): needs code kind subject_domain role setting service. err=bad_axis|bad_chk|bad_code|bad_kind|bad_role|bad_set|bad_shape|bad_subj|bad_svc. out={code=string,axes_checked} dom:code '<1..5 digits>-<digit>' (bad_code), 5 axes str_id<=80 (bad_axis) rules:verify Luhn mod-10 check digit by traversing stem right-to-left doubling indices 0,2,4 (subtract 9 if >9), check_digit=(10-sum%10)%10 (bad_chk); validate kind in {Clinical Note,Consult Note,Progress Note,Discharge Summary,Procedure Note,Imaging Study,Laboratory Report,History and Physical,Operative Note,Diagnostic Study Report} (bad_kind), subject_domain in {Cardiology,Dermatology,Emergency Medicine,Family Medicine,Gastroenterology,General Medicine,Hematology,Infectious Disease,Neurology,Obstetrics,Oncology,Orthopedics,Pediatrics,Psychiatry,Radiology,Surgery,Urology,Pathology} (bad_subj), role in {Attending,Consulting,Resident,Intern,Nurse,Technician,Patient,Interpreter,Primary Care Physician,Referring Physician} (bad_role), setting in {Inpatient,Outpatient,Emergency Department,Intensive Care Unit,Operating Room,Laboratory,Home,Telehealth,Radiology,Pharmacy} (bad_set), service in {Medicine,Surgery,Pediatrics,Obstetrics and Gynecology,Psychiatry,Emergency,Radiology,Pathology,Anesthesiology,Family Medicine,Neurology,Cardiology} (bad_svc); return code and axes_checked=5.\nmed-loinc-local-compendium-audit (Hospital LIS local test compendium vs LOINC System/Scale/Property check): needs rows. err=bad_code|bad_dep|bad_row|bad_rows|bad_scale|bad_shape|bad_spec|bad_sys|bad_type|deprecated. out={rows} dom:rows 1..50 dicts with exact keys {local_code,specimen,result_type,loinc_system,loinc_scale,deprecated} rules:local_code str_id<=40 (bad_code); specimen in {urine,blood,serum,plasma} (bad_spec); result_type in {numeric,ordinal,text} (bad_type); loinc_scale in {Qn,Ord,Nom} (bad_scale); loinc_system in {Serum,Plasma,Urine,Whole blood} (bad_sys); deprecated bool (bad_dep); reject numeric+Ord/Nom (bad_scale), urine+Serum/Plasma (bad_sys), or deprecated==true (deprecated); valid returns rows=len(rows).\nmed-loinc-panel-hierarchy-tree-check (LOINC PanelAndForms hierarchy tree vs lab battery child-test completeness): needs panel_code required_children actual_children. err=E_LOINC|E_TYPE|bad_shape. out={required_count,actual_count,missing_count,orphan_count,complete=boolean} dom:valid non-empty strings/dates/records rules: panel_code and comma-separated required_children/actual_children must all be valid LOINC codes (<1..7 digits>-<digit>, else E_LOINC); dedupe req/act sets; return required_count, actual_count, missing_count=|req-act|, orphan_count=|act-req|, complete=(missing==0 and orphan==0).\nmed-loinc-panel-order-obs-split (LOINC Order-Only vs Observation-Only vs Both classification audit for EHR): needs orderable results. err=E_ROLE|E_TYPE|bad_shape. out={orderable_count,result_count,order_violations,result_violations,ok=boolean} dom:valid non-empty strings/dates/records rules: orderable and results are comma-separated 'LOINC|Role' items (Role in {Order,Observation,Both}, valid LOINC, else E_ROLE); order_violations=count(Role=='Observation' in orderable); result_violations=count(Role=='Order' in results); ok=(both 0).\nmed-loinc-to-cpt-lab-mapping-check (LIS lab test catalog LOINC-to-CPT billing map consistency & unit audit): needs loinc_code scale cpt_code method. err=E_CPT|E_LOINC|E_METHOD|E_SCALE|E_TYPE|bad_shape. out={compatible=boolean,quantitative=boolean} dom:valid non-empty strings/dates/records rules: valid LOINC (E_LOINC), 5-digit CPT (E_CPT), scale in {Qn,Ord,Nom} (E_SCALE), method in {immunoassay,lc_ms_ms,qualitative} (E_METHOD); quantitative=(scale=='Qn'); compatible=(method in {immunoassay,lc_ms_ms} if quantitative else method=='qualitative').\nmed-loinc-ucum-hl7-result-unit-audit (Inbound HL7 OBX-6 / FHIR Observation units CSV to valid UCUM canonical): needs lab_id units opt=units_csv alt=units/units_csv. err=E_BAD_UNIT|E_BAD_VALUE|E_CSV|E_ID|E_TYPE|bad_shape. out={count,canonical=[string]} dom:valid non-empty strings/dates/records rules: lab_id<=80; accept units (list of str) or units_csv (unit,value int, <=50 rows); canonicalize each trimmed unit: uL/ul/µL/μL/mcL/mcl->'uL', K/uL variants->'10*3/uL', mg%->'mg/dL', mEq/L variants->'meq/L', g/dL variants->'g/dL', IU/L variants->'[IU]/L' (else E_BAD_UNIT); return count, canonical.\nmed-loinc-ucum-property-unit-check (LOINC observation Property (MCnc/SCnc/NCnc/Entitic) vs UCUM unit check): needs property unit. err=E_PROP|E_TYPE|E_UNIT|bad_shape. out={compatible=boolean,mismatch=boolean} dom:valid non-empty strings/dates/records rules: property in {MCnc,SCnc,NCnc,Entitic} (E_PROP); unit in union of known units (E_UNIT): MCnc={mg/dL,g/dL,mg/L,ug/mL,mg/mL}, SCnc={mmol/L,mol/L,umol/L,meq/L}, NCnc={10*3/uL,10*6/uL,/uL}, Entitic={%,fL,pg}; compatible=(unit in property's set), mismatch=(not compatible).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-ihe-pix-pdq-iti-trace-match",
+          "med-ihe-xdm-direct-zip-validator",
+          "med-ihe-xdsb-ebxml-submission-lint",
+          "med-illumina-samplesheet-hamming",
+          "med-irb-continuing-review-cap-ics",
+          "med-lab-stability-ich-q1a-shelf-life",
+          "med-lab-tat-percentile-stat-routine",
+          "med-lab-tb-afbsmear-culture-tat",
+          "med-lab-thermometer-nist-cal-offset",
+          "med-lab-toxicology-uds-lcms-reflex",
+          "med-lims-liquid-handler-worklist",
+          "med-lis-compendium-interface-audit",
+          "med-loinc-code-mod10-check-digit",
+          "med-loinc-document-ontology-class",
+          "med-loinc-local-compendium-audit",
+          "med-loinc-panel-hierarchy-tree-check",
+          "med-loinc-panel-order-obs-split",
+          "med-loinc-to-cpt-lab-mapping-check",
+          "med-loinc-ucum-hl7-result-unit-audit",
+          "med-loinc-ucum-property-unit-check"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"med-ihe-pix-pdq-iti-trace-match\",\"fields\":{}}",
+    "{\"workflow\":\"med-loinc-ucum-property-unit-check\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: IHE PIXm/PDQm & PIX/PDQ HL7/FHIR query-response trace audit table\nReference parameters:\n- trace_id: p9\n- query_ids: X1\n- response_ids: X1"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: ICH Q1A stability timepoint assay CSV (0/3/6/12/24m) to trend & spec check\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-pix-pdq-iti-trace-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "matched": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "matched"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-pix-pdq-iti-trace-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-pix-pdq-iti-trace-match"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-xdm-direct-zip-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "matched": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "matched"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-xdm-direct-zip-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-xdm-direct-zip-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-xdsb-ebxml-submission-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "checks": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "checks"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-xdsb-ebxml-submission-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ihe-xdsb-ebxml-submission-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-illumina-samplesheet-hamming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_distance": {
+            "type": "integer"
+          },
+          "samples": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_distance",
+          "samples"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-illumina-samplesheet-hamming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-illumina-samplesheet-hamming"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-irb-continuing-review-cap-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "studies": {
+            "type": "integer"
+          },
+          "events": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "studies",
+          "events"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-irb-continuing-review-cap-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-irb-continuing-review-cap-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-stability-ich-q1a-shelf-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "n": {
+            "type": "integer"
+          },
+          "fail_rows": {
+            "type": "integer"
+          },
+          "within_spec": {
+            "type": "boolean"
+          },
+          "potency_min": {
+            "type": "integer"
+          },
+          "potency_slope": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "n",
+          "fail_rows",
+          "within_spec",
+          "potency_min",
+          "potency_slope"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-stability-ich-q1a-shelf-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-stability-ich-q1a-shelf-life"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-tat-percentile-stat-routine"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "n": {
+            "type": "integer"
+          },
+          "on_time_pct": {
+            "type": "integer"
+          },
+          "cr_p50": {
+            "type": "integer"
+          },
+          "cr_p90": {
+            "type": "integer"
+          },
+          "cr_p95": {
+            "type": "integer"
+          },
+          "rv_p50": {
+            "type": "integer"
+          },
+          "rv_p90": {
+            "type": "integer"
+          },
+          "rv_p95": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "n",
+          "on_time_pct",
+          "cr_p50",
+          "cr_p90",
+          "cr_p95",
+          "rv_p50",
+          "rv_p90",
+          "rv_p95"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-tat-percentile-stat-routine"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-tat-percentile-stat-routine"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-tb-afbsmear-culture-tat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "n": {
+            "type": "integer"
+          },
+          "smear_fail": {
+            "type": "integer"
+          },
+          "culture_fail": {
+            "type": "integer"
+          },
+          "elr_missing": {
+            "type": "integer"
+          },
+          "all_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "n",
+          "smear_fail",
+          "culture_fail",
+          "elr_missing",
+          "all_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-tb-afbsmear-culture-tat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-tb-afbsmear-culture-tat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-thermometer-nist-cal-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "offset_mc": {
+            "type": "integer"
+          },
+          "corrected_mc": {
+            "type": "integer"
+          },
+          "expired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "offset_mc",
+          "corrected_mc",
+          "expired"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-thermometer-nist-cal-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-thermometer-nist-cal-offset"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-toxicology-uds-lcms-reflex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "svt_ok": {
+            "type": "boolean"
+          },
+          "confirmed": {
+            "type": "integer"
+          },
+          "unconfirmed": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "all_match": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "svt_ok",
+          "confirmed",
+          "unconfirmed",
+          "missed",
+          "all_match"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-toxicology-uds-lcms-reflex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-toxicology-uds-lcms-reflex"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lims-liquid-handler-worklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "total_uL": {
+            "type": "integer"
+          },
+          "worklist_csv": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows",
+          "total_uL",
+          "worklist_csv"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lims-liquid-handler-worklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_id",
+              "bad_limit",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "bad_vol",
+              "dup_src",
+              "vol_range",
+              "well_cap"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lims-liquid-handler-worklist"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lis-compendium-interface-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lis-compendium-interface-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_code",
+              "bad_cont",
+              "bad_cpt",
+              "bad_loinc",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "bad_spec",
+              "bad_stab",
+              "dup_code"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lis-compendium-interface-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-code-mod10-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "check_digit": {
+            "type": "integer"
+          },
+          "axis_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "code",
+          "check_digit",
+          "axis_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-code-mod10-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_axis",
+              "bad_chk",
+              "bad_code",
+              "bad_prop",
+              "bad_scale",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-code-mod10-check-digit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-document-ontology-class"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "axes_checked": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "code",
+          "axes_checked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-document-ontology-class"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_axis",
+              "bad_chk",
+              "bad_code",
+              "bad_kind",
+              "bad_role",
+              "bad_set",
+              "bad_shape",
+              "bad_subj",
+              "bad_svc"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-document-ontology-class"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-local-compendium-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-local-compendium-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_code",
+              "bad_dep",
+              "bad_row",
+              "bad_rows",
+              "bad_scale",
+              "bad_shape",
+              "bad_spec",
+              "bad_sys",
+              "bad_type",
+              "deprecated"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-local-compendium-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-panel-hierarchy-tree-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_count": {
+            "type": "integer"
+          },
+          "actual_count": {
+            "type": "integer"
+          },
+          "missing_count": {
+            "type": "integer"
+          },
+          "orphan_count": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_count",
+          "actual_count",
+          "missing_count",
+          "orphan_count",
+          "complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-panel-hierarchy-tree-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_LOINC",
+              "E_TYPE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-panel-hierarchy-tree-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-panel-order-obs-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orderable_count": {
+            "type": "integer"
+          },
+          "result_count": {
+            "type": "integer"
+          },
+          "order_violations": {
+            "type": "integer"
+          },
+          "result_violations": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "orderable_count",
+          "result_count",
+          "order_violations",
+          "result_violations",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-panel-order-obs-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_ROLE",
+              "E_TYPE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-panel-order-obs-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-to-cpt-lab-mapping-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "compatible": {
+            "type": "boolean"
+          },
+          "quantitative": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "compatible",
+          "quantitative"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-to-cpt-lab-mapping-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_CPT",
+              "E_LOINC",
+              "E_METHOD",
+              "E_SCALE",
+              "E_TYPE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-to-cpt-lab-mapping-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-ucum-hl7-result-unit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "canonical": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "canonical"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-ucum-hl7-result-unit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_BAD_UNIT",
+              "E_BAD_VALUE",
+              "E_CSV",
+              "E_ID",
+              "E_TYPE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-ucum-hl7-result-unit-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-ucum-property-unit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "compatible": {
+            "type": "boolean"
+          },
+          "mismatch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "compatible",
+          "mismatch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-ucum-property-unit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "E_PROP",
+              "E_TYPE",
+              "E_UNIT",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-loinc-ucum-property-unit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,2164 @@
+{
+  "id": "sw-ui-popover-anchor-a11y-check",
+  "name": "sw-ui-popover-anchor-a11y-check",
+  "title": "Web Frontend Ui Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "web-frontend-ui",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-ui-popover-anchor-a11y-check",
+    "sw-ui-postmessage-origin-check",
+    "sw-ui-print-stylesheet-audit",
+    "sw-ui-react-list-key-lint",
+    "sw-ui-react-useeffect-cleanup",
+    "sw-ui-robots-sitemap-consistency",
+    "sw-ui-rsc-client-boundary-leak",
+    "sw-ui-rtl-punctuation-mirror-check",
+    "sw-ui-security-txt-rfc9116",
+    "sw-ui-sentry-sourcemap-parity",
+    "sw-ui-spa-router-table-audit",
+    "sw-ui-sticky-overflow-breakage",
+    "sw-ui-storybook-a11y-addon-gate",
+    "sw-ui-svg-a11y-role-audit",
+    "sw-ui-svg-path-precision-budget",
+    "sw-ui-svg-symbol-id-collision",
+    "sw-ui-svg-viewbox-aspect-audit",
+    "sw-ui-sw-precache-manifest-check",
+    "sw-ui-tailwind-arbitrary-drift",
+    "sw-ui-tanstack-query-key-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "web-frontend-ui",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-ui-popover-anchor-a11y-check (HTML popovertarget & CSS anchor-position rules to trigger & Escape audit): needs html_pop css_anchor. err=bad_input|bad_shape. out={popover_count,orphan_triggers=[string],untriggered_popovers=[any],manual_no_esc=[string],anchor_mismatch=[string],popover_pass=boolean} dom:html_pop=str(1..220) <...> tags, css_anchor=str(1..160) anchor-name/position-anchor=--x rules:match popovertarget to popover id, flag orphan_triggers, untriggered_popovers, manual_no_esc (manual without data-esc=1), anchor_mismatch; popover_pass when all empty\nsw-ui-postmessage-origin-check (window.postMessage & message listener AST to wildcard & origin audit): needs js_src. err=bad_input|bad_shape. out={send_count,wildcard_sends,listener_count,unverified_listeners,origin_strict=boolean} dom:js_src=str(1..220) '|'-separated postMessage/onMessage lines rules:count sends and wildcard_sends (2nd arg *), count listeners lacking origin check in body; origin_strict when wildcard_sends==0 and unverified_listeners==0\nsw-ui-print-stylesheet-audit (Web app CSS to @media print chrome-hide, page-break & URL check): needs css_src. err=bad_input|bad_shape. out={hidden_chrome=[string],missing_chrome=[string],break_rules,prints_link_urls=boolean,print_ready=boolean} dom:css_src=str(1..220) starting with '@media print' + selector{prop=val} rules:collect display=none selectors vs required nav/aside/footer, count break-*/page-break-inside=avoid, check a[href]::after attr(href); print_ready when all met\nsw-ui-react-list-key-lint (JSX .map() render expressions to missing or array-index key prop audit): needs maps miss_keys idx_keys. err=bad_input|bad_shape. out={stable_keys,stable_bps,keys_clean=boolean} dom:maps in [1..100000],miss_keys in [0..100000],idx_keys in [0..100000] inv_if:((miss_keys+idx_keys)>maps) calc:{stable_keys=((maps-miss_keys)-idx_keys),stable_bps=div_he((10000*((maps-miss_keys)-idx_keys)),maps),keys_clean=((0==miss_keys) and (0==idx_keys))}\nsw-ui-react-useeffect-cleanup (React TSX components to missing useEffect listener/timer cleanup scan): needs effects timers cleanups. err=bad_input|bad_shape. out={missing_cleanups,cleanup_bps,no_leaks=boolean} dom:effects in [1..100000],timers in [0..100000],cleanups in [0..100000] inv_if:(timers>effects)|(cleanups>timers) calc:{missing_cleanups=(timers-cleanups),cleanup_bps=(10000 if (0==timers) else div_he((10000*cleanups),timers)),no_leaks=(0==(timers-cleanups))}\nsw-ui-robots-sitemap-consistency (robots.txt + sitemap.xml + page meta robots to crawl conflict JSON): needs robots_txt sitemap_urls meta_robots. err=bad_input|bad_shape. out={sitemap_count,blocked_by_robots=[string],blocked_by_noindex=[string],conflict_count,sitemap_consistent=boolean} dom:robots_txt,sitemap_urls,meta_robots=str(1..180) '|'-delimited rules:RFC9309 longest-prefix Allow/Disallow match per sitemap URL + noindex check in meta_robots; sitemap_consistent when conflict_count==0\nsw-ui-rsc-client-boundary-leak (Next.js App Router AST to 'use client' secret & server-module leak scan): needs tsx_src. err=bad_input|bad_shape. out={is_client=boolean,server_imports=[string],leaked_env_vars=[string],total_leaks,boundary_clean=boolean} dom:tsx_src=str(1..220) '|'-lines rules:if line 0 is 'use client', flag node:*/server-only/fs/crypto/child_process/prisma/pg/net/tls imports and non-NEXT_PUBLIC_ process.env.* accesses; boundary_clean when total_leaks==0\nsw-ui-rtl-punctuation-mirror-check (English + Arabic/Hebrew UI locale JSON to <bdi> isolation & mirror check): needs rtl_strings bdi_wrapped mirror_ok. err=bad_input|bad_shape. out={missing_bdi,broken_mirrors,rtl_bps,rtl_ready=boolean} dom:rtl_strings in [1..100000],bdi_wrapped in [0..100000],mirror_ok in [0..100000] inv_if:(bdi_wrapped>rtl_strings)|(mirror_ok>rtl_strings) calc:{missing_bdi=(rtl_strings-bdi_wrapped),broken_mirrors=(rtl_strings-mirror_ok),rtl_bps=div_he((10000*min(bdi_wrapped,mirror_ok)),rtl_strings),rtl_ready=((0==(rtl_strings-bdi_wrapped)) and (0==(rtl_strings-mirror_ok)))}\nsw-ui-security-txt-rfc9116 (Org security contact details to valid RFC 9116 /.well-known/security.txt): needs contacts expiry_days pgp_present. err=bad_input|bad_shape. out={expiry_in_window=boolean,has_encryption=boolean,rfc9116_valid=boolean} dom:contacts in [0..50],expiry_days in [0..3650],pgp_present in [0..1] calc:{expiry_in_window=(1<=expiry_days<=365),has_encryption=(1==pgp_present),rfc9116_valid=((1<=contacts) and (1<=expiry_days<=365))}\nsw-ui-sentry-sourcemap-parity (Built JS chunks + .map artifacts to debugId & public-leak check): needs js_chunks debug_ids public_maps. err=bad_input|bad_shape. out={missing_debug_ids,parity_bps,sourcemap_safe=boolean} dom:js_chunks in [1..50000],debug_ids in [0..50000],public_maps in [0..50000] inv_if:(debug_ids>js_chunks)|(public_maps>js_chunks) calc:{missing_debug_ids=(js_chunks-debug_ids),parity_bps=div_he((10000*debug_ids),js_chunks),sourcemap_safe=((0==(js_chunks-debug_ids)) and (0==public_maps))}\nsw-ui-spa-router-table-audit (Frontend router config AST to shadowed routes & missing 404 fallback): needs routes. err=bad_input|bad_shape. out={route_count,shadowed_routes=[string],has_404=boolean,router_healthy=boolean} dom:routes=str(1..220) '|'-delimited route paths rules:flag routes shadowed by earlier duplicate, :param, or * wildcard; has_404 when last route is * or /*; router_healthy when no shadowed_routes and has_404\nsw-ui-sticky-overflow-breakage (DOM ancestor style tree + position:sticky rules to broken-sticky audit): needs stickies clip_anc auto_anc. err=bad_input|bad_shape. out={working_stickies,working_bps,sticky_clean=boolean} dom:stickies in [1..10000],clip_anc in [0..10000],auto_anc in [0..10000] inv_if:((clip_anc+auto_anc)>stickies) calc:{working_stickies=((stickies-clip_anc)-auto_anc),working_bps=div_he((10000*((stickies-clip_anc)-auto_anc)),stickies),sticky_clean=((0==clip_anc) and (0==auto_anc))}\nsw-ui-storybook-a11y-addon-gate (Storybook component inventory vs CSF story files to uncovered state audit): needs states covered a11y_errs. err=bad_input|bad_shape. out={uncovered_states,coverage_bps,gate_pass=boolean} dom:states in [1..10000],covered in [0..10000],a11y_errs in [0..10000] inv_if:(covered>states) calc:{uncovered_states=(states-covered),coverage_bps=div_he((10000*covered),states),gate_pass=((0==(states-covered)) and (0==a11y_errs))}\nsw-ui-svg-a11y-role-audit (Inline <svg> elements in HTML/JSX to decorative vs labelled role audit): needs svg_tags. err=bad_input|bad_shape. out={svg_count,decorative_ids=[string],labelled_ids=[string],unclassified_ids=[string],svg_a11y_pass=boolean} dom:svg_tags=str(1..220) '|'-delimited <svg id=...> rules:decorative if aria-hidden=true (without role=img/aria-label), labelled if role=img with aria-label/aria-labelledby/<title>, else unclassified; svg_a11y_pass when unclassified_ids empty\nsw-ui-svg-path-precision-budget (Raw exported SVG markup to coordinate-precision & byte-savings report): needs path_d max_decimals. err=bad_input|bad_shape. out={opt_path_d=string,max_dec_found,raw_chars,opt_chars,saved_chars,saved_bps,precision_ok=boolean} dom:path_d=str(1..220) SVG path, max_decimals in [0..6] rules:round decimal coords half-even to max_decimals (trim trailing zeros), report max_dec_found, raw_chars, opt_chars, saved_chars, saved_bps, precision_ok=(max_dec_found<=max_decimals)\nsw-ui-svg-symbol-id-collision (Multiple inline SVG files on one page to duplicate <defs>/<clipPath> IDs): needs svg_files. err=bad_input|bad_shape. out={file_count,total_defs,duplicate_ids=[string],unique_ids=[string],no_collisions=boolean} dom:svg_files=str(1..220) '|'-delimited file=id1,id2 rules:aggregate def IDs across files, report duplicate_ids (count>=2), unique_ids (count==1), no_collisions=(duplicate_ids empty)\nsw-ui-svg-viewbox-aspect-audit (SVG icon directory to missing viewBox, hardcoded fill & pixel-dim audit): needs icons. err=bad_input|bad_shape. out={icon_count,missing_viewbox=[string],hardcoded_fill=[string],fixed_px_dims=[string],icons_clean=boolean} dom:icons=str(1..220) '|'-delimited <svg id=...> rules:flag missing_viewbox (not 4 ints), hardcoded_fill (# hex fill/stroke), fixed_px_dims (px width/height); icons_clean when all empty\nsw-ui-sw-precache-manifest-check (dist/ built files + Service Worker precache manifest to hash parity): needs dist_files hash_match stale_refs. err=bad_input|bad_shape. out={unmatched_files,parity_bps,manifest_synced=boolean} dom:dist_files in [1..100000],hash_match in [0..100000],stale_refs in [0..100000] inv_if:(hash_match>dist_files) calc:{unmatched_files=(dist_files-hash_match),parity_bps=div_he((10000*hash_match),dist_files),manifest_synced=((0==(dist_files-hash_match)) and (0==stale_refs))}\nsw-ui-tailwind-arbitrary-drift (JSX/HTML Tailwind class lists + theme config to off-token arbitrary audit): needs theme_tokens class_list. err=bad_input|bad_shape. out={class_count,arbitrary_classes=[string],replaceable=[string],off_token=[string],drift_bps,within_budget=boolean} dom:theme_tokens=str(1..180) tok=val csv, class_list=str(1..220) space-delimited classes rules:detect prop-[val] arbitrary classes, split replaceable vs off_token against theme_tokens, drift_bps=div_he(10000*arb,classes), within_budget=(drift_bps<=500)\nsw-ui-tanstack-query-key-audit (TanStack Query useQuery/invalidateQueries AST to queryKey drift audit): needs ts_src. err=bad_input|bad_shape. out={query_count,invalidation_count,drifted_invalidations=[string],uninvalidated_queries=[string],keys_aligned=boolean} dom:ts_src=str(1..220) '|'-delimited useQuery([...])/invalidateQueries([...]) rules:prefix-match invalidation keys against query keys, emit drifted_invalidations, uninvalidated_queries, keys_aligned when both empty",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-ui-popover-anchor-a11y-check",
+          "sw-ui-postmessage-origin-check",
+          "sw-ui-print-stylesheet-audit",
+          "sw-ui-react-list-key-lint",
+          "sw-ui-react-useeffect-cleanup",
+          "sw-ui-robots-sitemap-consistency",
+          "sw-ui-rsc-client-boundary-leak",
+          "sw-ui-rtl-punctuation-mirror-check",
+          "sw-ui-security-txt-rfc9116",
+          "sw-ui-sentry-sourcemap-parity",
+          "sw-ui-spa-router-table-audit",
+          "sw-ui-sticky-overflow-breakage",
+          "sw-ui-storybook-a11y-addon-gate",
+          "sw-ui-svg-a11y-role-audit",
+          "sw-ui-svg-path-precision-budget",
+          "sw-ui-svg-symbol-id-collision",
+          "sw-ui-svg-viewbox-aspect-audit",
+          "sw-ui-sw-precache-manifest-check",
+          "sw-ui-tailwind-arbitrary-drift",
+          "sw-ui-tanstack-query-key-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-ui-popover-anchor-a11y-check\",\"fields\":{}}",
+    "{\"workflow\":\"sw-ui-tanstack-query-key-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: HTML popovertarget & CSS anchor-position rules to trigger & Escape audit\nReference parameters:\n- html_pop: \"<button popovertarget='p1'>|<div id='p1' popover='manual' data-esc='1'>\"\n- css_anchor: \"anchor-name=--a|position-anchor=--a\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: robots.txt + sitemap.xml + page meta robots to crawl conflict JSON\nReference parameters:\n- robots_txt: \"Disallow=/secret\"\n- sitemap_urls: \"/|/help\"\n- meta_robots: \"/help=index\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-popover-anchor-a11y-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "popover_count": {
+            "type": "integer"
+          },
+          "orphan_triggers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "untriggered_popovers": {
+            "type": "array"
+          },
+          "manual_no_esc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "anchor_mismatch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "popover_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "popover_count",
+          "orphan_triggers",
+          "untriggered_popovers",
+          "manual_no_esc",
+          "anchor_mismatch",
+          "popover_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-popover-anchor-a11y-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-popover-anchor-a11y-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-postmessage-origin-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "send_count": {
+            "type": "integer"
+          },
+          "wildcard_sends": {
+            "type": "integer"
+          },
+          "listener_count": {
+            "type": "integer"
+          },
+          "unverified_listeners": {
+            "type": "integer"
+          },
+          "origin_strict": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "send_count",
+          "wildcard_sends",
+          "listener_count",
+          "unverified_listeners",
+          "origin_strict"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-postmessage-origin-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-postmessage-origin-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-print-stylesheet-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hidden_chrome": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_chrome": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "break_rules": {
+            "type": "integer"
+          },
+          "prints_link_urls": {
+            "type": "boolean"
+          },
+          "print_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hidden_chrome",
+          "missing_chrome",
+          "break_rules",
+          "prints_link_urls",
+          "print_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-print-stylesheet-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-print-stylesheet-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-react-list-key-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stable_keys": {
+            "type": "integer"
+          },
+          "stable_bps": {
+            "type": "integer"
+          },
+          "keys_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stable_keys",
+          "stable_bps",
+          "keys_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-react-list-key-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-react-list-key-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-react-useeffect-cleanup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_cleanups": {
+            "type": "integer"
+          },
+          "cleanup_bps": {
+            "type": "integer"
+          },
+          "no_leaks": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_cleanups",
+          "cleanup_bps",
+          "no_leaks"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-react-useeffect-cleanup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-react-useeffect-cleanup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-robots-sitemap-consistency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sitemap_count": {
+            "type": "integer"
+          },
+          "blocked_by_robots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocked_by_noindex": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conflict_count": {
+            "type": "integer"
+          },
+          "sitemap_consistent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sitemap_count",
+          "blocked_by_robots",
+          "blocked_by_noindex",
+          "conflict_count",
+          "sitemap_consistent"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-robots-sitemap-consistency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-robots-sitemap-consistency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-rsc-client-boundary-leak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "is_client": {
+            "type": "boolean"
+          },
+          "server_imports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leaked_env_vars": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_leaks": {
+            "type": "integer"
+          },
+          "boundary_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "is_client",
+          "server_imports",
+          "leaked_env_vars",
+          "total_leaks",
+          "boundary_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-rsc-client-boundary-leak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-rsc-client-boundary-leak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-rtl-punctuation-mirror-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_bdi": {
+            "type": "integer"
+          },
+          "broken_mirrors": {
+            "type": "integer"
+          },
+          "rtl_bps": {
+            "type": "integer"
+          },
+          "rtl_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_bdi",
+          "broken_mirrors",
+          "rtl_bps",
+          "rtl_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-rtl-punctuation-mirror-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-rtl-punctuation-mirror-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-security-txt-rfc9116"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expiry_in_window": {
+            "type": "boolean"
+          },
+          "has_encryption": {
+            "type": "boolean"
+          },
+          "rfc9116_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expiry_in_window",
+          "has_encryption",
+          "rfc9116_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-security-txt-rfc9116"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-security-txt-rfc9116"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sentry-sourcemap-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_debug_ids": {
+            "type": "integer"
+          },
+          "parity_bps": {
+            "type": "integer"
+          },
+          "sourcemap_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_debug_ids",
+          "parity_bps",
+          "sourcemap_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sentry-sourcemap-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sentry-sourcemap-parity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-spa-router-table-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "route_count": {
+            "type": "integer"
+          },
+          "shadowed_routes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "has_404": {
+            "type": "boolean"
+          },
+          "router_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "route_count",
+          "shadowed_routes",
+          "has_404",
+          "router_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-spa-router-table-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-spa-router-table-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sticky-overflow-breakage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "working_stickies": {
+            "type": "integer"
+          },
+          "working_bps": {
+            "type": "integer"
+          },
+          "sticky_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "working_stickies",
+          "working_bps",
+          "sticky_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sticky-overflow-breakage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sticky-overflow-breakage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-storybook-a11y-addon-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uncovered_states": {
+            "type": "integer"
+          },
+          "coverage_bps": {
+            "type": "integer"
+          },
+          "gate_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uncovered_states",
+          "coverage_bps",
+          "gate_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-storybook-a11y-addon-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-storybook-a11y-addon-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-a11y-role-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "svg_count": {
+            "type": "integer"
+          },
+          "decorative_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "labelled_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unclassified_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "svg_a11y_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "svg_count",
+          "decorative_ids",
+          "labelled_ids",
+          "unclassified_ids",
+          "svg_a11y_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-a11y-role-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-a11y-role-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-path-precision-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "opt_path_d": {
+            "type": "string"
+          },
+          "max_dec_found": {
+            "type": "integer"
+          },
+          "raw_chars": {
+            "type": "integer"
+          },
+          "opt_chars": {
+            "type": "integer"
+          },
+          "saved_chars": {
+            "type": "integer"
+          },
+          "saved_bps": {
+            "type": "integer"
+          },
+          "precision_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "opt_path_d",
+          "max_dec_found",
+          "raw_chars",
+          "opt_chars",
+          "saved_chars",
+          "saved_bps",
+          "precision_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-path-precision-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-path-precision-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-symbol-id-collision"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "total_defs": {
+            "type": "integer"
+          },
+          "duplicate_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unique_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "no_collisions": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "file_count",
+          "total_defs",
+          "duplicate_ids",
+          "unique_ids",
+          "no_collisions"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-symbol-id-collision"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-symbol-id-collision"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-viewbox-aspect-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "icon_count": {
+            "type": "integer"
+          },
+          "missing_viewbox": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hardcoded_fill": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fixed_px_dims": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "icons_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "icon_count",
+          "missing_viewbox",
+          "hardcoded_fill",
+          "fixed_px_dims",
+          "icons_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-viewbox-aspect-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-svg-viewbox-aspect-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sw-precache-manifest-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unmatched_files": {
+            "type": "integer"
+          },
+          "parity_bps": {
+            "type": "integer"
+          },
+          "manifest_synced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unmatched_files",
+          "parity_bps",
+          "manifest_synced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sw-precache-manifest-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-sw-precache-manifest-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tailwind-arbitrary-drift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "class_count": {
+            "type": "integer"
+          },
+          "arbitrary_classes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "replaceable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "off_token": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "drift_bps": {
+            "type": "integer"
+          },
+          "within_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "class_count",
+          "arbitrary_classes",
+          "replaceable",
+          "off_token",
+          "drift_bps",
+          "within_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tailwind-arbitrary-drift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tailwind-arbitrary-drift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tanstack-query-key-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "query_count": {
+            "type": "integer"
+          },
+          "invalidation_count": {
+            "type": "integer"
+          },
+          "drifted_invalidations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "uninvalidated_queries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keys_aligned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "query_count",
+          "invalidation_count",
+          "drifted_invalidations",
+          "uninvalidated_queries",
+          "keys_aligned"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tanstack-query-key-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tanstack-query-key-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

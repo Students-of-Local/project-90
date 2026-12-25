@@ -1,0 +1,2105 @@
+{
+  "id": "sw-db-pg-plan-skew-nodes",
+  "name": "sw-db-pg-plan-skew-nodes",
+  "title": "Backend Api Db Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "backend-api-db",
+  "version": "1.0.0",
+  "fulfills": [
+    "sw-db-pg-plan-skew-nodes",
+    "sw-db-pii-column-catalog-audit",
+    "sw-db-postgres-lock-hazard-lint",
+    "sw-db-read-replica-lag-routing",
+    "sw-db-seed-topo-insert-order",
+    "sw-db-skip-locked-queue-lint",
+    "sw-db-sql-bind-param-audit",
+    "sw-db-sqlite-strict-audit",
+    "sw-db-trigger-side-effect-map",
+    "sw-db-view-dependency-dag",
+    "sw-dist-cron-dst-fire-table",
+    "sw-dist-kafka-topic-sizing",
+    "sw-dist-lock-fencing-audit",
+    "sw-dist-outbox-cdc-audit",
+    "sw-dist-sqs-dlq-timeout-audit",
+    "sw-obs-json-log-pii-redaction",
+    "sw-obs-prom-metric-cardinality",
+    "sw-obs-traceparent-header-vectors",
+    "webhook-hmac-test-vectors",
+    "webhook-retry-backoff-plan"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "backend-api-db",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsw-db-pg-plan-skew-nodes (Database query-plan JSON tree to >=10x row-estimate skew & spill audit): needs est_rows act_rows max_rat nod_cnt. err=bad_input|bad_shape. out={skew_ratio,needs_analyze=boolean} dom:est_rows in [1..10**8],act_rows in [1..10**8],max_rat in [2..1000],nod_cnt in [1..500] calc:{skew_ratio=div_he(max(est_rows,act_rows),min(est_rows,act_rows)),needs_analyze=(div_he(max(est_rows,act_rows),min(est_rows,act_rows))>max_rat)}\nsw-db-pii-column-catalog-audit (Database schema DDL + data-classification YAML to unclassified-column diff): needs ddl catalog. err=bad_cat|bad_ddl|bad_input|bad_shape. out={total_cols,unclassified_cols=[string],stale_catalog_cols=[string],catalog_ok=boolean} dom:valid non-empty strings/dates/records rules:{ddl is '|'-delimited table(col1,col2) groups; catalog is '|'-delimited table.col=class entries with class in {public|internal|confidential|pii|restricted}; lower-case table, column, and class; ddl_cols=set of table.col from ddl; cat_cols=set of table.col from catalog; total_cols=len(ddl_cols), unclassified_cols=sorted(ddl_cols-cat_cols), stale_catalog_cols=sorted(cat_cols-ddl_cols), catalog_ok=(unclassified_cols empty and stale_catalog_cols empty)}\nsw-db-postgres-lock-hazard-lint (Postgres migration SQL files to ACCESS EXCLUSIVE lock-hazard report): needs sql. err=bad_input|bad_shape|bad_sql. out={stmt_count,hazards=[string],ddl_online=boolean} dom:valid non-empty strings/dates/records inv_if:(not [s.strip() for s in sql.split(';') if s.strip()]) rules:{stmts=non-empty ';'-separated trimmed statements upper-cased with whitespace collapsed; stmt_count=len(stmts); hazards=sorted unique set of: non_conc_idx (CREATE INDEX or CREATE UNIQUE INDEX without CONCURRENTLY), non_conc_drop (DROP INDEX without CONCURRENTLY), table_rewrite (ALTER TABLE statement containing ALTER COLUMN and TYPE ), unval_constr (ALTER TABLE statement containing ADD CONSTRAINT without NOT VALID), no_lock_to (any ALTER TABLE statement and no statement starting SET LOCK_TIMEOUT); ddl_online=(hazards empty)}\nsw-db-read-replica-lag-routing (Endpoint list (read-your-writes vs analytics) to primary/replica route map): needs replicas endpoints. err=bad_input|bad_shape. out={endpoint_count,best_replica=string,primary_routes=[string],replica_routes=[string],lag_fallbacks=[string],replica_used=boolean} dom:replicas=str(1..160) '|'-delimited name;lag_ms(0..60000);state(up|down), endpoints=str(1..220) '|'-delimited ep;kind(write|ryw|read|analytics);max_stale_ms(0..60000) rules:best_replica is lowest-lag up replica (tie by name) else 'none'; write/ryw -> primary_routes; read/analytics -> replica_routes if best_replica!='none' and best_lag<=max_stale_ms else primary_routes and lag_fallbacks; replica_used when replica_routes non-empty\nsw-db-seed-topo-insert-order (SQL table DDL + seed JSON fixtures to FK-safe topological insert order): needs tables. err=bad_input|bad_shape|bad_tbl. out={table_count,insert_order=[string],missing_parents=[any],cycle_tables=[any],topo_valid=boolean} dom:valid non-empty strings/dates/records inv_if:(not tables)|(20<len(tables)) rules:{tables is list of 1..20 unique 'name|parent1,parent2' strings; lower-case table and parent names; parents maps each table to its set of parent names; missing_parents=sorted parent names not defined in tables; insert_order=lexicographic Kahn topological order of defined tables (repeatedly take smallest ready table whose defined parents are placed); cycle_tables=sorted tables not placed; table_count=len(parents); topo_valid=(cycle_tables empty and missing_parents empty)}\nsw-db-skip-locked-queue-lint (Postgres job-queue table DDL & worker SQL to SKIP LOCKED safety audit): needs worker_sql indexes. err=bad_input|bad_shape|bad_sql. out={findings=[string],queue_safe=boolean} dom:indexes len [0..20] inv_if:(len(indexes)>20)|(not worker_sql.upper().startswith('SELECT ')) rules: findings (sorted): no_for_upd (missing FOR UPDATE), no_skip_lck (missing SKIP LOCKED), no_limit (missing LIMIT ), no_order_by (missing ORDER BY ), no_q_idx (no index containing state/status); queue_safe=(not findings).\nsw-db-sql-bind-param-audit (Parameterized SQL files + callsite arg tuples to arity & type mismatch): needs sql args expected_types. err=bad_input|bad_shape|bad_sql|bad_type. out={param_count,arg_count,findings=[string],bind_clean=boolean} dom:args/expected_types len [0..20] in {int,str,bool,date,uuid} inv_if:(len>20)|(unknown type)|(unclosed single quote) rules: scan $N outside single quotes; param_count=max(nums) or 0, arg_count=len(args); findings (sorted): raw_interp (%s/||/{0}), gap_params (0 in nums or gaps in 1..max), arity_err (len(args)!=param_count or len(expected_types)!=param_count), type_err (args!=expected_types); bind_clean=(not findings).\nsw-db-sqlite-strict-audit (SQLite CREATE TABLE DDL to STRICT mode & WITHOUT ROWID eligibility): needs tables. err=bad_input|bad_shape. out={table_count,missing_strict=[string],non_strict_types=[string],without_rowid_candidates=[string],strict_ok=boolean} dom:tables=str(1..220) '|'-delimited table;cols_csv(col:TYPE);pk_type(int|text|composite|none);opts(csv strict|without_rowid|none) rules:reject without_rowid with pk_type=='none'; allowed STRICT types INT|INTEGER|REAL|TEXT|BLOB|ANY else non_strict_types as table.col; flag missing 'strict' in missing_strict; flag pk_type in text|composite without 'without_rowid' in without_rowid_candidates; strict_ok when missing_strict and non_strict_types empty\nsw-db-trigger-side-effect-map (SQL CREATE TRIGGER & function definitions to table-mutation DAG): needs triggers. err=bad_input|bad_shape|bad_trg. out={trigger_count,edges=[string],max_cascade_depth,recursive_tables=[any],trg_safe=boolean} dom:valid non-empty strings/dates/records inv_if:(not triggers)|(20<len(triggers)) rules:{triggers is list of 1..20 'trg_name|src_table|dst1,dst2' strings with non-empty trg_name and src_table; lower-case table names; edges=sorted unique 'src->dst' for each dst; recursive_tables=sorted tables that can reach themselves in >=1 edge; trigger_count=len(triggers); max_cascade_depth=len(defined tables) when recursive_tables non-empty else longest directed path length in edges (0 with no edges); trg_safe=(recursive_tables empty and max_cascade_depth<=3)}\nsw-db-view-dependency-dag (SQL CREATE VIEW definitions to ordered rebuild DAG & CTE depth check): needs views. err=bad_input|bad_shape|bad_view. out={view_count,rebuild_order=[string],cyclic_views=[any],max_cte_depth,dag_healthy=boolean} dom:valid non-empty strings/dates/records inv_if:(not views)|(20<len(views)) rules:{views is list of 1..20 'view_name|dep1,dep2|cte_depth' strings with unique lower-case view names and integer cte_depth 0..20; deps maps each view to its set of lower-case dependency names; rebuild uses only dependencies defined in views; rebuild_order=lexicographic Kahn topological order of views (repeatedly take smallest ready view whose defined dependencies are placed); cyclic_views=sorted views not placed; view_count=len(deps); max_cte_depth=max cte_depth; dag_healthy=(cyclic_views empty and max_cte_depth<=4)}\nsw-dist-cron-dst-fire-table (5-field cron expression + IANA timezone to DST-aware next-N timestamps): needs cron tz start_date count. err=bad_cron|bad_input|bad_shape|no_fires. out={tz=string,fires=[string],skipped_count,ambiguous_count,cron_dst_safe=boolean} dom:count in [1..8] inv_if:(tz not in {UTC|America/New_York|America/Chicago|Europe/London})|(bad 5-field cron)|(fewer than count fires in 400 days) rules: expand 5-field cron from start_date; apply US (2nd Sun Mar skip 02, 1st Sun Nov ambig 01) or UK (last Sun Mar skip 01, last Sun Oct ambig 01) DST; count skipped_count/ambiguous_count; cron_dst_safe=(skipped_count==0 and ambiguous_count==0).\nsw-dist-kafka-topic-sizing (Throughput MB/s, consumers & retention days to Kafka topic config JSON): needs mb_sec prt_mb rf_cnt ret_hr. err=bad_input|bad_shape. out={min_parts,disk_gb,rf_durable=boolean} dom:mb_sec in [1..10000],prt_mb in [1..500],rf_cnt in [1..7],ret_hr in [1..8760] calc:{min_parts=(((mb_sec+prt_mb) minus 1)//prt_mb),disk_gb=div_he((((3600*mb_sec)*ret_hr)*rf_cnt) by 1024),rf_durable=(3<=rf_cnt)}\nsw-dist-lock-fencing-audit (Distributed lock acquire/renew/release spec to fencing-token safety check): needs tok_cur tok_hi lease_ms skew_ms. err=bad_input|bad_shape. out={tok_delta,accept_write=boolean} dom:tok_cur in [1..10**9],tok_hi in [1..10**9],lease_ms in [100..600000],skew_ms in [0..60000] calc:{tok_delta=(tok_cur-tok_hi),accept_write=((tok_cur>=tok_hi) and (lease_ms>(2*skew_ms)))}\nsw-dist-outbox-cdc-audit (Transactional outbox DDL + consumer handlers to idempotency & index check): needs evt_tot pub_cnt pend_cnt dup_cnt. err=bad_input|bad_shape. out={pub_pct,cdc_caught_up=boolean} dom:evt_tot in [1..10**7],pub_cnt in [0..10**7],pend_cnt in [0..10**7],dup_cnt in [0..10**7] inv_if:((pub_cnt+pend_cnt)!=evt_tot)|(dup_cnt>pub_cnt) calc:{pub_pct=div_he((100*pub_cnt),evt_tot),cdc_caught_up=(0==pend_cnt)}\nsw-dist-sqs-dlq-timeout-audit (SQS/worker lambda configs to visibility-timeout & DLQ redrive audit): needs vis_sec run_sec max_rcv dlq_on. err=bad_input|bad_shape. out={min_vis_sec,sqs_safe=boolean} dom:vis_sec in [1..43200],run_sec in [1..7200],max_rcv in [1..100],dlq_on in [0..1] calc:{min_vis_sec=(6*run_sec),sqs_safe=((vis_sec>=(6*run_sec)) and (5>=max_rcv) and (1==dlq_on))}\nsw-obs-json-log-pii-redaction (Structured JSON log samples to unredacted PII & secret token report): needs logs. err=bad_input|bad_shape. out={event_count,secret_leaks=[string],email_leaks=[string],pattern_leaks=[string],redaction_ok=boolean} dom:logs=str(1..220) '|'-delimited evt_id;k1=v1,k2=v2 rules:skip values [REDACTED] or ***; flag keys in password|secret|token|api_key|ssn|auth in secret_leaks, email values (local@dom.tld) in email_leaks, values matching DDD-DD-DDDD or prefix sk_live_|ghp_|AKIA in pattern_leaks (all as evt_id:key); redaction_ok when all 3 lists empty\nsw-obs-prom-metric-cardinality (Prometheus metric definitions + label specs to cardinality & naming lint): needs lbl_a lbl_b lbl_c cap_ser. err=bad_input|bad_shape. out={series_cnt,card_safe=boolean} dom:lbl_a in [1..10000],lbl_b in [1..10000],lbl_c in [1..10000],cap_ser in [100..10**7] calc:{series_cnt=((lbl_a*lbl_b)*lbl_c),card_safe=(((lbl_a*lbl_b)*lbl_c)<=cap_ser)}\nsw-obs-traceparent-header-vectors (W3C traceparent / tracestate specs to valid & malformed parser vectors): needs headers. err=bad_input|bad_shape. out={header_count,valid_ids=[string],invalid_ids=[string],error_reasons=[string],sampled_count,all_valid=boolean} dom:headers=str(1..220) '|'-delimited id;ver-trace_id-parent_id-flags rules:W3C traceparent requires 4 lowercase-hex parts: ver(2 hex,!='ff'), trace_id(32 hex,!=all-0), parent_id(16 hex,!=all-0), flags(2 hex); record first failing reason as id:format|version|trace_id|parent_id|flags; sampled_count counts valid headers with flags LSB==1; all_valid when invalid_ids empty\nwebhook-hmac-test-vectors (Webhook secret & sample JSON bodies to exact SHA-256 HMAC test vectors): needs vec_tot sig_ok skew_s max_skew. err=bad_input|bad_shape. out={sig_fails,hmac_pass=boolean} dom:vec_tot in [1..500],sig_ok in [0..500],skew_s in [0..3600],max_skew in [30..3600] inv_if:(sig_ok>vec_tot) calc:{sig_fails=(vec_tot-sig_ok),hmac_pass=((0==(vec_tot-sig_ok)) and (skew_s<=max_skew))}\nwebhook-retry-backoff-plan (SLA & max-window spec to exponential-backoff & jitter schedule table): needs base_s att_num cap_s max_att. err=bad_input|bad_shape. out={delay_sec,can_retry=boolean} dom:base_s in [1..300],att_num in [1..12],cap_s in [10..86400],max_att in [1..20] calc:{delay_sec=min(cap_s,(base_s*(1<<(att_num minus 1)))),can_retry=(att_num<=max_att)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sw-db-pg-plan-skew-nodes",
+          "sw-db-pii-column-catalog-audit",
+          "sw-db-postgres-lock-hazard-lint",
+          "sw-db-read-replica-lag-routing",
+          "sw-db-seed-topo-insert-order",
+          "sw-db-skip-locked-queue-lint",
+          "sw-db-sql-bind-param-audit",
+          "sw-db-sqlite-strict-audit",
+          "sw-db-trigger-side-effect-map",
+          "sw-db-view-dependency-dag",
+          "sw-dist-cron-dst-fire-table",
+          "sw-dist-kafka-topic-sizing",
+          "sw-dist-lock-fencing-audit",
+          "sw-dist-outbox-cdc-audit",
+          "sw-dist-sqs-dlq-timeout-audit",
+          "sw-obs-json-log-pii-redaction",
+          "sw-obs-prom-metric-cardinality",
+          "sw-obs-traceparent-header-vectors",
+          "webhook-hmac-test-vectors",
+          "webhook-retry-backoff-plan"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sw-db-pg-plan-skew-nodes\",\"fields\":{}}",
+    "{\"workflow\":\"webhook-retry-backoff-plan\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Database query-plan JSON tree to >=10x row-estimate skew & spill audit\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: SQL CREATE TRIGGER & function definitions to table-mutation DAG\nReference parameters:\n- triggers: [\"t_a|src|dst\"]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pg-plan-skew-nodes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "skew_ratio": {
+            "type": "integer"
+          },
+          "needs_analyze": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "skew_ratio",
+          "needs_analyze"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pg-plan-skew-nodes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pg-plan-skew-nodes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pii-column-catalog-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_cols": {
+            "type": "integer"
+          },
+          "unclassified_cols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stale_catalog_cols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "catalog_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_cols",
+          "unclassified_cols",
+          "stale_catalog_cols",
+          "catalog_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pii-column-catalog-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cat",
+              "bad_ddl",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-pii-column-catalog-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-postgres-lock-hazard-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stmt_count": {
+            "type": "integer"
+          },
+          "hazards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ddl_online": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stmt_count",
+          "hazards",
+          "ddl_online"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-postgres-lock-hazard-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_sql"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-postgres-lock-hazard-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-read-replica-lag-routing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "best_replica": {
+            "type": "string"
+          },
+          "endpoint_count": {
+            "type": "integer"
+          },
+          "lag_fallbacks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "primary_routes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "replica_routes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "replica_used": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "best_replica",
+          "endpoint_count",
+          "lag_fallbacks",
+          "primary_routes",
+          "replica_routes",
+          "replica_used"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-read-replica-lag-routing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-read-replica-lag-routing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-seed-topo-insert-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "table_count": {
+            "type": "integer"
+          },
+          "insert_order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_parents": {
+            "type": "array"
+          },
+          "cycle_tables": {
+            "type": "array"
+          },
+          "topo_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "table_count",
+          "insert_order",
+          "missing_parents",
+          "cycle_tables",
+          "topo_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-seed-topo-insert-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_tbl"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-seed-topo-insert-order"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-skip-locked-queue-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "queue_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "findings",
+          "queue_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-skip-locked-queue-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_sql"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-skip-locked-queue-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-sql-bind-param-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "param_count": {
+            "type": "integer"
+          },
+          "arg_count": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bind_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "param_count",
+          "arg_count",
+          "findings",
+          "bind_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-sql-bind-param-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_sql",
+              "bad_type"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-sql-bind-param-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-sqlite-strict-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_strict": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "non_strict_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "strict_ok": {
+            "type": "boolean"
+          },
+          "table_count": {
+            "type": "integer"
+          },
+          "without_rowid_candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_strict",
+          "non_strict_types",
+          "strict_ok",
+          "table_count",
+          "without_rowid_candidates"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-sqlite-strict-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-sqlite-strict-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-trigger-side-effect-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trigger_count": {
+            "type": "integer"
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_cascade_depth": {
+            "type": "integer"
+          },
+          "recursive_tables": {
+            "type": "array"
+          },
+          "trg_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trigger_count",
+          "edges",
+          "max_cascade_depth",
+          "recursive_tables",
+          "trg_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-trigger-side-effect-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_trg"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-trigger-side-effect-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-view-dependency-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "view_count": {
+            "type": "integer"
+          },
+          "rebuild_order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cyclic_views": {
+            "type": "array"
+          },
+          "max_cte_depth": {
+            "type": "integer"
+          },
+          "dag_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "view_count",
+          "rebuild_order",
+          "cyclic_views",
+          "max_cte_depth",
+          "dag_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-view-dependency-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_view"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-db-view-dependency-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-cron-dst-fire-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tz": {
+            "type": "string"
+          },
+          "fires": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped_count": {
+            "type": "integer"
+          },
+          "ambiguous_count": {
+            "type": "integer"
+          },
+          "cron_dst_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tz",
+          "fires",
+          "skipped_count",
+          "ambiguous_count",
+          "cron_dst_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-cron-dst-fire-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cron",
+              "bad_input",
+              "bad_shape",
+              "no_fires"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-cron-dst-fire-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-kafka-topic-sizing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_parts": {
+            "type": "integer"
+          },
+          "disk_gb": {
+            "type": "integer"
+          },
+          "rf_durable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_parts",
+          "disk_gb",
+          "rf_durable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-kafka-topic-sizing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-kafka-topic-sizing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-lock-fencing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tok_delta": {
+            "type": "integer"
+          },
+          "accept_write": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tok_delta",
+          "accept_write"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-lock-fencing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-lock-fencing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-outbox-cdc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pub_pct": {
+            "type": "integer"
+          },
+          "cdc_caught_up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pub_pct",
+          "cdc_caught_up"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-outbox-cdc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-outbox-cdc-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-sqs-dlq-timeout-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_vis_sec": {
+            "type": "integer"
+          },
+          "sqs_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_vis_sec",
+          "sqs_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-sqs-dlq-timeout-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-dist-sqs-dlq-timeout-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-json-log-pii-redaction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "email_leaks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "event_count": {
+            "type": "integer"
+          },
+          "pattern_leaks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "redaction_ok": {
+            "type": "boolean"
+          },
+          "secret_leaks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "email_leaks",
+          "event_count",
+          "pattern_leaks",
+          "redaction_ok",
+          "secret_leaks"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-json-log-pii-redaction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-json-log-pii-redaction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-prom-metric-cardinality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "series_cnt": {
+            "type": "integer"
+          },
+          "card_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "series_cnt",
+          "card_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-prom-metric-cardinality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-prom-metric-cardinality"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-traceparent-header-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "all_valid": {
+            "type": "boolean"
+          },
+          "error_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "header_count": {
+            "type": "integer"
+          },
+          "invalid_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sampled_count": {
+            "type": "integer"
+          },
+          "valid_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "all_valid",
+          "error_reasons",
+          "header_count",
+          "invalid_ids",
+          "sampled_count",
+          "valid_ids"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-traceparent-header-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-obs-traceparent-header-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "webhook-hmac-test-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sig_fails": {
+            "type": "integer"
+          },
+          "hmac_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sig_fails",
+          "hmac_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "webhook-hmac-test-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "webhook-hmac-test-vectors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "webhook-retry-backoff-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delay_sec": {
+            "type": "integer"
+          },
+          "can_retry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delay_sec",
+          "can_retry"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "webhook-retry-backoff-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "webhook-retry-backoff-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

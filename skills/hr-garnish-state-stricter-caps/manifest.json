@@ -1,0 +1,2140 @@
+{
+  "id": "hr-garnish-state-stricter-caps",
+  "name": "hr-garnish-state-stricter-caps",
+  "title": "Hr Recruiting Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "hr-recruiting-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-garnish-state-stricter-caps",
+    "hr-garnish-student-loan-awg",
+    "hr-global-au-super-guarantee-qa",
+    "hr-global-ca-roe-insurable-hrs",
+    "hr-global-ca-stat-holiday-pay",
+    "hr-global-de-kurzarbeit-eltern",
+    "hr-global-eu-blue-card-salary",
+    "hr-global-eu-gdpr-dsar-hr-redact",
+    "hr-global-fr-rtt-cp-leave-bank",
+    "hr-global-gdpr-candidate-purge",
+    "hr-hsa-medicare-6mo-lookback",
+    "hr-hsa-pro-rata-last-month-qa",
+    "hr-i9-doc-list-combination-qa",
+    "hr-i9-ead-540d-auto-extend",
+    "hr-i9-remote-alt-proc-qa",
+    "hr-jd-degree-inflation-check",
+    "hr-jd-eeo-self-id-voluntary",
+    "hr-jd-eu-pay-directive-lint",
+    "hr-jd-exp-years-contradiction",
+    "hr-jd-fair-chance-ban-box"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "hr-recruiting-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhr-garnish-state-stricter-caps (Multi-state creditor garnishment caps (NY/CA/PA/TX) to withheld calc): needs state_csv opt=rows alt=rows/state_csv. err=bad_input|bad_shape. out={withheld_cents,cap_cents,row_count} dom:1..50 rows via state_csv(header state,gross_cents,disp_cents,is_consumer,requested_cents) or rows(5-elem list); state in {NY,CA,PA,TX}, gross_cents/disp_cents/requested_cents in [0..10**9], is_consumer bool. rules: per row fed=min(div_he(25*disp_cents,100),21750); NY cap=min(div_he(10*gross_cents,100),div_he(25*disp_cents,100)); CA cap=min(div_he(25*disp_cents,100),64000); PA/TX cap=(0 if is_consumer else fed); cap_cents=sum(cap), withheld_cents=sum(min(requested_cents,cap)), row_count=len(rows).\nhr-garnish-student-loan-awg (Federal Education AWG notice + disposable earnings to 15% cap math): needs disposable_cents requested_cents months_since_loss. err=bad_input|bad_shape. out={withheld_cents,cap_cents,wait_blocked=boolean} dom:disposable_cents in [0..1000000000],requested_cents in [0..1000000000],months_since_loss in [0..1200] calc:{withheld_cents=(0 if (12>months_since_loss) else (requested_cents if (requested_cents<min(div_he((15*disposable_cents) by 100),21750)) else min(div_he((15*disposable_cents) by 100),21750))),cap_cents=min(div_he((15*disposable_cents) by 100),21750),wait_blocked=(12>months_since_loss)}\nhr-global-au-super-guarantee-qa (Australian OTE payroll register CSV to 11.5%/12% Superannuation SG math): needs super_csv opt=rows alt=rows/super_csv. err=bad_input|bad_shape. out={super_cents,ote_base_cents,row_count} dom:1..50 rows (earnings_cents/max_base_cents in [0..10**9], is_overtime bool, sg_bps in {1150|1200}). rules:per row ote=0 if is_overtime else earnings_cents, base=min(ote,max_base_cents), super=div_he(base*sg_bps,10000); sum super_cents, ote_base_cents, and row_count.\nhr-global-ca-roe-insurable-hrs (Canadian terminated/LOA employee payroll to Service Canada ROE Blocks 15-17): needs hours_per_week weeks weekly_earnings_cents vacation_pay_cents severance_pay_cents reason_code. err=bad_input|bad_shape. out={hours_15a,earnings_15b,vacation_pay_cents,severance_pay_cents,separation_code=string} dom:hours_per_week in [0..168],weeks in [1..53],weekly_earnings_cents in [0..1000000000],vacation_pay_cents in [0..1000000000],severance_pay_cents in [0..1000000000] inv_if:(reason_code not in {A|H|E|M}) calc:{hours_15a=(hours_per_week*weeks),earnings_15b=((weekly_earnings_cents*weeks)+vacation_pay_cents),vacation_pay_cents=vacation_pay_cents,severance_pay_cents=severance_pay_cents,separation_code=reason_code}\nhr-global-ca-stat-holiday-pay (Canada ON/BC/QC statutory holiday 1/20th vs avg-day pay calc): needs holiday_csv opt=rows alt=rows/holiday_csv. err=bad_input|bad_shape. out={holiday_pay_cents,row_count} dom:1..50 rows via holiday_csv(header province,wages_cents,days_worked) or rows(3-elem list); province in {ON,BC,QC}, wages_cents in [0..10**9], days_worked in [0..31]. rules: per row if province==BC: pay=(0 if days_worked<15 else div_he(wages_cents,days_worked)); else (ON/QC): pay=div_he(wages_cents,20); holiday_pay_cents=sum(pay), row_count=len(rows).\nhr-global-de-kurzarbeit-eltern (German payroll sick-6wk (Entgeltfortzahlung) & parental leave tracker): needs employee_id diagnosis_id sick_start as_of elternzeit_start elternzeit_end. err=bad_input|bad_shape. out={sick_pay_end=string,krankengeld_from=string,days_used,remaining_entgelt_days,handoff_due=boolean,elternzeit_intersects_sick=boolean} dom:ISO dates (year<=9000) with as_of>=sick_start and elternzeit_end>=elternzeit_start. rules:sick_pay_end=sick_start+41d, krankengeld_from=sick_start+42d, elapsed=(as_of-sick_start).days+1, days_used=min(42,elapsed), remaining_entgelt_days=42-days_used, handoff_due=(elapsed>42), elternzeit_intersects_sick=(not (elternzeit_end<sick_start or elternzeit_start>sick_pay_end)).\nhr-global-eu-blue-card-salary (EU Blue Card offers vs country std/shortage salary floors): needs offers opt=offers_csv alt=offers/offers_csv. err=bad_input|bad_shape. out={offers_checked,eligible_count,all_eligible=boolean,total_shortfall_eur} dom:either offers(list of {country,occupation,annual_salary,shortage}) or offers_csv(header country,occupation,annual_salary,shortage, <=50 rows) — mutually exclusive; country in {DE,FR,NL,ES,IT}, occupation str_id(<=80c), annual_salary in [0..10**7], shortage bool. rules: floors (std,shortage) EUR: DE=(48300,43758), FR=(53271,47944), NL=(56878,45253), ES=(40000,36000), IT=(35000,31500); floor=shortage_floor if shortage else std_floor; eligible if annual_salary>=floor else add (floor-annual_salary) to total_shortfall_eur; offers_checked=len(items), all_eligible=(eligible_count==offers_checked).\nhr-global-eu-gdpr-dsar-hr-redact (Employee/candidate GDPR Art 15 SAR export to third-party PII redaction): needs request_id request_date export_date record_types third_party_pii. err=bad_input|bad_shape. out={days_used,within_30_days=boolean,covers_personnel=boolean,covers_payroll=boolean,covers_ats=boolean,covers_all=boolean,third_party_pii_zero=boolean,compliant=boolean} dom:ISO dates (year<=9000) export_date>=request_date, record_types list of {personnel|payroll|ats}, third_party_pii in [0..100000]. rules:days_used=(export_date-request_date).days, within_30_days=(days_used<=30); covers_personnel/payroll/ats check membership in record_types, covers_all=(all 3 present), third_party_pii_zero=(third_party_pii==0), compliant=(within_30_days and covers_all and third_party_pii_zero).\nhr-global-fr-rtt-cp-leave-bank (French employee 35h/Forfait-Jours logs to CP 2.08/2.5 & RTT day ledger): needs employee_id year months_worked forfait_jours days_worked cp_taken_halfdays. err=bad_input|bad_shape. out={cp_accrued_days,cp_accrued_halfdays,cp_balance_days,rtt_days,days_over_cap,forfait_cap_ok=boolean} dom:year in [2000..2100],months_worked in [0..12],forfait_jours in [180..260],days_worked in [0..366],cp_taken_halfdays in [0..60] calc:{cp_accrued_days=div_he((5*months_worked) by 2),cp_accrued_halfdays=(5*months_worked),cp_balance_days=(div_he(((5*months_worked)-cp_taken_halfdays) by 2) if (0<=((5*months_worked)-cp_taken_halfdays)) else (-div_he((-((5*months_worked)-cp_taken_halfdays)) by 2))),rtt_days=((forfait_jours minus 218) if (218<forfait_jours) else 0),days_over_cap=((days_worked minus 218) if (218<days_worked) else 0),forfait_cap_ok=(218>=days_worked)}\nhr-global-gdpr-candidate-purge (Rejected EU/UK ATS applicants CSV to 6-to-24-month GDPR deletion queue): needs candidates opt=candidates_csv alt=candidates/candidates_csv. err=bad_input|bad_shape. out={evaluated,purge_due_count,retained_count,purge_due_ids=[string],retained_ids=[string]} dom:exclusive candidates or candidates_csv (0..50 rows: candidate_id, country in {DE:6m,FR:24m,UK/NL/ES/IT/AT/BE/IE/PL:12m}, ISO rejected_date<=as_of with year<=9000, consent_extension bool). rules:limit_date=rejected_date+country_months (clamping day to month end); if not consent_extension and as_of>=limit_date add to purge_due_ids else retained_ids; sort both lists and report evaluated and counts.\nhr-hsa-medicare-6mo-lookback (Age-65+ employees applying for Medicare Part A to 6-mo HSA clawback risk): needs employee_id plan_year birth_date medicare_effective_date annual_hsa_limit ytd_contributions. err=bad_annual_limit|bad_birth_date|bad_employee_id|bad_medicare_date|bad_plan_year|bad_shape|bad_ytd_contributions. out={employee_id=string,retroactive_part_a_date=string,eligible_months,prorated_hsa_limit,excess_contributions,flag=boolean} dom:plan_year in [2000..2100], birth_date.year in [1900..plan_year], medicare_effective_date>=birth_date, annual_hsa_limit/ytd_contributions in [0..100000]. rules:age65=birth_date+65y (Feb 29->Feb 28); raw=medicare_effective_date-6 calendar months (clamped to month end); retroactive_part_a_date=max(raw,age65); eligible_months=0 if retro<=Jan 1 plan_year, 12 if retro>Dec 31 plan_year, else retro.month-1; prorated_hsa_limit=div_he(annual_hsa_limit*eligible_months,12); excess_contributions=max(0,ytd_contributions-prorated_hsa_limit); flag=(age65.year==plan_year or Jan 1<retro<=Dec 31 or excess_contributions>0).\nhr-hsa-pro-rata-last-month-qa (HDHP enrollment months + HSA EE/ER contributions + age to IRC §223 cap): needs employee_id plan_year birth_date enrolled_months ee_contributions er_contributions dec1_enrolled annual_base_limit. err=bad_annual_base_limit|bad_birth_date|bad_dec1_enrolled|bad_ee_contributions|bad_employee_id|bad_enrolled_months|bad_er_contributions|bad_plan_year|bad_shape. out={employee_id=string,age,catch_up_applied=boolean,eligible_annual_limit,prorated_limit,total_contributions,excess_contributions,last_month_testing_flag=boolean} dom:plan_year in [2000..2100],enrolled_months in [0..12],ee_contributions in [0..100000],er_contributions in [0..100000],annual_base_limit in [0..100000] inv_if:(1900>date(birth_date).year)|(date(birth_date).year>plan_year) calc:{employee_id=employee_id,age=(plan_year-date(birth_date).year),catch_up_applied=(1000==(1000 if (55<=(plan_year-date(birth_date).year)) else 0)),eligible_annual_limit=(annual_base_limit+(1000 if (55<=(plan_year-date(birth_date).year)) else 0)),prorated_limit=div_he(((annual_base_limit+(1000 if (55<=(plan_year-date(birth_date).year)) else 0))*enrolled_months) by 12),total_contributions=(ee_contributions+er_contributions),excess_contributions=(((ee_contributions+er_contributions)-div_he(((annual_base_limit+(1000 if (55<=(plan_year-date(birth_date).year)) else 0))*enrolled_months) by 12)) if ((ee_contributions+er_contributions)>div_he(((annual_base_limit+(1000 if (55<=(plan_year-date(birth_date).year)) else 0))*enrolled_months) by 12)) else 0),last_month_testing_flag=bool((dec1_enrolled and (12>enrolled_months)))}\nhr-i9-doc-list-combination-qa (Form I-9 presented document entries to List A vs List B+C validity audit): needs employee_id hire_date doc1_type doc1_expiry doc1_authority doc2_type doc2_expiry doc2_authority. err=bad_authority|bad_combination|bad_doc_type|bad_employee_id|bad_expiry|bad_hire_date|bad_shape|document_expired. out={employee_id=string,hire_date=string,combination=string} dom:ISO hire_date; doc*_type in {A|B|C|NONE}, doc*_authority in {A:{DHS,DOS}, B:{STATE}, C:{SSA,STATE,DOS}, NONE:{NONE}}, doc*_expiry='' if NONE else '' or ISO date >=hire_date (else document_expired). rules:valid combinations are exactly one A + NONE -> 'A', or one B + one C -> 'B+C' (else bad_combination); echo employee_id, ISO hire_date, and combination.\nhr-i9-ead-540d-auto-extend (Expired EAD + timely I-797C receipt notice to 540-day auto-extension date): needs employee_id category_code ead_expiry_date receipt_date. err=bad_category|bad_ead_expiry_date|bad_employee_id|bad_receipt_date|bad_shape|ineligible_category|untimely_filing. out={employee_id=string,category_code=string,ead_expiry_date=string,receipt_date=string,extension_end_date=string,auto_extension_days,timely=boolean} dom:category_code matching [AC][0-9]{2} and in {A12|A17|C08|C09} (else ineligible_category), ISO dates receipt_date<=ead_expiry_date (else untimely_filing). rules:extension_end_date=ead_expiry_date+540 days (ISO), auto_extension_days=540, timely=true.\nhr-i9-remote-alt-proc-qa (Remote E-Verify I-9 inspection logs to DHS alternative-procedure audit): needs employee_id everify_enrolled inspection_date as_of_date alt_proc_checkbox front_copy_retained back_copy_retained. err=bad_alt_proc_checkbox|bad_as_of_date|bad_back_copy_retained|bad_employee_id|bad_everify_enrolled|bad_front_copy_retained|bad_inspection_date|bad_shape. out={employee_id=string,inspection_date=string,as_of_date=string,compliant=boolean,issues=[any]} dom:ISO dates inspection_date/as_of_date; booleans everify_enrolled/alt_proc_checkbox/front_copy_retained/back_copy_retained. rules:collect sorted issues from ['not_enrolled' if not everify_enrolled, 'missing_alt_proc_checkbox' if not alt_proc_checkbox, 'missing_front_copy' if not front_copy_retained, 'missing_back_copy' if not back_copy_retained, 'future_inspection' if inspection_date>as_of_date]; compliant=(len(issues)==0).\nhr-jd-degree-inflation-check (Job req library CSV to degree-requirement vs skill-tier inflation audit): needs audit_id opt=reqs reqs_csv alt=reqs/reqs_csv. err=bad_audit_id|bad_csv|bad_payload|bad_reqs|bad_row|bad_shape|dup_req_id. out={total,flagged,ok=boolean} dom:1..50 unique req_id rows (level in {entry|mid|senior}, licensed bool, degree in {none|bachelors|masters}, equivalent bool, headcount in [1..1000]). rules:total=len(rows); flagged=count of rows where level in {entry,mid} and licensed==false and degree in {bachelors,masters} and equivalent==false; ok=(flagged==0).\nhr-jd-eeo-self-id-voluntary (ATS EEO/VEVRAA/503 self-ID form JSON to OMB-approved wording & opt-out QA): needs form_id prompts. err=bad_form_id|bad_payload|bad_prompt|bad_prompts|bad_shape|dup_prompt. out={total,bad,ok=boolean} dom:valid non-empty strings/dates/records rules:{total=len(prompts),bad=count(((not vol) or (not pn) or (('disability'==key) and ('Form CC-305'!=w))) for p in prompts),ok=(0==count(((not vol) or (not pn) or (('disability'==key) and ('Form CC-305'!=w))) for p in prompts))}\nhr-jd-eu-pay-directive-lint (EU job posting draft to EU Pay Transparency Directive pre-interview lint): needs posting_id title pay_min pay_max salary_history. err=bad_pay|bad_payload|bad_salary_history|bad_shape|bad_text. out={violations,ok=boolean} dom:1<=pay_min<=pay_max<=10**9, salary_history bool. rules:split lowercase title into ASCII alpha word tokens; violations=(1 if any token in {salesman,saleswoman,chairman,foreman,waitress,stewardess,policeman,fireman} else 0)+(1 if salary_history else 0); ok=(violations==0).\nhr-jd-exp-years-contradiction (Job posting bullet list to contradictory years-experience & title check): needs posting_id level min_years tech release_year year. err=bad_level|bad_payload|bad_shape|bad_text|bad_years. out={violations,ok=boolean} dom:min_years in [0..50],release_year in [1950..2100],year in [1950..2100] inv_if:(level not in {entry|mid|senior})|(release_year>year) calc:{violations=((1 if (min_years>('entry':2,'mid':6,'senior':99)[level]) else 0)+(1 if (min_years>(year-release_year)) else 0)),ok=(0==((1 if (min_years>('entry':2,'mid':6,'senior':99)[level]) else 0)+(1 if (min_years>(year-release_year)) else 0)))}\nhr-jd-fair-chance-ban-box (Application form & job posting to Ban-the-Box criminal-history lint): needs posting_id jurisdiction pre_offer_q clean_record fair_notice. err=bad_flag|bad_jurisdiction|bad_payload|bad_shape|bad_text. out={violations,ok=boolean} dom:jurisdiction in {nyc|california|philadelphia|none}, booleans pre_offer_q/clean_record/fair_notice. rules:violations=(1 if pre_offer_q)+(1 if clean_record)+(1 if jurisdiction in {nyc,california,philadelphia} and not fair_notice); ok=(violations==0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hr-garnish-state-stricter-caps",
+          "hr-garnish-student-loan-awg",
+          "hr-global-au-super-guarantee-qa",
+          "hr-global-ca-roe-insurable-hrs",
+          "hr-global-ca-stat-holiday-pay",
+          "hr-global-de-kurzarbeit-eltern",
+          "hr-global-eu-blue-card-salary",
+          "hr-global-eu-gdpr-dsar-hr-redact",
+          "hr-global-fr-rtt-cp-leave-bank",
+          "hr-global-gdpr-candidate-purge",
+          "hr-hsa-medicare-6mo-lookback",
+          "hr-hsa-pro-rata-last-month-qa",
+          "hr-i9-doc-list-combination-qa",
+          "hr-i9-ead-540d-auto-extend",
+          "hr-i9-remote-alt-proc-qa",
+          "hr-jd-degree-inflation-check",
+          "hr-jd-eeo-self-id-voluntary",
+          "hr-jd-eu-pay-directive-lint",
+          "hr-jd-exp-years-contradiction",
+          "hr-jd-fair-chance-ban-box"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hr-garnish-state-stricter-caps\",\"fields\":{}}",
+    "{\"workflow\":\"hr-jd-fair-chance-ban-box\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Multi-state creditor garnishments CSV to NY/CA/PA/TX stricter cap audit\nReference parameters:\n- state_csv: \"state,gross_cents,disp_cents,is_consumer,requested_cents\\nTX,250000,180000,true,70000\\n\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: EU Blue Card sponsorship offers CSV to national 1.0x/1.5x salary floor\nReference parameters:\n- offers: [{\"country\":\"FR\",\"occupation\":\"chef\",\"annual_salary\":55000,\"shortage\":false}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-garnish-state-stricter-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "withheld_cents": {
+            "type": "integer"
+          },
+          "cap_cents": {
+            "type": "integer"
+          },
+          "row_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "withheld_cents",
+          "cap_cents",
+          "row_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-garnish-state-stricter-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-garnish-state-stricter-caps"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-garnish-student-loan-awg"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "withheld_cents": {
+            "type": "integer"
+          },
+          "cap_cents": {
+            "type": "integer"
+          },
+          "wait_blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "withheld_cents",
+          "cap_cents",
+          "wait_blocked"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-garnish-student-loan-awg"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-garnish-student-loan-awg"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-au-super-guarantee-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "super_cents": {
+            "type": "integer"
+          },
+          "ote_base_cents": {
+            "type": "integer"
+          },
+          "row_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "super_cents",
+          "ote_base_cents",
+          "row_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-au-super-guarantee-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-au-super-guarantee-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-ca-roe-insurable-hrs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hours_15a": {
+            "type": "integer"
+          },
+          "earnings_15b": {
+            "type": "integer"
+          },
+          "vacation_pay_cents": {
+            "type": "integer"
+          },
+          "severance_pay_cents": {
+            "type": "integer"
+          },
+          "separation_code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hours_15a",
+          "earnings_15b",
+          "vacation_pay_cents",
+          "severance_pay_cents",
+          "separation_code"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-ca-roe-insurable-hrs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-ca-roe-insurable-hrs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-ca-stat-holiday-pay"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "holiday_pay_cents": {
+            "type": "integer"
+          },
+          "row_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "holiday_pay_cents",
+          "row_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-ca-stat-holiday-pay"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-ca-stat-holiday-pay"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-de-kurzarbeit-eltern"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sick_pay_end": {
+            "type": "string"
+          },
+          "krankengeld_from": {
+            "type": "string"
+          },
+          "days_used": {
+            "type": "integer"
+          },
+          "remaining_entgelt_days": {
+            "type": "integer"
+          },
+          "handoff_due": {
+            "type": "boolean"
+          },
+          "elternzeit_intersects_sick": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sick_pay_end",
+          "krankengeld_from",
+          "days_used",
+          "remaining_entgelt_days",
+          "handoff_due",
+          "elternzeit_intersects_sick"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-de-kurzarbeit-eltern"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-de-kurzarbeit-eltern"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-eu-blue-card-salary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "offers_checked": {
+            "type": "integer"
+          },
+          "eligible_count": {
+            "type": "integer"
+          },
+          "all_eligible": {
+            "type": "boolean"
+          },
+          "total_shortfall_eur": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "offers_checked",
+          "eligible_count",
+          "all_eligible",
+          "total_shortfall_eur"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-eu-blue-card-salary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-eu-blue-card-salary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-eu-gdpr-dsar-hr-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "days_used": {
+            "type": "integer"
+          },
+          "within_30_days": {
+            "type": "boolean"
+          },
+          "covers_personnel": {
+            "type": "boolean"
+          },
+          "covers_payroll": {
+            "type": "boolean"
+          },
+          "covers_ats": {
+            "type": "boolean"
+          },
+          "covers_all": {
+            "type": "boolean"
+          },
+          "third_party_pii_zero": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "days_used",
+          "within_30_days",
+          "covers_personnel",
+          "covers_payroll",
+          "covers_ats",
+          "covers_all",
+          "third_party_pii_zero",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-eu-gdpr-dsar-hr-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-eu-gdpr-dsar-hr-redact"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-fr-rtt-cp-leave-bank"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cp_accrued_days": {
+            "type": "integer"
+          },
+          "cp_accrued_halfdays": {
+            "type": "integer"
+          },
+          "cp_balance_days": {
+            "type": "integer"
+          },
+          "rtt_days": {
+            "type": "integer"
+          },
+          "days_over_cap": {
+            "type": "integer"
+          },
+          "forfait_cap_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cp_accrued_days",
+          "cp_accrued_halfdays",
+          "cp_balance_days",
+          "rtt_days",
+          "days_over_cap",
+          "forfait_cap_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-fr-rtt-cp-leave-bank"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-fr-rtt-cp-leave-bank"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-gdpr-candidate-purge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "evaluated": {
+            "type": "integer"
+          },
+          "purge_due_count": {
+            "type": "integer"
+          },
+          "retained_count": {
+            "type": "integer"
+          },
+          "purge_due_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retained_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "evaluated",
+          "purge_due_count",
+          "retained_count",
+          "purge_due_ids",
+          "retained_ids"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-gdpr-candidate-purge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-global-gdpr-candidate-purge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-hsa-medicare-6mo-lookback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "retroactive_part_a_date": {
+            "type": "string"
+          },
+          "eligible_months": {
+            "type": "integer"
+          },
+          "prorated_hsa_limit": {
+            "type": "integer"
+          },
+          "excess_contributions": {
+            "type": "integer"
+          },
+          "flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "retroactive_part_a_date",
+          "eligible_months",
+          "prorated_hsa_limit",
+          "excess_contributions",
+          "flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-hsa-medicare-6mo-lookback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_annual_limit",
+              "bad_birth_date",
+              "bad_employee_id",
+              "bad_medicare_date",
+              "bad_plan_year",
+              "bad_shape",
+              "bad_ytd_contributions"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-hsa-medicare-6mo-lookback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-hsa-pro-rata-last-month-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer"
+          },
+          "catch_up_applied": {
+            "type": "boolean"
+          },
+          "eligible_annual_limit": {
+            "type": "integer"
+          },
+          "prorated_limit": {
+            "type": "integer"
+          },
+          "total_contributions": {
+            "type": "integer"
+          },
+          "excess_contributions": {
+            "type": "integer"
+          },
+          "last_month_testing_flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "age",
+          "catch_up_applied",
+          "eligible_annual_limit",
+          "prorated_limit",
+          "total_contributions",
+          "excess_contributions",
+          "last_month_testing_flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-hsa-pro-rata-last-month-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_annual_base_limit",
+              "bad_birth_date",
+              "bad_dec1_enrolled",
+              "bad_ee_contributions",
+              "bad_employee_id",
+              "bad_enrolled_months",
+              "bad_er_contributions",
+              "bad_plan_year",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-hsa-pro-rata-last-month-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-doc-list-combination-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "hire_date": {
+            "type": "string"
+          },
+          "combination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "hire_date",
+          "combination"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-doc-list-combination-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_authority",
+              "bad_combination",
+              "bad_doc_type",
+              "bad_employee_id",
+              "bad_expiry",
+              "bad_hire_date",
+              "bad_shape",
+              "document_expired"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-doc-list-combination-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-ead-540d-auto-extend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "category_code": {
+            "type": "string"
+          },
+          "ead_expiry_date": {
+            "type": "string"
+          },
+          "receipt_date": {
+            "type": "string"
+          },
+          "extension_end_date": {
+            "type": "string"
+          },
+          "auto_extension_days": {
+            "type": "integer"
+          },
+          "timely": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "category_code",
+          "ead_expiry_date",
+          "receipt_date",
+          "extension_end_date",
+          "auto_extension_days",
+          "timely"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-ead-540d-auto-extend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_category",
+              "bad_ead_expiry_date",
+              "bad_employee_id",
+              "bad_receipt_date",
+              "bad_shape",
+              "ineligible_category",
+              "untimely_filing"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-ead-540d-auto-extend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-remote-alt-proc-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "inspection_date": {
+            "type": "string"
+          },
+          "as_of_date": {
+            "type": "string"
+          },
+          "compliant": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "employee_id",
+          "inspection_date",
+          "as_of_date",
+          "compliant",
+          "issues"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-remote-alt-proc-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_alt_proc_checkbox",
+              "bad_as_of_date",
+              "bad_back_copy_retained",
+              "bad_employee_id",
+              "bad_everify_enrolled",
+              "bad_front_copy_retained",
+              "bad_inspection_date",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-i9-remote-alt-proc-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-degree-inflation-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "flagged": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "flagged",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-degree-inflation-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_audit_id",
+              "bad_csv",
+              "bad_payload",
+              "bad_reqs",
+              "bad_row",
+              "bad_shape",
+              "dup_req_id"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-degree-inflation-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-eeo-self-id-voluntary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "bad": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total",
+          "bad",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-eeo-self-id-voluntary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_form_id",
+              "bad_payload",
+              "bad_prompt",
+              "bad_prompts",
+              "bad_shape",
+              "dup_prompt"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-eeo-self-id-voluntary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-eu-pay-directive-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "violations",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-eu-pay-directive-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_pay",
+              "bad_payload",
+              "bad_salary_history",
+              "bad_shape",
+              "bad_text"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-eu-pay-directive-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-exp-years-contradiction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "violations",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-exp-years-contradiction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_level",
+              "bad_payload",
+              "bad_shape",
+              "bad_text",
+              "bad_years"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-exp-years-contradiction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-fair-chance-ban-box"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "violations",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-fair-chance-ban-box"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_flag",
+              "bad_jurisdiction",
+              "bad_payload",
+              "bad_shape",
+              "bad_text"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hr-jd-fair-chance-ban-box"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

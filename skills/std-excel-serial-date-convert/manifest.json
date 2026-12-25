@@ -1,0 +1,2512 @@
+{
+  "id": "std-excel-serial-date-convert",
+  "name": "std-excel-serial-date-convert",
+  "title": "Data Sql Analytics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "data-sql-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-excel-serial-date-convert",
+    "std-fx-triangulation-cross-rate",
+    "std-gini-lorenz-inequality-calc",
+    "std-great-expectations-suite",
+    "std-hive-partition-path-parse",
+    "std-iceberg-partition-spec-gen",
+    "std-jsonschema-to-sql-ddl",
+    "std-kafka-connect-smt-config",
+    "std-kaplan-meier-survival-table",
+    "std-lease-ifrs16-asc842-schedule",
+    "std-ledger-trial-balance-check",
+    "std-lookup-fuzzy-canon-map",
+    "std-mann-whitney-u-rank-test",
+    "std-market-basket-apriori-lift",
+    "std-ndcg-mrr-ranking-eval",
+    "std-odcs-data-contract-validate",
+    "std-ols-linear-regression-stats",
+    "std-options-black-scholes-greeks",
+    "std-pagerank-power-iter-check",
+    "std-parquet-compression-bench"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "data-sql-analytics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nstd-excel-serial-date-convert: needs mode value date_system. err=bad_date|bad_mode|bad_shape|bad_system|bad_value. out={date_system,serial,iso=string,lotus_bug=boolean} dom:mode in {serial_to_iso,iso_to_serial},date_system in {1900,1904},serial in [0..100000] rules: serial_to_iso: if 1900 require serial>=1 (if 60 return iso='1900-02-29', lotus_bug=true; else base=1899-12-31 if <60 else 1899-12-30); if 1904 base=1904-01-01; iso=base+serial days, lotus_bug=false. iso_to_serial: parse ISO date (bad_date), if 1900 require >=1900-01-01 and anchor=1899-12-31 if <=1900-02-28 else 1899-12-30; if 1904 require >=1904-01-01 anchor=1904-01-01; serial=(day-anchor).days (<=100000 else bad_value), lotus_bug=false.\nstd-fx-triangulation-cross-rate: needs base rates from_ccy to_ccy amount_minor direct_micro tol_bps. err=bad_amount|bad_ccy|bad_rate|bad_rates|bad_shape|bad_tol|no_rate. out={base=string,from_ccy=string,to_ccy=string,cross_micro,converted_minor,discrepancy_bps,arbitrage=boolean} dom:len(rates) in [1..20],rate in [1..10^12],amount_minor in [0..10^15],direct_micro in [1..10^12],tol_bps in [0..10000] rules: 3-letter A-Z distinct base/from_ccy/to_ccy (bad_ccy); rates list of unique [ccy!=base, micro] with both from_ccy,to_ccy present (no_rate). cross_micro=div_he(rate[to_ccy]*10^6,rate[from_ccy]); converted_minor=div_he(amount_minor*cross_micro,10^6); diff=abs(cross_micro-direct_micro); discrepancy_bps=div_he(diff*10000,direct_micro); arbitrage=(diff*10000>tol_bps*direct_micro).\nstd-gini-lorenz-inequality-calc: needs values. err=bad_shape|bad_values|zero_total. out={n,total,gini_ppm,hoover_ppm,lorenz_deciles_ppm=[integer],p10,p50,p90,p99,p90_p10_ppm=integer|null,p99_p50_ppm=integer|null} dom:len(values) in [2..200],each in [0..10^12] rules: sort asc into arr, n=len(arr), total=sum(arr) (>0 else zero_total); prefix sums p[0..n], weighted=sum((i)*arr[i-1] for i=1..n). gini_ppm=div_he((2*weighted-(n+1)*total)*10^6,n*total); hoover_ppm=div_he(sum(abs(n*x-total))*10^6,2*n*total); lorenz_deciles_ppm for k=1..9: idx=(k*n)//10, frac=(k*n)%10, div_he((p[idx]*10+frac*arr[idx])*10^6,total*10). pick(pct)=arr[clamp((pct*n+99)//100-1,0,n-1)] -> p10,p50,p90,p99; p90_p10_ppm=div_he(p90*10^6,p10) if p10>0 else null; p99_p50_ppm=div_he(p99*10^6,p50) if p50>0 else null.\nstd-great-expectations-suite: needs suite_name columns. err=bad_bool|bad_col|bad_cols|bad_kind|bad_name|bad_rng|bad_set|bad_shape|dup_col. out={suite_name=string,column_count,expectation_count,suite={expectation_suite_name=string,data_asset_type=string,expectations=[{expectation_type=string,kwargs=object}],meta={great_expectations_version=string}}} dom:suite_name<=40,len(columns) in [1..20],allowed len in [1..20],int bounds in [-10^15..10^15] rules: each col dict subset {name,kind,nullable,unique,allowed,min,max}, unique name<=40 (dup_col), kind in {int,str}, defaults nullable=true, unique=false; min/max only for int with min<=max. Emit in order per col: not_be_null (if nullable false), be_unique (if unique true), be_in_set (if allowed), be_between (if min/max). suite.data_asset_type='Dataset', meta={'great_expectations_version':'0.18.0'}.\nstd-hive-partition-path-parse: needs objects expected_dates tiny_bytes. err=bad_dates|bad_object|bad_objects|bad_shape|bad_tiny. out={object_count,malformed_count,partition_count,partitions=[{date=string,files,bytes,tiny_files}],missing_dates=[string],tiny_file_count,max_partition_bytes,skew_ppm} dom:len(objects) in [1..200],len(expected_dates)<=200,tiny_bytes,size in [0..10^15] rules: expected_dates unique ISO dates. Each [path,size]: path<=300 trimmed no ctrl chars; key=val segments must be exact order year=YYYY,month=MM,day=DD forming valid date else malformed_count+=1. Aggregate per date sorted asc: files, bytes, tiny_files (size<tiny_bytes); missing_dates=sorted expected not present; max_partition_bytes=max(bytes,0); skew_ppm=div_he((max_b-min_b)*10^6,max_b) if max_b>0 else 0.\nstd-iceberg-partition-spec-gen: needs transform column opt=param source_id. err=bad_column|bad_param|bad_payload|bad_shape|bad_source_id|bad_transform. out={source_column=string,source_id,transform=string,partition_spec={k:integer|array}} dom:transform in {day,hour,month,bucket,truncate},param,source_id in [1..10^6] (source_id default 1) rules: bucket/truncate require param (else needs_more_data) -> '{tr}({param}, {col})', others -> '{tr}({col})'; partition_spec={'spec-id':0,'fields':[{'source-id':source_id,'field-id':1000,'name':f'{col}_{tr}','transform':tstr}]}.\nstd-jsonschema-to-sql-ddl: needs table column type required opt=enum max_length maximum minimum. err=bad_column|bad_enum|bad_max_length|bad_payload|bad_range|bad_required|bad_shape|bad_table|bad_type. out={ddl=string} dom:type in {string,integer,number,boolean},max_length in [1..10485760],minimum,maximum in [-10^12..10^12] (min<=max),len(enum) in [1..20] rules: sql type: VARCHAR(max_length) or TEXT for string, BIGINT for integer, DOUBLE PRECISION for number, BOOLEAN for boolean. Clauses: 'NOT NULL' if required else 'NULL'; optional CHECK ({col} IN ('<val>')); for integer/number optional CHECK ({col} >= min) and CHECK ({col} <= max). ddl='CREATE TABLE {table} ({col} {sql} {clauses});'.\nstd-kafka-connect-smt-config: needs event ops. err=bad_event|bad_ops|bad_payload|bad_shape. out={event=object,ops_applied} dom:len(ops)<=20,keys<=80,values<=200 rules: event dict of str->str. Apply ops in order (op in {extract,replace,drop,mask}, field<=80): replace renames field->target if present; extract keeps {field:val} if present else {}; drop removes field; mask sets event[field]=replacement (default '***', <=80) if present. ops_applied=len(ops).\nstd-kaplan-meier-survival-table: needs rows. err=bad_payload|bad_rows|bad_shape. out={points=[{t,n,d,s=string}],median=integer|null,greenwood_var=string} dom:len(rows) in [1..50],t in [0..100000],e in [0..1] rules: exact rational arithmetic (Fraction): start s=1, g=0. For unique sorted t: n=count(tt>=t), nd=count(tt==t and e==1); skip if nd==0; s*=Fraction(n-nd,n); if n-nd>0: g+=Fraction(nd,n*(n-nd)) else zero=true; median=first t where s<=1/2; format fractions as 'num' if den==1 else 'num/den'. greenwood_var=0 if zero or s==0 else s*s*g.\nstd-lease-ifrs16-asc842-schedule: needs payment_cents term_months annual_rate_bp. err=bad_annual_rate_bp|bad_payload|bad_payment_cents|bad_shape|bad_term_months. out={initial_liability_cents,rou_asset_cents,schedule=[{month,opening_cents,interest_cents,payment_cents,principal_cents,closing_cents}]} dom:payment_cents in [1..10^12],term_months in [1..360],annual_rate_bp in [0..20000] rules: exact Fraction r=annual_rate_bp/120000, pv=sum_{i=1..n} payment_cents/(1+r)^i, initial=rou_asset_cents=rhe(pv) (half-even). For m=1..n: if opening==0 all 0; else interest=rhe(opening*r), if m==n principal=opening, pmt=interest+principal; else principal=payment_cents-interest (<0->bad_payment_cents), if principal>=opening clamp principal=opening, pmt=interest+principal; closing=opening-principal.\nstd-ledger-trial-balance-check: needs rows. err=bad_len|bad_row|bad_rows|bad_shape. out={balanced=boolean,assets,liabilities,equity,net_income,identity=boolean} dom:len(rows) in [1..200],eid in [1..10^6],dr,cr in [0..10^12] rules: acct in {asset,liability,equity,revenue,expense}. Group by eid: balanced=all(sum(dr)==sum(cr)). assets=sum(dr-cr), liabilities/equity/revenue=sum(cr-dr), expense=sum(dr-cr); net_income=revenue-expense; identity=(assets==liabilities+equity+net_income).\nstd-lookup-fuzzy-canon-map: needs labels. err=bad_label|bad_labels|bad_len|bad_shape. out={maps=[{dst=string,how=string}],matched,unmatched,ambiguous} dom:len(labels) in [1..100],len(raw) in [1..80] rules: non-blank no ctrl chars; norm=' '.join(raw.strip().split()).lower(). vocab={food,toys,books,tools,sport,music}; syn={beverage/snack/grocery/groceries:food, game/toy:toys, novel/reading:books, hardware/diy:tools, sports/athletic:sport, audio/cd:music}. Exact in vocab->'exact'; in syn->'synonym'; else Levenshtein<=2 against vocab: 1 match->'fuzzy', 0->dst='' 'unmatched', >1->dst='' 'ambiguous'. Count matched (exact|synonym|fuzzy), unmatched, ambiguous.\nstd-mann-whitney-u-rank-test: needs a b. err=bad_len|bad_list|bad_shape|bad_val|zero_var. out={n1,n2,u1_x2,u2_x2,z_ppm,p_ppm,rb_ppm} dom:len(a),len(b) in [1..200],vals in [-10^12..10^12] rules: pool & sort; tie group size t contributes t^3-t to tie_sum and doubled rank (i+1)+j; u1_x2=r1x2-n1*(n1+1); u2_x2=2*n1*n2-u1_x2; A=n1*n2, N=n1+n2, B=(N+1)*N*(N-1)-tie_sum (<=0->zero_var); C=12*N*(N-1), diff=u1_x2-A, D=4*A*B, Nbig=diff^2*C*10^12; tmag=nearest isqrt(Nbig//D) (+1 if (2*tmag+1)^2*D<=4*Nbig); z_ppm=tmag if diff>=0 else -tmag; p_ppm=0 if tmag>=6*10^6 else 2-sided normal tail via fixed-point S=10^9 A&S polynomial (231641900; 1330274429,-1821255978,1781477937,-356563782,319381530; phi*398942280/S); rb_ppm=div_he(u1_x2*10^6,A)-10^6.\nstd-market-basket-apriori-lift: needs baskets. err=bad_basket|bad_item|bad_items|bad_len|bad_list|bad_shape|dup_item. out={n,items=[{item=string,count}],pairs=[{a=string,b=string,count,support_ppm,conf_ab_ppm,conf_ba_ppm,lift_ppm,conv_ab_ppm,conv_ba_ppm}]} dom:len(baskets) in [1..40],b.id unique in [1..10^6],len(items) in [1..12],item<=40 unique per basket rules: n=len(baskets); items sorted asc. For sorted pairs (a<b) with co-count k, single counts ca,cb: support=div_he(k*10^6,n), conf_ab=div_he(k*10^6,ca), conf_ba=div_he(k*10^6,cb), lift=div_he(k*n*10^6,ca*cb), conv_ab=-1 if ca==k else div_he((n-cb)*ca*10^6,n*(ca-k)), conv_ba=-1 if cb==k else div_he((n-ca)*cb*10^6,n*(cb-k)).\nstd-ndcg-mrr-ranking-eval: needs qrels runs k. err=bad_doc|bad_docs|bad_k|bad_len|bad_qrel|bad_qrels|bad_run|bad_runs|bad_shape|dup_doc|dup_qrel. out={k,queries,mrr_ppm,map_ppm,recall_ppm,ndcg_ppm,per=[{q=string,rr_ppm,ap_ppm,recall_ppm,ndcg_ppm}]} dom:len(qrels) in [1..100],len(runs) in [1..50],k in [1..20],rel in [0..100],len(docs)<=100 rules: unique (q,doc) in qrels; unique q in runs, unique docs per run. disc=(1000000,630930,500000,430677,386853,356207,333333,315465,301030,289065,278943,270238,262650,255958,250000,244651,239812,235409,231378,227670). Over top k: hits where rel>0 give prec_total+=div_he(hits*10^6,pos), first hit gives rr=div_he(10^6,pos), dcg+=rel*disc[pos-1]. If relevant>0: ap=div_he(prec_total,min(relevant,k)), recall=div_he(hits*10^6,relevant) else 0. idcg=sum(top k rel>0 desc * disc); ndcg=0 if idcg==0 else div_he(dcg*10^6,idcg). Macro averages via div_he(sum,queries).\nstd-odcs-data-contract-validate: needs apiVersion kind columns primary_key sla opt=pii_cols unique_cols. err=bad_input|bad_shape. out={apiVersion=string,kind=string,column_count,primary_key=string,unique_count,pii_count,freshness_hours,quality_score} dom:freshness_hours in [1..8760],quality_score in [0..100] rules: apiVersion=='v3.0.0', kind=='DataContract'; columns non-empty list of 'name:TYPE' or 'name:TYPE:PII' (unique ASCII no-space name<=40, TYPE in {STRING,INTEGER,LONG,FLOAT,DOUBLE,BOOLEAN,DATE,TIMESTAMP,DECIMAL,BINARY}); primary_key in names; unique_cols (default []) unique subset of names; optional pii_cols unique subset of PII-tagged names. Output counts & SLA ints.\nstd-ols-linear-regression-stats: needs x y. err=bad_input|bad_shape. out={n,slope=string,intercept=string,r2=string,adj_r2=string,se_slope=string,se_intercept=string,t_slope=string,t_intercept=string,rmse=string,sse=string,sst=string} dom:len(x)==len(y)>=3,vals in [-10^6..10^6] rules: exact Fraction + 50-digit Decimal, formatted '.10f': sxx=(n*sum(x^2)-sx^2)/n (!=0), syy=(n*sum(y^2)-sy^2)/n (!=0), cov=(n*sum(xy)-sx*sy)/n, slope=cov/sxx, intercept=sy/n-slope*sx/n, sse=syy-slope*cov (>0), mse=sse/(n-2), r2=1-sse/syy, adj_r2=1-(1-r2)*(n-1)/(n-2), se_slope=sqrt(mse/sxx), se_intercept=sqrt(mse*(1/n+(sx/n)^2/sxx)), t_slope=slope/se_slope, t_intercept=intercept/se_intercept, rmse=sqrt(sse/n), sst=syy.\nstd-options-black-scholes-greeks: needs S K days r_bps q_bps sigma_bps. err=bad_input|bad_shape. out={call=string,put=string,delta_call=string,delta_put=string,gamma=string,vega=string,theta_call=string,theta_put=string,rho_call=string,rho_put=string,parity_error=string} dom:S,K in [1..10^8],days in [1..36500],r_bps,q_bps in [-10000..10000],sigma_bps in [1..10000] rules: 50-digit Decimal, clamp |x|<5e-11 to 0, format '.10f'. T=days/365, r=r_bps/10^4, q=q_bps/10^4, sig=sigma_bps/10^4, d1=(ln(S/K)+(r-q+sig^2/2)*T)/(sig*sqrt(T)), d2=d1-sig*sqrt(T), dr=exp(-r*T), dq=exp(-q*T), phi=exp(-d1^2/2)/sqrt(2*pi). call=S*dq*N(d1)-K*dr*N(d2), put=call-S*dq+K*dr, delta_call=dq*N(d1), delta_put=delta_call-dq, gamma=dq*phi/(S*sig*sqrt(T)), vega=S*dq*phi*sqrt(T), base=-S*dq*phi*sig/(2*sqrt(T)), theta_call=base+q*S*dq*N(d1)-r*K*dr*N(d2), theta_put=base-q*S*dq*N(-d1)+r*K*dr*N(-d2), rho_call=K*T*dr*N(d2), rho_put=-K*T*dr*N(-d2), parity_error=put-(call-S*dq+K*dr).\nstd-pagerank-power-iter-check: needs edges opt=n. err=bad_input|bad_shape. out={vector=[string],sum=string,iterations,l1_residual=string} dom:len(edges) in [1..500],node ids in [0..99] rules: n=max(node)+1, 50-digit Decimal, damp=0.85, init rank=1/n. Power iterate up to 2000 steps redistributing dangling mass uniformly: nxt[j]=(1-0.85)/n + 0.85*dangling/n + sum(0.85*rank[i]/out[i]); stop when L1 diff<1e-14 (require <1e-10 else bad_input). Format vector & sum '.15f', l1_residual '.12E'.\nstd-parquet-compression-bench: needs rows columns. err=bad_input|bad_shape. out={column_count,plan=[[string]],zstd_codecs,snappy_codecs} dom:rows in [1..10^9],len(columns) in [1..100],card in [0..rows] rules: each [name,type,card,sorted_bool], unique name<=40, type in {INT32,INT64,FLOAT,DOUBLE,BOOLEAN,BYTE_ARRAY}. enc='BYTE_STREAM_SPLIT' if FLOAT|DOUBLE else 'DELTA_BINARY_PACKED' if sorted and INT32|INT64 else 'RLE_DICTIONARY' if type!='BOOLEAN' and (card<=16 or card*2<=rows) else 'PLAIN'. codec='SNAPPY' if FLOAT|DOUBLE else 'ZSTD' if enc=='RLE_DICTIONARY' or card*4<=rows else 'SNAPPY'. plan=[[name,enc,codec]]; count zstd_codecs, snappy_codecs.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "std-excel-serial-date-convert",
+          "std-fx-triangulation-cross-rate",
+          "std-gini-lorenz-inequality-calc",
+          "std-great-expectations-suite",
+          "std-hive-partition-path-parse",
+          "std-iceberg-partition-spec-gen",
+          "std-jsonschema-to-sql-ddl",
+          "std-kafka-connect-smt-config",
+          "std-kaplan-meier-survival-table",
+          "std-lease-ifrs16-asc842-schedule",
+          "std-ledger-trial-balance-check",
+          "std-lookup-fuzzy-canon-map",
+          "std-mann-whitney-u-rank-test",
+          "std-market-basket-apriori-lift",
+          "std-ndcg-mrr-ranking-eval",
+          "std-odcs-data-contract-validate",
+          "std-ols-linear-regression-stats",
+          "std-options-black-scholes-greeks",
+          "std-pagerank-power-iter-check",
+          "std-parquet-compression-bench"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"std-excel-serial-date-convert\",\"fields\":{}}",
+    "{\"workflow\":\"std-parquet-compression-bench\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Excel 1900 (Lotus 1900-02-29 bug) & 1904 serial numbers to ISO dates\nReference parameters:\n- mode: serial_to_iso\n- value: 60\n- date_system: 1900"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Time-to-event + censor data to Kaplan-Meier S(t) & median survival\nReference parameters:\n- rows: [{\"t\":3,\"e\":1},{\"t\":5,\"e\":0}]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-excel-serial-date-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "date_system": {
+            "type": "integer"
+          },
+          "serial": {
+            "type": "integer"
+          },
+          "iso": {
+            "type": "string"
+          },
+          "lotus_bug": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "date_system",
+          "serial",
+          "iso",
+          "lotus_bug"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-excel-serial-date-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_mode",
+              "bad_shape",
+              "bad_system",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-excel-serial-date-convert"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-fx-triangulation-cross-rate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base": {
+            "type": "string"
+          },
+          "from_ccy": {
+            "type": "string"
+          },
+          "to_ccy": {
+            "type": "string"
+          },
+          "cross_micro": {
+            "type": "integer"
+          },
+          "converted_minor": {
+            "type": "integer"
+          },
+          "discrepancy_bps": {
+            "type": "integer"
+          },
+          "arbitrage": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base",
+          "from_ccy",
+          "to_ccy",
+          "cross_micro",
+          "converted_minor",
+          "discrepancy_bps",
+          "arbitrage"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-fx-triangulation-cross-rate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount",
+              "bad_ccy",
+              "bad_rate",
+              "bad_rates",
+              "bad_shape",
+              "bad_tol",
+              "no_rate"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-fx-triangulation-cross-rate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-gini-lorenz-inequality-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "n": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "gini_ppm": {
+            "type": "integer"
+          },
+          "hoover_ppm": {
+            "type": "integer"
+          },
+          "lorenz_deciles_ppm": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "p10": {
+            "type": "integer"
+          },
+          "p50": {
+            "type": "integer"
+          },
+          "p90": {
+            "type": "integer"
+          },
+          "p99": {
+            "type": "integer"
+          },
+          "p90_p10_ppm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "p99_p50_ppm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "n",
+          "total",
+          "gini_ppm",
+          "hoover_ppm",
+          "lorenz_deciles_ppm",
+          "p10",
+          "p50",
+          "p90",
+          "p99",
+          "p90_p10_ppm",
+          "p99_p50_ppm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-gini-lorenz-inequality-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_values",
+              "zero_total"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-gini-lorenz-inequality-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-great-expectations-suite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "suite_name": {
+            "type": "string"
+          },
+          "column_count": {
+            "type": "integer"
+          },
+          "expectation_count": {
+            "type": "integer"
+          },
+          "suite": {
+            "type": "object",
+            "properties": {
+              "expectation_suite_name": {
+                "type": "string"
+              },
+              "data_asset_type": {
+                "type": "string"
+              },
+              "expectations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expectation_type": {
+                      "type": "string"
+                    },
+                    "kwargs": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "expectation_type",
+                    "kwargs"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "great_expectations_version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "great_expectations_version"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "expectation_suite_name",
+              "data_asset_type",
+              "expectations",
+              "meta"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "suite_name",
+          "column_count",
+          "expectation_count",
+          "suite"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-great-expectations-suite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bool",
+              "bad_col",
+              "bad_cols",
+              "bad_kind",
+              "bad_name",
+              "bad_rng",
+              "bad_set",
+              "bad_shape",
+              "dup_col"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-great-expectations-suite"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hive-partition-path-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "object_count": {
+            "type": "integer"
+          },
+          "malformed_count": {
+            "type": "integer"
+          },
+          "partition_count": {
+            "type": "integer"
+          },
+          "partitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "files": {
+                  "type": "integer"
+                },
+                "bytes": {
+                  "type": "integer"
+                },
+                "tiny_files": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "files",
+                "bytes",
+                "tiny_files"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "missing_dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tiny_file_count": {
+            "type": "integer"
+          },
+          "max_partition_bytes": {
+            "type": "integer"
+          },
+          "skew_ppm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "object_count",
+          "malformed_count",
+          "partition_count",
+          "partitions",
+          "missing_dates",
+          "tiny_file_count",
+          "max_partition_bytes",
+          "skew_ppm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hive-partition-path-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dates",
+              "bad_object",
+              "bad_objects",
+              "bad_shape",
+              "bad_tiny"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-hive-partition-path-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-iceberg-partition-spec-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "source_column": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "integer"
+          },
+          "transform": {
+            "type": "string"
+          },
+          "partition_spec": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "integer",
+                "array"
+              ]
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "source_column",
+          "source_id",
+          "transform",
+          "partition_spec"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-iceberg-partition-spec-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_column",
+              "bad_param",
+              "bad_payload",
+              "bad_shape",
+              "bad_source_id",
+              "bad_transform"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-iceberg-partition-spec-gen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jsonschema-to-sql-ddl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ddl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ddl"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jsonschema-to-sql-ddl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_column",
+              "bad_enum",
+              "bad_max_length",
+              "bad_payload",
+              "bad_range",
+              "bad_required",
+              "bad_shape",
+              "bad_table",
+              "bad_type"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jsonschema-to-sql-ddl"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kafka-connect-smt-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "event": {
+            "type": "object"
+          },
+          "ops_applied": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "event",
+          "ops_applied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kafka-connect-smt-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_event",
+              "bad_ops",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kafka-connect-smt-config"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kaplan-meier-survival-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "t": {
+                  "type": "integer"
+                },
+                "n": {
+                  "type": "integer"
+                },
+                "d": {
+                  "type": "integer"
+                },
+                "s": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "t",
+                "n",
+                "d",
+                "s"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "median": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "greenwood_var": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "points",
+          "median",
+          "greenwood_var"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kaplan-meier-survival-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-kaplan-meier-survival-table"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-lease-ifrs16-asc842-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "initial_liability_cents": {
+            "type": "integer"
+          },
+          "rou_asset_cents": {
+            "type": "integer"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "integer"
+                },
+                "opening_cents": {
+                  "type": "integer"
+                },
+                "interest_cents": {
+                  "type": "integer"
+                },
+                "payment_cents": {
+                  "type": "integer"
+                },
+                "principal_cents": {
+                  "type": "integer"
+                },
+                "closing_cents": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "month",
+                "opening_cents",
+                "interest_cents",
+                "payment_cents",
+                "principal_cents",
+                "closing_cents"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "initial_liability_cents",
+          "rou_asset_cents",
+          "schedule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-lease-ifrs16-asc842-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_annual_rate_bp",
+              "bad_payload",
+              "bad_payment_cents",
+              "bad_shape",
+              "bad_term_months"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-lease-ifrs16-asc842-schedule"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ledger-trial-balance-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "assets": {
+            "type": "integer"
+          },
+          "liabilities": {
+            "type": "integer"
+          },
+          "equity": {
+            "type": "integer"
+          },
+          "net_income": {
+            "type": "integer"
+          },
+          "identity": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "balanced",
+          "assets",
+          "liabilities",
+          "equity",
+          "net_income",
+          "identity"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ledger-trial-balance-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_len",
+              "bad_row",
+              "bad_rows",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ledger-trial-balance-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-lookup-fuzzy-canon-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "maps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "dst": {
+                  "type": "string"
+                },
+                "how": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "dst",
+                "how"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "unmatched": {
+            "type": "integer"
+          },
+          "ambiguous": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "maps",
+          "matched",
+          "unmatched",
+          "ambiguous"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-lookup-fuzzy-canon-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_label",
+              "bad_labels",
+              "bad_len",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-lookup-fuzzy-canon-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mann-whitney-u-rank-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "n1": {
+            "type": "integer"
+          },
+          "n2": {
+            "type": "integer"
+          },
+          "u1_x2": {
+            "type": "integer"
+          },
+          "u2_x2": {
+            "type": "integer"
+          },
+          "z_ppm": {
+            "type": "integer"
+          },
+          "p_ppm": {
+            "type": "integer"
+          },
+          "rb_ppm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "n1",
+          "n2",
+          "u1_x2",
+          "u2_x2",
+          "z_ppm",
+          "p_ppm",
+          "rb_ppm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mann-whitney-u-rank-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_len",
+              "bad_list",
+              "bad_shape",
+              "bad_val",
+              "zero_var"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-mann-whitney-u-rank-test"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-market-basket-apriori-lift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "n": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "item",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "string"
+                },
+                "b": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "support_ppm": {
+                  "type": "integer"
+                },
+                "conf_ab_ppm": {
+                  "type": "integer"
+                },
+                "conf_ba_ppm": {
+                  "type": "integer"
+                },
+                "lift_ppm": {
+                  "type": "integer"
+                },
+                "conv_ab_ppm": {
+                  "type": "integer"
+                },
+                "conv_ba_ppm": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "count",
+                "support_ppm",
+                "conf_ab_ppm",
+                "conf_ba_ppm",
+                "lift_ppm",
+                "conv_ab_ppm",
+                "conv_ba_ppm"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "n",
+          "items",
+          "pairs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-market-basket-apriori-lift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_basket",
+              "bad_item",
+              "bad_items",
+              "bad_len",
+              "bad_list",
+              "bad_shape",
+              "dup_item"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-market-basket-apriori-lift"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ndcg-mrr-ranking-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "k": {
+            "type": "integer"
+          },
+          "queries": {
+            "type": "integer"
+          },
+          "mrr_ppm": {
+            "type": "integer"
+          },
+          "map_ppm": {
+            "type": "integer"
+          },
+          "recall_ppm": {
+            "type": "integer"
+          },
+          "ndcg_ppm": {
+            "type": "integer"
+          },
+          "per": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "q": {
+                  "type": "string"
+                },
+                "rr_ppm": {
+                  "type": "integer"
+                },
+                "ap_ppm": {
+                  "type": "integer"
+                },
+                "recall_ppm": {
+                  "type": "integer"
+                },
+                "ndcg_ppm": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "q",
+                "rr_ppm",
+                "ap_ppm",
+                "recall_ppm",
+                "ndcg_ppm"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "k",
+          "queries",
+          "mrr_ppm",
+          "map_ppm",
+          "recall_ppm",
+          "ndcg_ppm",
+          "per"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ndcg-mrr-ranking-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_doc",
+              "bad_docs",
+              "bad_k",
+              "bad_len",
+              "bad_qrel",
+              "bad_qrels",
+              "bad_run",
+              "bad_runs",
+              "bad_shape",
+              "dup_doc",
+              "dup_qrel"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ndcg-mrr-ranking-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-odcs-data-contract-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "apiVersion": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "column_count": {
+            "type": "integer"
+          },
+          "primary_key": {
+            "type": "string"
+          },
+          "unique_count": {
+            "type": "integer"
+          },
+          "pii_count": {
+            "type": "integer"
+          },
+          "freshness_hours": {
+            "type": "integer"
+          },
+          "quality_score": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "apiVersion",
+          "kind",
+          "column_count",
+          "primary_key",
+          "unique_count",
+          "pii_count",
+          "freshness_hours",
+          "quality_score"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-odcs-data-contract-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-odcs-data-contract-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ols-linear-regression-stats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "n": {
+            "type": "integer"
+          },
+          "slope": {
+            "type": "string"
+          },
+          "intercept": {
+            "type": "string"
+          },
+          "r2": {
+            "type": "string"
+          },
+          "adj_r2": {
+            "type": "string"
+          },
+          "se_slope": {
+            "type": "string"
+          },
+          "se_intercept": {
+            "type": "string"
+          },
+          "t_slope": {
+            "type": "string"
+          },
+          "t_intercept": {
+            "type": "string"
+          },
+          "rmse": {
+            "type": "string"
+          },
+          "sse": {
+            "type": "string"
+          },
+          "sst": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "n",
+          "slope",
+          "intercept",
+          "r2",
+          "adj_r2",
+          "se_slope",
+          "se_intercept",
+          "t_slope",
+          "t_intercept",
+          "rmse",
+          "sse",
+          "sst"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ols-linear-regression-stats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ols-linear-regression-stats"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-options-black-scholes-greeks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "call": {
+            "type": "string"
+          },
+          "put": {
+            "type": "string"
+          },
+          "delta_call": {
+            "type": "string"
+          },
+          "delta_put": {
+            "type": "string"
+          },
+          "gamma": {
+            "type": "string"
+          },
+          "vega": {
+            "type": "string"
+          },
+          "theta_call": {
+            "type": "string"
+          },
+          "theta_put": {
+            "type": "string"
+          },
+          "rho_call": {
+            "type": "string"
+          },
+          "rho_put": {
+            "type": "string"
+          },
+          "parity_error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "call",
+          "put",
+          "delta_call",
+          "delta_put",
+          "gamma",
+          "vega",
+          "theta_call",
+          "theta_put",
+          "rho_call",
+          "rho_put",
+          "parity_error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-options-black-scholes-greeks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-options-black-scholes-greeks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pagerank-power-iter-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vector": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sum": {
+            "type": "string"
+          },
+          "iterations": {
+            "type": "integer"
+          },
+          "l1_residual": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vector",
+          "sum",
+          "iterations",
+          "l1_residual"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pagerank-power-iter-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pagerank-power-iter-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-parquet-compression-bench"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "column_count": {
+            "type": "integer"
+          },
+          "plan": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "zstd_codecs": {
+            "type": "integer"
+          },
+          "snappy_codecs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "column_count",
+          "plan",
+          "zstd_codecs",
+          "snappy_codecs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-parquet-compression-bench"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-parquet-compression-bench"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

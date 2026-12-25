@@ -7,7 +7,7 @@
   <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Gate-Zero--Failure%20Release%20Bar%20%E2%89%A43B-2DD4BF?style=flat-square" alt="Zero-Failure Release Bar <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
   <!-- p90:scope-badge:start -->
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%206%2C921%20canonical%20workflows%20packaged%20%26%20verified%20%28408%20skills%29%20%C2%B7%204%2C099%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 6,921 canonical workflows packaged &amp; verified (408 skills) · 4,099 awaiting tests"></a>
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%207%2C200%20canonical%20workflows%20packaged%20%26%20verified%20%28422%20skills%29%20%C2%B7%203%2C820%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 7,200 canonical workflows packaged &amp; verified (422 skills) · 3,820 awaiting tests"></a>
   <!-- p90:scope-badge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
@@ -39,7 +39,7 @@ Full auto-generated two-tier scoreboard (splitting **Unstructured / Messy-Input 
 > For Tier 2 **Deterministic Routed Tool Suites** (where bare runs had no access to the routing schema or renderer), `docs/SCOREBOARD.md` reports unique held-out cases and multi-seed gate runs separately and omits raw `Bare -> Distilled` percentage-point deltas rather than advertising `+100 pp`.
 
 <!-- p90:status-summary:start -->
-**16,845 unique held-out cases** (50,535/50,535 multi-seed gate runs, 3 seeds at temp=0, 0 failures) | P90 Certified: 6,921 canonical workflows packaged & verified (408 skills) · 4,099 awaiting tests (272 unstructured extraction · 136 deterministic routed tool suites) across 73 domains on a 1.1 GB local neuro-symbolic stack (<=3B routing & extraction + audited deterministic code).
+**17,417 unique held-out cases** (52,251/52,251 multi-seed gate runs, 3 seeds at temp=0, 0 failures) | P90 Certified: 7,200 canonical workflows packaged & verified (422 skills) · 3,820 awaiting tests (286 unstructured extraction · 136 deterministic routed tool suites) across 73 domains on a 1.1 GB local neuro-symbolic stack (<=3B routing & extraction + audited deterministic code).
 <!-- p90:status-summary:end -->
 
 ### Live Site Updates (`dbaney.com/p90`)
