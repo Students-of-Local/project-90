@@ -1,0 +1,2160 @@
+{
+  "id": "sec-cfn-iam-changeset-diff",
+  "name": "sec-cfn-iam-changeset-diff",
+  "title": "Cloud Infra Net Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "cloud-infra-net",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-cfn-iam-changeset-diff",
+    "sec-cfn-template-param-lint",
+    "sec-chaos-blast-radius-cap",
+    "sec-cidr-route-summarize",
+    "sec-cidr-vlsm-split-plan",
+    "sec-cloudinit-userdata-lint",
+    "sec-cloudrun-service-yaml",
+    "sec-coredns-corefile-lint",
+    "sec-crossplane-xrd-lint",
+    "sec-cue-iac-policy-check",
+    "sec-k8s-pdb-disruption-math",
+    "sec-k8s-priority-preempt-audit",
+    "sec-k8s-probe-timing-audit",
+    "sec-k8s-spot-fallback-mix",
+    "sec-k8s-statefulset-pvc-check",
+    "sec-mtu-mss-tunnel-calc",
+    "sec-nat-port-map-conflict",
+    "sec-nginx-upstream-keepalive",
+    "sec-nixos-flake-lock-audit",
+    "sec-ntp-chrony-conf-lint"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "cloud-infra-net",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsec-cfn-iam-changeset-diff (AWS CloudFormation ChangeSet JSON to replacement & IAM summary): needs changes. err=bad_action|bad_changes|bad_payload|bad_replacement|bad_shape|unknown_field. out={adds,modifies,removes,total,stateful_replacements=[string],iam_sg_changes=[string]} dom:valid non-empty strings/dates/records inv_if:(not changes)|(100<len(changes)) rules:{adds=('Add':0,'Modify':0,'Remove':0)['Add'],modifies=('Add':0,'Modify':0,'Remove':0)['Modify'],removes=('Add':0,'Modify':0,'Remove':0)['Remove'],total=len(changes),stateful_replacements=sorted(set(reps)),iam_sg_changes=sorted(set(iam))}\nsec-cfn-template-param-lint (AWS CloudFormation YAML/JSON to Ref/GetAtt & NoEcho lint): needs parameters resources refs opt=getatts sub_vars. err=bad_getatts|bad_parameters|bad_payload|bad_refs|bad_resources|bad_shape|bad_sub_vars|duplicate_parameter|duplicate_resource|unknown_field. out={ok=boolean,unresolved_refs=[any],unresolved_getatts=[any],unresolved_subvars=[any],secret_noecho_violations=[any]} dom:valid non-empty strings/dates/records inv_if:(64<len(parameters))|(200<len(resources))|(500<len(refs))|(500<len(getatts))|(500<len(sub_vars)) rules:{ok=(not (sorted(set(bad_refs)) or sorted(set(bad_get)) or sorted(set(bad_sub)) or sorted(set(secret_bad)))),unresolved_refs=sorted(set(bad_refs)),unresolved_getatts=sorted(set(bad_get)),unresolved_subvars=sorted(set(bad_sub)),secret_noecho_violations=sorted(set(secret_bad))}\nsec-chaos-blast-radius-cap (Chaos experiment YAML (FIS/Litmus) to blast-radius & abort lint): needs environment targets affected stop_alarms prod_approved. err=bad_counts|bad_input|bad_payload|bad_shape|unknown_field. out={blast_radius_ok=boolean,stop_alarms_ok=boolean,approval_ok=boolean,compliant=boolean} dom:targets in [1..1000000],affected in [0..1000000],stop_alarms in [0..1000] inv_if:(environment not in {prod|staging|dev})|(affected>targets) calc:{blast_radius_ok=((5*affected)<=targets),stop_alarms_ok=(1<=stop_alarms),approval_ok=(('prod'!=environment) or prod_approved),compliant=(((5*affected)<=targets) and (1<=stop_alarms) and (('prod'!=environment) or prod_approved))}\nsec-cidr-route-summarize (IPv4/IPv6 prefix list to exact lossless CIDR summarization): needs cidrs opt=allow_host_bits. err=bad_cidr|bad_cidrs|bad_flag|bad_payload|bad_shape|unknown_field. out={cidrs=[string],prefix_count,total_addresses} def:allow_host_bits=False dom:valid non-empty strings/dates/records inv_if:(not cidrs)|(200<len(cidrs)) rules:{cidrs=[str(n) for n in outs],prefix_count=len([str(n) for n in outs]),total_addresses=sum(net.num_addresses for s in cidrs)}\nsec-cidr-vlsm-split-plan (IPv4 supernet + subnet host counts to optimal VLSM allocation): needs supernet host_counts. err=bad_hosts|bad_payload|bad_shape|bad_supernet|exceeds_supernet|unknown_field. out={allocations=[{cidr=string,network=string,usable_start=string,usable_end=string,broadcast=string,requested,capacity,slack}],remaining_ips} dom:supernet=strict IPv4 CIDR (<=64c); host_counts=1..64 ints each in [1..1048576]. rules:{sort host counts descending (stable by original index); for each h choose smallest power-of-2 block size>=4 with size-2>=h; pack sequentially from supernet.network_address (exceeds_supernet if total allocated > supernet.num_addresses); emit cidr, network, usable_start=network+1, usable_end=broadcast-1, broadcast=network+size-1, requested=h, capacity=size-2, slack=size-2-h; remaining_ips=supernet.num_addresses - sum(allocated block sizes)}\nsec-cloudinit-userdata-lint (cloud-init #cloud-config YAML to schema & permission audit): needs header write_files ssh_authorized_keys opt=password. err=bad_header|bad_permissions|bad_shape|bad_ssh_key|bad_write_files|plaintext_password. out={write_file_count,ssh_key_count} dom:valid non-empty strings/dates/records inv_if:('#cloud-config'!=header.strip())|(0==len(write_files))|(0==len(ssh_authorized_keys)) calc:{write_file_count=len(write_files),ssh_key_count=len(ssh_authorized_keys)}\nsec-cloudrun-service-yaml (Google Cloud Run Knative YAML to scale, concurrency & VPC lint): needs service_spec. err=bad_concurrency|bad_flag|bad_scale|bad_shape|bad_spec|bad_vpc|missing_probe|scale_order|throttle_conflict. out={concurrency,min_scale,max_scale,vpc_private_only=boolean} dom:valid non-empty strings/dates/records inv_if:(set(d)-{service_spec})|(not raw.strip())|(500<len(service_spec))|any(((k not in kv) for k in req))|(not (1<=int(kv['containerConcurrency'])<=1000))|(not ((0<=int(kv['minScale'])<=1000) and (1<=int(kv['maxScale'])<=1000)))|(int(kv['minScale'])>int(kv['maxScale']))|(kv['vpcEgress'] not in {private-ranges-only|all-traffic}) rules:{concurrency=int(kv['containerConcurrency']),min_scale=int(kv['minScale']),max_scale=int(kv['maxScale']),vpc_private_only=('private-ranges-only'==kv['vpcEgress'])}\nsec-coredns-corefile-lint (Kubernetes CoreDNS Corefile to loop, cache & forward lint): needs plugins cache_ttl upstreams listener_ip. err=bad_listener|bad_plugins|bad_shape|bad_ttl|bad_upstream|missing_plugin|self_forward_loop. out={plugin_count,upstream_count,cache_ttl} dom:cache_ttl in [0..300] inv_if:(0==len(plugins))|(0==len(upstreams))|(64<len(listener_ip))|lip.is_unspecified calc:{plugin_count=len(plugins),upstream_count=len(upstreams),cache_ttl=cache_ttl}\nsec-crossplane-xrd-lint (Crossplane XRD & Composition YAML to patch-path & schema lint): needs xrd_types patches. err=bad_patch|bad_schema|bad_shape|bad_type|dup_path|unknown_field_path. out={field_count,patch_count} dom:valid non-empty strings/dates/records inv_if:(0==len(xrd_types))|(0==len(patches)) calc:{field_count=len(xrd_types),patch_count=len(patches)}\nsec-cue-iac-policy-check (CUE cloud configuration spec to concrete schema & type audit): needs name env replicas port cidr. err=bad_cidr|bad_env|bad_name|bad_port|bad_replicas|bad_shape. out={replica_count,port_num} dom:replicas in [1..1000] inv_if:(0==len(name))|(63<len(name))|(env not in {dev|staging|prod})|(0==len(port))|(5<len(port))|(1>int(port))|(65535<int(port))|(0==len(cidr)) calc:{replica_count=replicas,port_num=int(port)}\nsec-k8s-pdb-disruption-math (Kubernetes PDB + Deployment replicas to drain deadlock proof): needs replicas min_available max_unavailable. err=bad_int|bad_payload|bad_shape. out={safe=boolean,min_headroom,deadlock=boolean} dom:replicas in [1..1000000],min_available in [0..1000000],max_unavailable in [0..1000000] calc:{safe=((min_available<replicas) or (1<=max_unavailable)),min_headroom=max(0,(replicas-min_available)),deadlock=(not ((min_available<replicas) or (1<=max_unavailable)))}\nsec-k8s-priority-preempt-audit (Kubernetes PriorityClass & Pod YAML to preemption safety audit): needs classes pod_class pod_system. err=bad_class|bad_classes|bad_payload|bad_pod|bad_shape. out={abuse_count,duplicate_priority_count,nonpreempt_batch_count,safe=boolean} dom:c.get('pri') in [0..1000000] inv_if:(0==len(classes))|(pod_class not in by_name) rules:{abuse_count=(1 if ((not pod_system) and (by_name[pod_class] or ('system-cluster-critical'==pod_class))) else 0),duplicate_priority_count=len(dups),nonpreempt_batch_count=count((c.get('batch') and (not c.get('preempt'))) for c in classes),safe=((0==(1 if ((not pod_system) and (by_name[pod_class] or ('system-cluster-critical'==pod_class))) else 0)) and (0==len(dups)) and (0==count((c.get('batch') and (not c.get('preempt'))) for c in classes)))}\nsec-k8s-probe-timing-audit (Kubernetes Deployment probes YAML to timeout & startup math): needs timeout_seconds period_seconds startup_period_seconds startup_failure_threshold max_cold_start_seconds liveness_path readiness_path. err=bad_field|bad_payload|bad_shape. out={timeout_ok=boolean,startup_budget,startup_ok=boolean,paths_distinct=boolean,safe=boolean} dom:timeout_seconds in [1..3600],period_seconds in [1..3600],startup_period_seconds in [1..3600],startup_failure_threshold in [1..10000],max_cold_start_seconds in [0..1000000] calc:{timeout_ok=(timeout_seconds<period_seconds),startup_budget=(startup_period_seconds*startup_failure_threshold),startup_ok=((startup_period_seconds*startup_failure_threshold)>=max_cold_start_seconds),paths_distinct=(liveness_path!=readiness_path),safe=((timeout_seconds<period_seconds) and ((startup_period_seconds*startup_failure_threshold)>=max_cold_start_seconds) and (liveness_path!=readiness_path))}\nsec-k8s-spot-fallback-mix (Service fault-tolerance & instance pool specs to Spot/OD split): needs total_replicas spot_pools sla_bps. err=bad_int|bad_payload|bad_shape. out={od_base,spot_replicas,worst_pool,worst_surviving,meets_sla=boolean,safe=boolean} dom:total_replicas in [1..100000],spot_pools in [1..100],sla_bps in [1..10000] calc:{od_base=(total_replicas-min(total_replicas,((total_replicas-floor(((total_replicas*sla_bps) plus 9999) by 10000))*spot_pools))),spot_replicas=(total_replicas-(total_replicas-min(total_replicas,((total_replicas-floor(((total_replicas*sla_bps) plus 9999) by 10000))*spot_pools)))),worst_pool=((((total_replicas-(total_replicas-min(total_replicas,((total_replicas-floor(((total_replicas*sla_bps) plus 9999) by 10000))*spot_pools))))+spot_pools) minus 1)//spot_pools),worst_surviving=(total_replicas-((((total_replicas-(total_replicas-min(total_replicas,((total_replicas-floor(((total_replicas*sla_bps) plus 9999) by 10000))*spot_pools))))+spot_pools) minus 1)//spot_pools)),meets_sla=((10000*(total_replicas-((((total_replicas-(total_replicas-min(total_replicas,((total_replicas-floor(((total_replicas*sla_bps) plus 9999) by 10000))*spot_pools))))+spot_pools) minus 1)//spot_pools)))>=(total_replicas*sla_bps)),safe=(((10000*(total_replicas-((((total_replicas-(total_replicas-min(total_replicas,((total_replicas-floor(((total_replicas*sla_bps) plus 9999) by 10000))*spot_pools))))+spot_pools) minus 1)//spot_pools)))>=(total_replicas*sla_bps)) and (2<=spot_pools))}\nsec-k8s-statefulset-pvc-check (Kubernetes StatefulSet YAML to headless service & PVC audit): needs sts_service_name service_name service_cluster_ip pvc_storage_class update_strategy. err=bad_payload|bad_shape|bad_str. out={headless_ok=boolean,pvc_ok=boolean,strategy_ok=boolean,safe=boolean} dom:valid non-empty strings/dates/records rules:{headless_ok=((service_name==sts_service_name) and ('None'==service_cluster_ip)),pvc_ok=(pvc_storage_class not in {unset|none|-}),strategy_ok=('OrderedReady'==update_strategy),safe=(((service_name==sts_service_name) and ('None'==service_cluster_ip)) and (pvc_storage_class not in {unset|none|-}) and ('OrderedReady'==update_strategy))}\nsec-mtu-mss-tunnel-calc (Link MTU + tunnel encaps (WireGuard/GRE/VXLAN/IPsec) to MSS): needs link_mtu tunnel outer_ip. err=bad_link_mtu|bad_outer_ip|bad_shape|bad_tunnel|mss_too_small|mtu_too_small. out={overhead_bytes,inner_mtu,tcp_mss} dom:link_mtu in [1280..65535] inv_if:(tunnel not in {wireguard|gre|vxlan|ipsec})|(outer_ip not in {v4|v6})|(68>(link_mtu-((20 if ('v4'==outer_ip) else 40)+{'wireguard':40,'gre':4,'vxlan':30,'ipsec':42}[tunnel])))|(536>((link_mtu-((20 if ('v4'==outer_ip) else 40)+{'wireguard':40,'gre':4,'vxlan':30,'ipsec':42}[tunnel])) minus 40)) calc:{overhead_bytes=((20 if ('v4'==outer_ip) else 40)+('wireguard':40,'gre':4,'vxlan':30,'ipsec':42)[tunnel]),inner_mtu=(link_mtu-((20 if ('v4'==outer_ip) else 40)+('wireguard':40,'gre':4,'vxlan':30,'ipsec':42)[tunnel])),tcp_mss=((link_mtu-((20 if ('v4'==outer_ip) else 40)+('wireguard':40,'gre':4,'vxlan':30,'ipsec':42)[tunnel])) minus 40)}\nsec-nat-port-map-conflict (NAT/PAT port-forward table to external collision & CIDR audit): needs lan_cidrs forwards. err=bad_forward_entry|bad_forwards|bad_lan_cidrs|bad_port_range|bad_shape|port_collision|target_outside_lan. out={forward_count,lan_cidr_count,assigned_port_count} dom:item['p0'] in [1..65535],item['p1'] in [1..65535] inv_if:(not (1<=len(lan_cidrs)<=64))|(not (1<=len(forwards)<=200)) rules:{forward_count=len(forwards),lan_cidr_count=len(nets),assigned_port_count=sum(((item['p1']-item['p0']) plus 1) for item in forwards)}\nsec-nginx-upstream-keepalive (Nginx upstream & proxy_pass config to HTTP/1.1 keepalive audit): needs proxy_http_version connection_header keepalive servers. err=bad_connection_header|bad_http_version|bad_keepalive|bad_server|bad_servers|bad_shape|connection_not_cleared|keepalive_too_large. out={keepalive,server_count,total_fail_timeout} dom:keepalive in [1..1024],s['max_fails'] in [0..100],s['fail_timeout'] in [1..600] inv_if:('1.1'!=proxy_http_version)|(''!=connection_header)|(not (1<=len(servers)<=256))|(keepalive>(64*len([(s['max_fails'],s['fail_timeout']) for s in servers]))) calc:{keepalive=keepalive,server_count=len([(s['max_fails'],s['fail_timeout']) for s in servers]),total_fail_timeout=sum((x[1] for x in [(s['max_fails'],s['fail_timeout']) for s in servers]))}\nsec-nixos-flake-lock-audit (Nix flake.lock JSON to duplicate inputs & stale lock audit): needs as_of nodes. err=bad_as_of|bad_follows|bad_node|bad_nodes|bad_shape|duplicate_nixpkgs|non_https_url|stale_lock. out={node_count,nixpkgs_trees,max_age_days} dom:as_of=YYYY-MM-DD; nodes=1..200 unique-ref dicts with ref(<=80c), url(<=200c, >8c, no whitespace), date(YYYY-MM-DD), optional follows(<=80c). inv_if:non-empty follows not in node refs (bad_follows); url not starting with https:// (non_https_url); (as_of - date).days > 180 (stale_lock); nixpkgs_trees > 1 (duplicate_nixpkgs). rules:{node_count=len(nodes); nixpkgs_trees=count of nodes with empty follows and ref.lower() starting with \"nixpkgs\"; max_age_days=max(0, max((as_of - date).days for node in nodes))}\nsec-ntp-chrony-conf-lint (Linux /etc/chrony.conf to quorum-sources & makestep lint): needs sources makestep rtcsync allow_cidrs. err=allow_too_broad|bad_allow_cidrs|bad_makestep|bad_rtcsync|bad_shape|bad_sources|duplicate_source|insufficient_sources|makestep_unbounded|missing_iburst|rtcsync_missing. out={source_count,allow_count,makestep_threshold,makestep_limit} dom:valid non-empty strings/dates/records inv_if:(not (1<=len(sources)<=64))|(len(set([addr.lower().rstrip('.') for line in sources]))!=len([addr.lower().rstrip('.') for line in sources]))|(4>len(set([addr.lower().rstrip('.') for line in sources])))|(2!=len(ms.split()))|(not all((('0'<=ch<='9') for ch in ms.split()[0])))|(not all((('0'<=ch<='9') for ch in ms.split()[1])))|(1>int(ms.split()[0]))|(10<int(ms.split()[0])) rules:{source_count=len([addr.lower().rstrip('.') for line in sources]),allow_count=len(allow_cidrs),makestep_threshold=int(ms.split()[0]),makestep_limit=int(ms.split()[1])}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-cfn-iam-changeset-diff",
+          "sec-cfn-template-param-lint",
+          "sec-chaos-blast-radius-cap",
+          "sec-cidr-route-summarize",
+          "sec-cidr-vlsm-split-plan",
+          "sec-cloudinit-userdata-lint",
+          "sec-cloudrun-service-yaml",
+          "sec-coredns-corefile-lint",
+          "sec-crossplane-xrd-lint",
+          "sec-cue-iac-policy-check",
+          "sec-k8s-pdb-disruption-math",
+          "sec-k8s-priority-preempt-audit",
+          "sec-k8s-probe-timing-audit",
+          "sec-k8s-spot-fallback-mix",
+          "sec-k8s-statefulset-pvc-check",
+          "sec-mtu-mss-tunnel-calc",
+          "sec-nat-port-map-conflict",
+          "sec-nginx-upstream-keepalive",
+          "sec-nixos-flake-lock-audit",
+          "sec-ntp-chrony-conf-lint"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-cfn-iam-changeset-diff\",\"fields\":{}}",
+    "{\"workflow\":\"sec-ntp-chrony-conf-lint\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Chaos experiment YAML (FIS/Litmus) to blast-radius & abort lint\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: cloud-init #cloud-config YAML to schema & permission audit\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cfn-iam-changeset-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adds": {
+            "type": "integer"
+          },
+          "modifies": {
+            "type": "integer"
+          },
+          "removes": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "stateful_replacements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "iam_sg_changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adds",
+          "modifies",
+          "removes",
+          "total",
+          "stateful_replacements",
+          "iam_sg_changes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cfn-iam-changeset-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_action",
+              "bad_changes",
+              "bad_payload",
+              "bad_replacement",
+              "bad_shape",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cfn-iam-changeset-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cfn-template-param-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "unresolved_refs": {
+            "type": "array"
+          },
+          "unresolved_getatts": {
+            "type": "array"
+          },
+          "unresolved_subvars": {
+            "type": "array"
+          },
+          "secret_noecho_violations": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok",
+          "unresolved_refs",
+          "unresolved_getatts",
+          "unresolved_subvars",
+          "secret_noecho_violations"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cfn-template-param-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_getatts",
+              "bad_parameters",
+              "bad_payload",
+              "bad_refs",
+              "bad_resources",
+              "bad_shape",
+              "bad_sub_vars",
+              "duplicate_parameter",
+              "duplicate_resource",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cfn-template-param-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-chaos-blast-radius-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "blast_radius_ok": {
+            "type": "boolean"
+          },
+          "stop_alarms_ok": {
+            "type": "boolean"
+          },
+          "approval_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "blast_radius_ok",
+          "stop_alarms_ok",
+          "approval_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-chaos-blast-radius-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_counts",
+              "bad_input",
+              "bad_payload",
+              "bad_shape",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-chaos-blast-radius-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cidr-route-summarize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prefix_count": {
+            "type": "integer"
+          },
+          "total_addresses": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cidrs",
+          "prefix_count",
+          "total_addresses"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cidr-route-summarize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cidr",
+              "bad_cidrs",
+              "bad_flag",
+              "bad_payload",
+              "bad_shape",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cidr-route-summarize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cidr-vlsm-split-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cidr": {
+                  "type": "string"
+                },
+                "network": {
+                  "type": "string"
+                },
+                "usable_start": {
+                  "type": "string"
+                },
+                "usable_end": {
+                  "type": "string"
+                },
+                "broadcast": {
+                  "type": "string"
+                },
+                "requested": {
+                  "type": "integer"
+                },
+                "capacity": {
+                  "type": "integer"
+                },
+                "slack": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "cidr",
+                "network",
+                "usable_start",
+                "usable_end",
+                "broadcast",
+                "requested",
+                "capacity",
+                "slack"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "remaining_ips": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "allocations",
+          "remaining_ips"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cidr-vlsm-split-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_hosts",
+              "bad_payload",
+              "bad_shape",
+              "bad_supernet",
+              "exceeds_supernet",
+              "unknown_field"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cidr-vlsm-split-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudinit-userdata-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "write_file_count": {
+            "type": "integer"
+          },
+          "ssh_key_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "write_file_count",
+          "ssh_key_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudinit-userdata-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_header",
+              "bad_permissions",
+              "bad_shape",
+              "bad_ssh_key",
+              "bad_write_files",
+              "plaintext_password"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudinit-userdata-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudrun-service-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "concurrency": {
+            "type": "integer"
+          },
+          "min_scale": {
+            "type": "integer"
+          },
+          "max_scale": {
+            "type": "integer"
+          },
+          "vpc_private_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "concurrency",
+          "min_scale",
+          "max_scale",
+          "vpc_private_only"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudrun-service-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_concurrency",
+              "bad_flag",
+              "bad_scale",
+              "bad_shape",
+              "bad_spec",
+              "bad_vpc",
+              "missing_probe",
+              "scale_order",
+              "throttle_conflict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cloudrun-service-yaml"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-coredns-corefile-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "plugin_count": {
+            "type": "integer"
+          },
+          "upstream_count": {
+            "type": "integer"
+          },
+          "cache_ttl": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "plugin_count",
+          "upstream_count",
+          "cache_ttl"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-coredns-corefile-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_listener",
+              "bad_plugins",
+              "bad_shape",
+              "bad_ttl",
+              "bad_upstream",
+              "missing_plugin",
+              "self_forward_loop"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-coredns-corefile-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-crossplane-xrd-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "patch_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "field_count",
+          "patch_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-crossplane-xrd-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_patch",
+              "bad_schema",
+              "bad_shape",
+              "bad_type",
+              "dup_path",
+              "unknown_field_path"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-crossplane-xrd-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cue-iac-policy-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "replica_count": {
+            "type": "integer"
+          },
+          "port_num": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "replica_count",
+          "port_num"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cue-iac-policy-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cidr",
+              "bad_env",
+              "bad_name",
+              "bad_port",
+              "bad_replicas",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-cue-iac-policy-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-pdb-disruption-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "safe": {
+            "type": "boolean"
+          },
+          "min_headroom": {
+            "type": "integer"
+          },
+          "deadlock": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "safe",
+          "min_headroom",
+          "deadlock"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-pdb-disruption-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-pdb-disruption-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-priority-preempt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "abuse_count": {
+            "type": "integer"
+          },
+          "duplicate_priority_count": {
+            "type": "integer"
+          },
+          "nonpreempt_batch_count": {
+            "type": "integer"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "abuse_count",
+          "duplicate_priority_count",
+          "nonpreempt_batch_count",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-priority-preempt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_class",
+              "bad_classes",
+              "bad_payload",
+              "bad_pod",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-priority-preempt-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-probe-timing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "timeout_ok": {
+            "type": "boolean"
+          },
+          "startup_budget": {
+            "type": "integer"
+          },
+          "startup_ok": {
+            "type": "boolean"
+          },
+          "paths_distinct": {
+            "type": "boolean"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "timeout_ok",
+          "startup_budget",
+          "startup_ok",
+          "paths_distinct",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-probe-timing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-probe-timing-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-spot-fallback-mix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "od_base": {
+            "type": "integer"
+          },
+          "spot_replicas": {
+            "type": "integer"
+          },
+          "worst_pool": {
+            "type": "integer"
+          },
+          "worst_surviving": {
+            "type": "integer"
+          },
+          "meets_sla": {
+            "type": "boolean"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "od_base",
+          "spot_replicas",
+          "worst_pool",
+          "worst_surviving",
+          "meets_sla",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-spot-fallback-mix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-spot-fallback-mix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-statefulset-pvc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "headless_ok": {
+            "type": "boolean"
+          },
+          "pvc_ok": {
+            "type": "boolean"
+          },
+          "strategy_ok": {
+            "type": "boolean"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "headless_ok",
+          "pvc_ok",
+          "strategy_ok",
+          "safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-statefulset-pvc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_str"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-k8s-statefulset-pvc-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mtu-mss-tunnel-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "overhead_bytes": {
+            "type": "integer"
+          },
+          "inner_mtu": {
+            "type": "integer"
+          },
+          "tcp_mss": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "overhead_bytes",
+          "inner_mtu",
+          "tcp_mss"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mtu-mss-tunnel-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_link_mtu",
+              "bad_outer_ip",
+              "bad_shape",
+              "bad_tunnel",
+              "mss_too_small",
+              "mtu_too_small"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-mtu-mss-tunnel-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nat-port-map-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "forward_count": {
+            "type": "integer"
+          },
+          "lan_cidr_count": {
+            "type": "integer"
+          },
+          "assigned_port_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "forward_count",
+          "lan_cidr_count",
+          "assigned_port_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nat-port-map-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_forward_entry",
+              "bad_forwards",
+              "bad_lan_cidrs",
+              "bad_port_range",
+              "bad_shape",
+              "port_collision",
+              "target_outside_lan"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nat-port-map-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nginx-upstream-keepalive"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "keepalive": {
+            "type": "integer"
+          },
+          "server_count": {
+            "type": "integer"
+          },
+          "total_fail_timeout": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "keepalive",
+          "server_count",
+          "total_fail_timeout"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nginx-upstream-keepalive"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_connection_header",
+              "bad_http_version",
+              "bad_keepalive",
+              "bad_server",
+              "bad_servers",
+              "bad_shape",
+              "connection_not_cleared",
+              "keepalive_too_large"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nginx-upstream-keepalive"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nixos-flake-lock-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "node_count": {
+            "type": "integer"
+          },
+          "nixpkgs_trees": {
+            "type": "integer"
+          },
+          "max_age_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "node_count",
+          "nixpkgs_trees",
+          "max_age_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nixos-flake-lock-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_as_of",
+              "bad_follows",
+              "bad_node",
+              "bad_nodes",
+              "bad_shape",
+              "duplicate_nixpkgs",
+              "non_https_url",
+              "stale_lock"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-nixos-flake-lock-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ntp-chrony-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "source_count": {
+            "type": "integer"
+          },
+          "allow_count": {
+            "type": "integer"
+          },
+          "makestep_threshold": {
+            "type": "integer"
+          },
+          "makestep_limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "source_count",
+          "allow_count",
+          "makestep_threshold",
+          "makestep_limit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ntp-chrony-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "allow_too_broad",
+              "bad_allow_cidrs",
+              "bad_makestep",
+              "bad_rtcsync",
+              "bad_shape",
+              "bad_sources",
+              "duplicate_source",
+              "insufficient_sources",
+              "makestep_unbounded",
+              "missing_iburst",
+              "rtcsync_missing"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-ntp-chrony-conf-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

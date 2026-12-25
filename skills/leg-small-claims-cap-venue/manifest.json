@@ -1,0 +1,2190 @@
+{
+  "id": "leg-small-claims-cap-venue",
+  "name": "leg-small-claims-cap-venue",
+  "title": "Public Admin Gov Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "public-admin-gov",
+  "version": "1.0.0",
+  "fulfills": [
+    "leg-small-claims-cap-venue",
+    "leg-sos-agent-resignation-sla",
+    "leg-ssa-appeals-60plus5-calc",
+    "leg-stat-audit-size-threshold",
+    "leg-state-benefit-report-audit",
+    "leg-state-charitable-reg-audit",
+    "leg-state-charity-annual-audit",
+    "leg-state-efiling-ifp-triage",
+    "leg-state-franchise-reg-14d",
+    "leg-state-grant-match-verify",
+    "leg-state-seed-to-sale-audit",
+    "leg-stateramp-ato-clause-check",
+    "leg-subaward-ffata-reporting",
+    "leg-sunshine-open-meetings-chk",
+    "leg-tax-court-90day-petition",
+    "leg-uk-companies-house-cs01",
+    "leg-uk-modern-slavery-stmt",
+    "leg-unclaimed-escheat-dormancy",
+    "leg-usco-dmca-takedown-stat",
+    "leg-usco-group-reg-eligibility"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "public-admin-gov",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nleg-small-claims-cap-venue (Small-claims intake batch CSV + state limit table to cap & venue audit): needs state claims_csv opt=claims alt=claims/claims_csv. err=BAD_BODY|BAD_STATE|bad_shape. out={cap,results=[{cap_ok=boolean,venue_ok=boolean,service_ok=boolean,ok=boolean}],total,flagged} dom:state 2-char uppercase in {TX|CA|NY|FL|OH|PA|IL|GA},principal in [0..1000000000],rows [1..50] rules: State caps: TX 20000, CA 12500, NY 10000, FL 8000, OH 6000, PA 12000, IL 10000, GA 15000 (other 2-char -> BAD_STATE). Parse claims_csv (header claim_id,principal,defendant_state,tx_state,filed,served) or claims dicts (missing both -> need claims_csv; empty/bad -> BAD_BODY). For each claim: cap_ok=(principal <= cap), venue_ok=(defendant_state==state or tx_state==state), service_ok=(0 <= (served-filed).days <= 30), ok=(all three). Return cap, results, total=len(results), flagged=count of not ok.\nleg-sos-agent-resignation-sla (Registered agent resignation notices CSV to 31-day state lapse alert): needs as_of notices_csv opt=notices alt=notices/notices_csv. err=BAD_BODY|BAD_DATE|DUP_ENTITY|bad_shape. out={as_of=string,results=[{effective=string,days_left,at_risk=boolean}],at_risk} dom:as_of ISO date,rows [1..50] rules: Invalid as_of -> BAD_DATE. Parse notices_csv (header entity_id,state,notice_date) or notices dicts (state 2-char id; duplicate entity_id -> DUP_ENTITY; empty/bad -> BAD_BODY). For each notice: effective = notice_date + 31 days, days_left = (effective - as_of).days, at_risk = (days_left <= 0). Return as_of ISO string, results, and at_risk count.\nleg-ssa-appeals-60plus5-calc (SSA disability denial dates CSV to 60-day + 5-day mail presumption .ics): needs denials_csv opt=denials alt=denials/denials_csv. err=BAD_BODY|bad_shape. out={results=[{deadline=string,extended=boolean}],count,ics=string} dom:rows [1..50],denial_date ISO date rules: Parse denials_csv (header claimant_id,denial_date) or denials dicts (empty/bad -> BAD_BODY). For each denial: base = denial_date + 65 days; advance cur by 1 day while Sat/Sun or (month,day) in {(1,1),(1,20),(2,17),(5,26),(6,19),(7,4),(9,1),(10,13),(11,11),(11,27),(12,25)}; emit {deadline: cur.isoformat(), extended: cur != base} and VEVENT 'BEGIN:VEVENT\\nDTSTART;VALUE=DATE:YYYYMMDD\\nSUMMARY:SSA Appeal Deadline\\nEND:VEVENT\\n' wrapped in VCALENDAR VERSION:2.0.\nleg-stat-audit-size-threshold (Subsidiary balance sheet, revenue & FTE CSV to EU/UK statutory audit gate): needs subs_csv opt=subs alt=subs/subs_csv. err=BAD_BODY|BAD_COUNTRY|NO_CONSECUTIVE|bad_shape. out={results=[{fy1,fy2,audited=boolean}],total,audited} dom:fy in [1900..2200],turnover and balance in [0..1000000000000],employees in [0..10000000],rows [1..50] rules: Country thresholds (turnover, balance, employees): UK (10200000,5100000,50), DE/FR/EU (10000000,5000000,50), NL (12000000,6000000,50); others -> BAD_COUNTRY. Parse subs_csv (header sub_id,country,fy,turnover,balance,employees) or subs dicts. Group by (sub_id, country) in first-seen order; sort each group by fy and take last two years a, b (require at least 2 rows and b.fy == a.fy + 1, else NO_CONSECUTIVE). Year meets exemption if at least 2 of 3 metrics <= threshold; audited = not (both years meet exemption). Output results=[{fy1,fy2,audited}], total=len(results), audited=count of audited.\nleg-state-benefit-report-audit (Nonprofit/charity state financial threshold matrix to audited-FS trigger): needs state contributions revenue prior_revenue. err=BAD_BODY|BAD_STATE|bad_shape. out={tier=string,audit_threshold,review_threshold,total,crossed_audit=boolean} dom:state 2-char uppercase in {CA|NY|TX|FL|OH|PA},contributions revenue prior_revenue in [0..1000000000000] rules: Gates (audit_threshold, review_threshold): CA (2000000,1000000), NY (1000000,500000), TX (500000,250000), FL (400000,200000), OH (300000,150000), PA (500000,250000); other 2-char -> BAD_STATE. total = contributions + revenue; tier = 'AUDIT' if total >= audit_threshold else ('REVIEW' if total >= review_threshold else 'NONE'); crossed_audit = (tier == 'AUDIT' and prior_revenue < audit_threshold).\nleg-state-charitable-reg-audit (Nonprofit fundraising states CSV + gross revenue to URS & audit gate): needs as_of filings opt=filings_csv alt=filings/filings_csv. err=bad_input|bad_shape. out={active_count,compliant_count,expired_count,total_revenue,threshold=string} dom:as_of ISO date,revenue in [0..10**12],rows [1..50] rules: Parse filings list of dicts or filings_csv (header state,status,expires,revenue). Each row: 2-letter uppercase state, status in {active|inactive} (case-insensitive), ISO date expires, int revenue. Sum total_revenue across all rows; active_count counts status=='active'; expired_count counts active rows with expires < as_of; compliant_count = active_count - expired_count. threshold = 'audit' if total_revenue >= 1000000 else 'review_high' if >= 500000 else 'review' if >= 250000 else 'none'.\nleg-state-charity-annual-audit (Entity corporate annual report fees & late-penalty CSV to 50-state tie): needs items opt=items_csv alt=items/items_csv. err=bad_input|bad_shape. out={count,total_due_cents,gl_cents,variance_cents,reconciled=boolean} dom:fee franchise penalty agent gl in [0..10**12],rows [1..50] rules: Parse items list of dicts or items_csv (header state,fee,franchise,penalty,agent,gl). Each row needs 2-letter uppercase state and 5 non-negative ints. count=len(rows), total_due_cents=sum(fee+franchise+penalty+agent), gl_cents=sum(gl), variance_cents=total_due_cents - gl_cents, reconciled=(variance_cents == 0).\nleg-state-efiling-ifp-triage (State court e-filing rejection logs & IFP fee waivers to cure checklist): needs filing_date rejection_code opt=ifp_granted. err=bad_input|bad_shape. out={cure_action=string,cutoff_date=string,cutoff_days,fee_waived=boolean} def:ifp_granted=False dom:filing_date ISO date,rejection_code in {wrong_caption|missing_pdfa|unredacted_ssn|unpaid_fee},ifp_granted bool rules: Map rejection_code -> (cure_action, cutoff_days): wrong_caption -> ('correct_caption', 7), missing_pdfa -> ('convert_pdfa', 7), unredacted_ssn -> ('redact_ssn', 5), unpaid_fee -> ('submit_ifp_order', 10) if ifp_granted else ('pay_fee', 10). cutoff_date = (filing_date + cutoff_days).isoformat(), fee_waived = (ifp_granted and rejection_code == 'unpaid_fee').\nleg-state-franchise-reg-14d (Franchise registration states + FDD delivery log CSV to 14-day rule QA): needs offers opt=offers_csv alt=offers/offers_csv. err=bad_input|bad_shape. out={count,violations,reg_ok=boolean,cooling_ok=boolean,compliant=boolean} dom:rows [1..50],dates ISO YYYY-MM-DD rules: Parse offers list of dicts or offers_csv (header state,status,expires,offer,receipt,exec). Each row: 2-letter uppercase state, status in {active|inactive}, 4 ISO dates. Per row: row_reg = (status=='active' and expires >= offer), row_cool = ((exec - receipt).days >= 14); violations counts rows failing either check. reg_ok = all row_reg, cooling_ok = all row_cool, compliant = (violations == 0), count = len(rows).\nleg-state-grant-match-verify (Grant expenditure + in-kind match ledger CSV to 25% match-ratio tie-out): needs grant_cents match_floor_pct ledger opt=ledger_csv alt=ledger/ledger_csv. err=bad_input|bad_shape. out={count,total_match_cents,match_pct,meets_floor=boolean} dom:grant_cents in [1..10**12],match_floor_pct in [0..100],amount_cents in [0..10**12],rate_pct in [1..100],rows [1..50] rules: Parse ledger list of dicts or ledger_csv (header kind,amount_cents,rate_pct). kind in {cash|in-kind} (cash requires rate_pct == 100). total_match_cents = sum(div_he(amount_cents * rate_pct, 100)); match_pct = div_he(total_match_cents * 100, grant_cents); meets_floor = (total_match_cents * 100 >= match_floor_pct * grant_cents); count = len(rows).\nleg-state-seed-to-sale-audit (Regulated batch transfer manifests CSV vs state track-trace export diff): needs facility_id opt=manifest_csv rows alt=rows/manifest_csv. err=bad_csv|bad_facility|bad_input|bad_row|bad_rows|bad_shape|dup_lot|gram_mismatch|lot_mismatch|no_logged_lots|no_rows. out={lot_count,logged_count,total_grams,bijection_ok=boolean,gram_parity=boolean} dom:facility_grams and state_grams in [0..10**9],rows [1..50] rules: Parse manifest_csv (header lot_id,facility_grams,state_grams,facility_logged,state_logged) or rows list (if both missing -> need manifest_csv; empty -> no_rows). Reject duplicate lot_id (dup_lot), any facility_grams != state_grams (gram_mismatch), differing sets of facility_logged vs state_logged lots (lot_mismatch), or zero logged lots (no_logged_lots). Output lot_count=len(rows), logged_count=count of logged lots, total_grams=sum(facility_grams), bijection_ok=true, gram_parity=true.\nleg-stateramp-ato-clause-check (State/local cloud RFP contract to FedRAMP/StateRAMP ATO & continuous audit): needs impact_level ato_date authorization_active boundary_systems poam_notice_days. err=ato_inactive|bad_bool|bad_boundary|bad_date|bad_impact|bad_input|bad_poam|bad_shape|dup_boundary|poam_notice_late. out={impact_level=string,authorization_active=boolean,boundary_count,poam_notice_days} dom:impact_level in {Low|Moderate},boundary_systems list len [1..100],poam_notice_days in [1..365] rules: Reject invalid impact_level (bad_impact), bad ato_date (bad_date), non-bool authorization_active (bad_bool) or false (ato_inactive), invalid/duplicate str_id in boundary_systems (bad_boundary/dup_boundary), poam_notice_days out of [1..365] (bad_poam) or > 30 (poam_notice_late). Return impact_level, authorization_active=true, boundary_count=len(boundary_systems), poam_notice_days.\nleg-subaward-ffata-reporting (Subaward execution ledger CSV to FFATA >=$30k next-month-end filing .ics): needs agency_id opt=ledger_csv rows alt=rows/ledger_csv. err=bad_agency|bad_csv|bad_input|bad_row|bad_rows|bad_shape|dup_sub|no_reportable|no_rows. out={qualified_count,total_amount,due_date=string,ics=string} dom:amount in [0..10**12],rows [1..50] rules: Parse ledger_csv (header subaward_id,amount,obligation_date,federal) or rows list (missing both -> need ledger_csv; empty -> no_rows; duplicate subaward_id -> dup_sub). Filter qualifying rows where federal is true and amount >= 30000 (none -> no_reportable). Each qualifying due date is the last calendar day of the month following obligation_date; due_date = max(dues).isoformat(), qualified_count=len(q), total_amount=sum(amount in q), ics='BEGIN:VCALENDAR\\nVERSION:2.0\\nBEGIN:VEVENT\\nDTSTART;VALUE=DATE:YYYYMMDD\\nSUMMARY:FFATA FSRS due\\nEND:VEVENT\\nEND:VCALENDAR'.\nleg-sunshine-open-meetings-chk (Municipal board meeting packet & timestamp log to Sunshine Act 72h audit): needs agenda_lead_hours min_notice_hours closed_session_citation roll_call_yes roll_call_no roll_call_absent board_size. err=bad_citation|bad_input|bad_lead|bad_min|bad_shape|bad_votes|short_notice|tally_mismatch. out={notice_ok=boolean,tally_ok=boolean,total_votes,lead_hours} dom:agenda_lead_hours in [0..10000],min_notice_hours in [0..10000],roll_call_yes in [0..1000],roll_call_no in [0..1000],roll_call_absent in [0..1000],board_size in [1..100] inv_if:(3>len(closed_session_citation))|(((roll_call_yes+roll_call_no)+roll_call_absent)!=board_size)|(agenda_lead_hours<min_notice_hours) calc:{notice_ok=True,tally_ok=True,total_votes=((roll_call_yes+roll_call_no)+roll_call_absent),lead_hours=agenda_lead_hours}\nleg-tax-court-90day-petition (IRS Notice of Deficiency mailing dates to 90d/150d Tax Court petition): needs notice_mailed outside_us. err=bad_date|bad_flag|bad_input|bad_shape. out={deadline=string,statutory_days,adjusted=boolean} dom:notice_mailed ISO date,outside_us bool rules: statutory_days = 150 if outside_us else 90; raw = notice_mailed + statutory_days. Advance cur by 1 day while Sat/Sun or DC/federal holiday (New Year's, MLK 3rd Mon Jan, Presidents 3rd Mon Feb, Memorial last Mon May, Juneteenth, Jul 4, Labor 1st Mon Sep, Columbus 2nd Mon Oct, Veterans Nov 11, Thanksgiving 4th Thu Nov, Christmas Dec 25, DC Emancipation Apr 16, Inauguration Jan 20 when year>=1965 and year mod 4 == 1; fixed holidays observed Fri if Sat, Mon if Sun). Output deadline=cur.isoformat(), statutory_days, adjusted=(cur != raw).\nleg-uk-companies-house-cs01 (UK subsidiary PSC register & shareholdings CSV to CS01 Confirmation audit): needs review_date cs01_date sic_code registered_office opt=pscs pscs_csv alt=pscs/pscs_csv. err=bad_csv|bad_date|bad_office|bad_psc|bad_shape|bad_sic|deadline_exceeded|psc_not_25. out={psc_count,total_pct,days_left} dom:sic_code in [1..99999],pct in [0..100],rows [1..50] rules: Parse pscs_csv (header name,pct) or pscs list (missing both -> need pscs). Every PSC must have pct > 25 (else psc_not_25). sic_code in [1..99999] (bad_sic), registered_office non-empty str_id (bad_office). due = review_date + 14 days; if cs01_date > due -> deadline_exceeded. Output psc_count=len(rows), total_pct=sum(pct), days_left=(due - cs01_date).days.\nleg-uk-modern-slavery-stmt (UK Modern Slavery / CA Transparency Act PDF metadata to board & link QA): needs fy_end board_date published_date signed_director home_footer_link areas. err=bad_areas|bad_board|bad_date|bad_shape|no_footer_link|no_sig|pub_window. out={days_left,areas} dom:areas in [0..6],dates ISO YYYY-MM-DD rules: signed_director must be valid str_id (no_sig); home_footer_link (bool or csv_bool str) must be true (no_footer_link); areas must equal 6 (bad_areas). deadline = fy_end + 6 calendar months (clamped to month end). Require board_date <= published_date (bad_board) and fy_end <= published_date <= deadline (pub_window). Output days_left=(deadline - published_date).days, areas=6.\nleg-unclaimed-escheat-dormancy (Stale check & credit-balance ledger CSV to state escheat dormancy & due): needs last_contact mail_date opt=items items_csv alt=items/items_csv. err=bad_csv|bad_date|bad_item|bad_shape|mail_window. out={sum_cents,window_days} dom:amount in [1..1000000000],rows [1..50],dates ISO YYYY-MM-DD rules: Parse items_csv (header type,amount) or items list (missing both -> need items); type in {check|credit}, amount in [1..1000000000]. Dormancy due date per item is last_contact + 3 years (check) or + 5 years (credit; Feb 29 clamps to Feb 28); earliest = min(due). window_days = (earliest - mail_date).days; must satisfy 0 <= window_days <= 60 (else mail_window). sum_cents = sum(amount).\nleg-usco-dmca-takedown-stat (Copyright infringement takedown log CSV to 512(c)(3) 6-element valid QA): needs log_date opt=notices notices_csv alt=notices/notices_csv. err=bad_csv|bad_date|bad_shape|dmca_invalid. out={notice_count,elements} dom:log_date ISO date,rows [1..50] rules: Parse notices_csv (header sig,work_url,inf_url,contact,good_faith,perjury) or notices list (missing both -> need notices). Every notice needs valid str_id sig and contact, good_faith==true, perjury==true, and work_url/inf_url strings len >= 10 with no spaces, starting with http:// or https:// and containing '.' in host (else dmca_invalid). Output notice_count=len(rows), elements=6.\nleg-usco-group-reg-eligibility (Photo/short-online-literary batch manifest CSV to USCO Group Reg limits): needs author claimant pub_year opt=works works_csv alt=works/works_csv. err=bad_csv|bad_kind|bad_party|bad_shape|bad_work|bad_year|cap_exceeded|parity. out={photo_count,literary_count} dom:pub_year in [1000..2100],rows [1..800] rules: author and claimant must be valid str_id (bad_party); pub_year in [1000..2100] (bad_year). Parse works_csv (header title,kind,year,author,claimant) or works list (missing both -> need works). Each work needs valid title (bad_work), kind in {photo|literary} (bad_kind), year == pub_year (bad_year), and author/claimant matching top-level author/claimant (parity). Reject if photo_count > 750 or literary_count > 50 (cap_exceeded). Return photo_count and literary_count.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "leg-small-claims-cap-venue",
+          "leg-sos-agent-resignation-sla",
+          "leg-ssa-appeals-60plus5-calc",
+          "leg-stat-audit-size-threshold",
+          "leg-state-benefit-report-audit",
+          "leg-state-charitable-reg-audit",
+          "leg-state-charity-annual-audit",
+          "leg-state-efiling-ifp-triage",
+          "leg-state-franchise-reg-14d",
+          "leg-state-grant-match-verify",
+          "leg-state-seed-to-sale-audit",
+          "leg-stateramp-ato-clause-check",
+          "leg-subaward-ffata-reporting",
+          "leg-sunshine-open-meetings-chk",
+          "leg-tax-court-90day-petition",
+          "leg-uk-companies-house-cs01",
+          "leg-uk-modern-slavery-stmt",
+          "leg-unclaimed-escheat-dormancy",
+          "leg-usco-dmca-takedown-stat",
+          "leg-usco-group-reg-eligibility"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"leg-small-claims-cap-venue\",\"fields\":{}}",
+    "{\"workflow\":\"leg-usco-group-reg-eligibility\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Nonprofit/charity state financial threshold matrix to audited-FS trigger\nReference parameters:\n- state: TX\n- contributions: 650000\n- revenue: 150000\n- prior_revenue: 300000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Nonprofit fundraising states CSV + gross revenue to URS & audit gate\nReference parameters:\n- as_of: \"2026-07-01\"\n- filings_csv: \"state,status,expires,revenue\\nFL,active,2027-12-31,300000\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-small-claims-cap-venue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cap_ok": {
+                  "type": "boolean"
+                },
+                "venue_ok": {
+                  "type": "boolean"
+                },
+                "service_ok": {
+                  "type": "boolean"
+                },
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "cap_ok",
+                "venue_ok",
+                "service_ok",
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "flagged": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap",
+          "results",
+          "total",
+          "flagged"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-small-claims-cap-venue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BODY",
+              "BAD_COUNTRY",
+              "BAD_DATE",
+              "BAD_STATE",
+              "DUP_ENTITY",
+              "NO_CONSECUTIVE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-small-claims-cap-venue"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sos-agent-resignation-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "as_of": {
+            "type": "string"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "effective": {
+                  "type": "string"
+                },
+                "days_left": {
+                  "type": "integer"
+                },
+                "at_risk": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "effective",
+                "days_left",
+                "at_risk"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "at_risk": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "as_of",
+          "results",
+          "at_risk"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sos-agent-resignation-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BODY",
+              "BAD_COUNTRY",
+              "BAD_DATE",
+              "BAD_STATE",
+              "DUP_ENTITY",
+              "NO_CONSECUTIVE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sos-agent-resignation-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ssa-appeals-60plus5-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "deadline": {
+                  "type": "string"
+                },
+                "extended": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "deadline",
+                "extended"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "results",
+          "count",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ssa-appeals-60plus5-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BODY",
+              "BAD_COUNTRY",
+              "BAD_DATE",
+              "BAD_STATE",
+              "DUP_ENTITY",
+              "NO_CONSECUTIVE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-ssa-appeals-60plus5-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-stat-audit-size-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fy1": {
+                  "type": "integer"
+                },
+                "fy2": {
+                  "type": "integer"
+                },
+                "audited": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "fy1",
+                "fy2",
+                "audited"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "audited": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "results",
+          "total",
+          "audited"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-stat-audit-size-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BODY",
+              "BAD_COUNTRY",
+              "BAD_DATE",
+              "BAD_STATE",
+              "DUP_ENTITY",
+              "NO_CONSECUTIVE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-stat-audit-size-threshold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-benefit-report-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tier": {
+            "type": "string"
+          },
+          "audit_threshold": {
+            "type": "integer"
+          },
+          "review_threshold": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "crossed_audit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tier",
+          "audit_threshold",
+          "review_threshold",
+          "total",
+          "crossed_audit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-benefit-report-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "BAD_BODY",
+              "BAD_COUNTRY",
+              "BAD_DATE",
+              "BAD_STATE",
+              "DUP_ENTITY",
+              "NO_CONSECUTIVE",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-benefit-report-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-charitable-reg-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_count": {
+            "type": "integer"
+          },
+          "compliant_count": {
+            "type": "integer"
+          },
+          "expired_count": {
+            "type": "integer"
+          },
+          "total_revenue": {
+            "type": "integer"
+          },
+          "threshold": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_count",
+          "compliant_count",
+          "expired_count",
+          "total_revenue",
+          "threshold"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-charitable-reg-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-charitable-reg-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-charity-annual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "total_due_cents": {
+            "type": "integer"
+          },
+          "gl_cents": {
+            "type": "integer"
+          },
+          "variance_cents": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "total_due_cents",
+          "gl_cents",
+          "variance_cents",
+          "reconciled"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-charity-annual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-charity-annual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-efiling-ifp-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cure_action": {
+            "type": "string"
+          },
+          "cutoff_date": {
+            "type": "string"
+          },
+          "cutoff_days": {
+            "type": "integer"
+          },
+          "fee_waived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cure_action",
+          "cutoff_date",
+          "cutoff_days",
+          "fee_waived"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-efiling-ifp-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-efiling-ifp-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-franchise-reg-14d"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "violations": {
+            "type": "integer"
+          },
+          "reg_ok": {
+            "type": "boolean"
+          },
+          "cooling_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "violations",
+          "reg_ok",
+          "cooling_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-franchise-reg-14d"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-franchise-reg-14d"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-grant-match-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "total_match_cents": {
+            "type": "integer"
+          },
+          "match_pct": {
+            "type": "integer"
+          },
+          "meets_floor": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count",
+          "total_match_cents",
+          "match_pct",
+          "meets_floor"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-grant-match-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-grant-match-verify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-seed-to-sale-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lot_count": {
+            "type": "integer"
+          },
+          "logged_count": {
+            "type": "integer"
+          },
+          "total_grams": {
+            "type": "integer"
+          },
+          "bijection_ok": {
+            "type": "boolean"
+          },
+          "gram_parity": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lot_count",
+          "logged_count",
+          "total_grams",
+          "bijection_ok",
+          "gram_parity"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-seed-to-sale-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_facility",
+              "bad_input",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "dup_lot",
+              "gram_mismatch",
+              "lot_mismatch",
+              "no_logged_lots",
+              "no_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-state-seed-to-sale-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-stateramp-ato-clause-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "impact_level": {
+            "type": "string"
+          },
+          "authorization_active": {
+            "type": "boolean"
+          },
+          "boundary_count": {
+            "type": "integer"
+          },
+          "poam_notice_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "impact_level",
+          "authorization_active",
+          "boundary_count",
+          "poam_notice_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-stateramp-ato-clause-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ato_inactive",
+              "bad_bool",
+              "bad_boundary",
+              "bad_date",
+              "bad_impact",
+              "bad_input",
+              "bad_poam",
+              "bad_shape",
+              "dup_boundary",
+              "poam_notice_late"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-stateramp-ato-clause-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-subaward-ffata-reporting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qualified_count": {
+            "type": "integer"
+          },
+          "total_amount": {
+            "type": "integer"
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qualified_count",
+          "total_amount",
+          "due_date",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-subaward-ffata-reporting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_agency",
+              "bad_csv",
+              "bad_input",
+              "bad_row",
+              "bad_rows",
+              "bad_shape",
+              "dup_sub",
+              "no_reportable",
+              "no_rows"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-subaward-ffata-reporting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sunshine-open-meetings-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "notice_ok": {
+            "type": "boolean"
+          },
+          "tally_ok": {
+            "type": "boolean"
+          },
+          "total_votes": {
+            "type": "integer"
+          },
+          "lead_hours": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "notice_ok",
+          "tally_ok",
+          "total_votes",
+          "lead_hours"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sunshine-open-meetings-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_citation",
+              "bad_input",
+              "bad_lead",
+              "bad_min",
+              "bad_shape",
+              "bad_votes",
+              "short_notice",
+              "tally_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-sunshine-open-meetings-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-tax-court-90day-petition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deadline": {
+            "type": "string"
+          },
+          "statutory_days": {
+            "type": "integer"
+          },
+          "adjusted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deadline",
+          "statutory_days",
+          "adjusted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-tax-court-90day-petition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_flag",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-tax-court-90day-petition"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uk-companies-house-cs01"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "psc_count": {
+            "type": "integer"
+          },
+          "total_pct": {
+            "type": "integer"
+          },
+          "days_left": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "psc_count",
+          "total_pct",
+          "days_left"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uk-companies-house-cs01"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_office",
+              "bad_psc",
+              "bad_shape",
+              "bad_sic",
+              "deadline_exceeded",
+              "psc_not_25"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uk-companies-house-cs01"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uk-modern-slavery-stmt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "days_left": {
+            "type": "integer"
+          },
+          "areas": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "days_left",
+          "areas"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uk-modern-slavery-stmt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_areas",
+              "bad_board",
+              "bad_date",
+              "bad_shape",
+              "no_footer_link",
+              "no_sig",
+              "pub_window"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-uk-modern-slavery-stmt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-unclaimed-escheat-dormancy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sum_cents": {
+            "type": "integer"
+          },
+          "window_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sum_cents",
+          "window_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-unclaimed-escheat-dormancy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_item",
+              "bad_shape",
+              "mail_window"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-unclaimed-escheat-dormancy"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-usco-dmca-takedown-stat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "notice_count": {
+            "type": "integer"
+          },
+          "elements": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "notice_count",
+          "elements"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-usco-dmca-takedown-stat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_date",
+              "bad_shape",
+              "dmca_invalid"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-usco-dmca-takedown-stat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-usco-group-reg-eligibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "photo_count": {
+            "type": "integer"
+          },
+          "literary_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "photo_count",
+          "literary_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-usco-group-reg-eligibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_kind",
+              "bad_party",
+              "bad_shape",
+              "bad_work",
+              "bad_year",
+              "cap_exceeded",
+              "parity"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "leg-usco-group-reg-eligibility"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

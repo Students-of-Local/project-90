@@ -1,0 +1,1993 @@
+{
+  "id": "sec-poe-switch-cable-drop",
+  "name": "sec-poe-switch-cable-drop",
+  "title": "Home Iot Local Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "home-iot-local",
+  "version": "1.0.0",
+  "fulfills": [
+    "sec-poe-switch-cable-drop",
+    "sec-proxmox-lxc-unpriv-map",
+    "sec-proxmox-pbs-prune-sim",
+    "sec-proxmox-vm-ram-overcommit",
+    "sec-restic-b2-offsite-budget",
+    "sec-reverse-ssh-bastion",
+    "sec-sdr-adsb-feed-health",
+    "sec-smart-ir-blaster-codes",
+    "sec-smart-irrigation-et-calc",
+    "sec-split-dns-local-arpa",
+    "sec-subnet-arp-rogue-audit",
+    "sec-synology-hyperbackup-chk",
+    "sec-tailscale-subnet-router",
+    "sec-tasmota-rule-syntax",
+    "sec-truenas-scrub-smart-plan",
+    "sec-unifi-vlan-switch-port",
+    "sec-unraid-parity-array-math",
+    "sec-uptime-kuma-monitor-map",
+    "sec-vaultwarden-backup-plan",
+    "sec-wake-on-lan-inventory"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "home-iot-local",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nsec-poe-switch-cable-drop (Cat5e/6 drops + PoE devices to af/at/bt class & PSU budget): needs ports watts_p budget_w drop_mv. err=bad_input|bad_shape. out={total_w,head_w,poe_ok=boolean} dom:ports in [1..96],watts_p in [1..90],budget_w in [10..5000],drop_mv in [0..20000] calc:{total_w=(ports*watts_p),head_w=(budget_w-(ports*watts_p)),poe_ok=((0<=(budget_w-(ports*watts_p))) and (5000>=drop_mv))}\nsec-proxmox-lxc-unpriv-map (Proxmox LXC /etc/pve/lxc/*.conf to unprivileged & idmap lint): needs lxc_conf. err=bad_input|bad_shape. out={mapped_count,max_host_id,failed_checks=[string],map_ok=boolean} dom:lxc_conf ';'-separated k=v requiring unprivileged (0|1), idmap comma 'u|g/c_start(0..65535)/h_start(0..10**7)/len(1..10**6)', subuid_max in [65536..10**7], features ('none' or comma k=v) ASCII [1..2000]. rules: max_host_id=max(h_start+len); fail 'privileged_ct' if unprivileged!=1, 'host_root_mapped' if any h_start<1000, 'idmap_exceeds_subuid' if any h_start+len>subuid_max, 'unsafe_feature' if mount=cifs/nfs or mknod=1; map_ok=(failed_checks empty).\nsec-proxmox-pbs-prune-sim (Proxmox Backup Server prune policy to snapshot survival sim): needs snaps keep_n gb_each cap_gb. err=bad_input|bad_shape. out={prune_n,used_gb,fits_cap=boolean} dom:snaps in [1..50000],keep_n in [1..50000],gb_each in [1..50000],cap_gb in [10..10**7] inv_if:(keep_n>snaps) calc:{prune_n=(snaps-keep_n),used_gb=(keep_n*gb_each),fits_cap=((keep_n*gb_each)<=cap_gb)}\nsec-proxmox-vm-ram-overcommit (Proxmox host specs + VM/LXC list to RAM & ZFS ARC fit check): needs vms alloc_gb host_gb res_gb. err=bad_input|bad_shape. out={avail_gb,commit_bps,ram_ok=boolean} dom:vms in [1..500],alloc_gb in [1..100000],host_gb in [4..100000],res_gb in [1..50000] inv_if:(res_gb>=host_gb) calc:{avail_gb=(host_gb-res_gb),commit_bps=div_he((10000*alloc_gb),(host_gb-res_gb)),ram_ok=(alloc_gb<=(host_gb-res_gb))}\nsec-restic-b2-offsite-budget (Backup TB, daily churn GB & B2/R2 rates to monthly cent cost): needs tb_cnt rate_c egress_c cap_c. err=bad_input|bad_shape. out={total_c,var_c,in_budget=boolean} dom:tb_cnt in [1..5000],rate_c in [10..5000],egress_c in [0..500000],cap_c in [10..5*10**6] calc:{total_c=((tb_cnt*rate_c)+egress_c),var_c=(cap_c-((tb_cnt*rate_c)+egress_c)),in_budget=(0<=(cap_c-((tb_cnt*rate_c)+egress_c)))}\nsec-reverse-ssh-bastion (VPS-to-homelab autossh tunnel spec to systemd service unit): needs tunnels key_ok pwd_on idle_s. err=bad_input|bad_shape. out={key_bps,unauth_n,bst_ok=boolean} dom:tunnels in [1..5000],key_ok in [0..5000],pwd_on in [0..5000],idle_s in [10..7200] inv_if:(key_ok>tunnels) calc:{key_bps=div_he((10000*key_ok),tunnels),unauth_n=(tunnels-key_ok),bst_ok=((key_ok==tunnels) and (0==pwd_on) and (600>=idle_s))}\nsec-sdr-adsb-feed-health (Local readsb/dump1090 ADS-B JSON stats to gain & range card): needs msgs_m min_m range_nm drop_n. err=bad_input|bad_shape. out={msg_margin,range_nm,feed_ok=boolean} dom:msgs_m in [0..500000],min_m in [1..500000],range_nm in [1..500],drop_n in [0..50000] calc:{msg_margin=(msgs_m-min_m),range_nm=range_nm,feed_ok=((0<=(msgs_m-min_m)) and (0==drop_n))}\nsec-smart-ir-blaster-codes (ESPHome/Broadlink IR remote JSON to protocol & button coverage): needs cmds mapped dup_hex khz_val. err=bad_input|bad_shape. out={map_bps,unmapped,ir_ok=boolean} dom:cmds in [1..5000],mapped in [0..5000],dup_hex in [0..5000],khz_val in [30..60] inv_if:(mapped>cmds) calc:{map_bps=div_he((10000*mapped),cmds),unmapped=(cmds-mapped),ir_ok=((mapped==cmds) and (0==dup_hex))}\nsec-smart-irrigation-et-calc (Rain mm, soil moisture % & zone GPM table to skip/run schedule): needs et_mm rain_mm kc_pct cap_mm. err=bad_input|bad_shape. out={crop_mm,apply_mm,within_cap=boolean} dom:et_mm in [1..500],rain_mm in [0..500],kc_pct in [20..150],cap_mm in [1..500] calc:{crop_mm=div_he((et_mm*kc_pct) by 100),apply_mm=max(0,(div_he((et_mm*kc_pct) by 100)-rain_mm)),within_cap=(max(0,(div_he((et_mm*kc_pct) by 100)-rain_mm))<=cap_mm)}\nsec-split-dns-local-arpa (Homelab internal DNS records to RFC 8375 .home.arpa check): needs zones signed leaks ttl_s. err=bad_input|bad_shape. out={sig_bps,unsigned,dns_ok=boolean} dom:zones in [1..5000],signed in [0..5000],leaks in [0..5000],ttl_s in [30..86400] inv_if:(signed>zones) calc:{sig_bps=div_he((10000*signed),zones),unsigned=(zones-signed),dns_ok=((signed==zones) and (0==leaks))}\nsec-subnet-arp-rogue-audit (arp-scan JSONL vs known LAN MAC inventory to rogue device list): needs hosts known rogue dup_mac. err=bad_input|bad_shape. out={known_bps,rogue_cnt,net_clean=boolean} dom:hosts in [1..50000],known in [0..50000],rogue in [0..50000],dup_mac in [0..50000] inv_if:((known+rogue)!=hosts) calc:{known_bps=div_he((10000*known),hosts),rogue_cnt=rogue,net_clean=((0==rogue) and (0==dup_mac))}\nsec-synology-hyperbackup-chk (Synology shares + HyperBackup jobs to unbacked-up share audit): needs jobs ok_jobs age_hrs max_hrs. err=bad_input|bad_shape. out={ok_bps,fresh=boolean,bak_ok=boolean} dom:jobs in [1..5000],ok_jobs in [0..5000],age_hrs in [0..5000],max_hrs in [1..5000] inv_if:(ok_jobs>jobs) calc:{ok_bps=div_he((10000*ok_jobs),jobs),fresh=(age_hrs<=max_hrs),bak_ok=((ok_jobs==jobs) and (age_hrs<=max_hrs))}\nsec-tailscale-subnet-router (Homelab Tailscale subnet router flags to LAN CIDR overlap): needs routes approved overlap peers. err=bad_input|bad_shape. out={app_bps,pending_r,rtr_ok=boolean} dom:routes in [1..5000],approved in [0..5000],overlap in [0..5000],peers in [1..5000] inv_if:(approved>routes) calc:{app_bps=div_he((10000*approved),routes),pending_r=(routes-approved),rtr_ok=((approved==routes) and (0==overlap))}\nsec-tasmota-rule-syntax (Tasmota Rule1/2/3 strings to 511-char cap & ON..ENDON lint): needs rules valid_r chars_n max_ch. err=bad_input|bad_shape. out={valid_bps,len_ok=boolean,tas_ok=boolean} dom:rules in [1..500],valid_r in [0..500],chars_n in [1..5000],max_ch in [10..5000] inv_if:(valid_r>rules) calc:{valid_bps=div_he((10000*valid_r),rules),len_ok=(chars_n<=max_ch),tas_ok=((valid_r==rules) and (chars_n<=max_ch))}\nsec-truenas-scrub-smart-plan (TrueNAS ZFS pools & disks to staggered SMART & scrub cron): needs disks healthy chksum_e days_ago. err=bad_input|bad_shape. out={hlth_bps,degraded,pool_ok=boolean} dom:disks in [1..500],healthy in [0..500],chksum_e in [0..50000],days_ago in [0..3650] inv_if:(healthy>disks) calc:{hlth_bps=div_he((10000*healthy),disks),degraded=(disks-healthy),pool_ok=((healthy==disks) and (0==chksum_e) and (30>=days_ago))}\nsec-unifi-vlan-switch-port (UniFi switch port & VLAN profile table to trunk & PVID audit): needs ports tagged unauth vlans. err=bad_input|bad_shape. out={tag_bps,untagged,sw_ok=boolean} dom:ports in [1..500],tagged in [0..500],unauth in [0..500],vlans in [1..4094] inv_if:(tagged>ports) calc:{tag_bps=div_he((10000*tagged),ports),untagged=(ports-tagged),sw_ok=((tagged==ports) and (0==unauth))}\nsec-unraid-parity-array-math (Unraid disk size table to parity rule & usable TB math): needs data_n disk_tb par_tb used_tb. err=bad_input|bad_shape. out={cap_tb,free_tb,par_ok=boolean} dom:data_n in [1..30],disk_tb in [1..50],par_tb in [1..50],used_tb in [0..1500] calc:{cap_tb=(data_n*disk_tb),free_tb=((data_n*disk_tb)-used_tb),par_ok=((par_tb>=disk_tb) and (0<=((data_n*disk_tb)-used_tb)))}\nsec-uptime-kuma-monitor-map (Homelab service list to Uptime Kuma JSON monitor definitions): needs mons up_n down_n p95_ms. err=bad_input|bad_shape. out={up_bps,down_cnt,all_up=boolean} dom:mons in [1..5000],up_n in [0..5000],down_n in [0..5000],p95_ms in [1..60000] inv_if:((up_n+down_n)!=mons) calc:{up_bps=div_he((10000*up_n),mons),down_cnt=down_n,all_up=((0==down_n) and (500>=p95_ms))}\nsec-vaultwarden-backup-plan (Vaultwarden Compose + backup spec to signup & sqlite3 .backup): needs vw_spec. err=bad_input|bad_shape. out={fail_count,failed_checks=[string],plan_ok=boolean} dom:vw_spec ';'-separated k=v requiring signups_allowed (true|false), admin_token_mode (argon2|plain|disabled), backup_method (sqlite3_backup|cp|tar), encrypted_offsite (true|false), retention_days in [1..365] ASCII [1..2000]. rules: fail 'open_signups' if signups_allowed, 'plaintext_admin_token' if plain, 'unsafe_db_copy' if !=sqlite3_backup, 'no_offsite_enc' if not encrypted_offsite, 'short_retention' if <14; plan_ok=(fail_count==0).\nsec-wake-on-lan-inventory (Homelab Wake-on-LAN host table to MAC-48 & broadcast checks): needs nodes mac_ok magic_ok bad_ip. err=bad_input|bad_shape. out={mac_bps,miss_mac,wol_ok=boolean} dom:nodes in [1..5000],mac_ok in [0..5000],magic_ok in [0..5000],bad_ip in [0..5000] inv_if:(mac_ok>nodes)|(magic_ok>nodes) calc:{mac_bps=div_he((10000*mac_ok),nodes),miss_mac=(nodes-mac_ok),wol_ok=((mac_ok==nodes) and (magic_ok==nodes) and (0==bad_ip))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "sec-poe-switch-cable-drop",
+          "sec-proxmox-lxc-unpriv-map",
+          "sec-proxmox-pbs-prune-sim",
+          "sec-proxmox-vm-ram-overcommit",
+          "sec-restic-b2-offsite-budget",
+          "sec-reverse-ssh-bastion",
+          "sec-sdr-adsb-feed-health",
+          "sec-smart-ir-blaster-codes",
+          "sec-smart-irrigation-et-calc",
+          "sec-split-dns-local-arpa",
+          "sec-subnet-arp-rogue-audit",
+          "sec-synology-hyperbackup-chk",
+          "sec-tailscale-subnet-router",
+          "sec-tasmota-rule-syntax",
+          "sec-truenas-scrub-smart-plan",
+          "sec-unifi-vlan-switch-port",
+          "sec-unraid-parity-array-math",
+          "sec-uptime-kuma-monitor-map",
+          "sec-vaultwarden-backup-plan",
+          "sec-wake-on-lan-inventory"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"sec-poe-switch-cable-drop\",\"fields\":{}}",
+    "{\"workflow\":\"sec-wake-on-lan-inventory\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Proxmox host specs + VM/LXC list to RAM & ZFS ARC fit check\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Rain mm, soil moisture % & zone GPM table to skip/run schedule\nReference parameters:\n- et_mm: 50\n- rain_mm: 12\n- kc_pct: 90\n- cap_mm: 40"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-poe-switch-cable-drop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_w": {
+            "type": "integer"
+          },
+          "head_w": {
+            "type": "integer"
+          },
+          "poe_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_w",
+          "head_w",
+          "poe_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-poe-switch-cable-drop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-poe-switch-cable-drop"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-lxc-unpriv-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mapped_count": {
+            "type": "integer"
+          },
+          "max_host_id": {
+            "type": "integer"
+          },
+          "failed_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "map_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mapped_count",
+          "max_host_id",
+          "failed_checks",
+          "map_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-lxc-unpriv-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-lxc-unpriv-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-pbs-prune-sim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prune_n": {
+            "type": "integer"
+          },
+          "used_gb": {
+            "type": "integer"
+          },
+          "fits_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prune_n",
+          "used_gb",
+          "fits_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-pbs-prune-sim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-pbs-prune-sim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-vm-ram-overcommit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avail_gb": {
+            "type": "integer"
+          },
+          "commit_bps": {
+            "type": "integer"
+          },
+          "ram_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avail_gb",
+          "commit_bps",
+          "ram_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-vm-ram-overcommit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-proxmox-vm-ram-overcommit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-restic-b2-offsite-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_c": {
+            "type": "integer"
+          },
+          "var_c": {
+            "type": "integer"
+          },
+          "in_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_c",
+          "var_c",
+          "in_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-restic-b2-offsite-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-restic-b2-offsite-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-reverse-ssh-bastion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "key_bps": {
+            "type": "integer"
+          },
+          "unauth_n": {
+            "type": "integer"
+          },
+          "bst_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "key_bps",
+          "unauth_n",
+          "bst_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-reverse-ssh-bastion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-reverse-ssh-bastion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sdr-adsb-feed-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "msg_margin": {
+            "type": "integer"
+          },
+          "range_nm": {
+            "type": "integer"
+          },
+          "feed_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "msg_margin",
+          "range_nm",
+          "feed_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sdr-adsb-feed-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-sdr-adsb-feed-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-smart-ir-blaster-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "map_bps": {
+            "type": "integer"
+          },
+          "unmapped": {
+            "type": "integer"
+          },
+          "ir_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "map_bps",
+          "unmapped",
+          "ir_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-smart-ir-blaster-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-smart-ir-blaster-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-smart-irrigation-et-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "crop_mm": {
+            "type": "integer"
+          },
+          "apply_mm": {
+            "type": "integer"
+          },
+          "within_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "crop_mm",
+          "apply_mm",
+          "within_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-smart-irrigation-et-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-smart-irrigation-et-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-split-dns-local-arpa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sig_bps": {
+            "type": "integer"
+          },
+          "unsigned": {
+            "type": "integer"
+          },
+          "dns_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sig_bps",
+          "unsigned",
+          "dns_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-split-dns-local-arpa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-split-dns-local-arpa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-subnet-arp-rogue-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "known_bps": {
+            "type": "integer"
+          },
+          "rogue_cnt": {
+            "type": "integer"
+          },
+          "net_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "known_bps",
+          "rogue_cnt",
+          "net_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-subnet-arp-rogue-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-subnet-arp-rogue-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-synology-hyperbackup-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok_bps": {
+            "type": "integer"
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "bak_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok_bps",
+          "fresh",
+          "bak_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-synology-hyperbackup-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-synology-hyperbackup-chk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tailscale-subnet-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "app_bps": {
+            "type": "integer"
+          },
+          "pending_r": {
+            "type": "integer"
+          },
+          "rtr_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "app_bps",
+          "pending_r",
+          "rtr_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tailscale-subnet-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tailscale-subnet-router"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tasmota-rule-syntax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "valid_bps": {
+            "type": "integer"
+          },
+          "len_ok": {
+            "type": "boolean"
+          },
+          "tas_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "valid_bps",
+          "len_ok",
+          "tas_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tasmota-rule-syntax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-tasmota-rule-syntax"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-truenas-scrub-smart-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hlth_bps": {
+            "type": "integer"
+          },
+          "degraded": {
+            "type": "integer"
+          },
+          "pool_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hlth_bps",
+          "degraded",
+          "pool_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-truenas-scrub-smart-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-truenas-scrub-smart-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-unifi-vlan-switch-port"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tag_bps": {
+            "type": "integer"
+          },
+          "untagged": {
+            "type": "integer"
+          },
+          "sw_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tag_bps",
+          "untagged",
+          "sw_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-unifi-vlan-switch-port"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-unifi-vlan-switch-port"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-unraid-parity-array-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cap_tb": {
+            "type": "integer"
+          },
+          "free_tb": {
+            "type": "integer"
+          },
+          "par_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cap_tb",
+          "free_tb",
+          "par_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-unraid-parity-array-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-unraid-parity-array-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-uptime-kuma-monitor-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "up_bps": {
+            "type": "integer"
+          },
+          "down_cnt": {
+            "type": "integer"
+          },
+          "all_up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "up_bps",
+          "down_cnt",
+          "all_up"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-uptime-kuma-monitor-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-uptime-kuma-monitor-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vaultwarden-backup-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fail_count": {
+            "type": "integer"
+          },
+          "failed_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "plan_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fail_count",
+          "failed_checks",
+          "plan_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vaultwarden-backup-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-vaultwarden-backup-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wake-on-lan-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "mac_bps": {
+            "type": "integer"
+          },
+          "miss_mac": {
+            "type": "integer"
+          },
+          "wol_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "mac_bps",
+          "miss_mac",
+          "wol_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wake-on-lan-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sec-wake-on-lan-inventory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
