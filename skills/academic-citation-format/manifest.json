@@ -1,0 +1,1394 @@
+{
+  "id": "academic-citation-format",
+  "name": "academic-citation-format",
+  "title": "Edition-Pinned Academic Citation Formatter & Migrator (10 Workflows, 13 Editions) (Unstructured Memo Extraction)",
+  "domain": "academic-research-writing",
+  "task_format": "unstructured_extraction",
+  "version": "1.0.0",
+  "fulfills": [
+    "acad-cite-journal",
+    "acad-cite-book",
+    "acad-cite-chapter",
+    "acad-cite-conference",
+    "acad-cite-web-preprint",
+    "acad-cite-intext",
+    "acad-cite-edition-migrate",
+    "acad-cite-edition-resolve",
+    "acad-cite-thesis",
+    "acad-cite-dataset-software"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 10 edition-pinned academic citation workflows across 13 canonical style manual editions (APA 7/6, MLA 9/8, Chicago 18/17 NB & AD, IEEE 2023, AMA 11, Vancouver/ICMJE 2024, Harvard 12, Turabian 9).",
+  "tags": [
+    "academic-research-writing",
+    "citations",
+    "apa",
+    "mla",
+    "chicago",
+    "ieee",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the academic citation memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. For needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing. For invalid return only task_id, status='invalid', and error (bad_shape for non-object or unknown keys, bad_style for unknown style/edition, bad_author for missing comma or empty last/given name, bad_input for invalid bounds/dates/DOIs/enums).\nCanonical editions & aliases: apa->apa-7 ('APA 7th Edition (2020)'), apa-6 ('APA 6th Edition (2010)'), mla->mla-9 ('MLA 9th Edition (2021)'), mla-8 ('MLA 8th Edition (2016)'), chicago/chicago-nb->chicago-18-nb ('Chicago 18th Edition Notes-Bibliography (2024)'), chicago-ad->chicago-18-ad ('Chicago 18th Edition Author-Date (2024)'), chicago-17/chicago-17-nb ('Chicago 17th Edition Notes-Bibliography (2017)'), chicago-17-ad ('Chicago 17th Edition Author-Date (2017)'), ieee->ieee-2023 ('IEEE (2023)'), ama->ama-11 ('AMA 11th Edition (2020)'), vancouver/icmje->vancouver-2024 ('Vancouver / ICMJE (2024)'), harvard/cite-them-right->harvard-12 ('Harvard Cite Them Right 12th (2022)'), turabian->turabian-9 ('Turabian 9th Edition (2018)').\nAuthors are semicolon-separated 'Last, First [Middle]' ASCII names. Titles use sentence case (preserve acronyms & internal-cap tokens, cap after :/?/!) for APA/AMA/Vancouver/IEEE articles/Harvard articles, and title case (minor words a,an,and,as,at,but,by,for,from,in,into,nor,of,on,onto,or,per,so,the,to,up,via,yet lowercased except first/last/post-colon) for MLA/Chicago/Turabian/journals/books. APA 7 lists up to 20 authors (21+ keeps 19, three-dot ellipsis, last) and uses et al. on 1st mention for 3+; APA 6 lists up to 7 (8+ keeps 6, three-dot ellipsis, last) and lists 3-5 on 1st mention (6+ et al.); Chicago 18 NB/AD truncates bib at 7+ (first 3 + et al.) vs Chicago 17/Turabian at 11+ (first 7 + et al.) and drops book publisher city for year>=1900; MLA 9 uses https://doi.org/ vs MLA 8 doi.org/; AMA >6 uses first 3 + et al, Vancouver >6 uses first 6 + et al; IEEE uses [n], AMA ^n, Vancouver (n). Footnote and short_note are non-null only for Notes-Bibliography styles (chicago-18-nb, chicago-17-nb, turabian-9).\nacad-cite-journal (Journal article metadata to edition-pinned citation & note formats): needs authors journal pages style title volume year (opt doi issue month page_cited ref_num). err=bad_shape|bad_style|bad_author|bad_input. dom:year in [1450..2100],ref_num in [1..999],doi matches 10.xxxx/suffix when non-empty. out={resolved_edition=string,canonical_style=string,reference=string,in_text_parenthetical=string,in_text_narrative=string,footnote=string|null,short_note=string|null} rules:format journal ref, in-text, and NB footnote/short_note per pinned edition.\nacad-cite-book (Authored book details to edition-pinned citation with publisher-city rule): needs authors publisher style title year (opt city doi edition page_cited ref_num). err=bad_shape|bad_style|bad_author|bad_input. dom:year in [1450..2100],ref_num in [1..999]. out={resolved_edition=string,canonical_style=string,city_included=boolean,reference=string,in_text_parenthetical=string,in_text_narrative=string,footnote=string|null,short_note=string|null} rules:city_included true only when city non-empty and edition keeps city (APA 6, Chicago 17, Turabian 9, IEEE, Vancouver, Harvard, or Chicago 18 with year<1900).\nacad-cite-chapter (Edited book chapter metadata to edition-pinned academic reference): needs authors book_title chapter_title editors pages publisher style year (opt city doi page_cited ref_num). err=bad_shape|bad_style|bad_author|bad_input. dom:year in [1450..2100],ref_num in [1..999]. out={resolved_edition=string,canonical_style=string,reference=string,in_text_parenthetical=string,in_text_narrative=string,footnote=string|null,short_note=string|null} rules:format edited chapter with edition-pinned editor formatting and publisher-city rule.\nacad-cite-conference (Conference proceedings paper details to edition-pinned academic reference): needs authors conference pages style title year (opt city doi publisher ref_num). err=bad_shape|bad_style|bad_author|bad_input. dom:year in [1450..2100],ref_num in [1..999]. out={resolved_edition=string,canonical_style=string,reference=string,in_text_parenthetical=string,in_text_narrative=string,footnote=string|null,short_note=string|null} rules:format proceedings paper per edition (IEEE uses in *Proc. Conf.*, City, Year, pp. Pages).\nacad-cite-web-preprint (Website, report, or preprint details to edition-pinned academic reference): needs authors site_or_server source_kind style title url_or_id year (opt access_date dynamic ref_num report_num). err=bad_shape|bad_style|bad_author|bad_input. dom:source_kind in {website|report|preprint},year in [1900..2100],access_date=YYYY-MM-DD (1900..2100),dynamic=bool,ref_num in [1..999]. out={resolved_edition=string,canonical_style=string,access_date_included=boolean,reference=string,in_text_parenthetical=string,in_text_narrative=string,footnote=string|null} rules:APA includes Retrieved date only when dynamic=true and access_date set; MLA 8 strips https://; arXiv preprints normalize to arXiv:ID + https://arxiv.org/abs/ID.\nacad-cite-intext (In-text citation batch to edition-pinned parenthetical & compressed ranges): needs entries style. err=bad_shape|bad_style|bad_author|bad_input. dom:entries pipe-delimited authors~year~page~mention~num with year in [1450..2100],mention in {first|subsequent},num in [0..999] (>=1 for numbered styles). out={resolved_edition=string,canonical_style=string,parenthetical=string,narrative=string,citation_count=integer,etal_applied=boolean} rules:APA multi-source sorted by surname then year; numbered styles deduplicate/sort and compress runs >=3 (IEEE [1]-[3], [5]; AMA ^1-3,5; Vancouver (1-3,5)).\nacad-cite-edition-migrate (Citation metadata migration across academic style manuals and editions): needs authors from_edition source_type title to_edition venue year (opt city doi issue mention pages ref_num volume). err=bad_shape|bad_style|bad_author|bad_input. dom:source_type in {journal|book},year in [1450..2100],mention in {first|subsequent},ref_num in [1..999]; journal requires non-empty volume and pages. out={resolved_from=string,resolved_to=string,before=string,after=string,in_text_before=string,in_text_after=string,rule_changes=[string]} rules:format under from_edition and to_edition and emit sorted concrete rule_changes codes.\nacad-cite-edition-resolve (Academic style query to canonical pinned edition metadata and rules): needs query. err=bad_shape|bad_style. dom:query non-empty ASCII string (<=64c). out={canonical_style=string,resolved_edition=string,edition_year=integer,citation_system=string,in_text_etal_threshold=integer,bib_etal_threshold=integer,book_city_rule=string,doi_prefix=string} rules:normalize style query to canonical edition metadata.\nacad-cite-thesis (Dissertation or thesis record to edition-pinned academic reference): needs authors degree institution published style title year (opt city database_or_url ref_num). err=bad_shape|bad_style|bad_author|bad_input. dom:degree in {doctoral|masters},published=bool,year in [1450..2100],ref_num in [1..999]. out={resolved_edition=string,canonical_style=string,reference=string,in_text_parenthetical=string,in_text_narrative=string,footnote=string|null} rules:format published vs unpublished thesis/dissertation per pinned edition.\nacad-cite-dataset-software (Research dataset or software package details to edition-pinned reference): needs authors kind repository style title url_or_doi version year (opt ref_num). err=bad_shape|bad_style|bad_author|bad_input. dom:kind in {dataset|software},year in [1950..2100],ref_num in [1..999]. out={resolved_edition=string,canonical_style=string,reference=string,in_text_parenthetical=string,in_text_narrative=string,footnote=string|null} rules:format dataset/software with version, repository, and DOI/URL (APA uses [Data set]/[Computer software]).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "acad-cite-journal",
+          "acad-cite-book",
+          "acad-cite-chapter",
+          "acad-cite-conference",
+          "acad-cite-web-preprint",
+          "acad-cite-intext",
+          "acad-cite-edition-migrate",
+          "acad-cite-edition-resolve",
+          "acad-cite-thesis",
+          "acad-cite-dataset-software"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"acad-cite-journal\",\"fields\":{}}",
+    "{\"workflow\":\"acad-cite-dataset-software\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 6,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Academic style query to canonical pinned edition metadata and rules\nReference parameters:\n- query: turabian 9"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Authored book details to edition-pinned citation with publisher-city rule\nReference parameters:\n- style: apa-7\n- authors: Walsh, Nora\n- year: 2022\n- title: alpine botany\n- publisher: Alpine Press\n- city: Zurich"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-journal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "in_text_parenthetical": {
+            "type": "string"
+          },
+          "in_text_narrative": {
+            "type": "string"
+          },
+          "footnote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "reference",
+          "in_text_parenthetical",
+          "in_text_narrative",
+          "footnote",
+          "short_note"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-journal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-journal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-book"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "city_included": {
+            "type": "boolean"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "in_text_parenthetical": {
+            "type": "string"
+          },
+          "in_text_narrative": {
+            "type": "string"
+          },
+          "footnote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "city_included",
+          "reference",
+          "in_text_parenthetical",
+          "in_text_narrative",
+          "footnote",
+          "short_note"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-book"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-book"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-chapter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "in_text_parenthetical": {
+            "type": "string"
+          },
+          "in_text_narrative": {
+            "type": "string"
+          },
+          "footnote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "reference",
+          "in_text_parenthetical",
+          "in_text_narrative",
+          "footnote",
+          "short_note"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-chapter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-chapter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-conference"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "in_text_parenthetical": {
+            "type": "string"
+          },
+          "in_text_narrative": {
+            "type": "string"
+          },
+          "footnote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "reference",
+          "in_text_parenthetical",
+          "in_text_narrative",
+          "footnote",
+          "short_note"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-conference"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-conference"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-web-preprint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "access_date_included": {
+            "type": "boolean"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "in_text_parenthetical": {
+            "type": "string"
+          },
+          "in_text_narrative": {
+            "type": "string"
+          },
+          "footnote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "access_date_included",
+          "reference",
+          "in_text_parenthetical",
+          "in_text_narrative",
+          "footnote"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-web-preprint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-web-preprint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-intext"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "parenthetical": {
+            "type": "string"
+          },
+          "narrative": {
+            "type": "string"
+          },
+          "citation_count": {
+            "type": "integer"
+          },
+          "etal_applied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "parenthetical",
+          "narrative",
+          "citation_count",
+          "etal_applied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-intext"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-intext"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-edition-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_from": {
+            "type": "string"
+          },
+          "resolved_to": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "in_text_before": {
+            "type": "string"
+          },
+          "in_text_after": {
+            "type": "string"
+          },
+          "rule_changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_from",
+          "resolved_to",
+          "before",
+          "after",
+          "in_text_before",
+          "in_text_after",
+          "rule_changes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-edition-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-edition-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-edition-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "edition_year": {
+            "type": "integer"
+          },
+          "citation_system": {
+            "type": "string",
+            "enum": [
+              "author-date",
+              "author-page",
+              "notes-bibliography",
+              "numbered"
+            ]
+          },
+          "in_text_etal_threshold": {
+            "type": "integer"
+          },
+          "bib_etal_threshold": {
+            "type": "integer"
+          },
+          "book_city_rule": {
+            "type": "string",
+            "enum": [
+              "omitted",
+              "included",
+              "pre_1900_only"
+            ]
+          },
+          "doi_prefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "canonical_style",
+          "resolved_edition",
+          "edition_year",
+          "citation_system",
+          "in_text_etal_threshold",
+          "bib_etal_threshold",
+          "book_city_rule",
+          "doi_prefix"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-edition-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-edition-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-thesis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "in_text_parenthetical": {
+            "type": "string"
+          },
+          "in_text_narrative": {
+            "type": "string"
+          },
+          "footnote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "reference",
+          "in_text_parenthetical",
+          "in_text_narrative",
+          "footnote"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-thesis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-thesis"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-dataset-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "resolved_edition": {
+            "type": "string"
+          },
+          "canonical_style": {
+            "type": "string",
+            "enum": [
+              "apa-7",
+              "apa-6",
+              "mla-9",
+              "mla-8",
+              "chicago-18-nb",
+              "chicago-18-ad",
+              "chicago-17-nb",
+              "chicago-17-ad",
+              "ieee-2023",
+              "ama-11",
+              "vancouver-2024",
+              "harvard-12",
+              "turabian-9"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "in_text_parenthetical": {
+            "type": "string"
+          },
+          "in_text_narrative": {
+            "type": "string"
+          },
+          "footnote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "resolved_edition",
+          "canonical_style",
+          "reference",
+          "in_text_parenthetical",
+          "in_text_narrative",
+          "footnote"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-dataset-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_style",
+              "bad_author",
+              "bad_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "acad-cite-dataset-software"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
