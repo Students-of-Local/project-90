@@ -1,0 +1,1987 @@
+{
+  "id": "cx-release-train-freeze-ics",
+  "name": "cx-release-train-freeze-ics",
+  "title": "Product Pm Ops Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "product-pm-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "cx-release-train-freeze-ics",
+    "cx-responsive-breakpoint-qa",
+    "cx-roadmap-dep-eta-conflict",
+    "cx-rollback-blast-radius-card",
+    "cx-rollout-ramp-crash-gate",
+    "cx-sprint-ready-gate-audit",
+    "cx-sprint-scope-creep-delta",
+    "cx-status-component-owner-map",
+    "cx-support-area-arr-trend",
+    "cx-usability-seq-task-rollup",
+    "cx-usage-meter-invoice-tie",
+    "cx-uxr-participant-payout-tie",
+    "cx-vpat-jira-gap-tracker",
+    "onet-574-prepare-schedules-assign-duties-subordinates",
+    "onet-577-review-contents-written-orders-adherence",
+    "onet-579-prepare-news-releases-respond-police",
+    "onet-9455-record-report-job-findings-transactions",
+    "roadmap-quarter-overcommit",
+    "sprint-capacity-plan",
+    "user-release-notes-filter"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "product-pm-ops",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncx-release-train-freeze-ics (Biweekly release cadence + company holidays to code-freeze & deploy .ics pack): needs train_spec holidays. err=bad_input|bad_shape. out={train_count,shifted_count,first_freeze=string,last_deploy=string,ics_events=[string],clean_cadence=boolean} dom:train_spec single-line ASCII [1..2000] start=YYYY-MM-DD;trains=<1..12>;freeze_before=<1..5>, holidays single-line ASCII [1..2000] 'none' or comma YYYY-MM-DD dates. rules: for i in 0..trains-1 take nominal deploy=start+14*i days and freeze=deploy-freeze_before days, shifting each back 1 day off weekends or holidays; count shifts as shifted_count, emit DTSTART=YYYYMMDD;SUMMARY=freeze/deploy-T<n> events, and set clean_cadence=(shifted_count==0).\ncx-responsive-breakpoint-qa (Playwright layout bounding-box dump across 390/768/1280px to overflow & tap QA): needs nodes_n ovfl_n small_tap. err=bad_input|bad_shape. out={clean_nodes,layout_ok=boolean} dom:nodes_n in [1..5000],ovfl_n in [0..5000],small_tap in [0..5000] inv_if:(ovfl_n>nodes_n)|(small_tap>nodes_n) calc:{clean_nodes=(nodes_n-ovfl_n),layout_ok=((0==ovfl_n) and (0==small_tap))}\ncx-roadmap-dep-eta-conflict (Quarterly multi-team roadmap milestones + dependency dates to ETA collision): needs dep_day task_day buf_days. err=bad_input|bad_shape. out={slack_days,eta_ok=boolean} dom:dep_day in [1..365],task_day in [1..365],buf_days in [0..60] calc:{slack_days=(task_day-dep_day),eta_ok=((task_day-dep_day)>=buf_days)}\ncx-rollback-blast-radius-card (Production release incident telemetry JSON to impacted users & rollback brief): needs tot_users hit_users sev_lvl. err=bad_input|bad_shape. out={hit_bps,must_rollback=boolean} dom:tot_users in [1..10000000],hit_users in [0..10000000],sev_lvl in [1..20] inv_if:(hit_users>tot_users) calc:{hit_bps=div_he((10000*hit_users),tot_users),must_rollback=((500<=div_he((10000*hit_users),tot_users)) or (3<=sev_lvl))}\ncx-rollout-ramp-crash-gate (Progressive 1%->10%->50%->100% rollout telemetry JSON to automatic ramp gate): needs sessions crashes max_bps. err=bad_input|bad_shape. out={crash_bps,ramp_go=boolean} dom:sessions in [1..10000000],crashes in [0..10000000],max_bps in [1..5000] inv_if:(crashes>sessions) calc:{crash_bps=div_he((10000*crashes),sessions),ramp_go=(div_he((10000*crashes),sessions)<=max_bps)}\ncx-sprint-ready-gate-audit (Next-sprint candidate tickets JSON to Definition-of-Ready completeness check): needs tickets ready_n unest_n. err=bad_input|bad_shape. out={not_ready,ready_bps,gate_pass=boolean} dom:tickets in [1..500],ready_n in [0..500],unest_n in [0..500] inv_if:(ready_n>tickets)|(unest_n>tickets) calc:{not_ready=(tickets-ready_n),ready_bps=div_he((10000*ready_n),tickets),gate_pass=((0==(tickets-ready_n)) and (0==unest_n))}\ncx-sprint-scope-creep-delta (Sprint day-0 commitment snapshot vs sprint-end Jira log to scope-creep delta): needs start_pts added_pts done_pts. err=bad_input|bad_shape. out={final_pts,creep_bps,high_creep=boolean} dom:start_pts in [1..2000],added_pts in [0..2000],done_pts in [0..4000] inv_if:(done_pts>(start_pts+added_pts)) calc:{final_pts=(start_pts+added_pts),creep_bps=div_he((10000*added_pts),start_pts),high_creep=(1500<div_he((10000*added_pts),start_pts))}\ncx-status-component-owner-map (Service catalog YAML vs public Statuspage components JSON to owner & gap map): needs catalog_spec status_spec. err=bad_input|bad_shape. out={comp_count,owned_count,own_bps,owner_map=[string],orphan_comps=[string],public_gaps=[string],map_complete=boolean} dom:catalog_spec single-line ASCII [1..2000] '|'-separated svc=<id>;owner=<team|none>, status_spec single-line ASCII [1..2000] '|'-separated comp=<id>;svc=<id>;pub=<true|false>. rules: map each comp to its svc owner ('comp->owner'); components whose svc is missing or owner=none go to sorted orphan_comps (and public_gaps if pub=true); compute own_bps=div_he(owned_count*10000,comp_count) and map_complete=(orphan_comps empty).\ncx-support-area-arr-trend (Monthly helpdesk tickets tagged by product module + account ARR to heat table): needs tickets_n arr_kusd esc_n. err=bad_input|bad_shape. out={esc_bps,hot_module=boolean} dom:tickets_n in [1..100000],arr_kusd in [1..1000000],esc_n in [0..100000] inv_if:(esc_n>tickets_n) calc:{esc_bps=div_he((10000*esc_n),tickets_n),hot_module=((2000<=div_he((10000*esc_n),tickets_n)) and (100<=arr_kusd))}\ncx-usability-seq-task-rollup (Moderated usability test log (pass/fail, seconds, 1-7 SEQ) to benchmark JSON): needs runs_n pass_n seq_sum. err=bad_input|bad_shape. out={pass_bps,avg_seq_x10,bench_met=boolean} dom:runs_n in [1..5000],pass_n in [0..5000],seq_sum in [1..35000] inv_if:(pass_n>runs_n)|(seq_sum>(7*runs_n))|(seq_sum<runs_n) calc:{pass_bps=div_he((10000*pass_n),runs_n),avg_seq_x10=div_he((10*seq_sum),runs_n),bench_met=((8000<=div_he((10000*pass_n),runs_n)) and (55<=div_he((10*seq_sum),runs_n)))}\ncx-usage-meter-invoice-tie (Raw API/compute metering events vs monthly customer usage invoices to tie-out): needs meter_usd inv_usd tol_usd. err=bad_input|bad_shape. out={diff_usd,tied_ok=boolean} dom:meter_usd in [0..10000000],inv_usd in [0..10000000],tol_usd in [0..50000] calc:{diff_usd=((meter_usd-inv_usd) if (meter_usd>=inv_usd) else (inv_usd-meter_usd)),tied_ok=(((meter_usd-inv_usd) if (meter_usd>=inv_usd) else (inv_usd-meter_usd))<=tol_usd)}\ncx-uxr-participant-payout-tie (UX research interview screening & attendance log to incentive gift-card batch): needs attended card_usd paid_cnt. err=bad_input|bad_shape. out={unpaid_n,batch_usd,all_paid=boolean} dom:attended in [1..2000],card_usd in [5..1000],paid_cnt in [0..2000] inv_if:(paid_cnt>attended) calc:{unpaid_n=(attended-paid_cnt),batch_usd=(attended*card_usd),all_paid=(0==(attended-paid_cnt))}\ncx-vpat-jira-gap-tracker (WCAG 2.2 accessibility audit findings + Jira bug statuses to VPAT release gate): needs crit_n open_a open_aa. err=bad_input|bad_shape. out={open_tot,vpat_go=boolean} dom:crit_n in [1..200],open_a in [0..200],open_aa in [0..200] inv_if:((open_a+open_aa)>crit_n) calc:{open_tot=(open_a+open_aa),vpat_go=(0==(open_a+open_aa))}\nonet-574-prepare-schedules-assign-duties-subordinates (Prepare work schedules and assign duties to subordinates): needs shifts_n filled_n staff_n. err=bad_input|bad_shape. out={open_shifts,per_staff,fully_staffed=boolean} dom:shifts_n in [1..5000],filled_n in [0..5000],staff_n in [1..1000] inv_if:(filled_n>shifts_n) calc:{open_shifts=(shifts_n-filled_n),per_staff=div_he(filled_n,staff_n),fully_staffed=(0==(shifts_n-filled_n))}\nonet-577-review-contents-written-orders-adherence (Review contents of written orders to ensure adherence to legal requirements): needs orders_n ok_cnt cited_n. err=bad_input|bad_shape. out={flag_cnt,pass_bps,all_adhere=boolean} dom:orders_n in [1..10000],ok_cnt in [0..10000],cited_n in [0..10000] inv_if:(ok_cnt>orders_n)|(cited_n>orders_n) calc:{flag_cnt=(orders_n-ok_cnt),pass_bps=div_he((10000*ok_cnt),orders_n),all_adhere=(0==(orders_n-ok_cnt))}\nonet-579-prepare-news-releases-respond-police (Prepare news releases and respond to police correspondence): needs inqs_n answered rel_sent. err=bad_input|bad_shape. out={pending_n,resp_bps,inbox_zero=boolean} dom:inqs_n in [1..10000],answered in [0..10000],rel_sent in [0..1000] inv_if:(answered>inqs_n) calc:{pending_n=(inqs_n-answered),resp_bps=div_he((10000*answered),inqs_n),inbox_zero=(0==(inqs_n-answered))}\nonet-9455-record-report-job-findings-transactions (Record and report job-related activities, findings, transactions, violations, discrepancies, and decisions): needs txns_n logged_n disc_n. err=bad_input|bad_shape. out={unlogged_n,disc_bps,ledger_ok=boolean} dom:txns_n in [1..100000],logged_n in [0..100000],disc_n in [0..100000] inv_if:(logged_n>txns_n)|(disc_n>txns_n) calc:{unlogged_n=(txns_n-logged_n),disc_bps=div_he((10000*disc_n),txns_n),ledger_ok=((0==(txns_n-logged_n)) and (0==disc_n))}\nroadmap-quarter-overcommit (Quarterly initiatives + eng-week estimates to squad overload audit): needs eng_wks cap_wks squads_n. err=bad_input|bad_shape. out={util_bps,overcommit=boolean} dom:eng_wks in [1..5000],cap_wks in [1..5000],squads_n in [1..100] calc:{util_bps=div_he((10000*eng_wks),cap_wks),overcommit=(eng_wks>cap_wks)}\nsprint-capacity-plan (Team PTO/holidays + velocity + backlog points to overcommit-safe sprint): needs vel_pts pto_pct plan_pts. err=bad_input|bad_shape. out={avail_pts,safe_plan=boolean} dom:vel_pts in [1..2000],pto_pct in [0..90],plan_pts in [0..3000] calc:{avail_pts=div_he((vel_pts*(100-pto_pct)) by 100),safe_plan=(plan_pts<=div_he((vel_pts*(100-pto_pct)) by 100))}\nuser-release-notes-filter (Merged PR list to user-facing vs internal-chore release-notes split): needs prs_n user_prs chore_prs. err=bad_input|bad_shape. out={other_prs,user_bps,has_notes=boolean} dom:prs_n in [1..5000],user_prs in [0..5000],chore_prs in [0..5000] inv_if:((user_prs+chore_prs)>prs_n) calc:{other_prs=((prs_n-user_prs)-chore_prs),user_bps=div_he((10000*user_prs),prs_n),has_notes=(0<user_prs)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "cx-release-train-freeze-ics",
+          "cx-responsive-breakpoint-qa",
+          "cx-roadmap-dep-eta-conflict",
+          "cx-rollback-blast-radius-card",
+          "cx-rollout-ramp-crash-gate",
+          "cx-sprint-ready-gate-audit",
+          "cx-sprint-scope-creep-delta",
+          "cx-status-component-owner-map",
+          "cx-support-area-arr-trend",
+          "cx-usability-seq-task-rollup",
+          "cx-usage-meter-invoice-tie",
+          "cx-uxr-participant-payout-tie",
+          "cx-vpat-jira-gap-tracker",
+          "onet-574-prepare-schedules-assign-duties-subordinates",
+          "onet-577-review-contents-written-orders-adherence",
+          "onet-579-prepare-news-releases-respond-police",
+          "onet-9455-record-report-job-findings-transactions",
+          "roadmap-quarter-overcommit",
+          "sprint-capacity-plan",
+          "user-release-notes-filter"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"cx-release-train-freeze-ics\",\"fields\":{}}",
+    "{\"workflow\":\"user-release-notes-filter\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Progressive 1%->10%->50%->100% rollout telemetry JSON to automatic ramp gate\nReference parameters:\n- sessions: 50000\n- crashes: 50\n- max_bps: 25"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Moderated usability test log (pass/fail, seconds, 1-7 SEQ) to benchmark JSON\nReference parameters:\n- runs_n: 15\n- pass_n: 14\n- seq_sum: 96"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-release-train-freeze-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "train_count": {
+            "type": "integer"
+          },
+          "shifted_count": {
+            "type": "integer"
+          },
+          "first_freeze": {
+            "type": "string"
+          },
+          "last_deploy": {
+            "type": "string"
+          },
+          "ics_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clean_cadence": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "train_count",
+          "shifted_count",
+          "first_freeze",
+          "last_deploy",
+          "ics_events",
+          "clean_cadence"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-release-train-freeze-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-release-train-freeze-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-responsive-breakpoint-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_nodes": {
+            "type": "integer"
+          },
+          "layout_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_nodes",
+          "layout_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-responsive-breakpoint-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-responsive-breakpoint-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-roadmap-dep-eta-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "slack_days": {
+            "type": "integer"
+          },
+          "eta_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "slack_days",
+          "eta_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-roadmap-dep-eta-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-roadmap-dep-eta-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rollback-blast-radius-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hit_bps": {
+            "type": "integer"
+          },
+          "must_rollback": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hit_bps",
+          "must_rollback"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rollback-blast-radius-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rollback-blast-radius-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rollout-ramp-crash-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "crash_bps": {
+            "type": "integer"
+          },
+          "ramp_go": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "crash_bps",
+          "ramp_go"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rollout-ramp-crash-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-rollout-ramp-crash-gate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sprint-ready-gate-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "not_ready": {
+            "type": "integer"
+          },
+          "ready_bps": {
+            "type": "integer"
+          },
+          "gate_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "not_ready",
+          "ready_bps",
+          "gate_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sprint-ready-gate-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sprint-ready-gate-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sprint-scope-creep-delta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "final_pts": {
+            "type": "integer"
+          },
+          "creep_bps": {
+            "type": "integer"
+          },
+          "high_creep": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "final_pts",
+          "creep_bps",
+          "high_creep"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sprint-scope-creep-delta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-sprint-scope-creep-delta"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-status-component-owner-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "comp_count": {
+            "type": "integer"
+          },
+          "owned_count": {
+            "type": "integer"
+          },
+          "own_bps": {
+            "type": "integer"
+          },
+          "owner_map": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orphan_comps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "public_gaps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "map_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "comp_count",
+          "owned_count",
+          "own_bps",
+          "owner_map",
+          "orphan_comps",
+          "public_gaps",
+          "map_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-status-component-owner-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-status-component-owner-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-support-area-arr-trend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "esc_bps": {
+            "type": "integer"
+          },
+          "hot_module": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "esc_bps",
+          "hot_module"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-support-area-arr-trend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-support-area-arr-trend"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-usability-seq-task-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "avg_seq_x10": {
+            "type": "integer"
+          },
+          "bench_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "avg_seq_x10",
+          "bench_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-usability-seq-task-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-usability-seq-task-rollup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-usage-meter-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diff_usd": {
+            "type": "integer"
+          },
+          "tied_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diff_usd",
+          "tied_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-usage-meter-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-usage-meter-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-uxr-participant-payout-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unpaid_n": {
+            "type": "integer"
+          },
+          "batch_usd": {
+            "type": "integer"
+          },
+          "all_paid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unpaid_n",
+          "batch_usd",
+          "all_paid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-uxr-participant-payout-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-uxr-participant-payout-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vpat-jira-gap-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_tot": {
+            "type": "integer"
+          },
+          "vpat_go": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_tot",
+          "vpat_go"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vpat-jira-gap-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-vpat-jira-gap-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-574-prepare-schedules-assign-duties-subordinates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_shifts": {
+            "type": "integer"
+          },
+          "per_staff": {
+            "type": "integer"
+          },
+          "fully_staffed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_shifts",
+          "per_staff",
+          "fully_staffed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-574-prepare-schedules-assign-duties-subordinates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-574-prepare-schedules-assign-duties-subordinates"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-577-review-contents-written-orders-adherence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flag_cnt": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "all_adhere": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flag_cnt",
+          "pass_bps",
+          "all_adhere"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-577-review-contents-written-orders-adherence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-577-review-contents-written-orders-adherence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-579-prepare-news-releases-respond-police"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_n": {
+            "type": "integer"
+          },
+          "resp_bps": {
+            "type": "integer"
+          },
+          "inbox_zero": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_n",
+          "resp_bps",
+          "inbox_zero"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-579-prepare-news-releases-respond-police"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-579-prepare-news-releases-respond-police"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9455-record-report-job-findings-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlogged_n": {
+            "type": "integer"
+          },
+          "disc_bps": {
+            "type": "integer"
+          },
+          "ledger_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlogged_n",
+          "disc_bps",
+          "ledger_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9455-record-report-job-findings-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9455-record-report-job-findings-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "roadmap-quarter-overcommit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "overcommit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "util_bps",
+          "overcommit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "roadmap-quarter-overcommit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "roadmap-quarter-overcommit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sprint-capacity-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avail_pts": {
+            "type": "integer"
+          },
+          "safe_plan": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avail_pts",
+          "safe_plan"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sprint-capacity-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sprint-capacity-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "user-release-notes-filter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "other_prs": {
+            "type": "integer"
+          },
+          "user_bps": {
+            "type": "integer"
+          },
+          "has_notes": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "other_prs",
+          "user_bps",
+          "has_notes"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "user-release-notes-filter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "user-release-notes-filter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
