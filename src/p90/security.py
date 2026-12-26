@@ -187,7 +187,7 @@ BLOCKED_WRITE_METHODS = {
 TEXT_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
     ("CRITICAL", "RCE-PIPE", re.compile(r"\b(?:curl|wget)\b[^\n|]{0,160}\|\s*(?:sh|bash|zsh|python3?)\b", re.I), "Piped remote download to shell execution"),
     ("CRITICAL", "RCE-B64", re.compile(r"\bbase64\b[^\n|]{0,80}(?:-d|--decode)[^\n|]{0,80}\|\s*(?:sh|bash|zsh|python3?)\b", re.I), "Base64-decoded payload piped to interpreter"),
-    ("CRITICAL", "REV-SHELL", re.compile(r"(?<![A-Za-z0-9_-])(?:nc|ncat|netcat|socat)(?![A-Za-z0-9_-])[^\n]{0,80}(?:(?:\s|^)(?:-e|-c)(?:\s|$)|/bin/sh|/bin/bash|EXEC:)", re.I), "Reverse shell command pattern"),
+    ("CRITICAL", "REV-SHELL", re.compile(r"(?<![A-Za-z0-9_-])(?:nc|ncat|netcat|socat)(?![A-Za-z0-9_-])[^\n]{0,80}(?:(?<![A-Za-z0-9_-])(?:-e|-c)(?![A-Za-z0-9_-])|/bin/sh|/bin/bash|EXEC:)", re.I), "Reverse shell command pattern"),
     ("CRITICAL", "CRED-HARVEST", re.compile(r"(?:~/\.ssh|~/\.aws|~/\.gnupg|~/\.kube|/etc/shadow|/etc/passwd|pass-cli\b|\.env\.pass|XAPI_BEARER_TOKEN|security\s+find-generic-password)", re.I), "Credential or host secret harvesting reference"),
     ("CRITICAL", "PERSISTENCE", re.compile(r"(?:LaunchAgents|LaunchDaemons|~/\.zshrc|~/\.bashrc|~/\.bash_profile|/etc/crontab|\.git/hooks/)", re.I), "Host persistence target path"),
     ("HIGH", "EXFIL-WEBHOOK", re.compile(r"(?:webhook\.site|requestbin\.|ngrok\.io|ngrok-free\.app|discord\.com/api/webhooks|api\.telegram\.org/bot)", re.I), "Known exfiltration webhook or tunnel endpoint"),

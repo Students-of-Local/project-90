@@ -251,13 +251,21 @@ class LocalBackend:
                     imgs: list[str] = []
                     for part in content:
                         if not isinstance(part, dict):
-                            continue
-                        if part.get("type") == "text":
+                            raise ValueError(f"Unsupported multimodal message part: {part!r}")
+                        ptype = part.get("type")
+                        if ptype == "text":
                             texts.append(str(part.get("text") or ""))
-                        elif part.get("type") == "image_url":
+                        elif ptype == "image_url":
                             url = str((part.get("image_url") or {}).get("url") or "")
-                            if ";base64," in url:
-                                imgs.append(url.split(";base64,", 1)[1])
+                            if ";base64," not in url:
+                                raise ValueError("Ollama backend requires base64 data URI for image_url parts")
+                            imgs.append(url.split(";base64,", 1)[1])
+                        elif ptype == "input_audio":
+                            raise ValueError(
+                                "Ollama /api/chat backend does not support input_audio parts; use --backend openai"
+                            )
+                        else:
+                            raise ValueError(f"Unsupported multimodal content part type for Ollama backend: {ptype!r}")
                     msg_out: dict[str, Any] = {"role": m.get("role", "user"), "content": "\n".join(texts)}
                     if imgs:
                         msg_out["images"] = imgs

