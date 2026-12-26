@@ -232,7 +232,7 @@ class LocalBackend:
     def chat(
         self,
         model: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         *,
         seed: int = 1,
         temperature: float = 0.1,
@@ -243,9 +243,30 @@ class LocalBackend:
     ) -> ChatResponse:
         t0 = time.perf_counter()
         if self.backend == "ollama":
+            ollama_msgs: list[dict[str, Any]] = []
+            for m in messages:
+                content = m.get("content")
+                if isinstance(content, list):
+                    texts: list[str] = []
+                    imgs: list[str] = []
+                    for part in content:
+                        if not isinstance(part, dict):
+                            continue
+                        if part.get("type") == "text":
+                            texts.append(str(part.get("text") or ""))
+                        elif part.get("type") == "image_url":
+                            url = str((part.get("image_url") or {}).get("url") or "")
+                            if ";base64," in url:
+                                imgs.append(url.split(";base64,", 1)[1])
+                    msg_out: dict[str, Any] = {"role": m.get("role", "user"), "content": "\n".join(texts)}
+                    if imgs:
+                        msg_out["images"] = imgs
+                    ollama_msgs.append(msg_out)
+                else:
+                    ollama_msgs.append(m)
             payload: dict[str, Any] = {
                 "model": model,
-                "messages": messages,
+                "messages": ollama_msgs,
                 "stream": False,
                 "options": {
                     "seed": seed,

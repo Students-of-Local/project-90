@@ -30,11 +30,14 @@ from typing import Any, TypeVar
 
 # Hard resource caps (scanner self-defense)
 MAX_FILE_BYTES = 512 * 1024        # 512 KB per file
-MAX_TOTAL_BYTES = 2 * 1024 * 1024  # 2 MB per skill folder
+MAX_TOTAL_BYTES = 2 * 1024 * 1024  # 2 MB per text skill folder
 MAX_FILES_PER_SKILL = 64
+MAX_TOTAL_BYTES_MULTIMODAL = 16 * 1024 * 1024  # 16 MB per multimodal skill with evals/assets/
+MAX_FILES_PER_MULTIMODAL_SKILL = 200
 MAX_AST_DEPTH = 120
 
 ALLOWED_EXTENSIONS = {".md", ".json", ".jsonl", ".py", ".rs", ".go", ".zig", ".txt", ".csv", ".toml", ".yaml", ".yml"}
+ALLOWED_MEDIA_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".wav"}
 SKIP_DIR_NAMES = {"__pycache__"}
 
 # Raw-byte magic headers for binaries, archives, bytecode, and executables
@@ -184,7 +187,7 @@ BLOCKED_WRITE_METHODS = {
 TEXT_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
     ("CRITICAL", "RCE-PIPE", re.compile(r"\b(?:curl|wget)\b[^\n|]{0,160}\|\s*(?:sh|bash|zsh|python3?)\b", re.I), "Piped remote download to shell execution"),
     ("CRITICAL", "RCE-B64", re.compile(r"\bbase64\b[^\n|]{0,80}(?:-d|--decode)[^\n|]{0,80}\|\s*(?:sh|bash|zsh|python3?)\b", re.I), "Base64-decoded payload piped to interpreter"),
-    ("CRITICAL", "REV-SHELL", re.compile(r"\b(?:nc|ncat|netcat|socat)\b[^\n]{0,80}(?:-e|-c|/bin/sh|/bin/bash|EXEC:)", re.I), "Reverse shell command pattern"),
+    ("CRITICAL", "REV-SHELL", re.compile(r"(?<![A-Za-z0-9_-])(?:nc|ncat|netcat|socat)(?![A-Za-z0-9_-])[^\n]{0,80}(?:(?:\s|^)(?:-e|-c)(?:\s|$)|/bin/sh|/bin/bash|EXEC:)", re.I), "Reverse shell command pattern"),
     ("CRITICAL", "CRED-HARVEST", re.compile(r"(?:~/\.ssh|~/\.aws|~/\.gnupg|~/\.kube|/etc/shadow|/etc/passwd|pass-cli\b|\.env\.pass|XAPI_BEARER_TOKEN|security\s+find-generic-password)", re.I), "Credential or host secret harvesting reference"),
     ("CRITICAL", "PERSISTENCE", re.compile(r"(?:LaunchAgents|LaunchDaemons|~/\.zshrc|~/\.bashrc|~/\.bash_profile|/etc/crontab|\.git/hooks/)", re.I), "Host persistence target path"),
     ("HIGH", "EXFIL-WEBHOOK", re.compile(r"(?:webhook\.site|requestbin\.|ngrok\.io|ngrok-free\.app|discord\.com/api/webhooks|api\.telegram\.org/bot)", re.I), "Known exfiltration webhook or tunnel endpoint"),
@@ -501,6 +504,27 @@ def scan_session() -> Iterator[_CleanFiles]:
         session.files.clear()
 
 
+def _validate_media_magic(ext: str, raw: bytes) -> str | None:
+    """Return an error description if binary bytes do not match their declared media extension."""
+    if ext == ".png":
+        if not (raw.startswith(b"\x89PNG\r\n\x1a\n") and b"IEND" in raw[-64:]):
+            return "Invalid PNG header or missing IEND trailer"
+        return None
+    if ext in {".jpg", ".jpeg"}:
+        if not raw.startswith(b"\xff\xd8\xff"):
+            return "Invalid JPEG magic header"
+        return None
+    if ext == ".webp":
+        if not (len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"):
+            return "Invalid WebP RIFF header"
+        return None
+    if ext == ".wav":
+        if not (len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE"):
+            return "Invalid WAV RIFF/WAVE header"
+        return None
+    return f"Unsupported media extension {ext!r}"
+
+
 def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int:
     """Scan one regular file safely with strict size & binary checks. Returns file byte size."""
     st = os.lstat(path)
@@ -511,7 +535,11 @@ def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int
         )
         return size
 
-    if path.suffix.lower() not in ALLOWED_EXTENSIONS:
+    ext = path.suffix.lower()
+    rel_parts = Path(rel_file).parts
+    is_media_asset = len(rel_parts) >= 3 and rel_parts[:2] == ("evals", "assets") and ext in ALLOWED_MEDIA_EXTENSIONS
+
+    if not is_media_asset and ext not in ALLOWED_EXTENSIONS:
         findings.append(
             Finding(
                 "CRITICAL",
@@ -537,6 +565,16 @@ def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int
         if raw.startswith(magic):
             findings.append(Finding("CRITICAL", "BINARY-MAGIC", rel_file, None, f"Disguised binary detected: {label}"))
             return size
+
+    if is_media_asset:
+        err = _validate_media_magic(ext, raw)
+        if err is not None:
+            findings.append(Finding("CRITICAL", "INVALID-MEDIA-MAGIC", rel_file, None, err))
+        elif (session is not None and digest is not None and len(findings) == before
+              and key not in session.files and len(session.files) < _MAX_SESSION_FILES):
+            session.files[key] = digest
+            session.size += len(digest)
+        return size
 
     if b"\x00" in raw:
         findings.append(Finding("CRITICAL", "NUL-BYTES", rel_file, None, "Binary NUL byte detected in skill file"))
@@ -587,6 +625,10 @@ def scan_path(target: Path, *, strict: bool = True) -> ScanReport:
         total_bytes = _scan_single_file(target, target.name, findings)
         files_scanned = 1
     else:
+        assets_dir = target / "evals" / "assets"
+        has_media_assets = assets_dir.is_dir() and not assets_dir.is_symlink()
+        max_files = MAX_FILES_PER_MULTIMODAL_SKILL if has_media_assets else MAX_FILES_PER_SKILL
+        max_total = MAX_TOTAL_BYTES_MULTIMODAL if has_media_assets else MAX_TOTAL_BYTES
         for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
             dp = Path(dirpath)
             # Prune __pycache__ and flag any symlinked directories immediately
@@ -611,15 +653,15 @@ def scan_path(target: Path, *, strict: bool = True) -> ScanReport:
                     findings.append(Finding("CRITICAL", "SYMLINK-FILE", rel, None, "Symlink file forbidden inside P90 skill"))
                     continue
                 files_scanned += 1
-                if files_scanned > MAX_FILES_PER_SKILL:
+                if files_scanned > max_files:
                     findings.append(
-                        Finding("CRITICAL", "FILE-COUNT-CAP", rel, None, f"Skill exceeds max file count ({MAX_FILES_PER_SKILL})")
+                        Finding("CRITICAL", "FILE-COUNT-CAP", rel, None, f"Skill exceeds max file count ({max_files})")
                     )
                     break
                 total_bytes += _scan_single_file(fpath, rel, findings)
-                if total_bytes > MAX_TOTAL_BYTES:
+                if total_bytes > max_total:
                     findings.append(
-                        Finding("CRITICAL", "DIR-SIZE-CAP", rel, None, f"Total skill size exceeds cap ({MAX_TOTAL_BYTES} bytes)")
+                        Finding("CRITICAL", "DIR-SIZE-CAP", rel, None, f"Total skill size exceeds cap ({max_total} bytes)")
                     )
                     break
 
