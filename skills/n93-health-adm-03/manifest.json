@@ -1,0 +1,2017 @@
+{
+  "id": "n93-health-adm-03",
+  "title": "N93 Health Adm 03",
+  "version": "0.1.0",
+  "domain": "p90-10k-healthcare-admin",
+  "description": "Route DSCSA, step-therapy, lab delta/ASTM, chemistry, eGFR, reflex, antibiogram, sendout, biobank, ISCN, ELISA, qPCR, ddPCR, LC-MS & NanoDrop memos to 1 of 20 deterministic workflows and extract exact flat typed fields into JSON.",
+  "status": "draft",
+  "task_format": "unstructured_extraction",
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "runtime_reads_input": true,
+  "fulfills": [
+    "med-dscsa-epcis-t3-serial-chain",
+    "med-formulary-step-therapy-history",
+    "med-lab-delta-check-rate-flagger",
+    "med-lab-astm-e1394-instrument-parse",
+    "med-lab-chemistry-calculated-fields",
+    "med-lab-egfr-ckdepi-2021-batch-calc",
+    "med-lab-ua-microscopy-reflex-audit",
+    "med-micro-cumulative-antibiogram-m39",
+    "med-micro-blood-culture-contam-rate",
+    "med-lab-autoverify-rule-matrix-eval",
+    "med-lab-reference-sendout-invoice",
+    "med-lab-biobank-aliquot-lineage-vol",
+    "med-lab-cytogenetics-iscn-syntax",
+    "med-elisa-4pl-standard-curve-fit",
+    "med-elisa-plate-edge-drift-check",
+    "med-qpcr-ct-deltadelta-fold-calc",
+    "med-qpcr-std-curve-efficiency-qc",
+    "med-ddpcr-poisson-copies-qc",
+    "med-lcms-mrm-transition-ion-ratio",
+    "med-nanodrop-qubit-purity-qc"
+  ],
+  "entry": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "evals": {
+    "dev": "evals/dev.jsonl",
+    "heldout": "evals/heldout.jsonl"
+  },
+  "verification": {
+    "max_attempts": 6,
+    "splits": [
+      "dev",
+      "heldout"
+    ]
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "med-lab-chemistry-calculated-fields",
+      "fields": {
+        "panel_csv": "Na:140|Cl:104|HCO3:24"
+      }
+    },
+    {
+      "workflow": "med-micro-cumulative-antibiogram-m39",
+      "fields": {
+        "ast_csv": "S,S,R,S"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-dscsa-epcis-t3-serial-chain",
+          "med-formulary-step-therapy-history",
+          "med-lab-delta-check-rate-flagger",
+          "med-lab-astm-e1394-instrument-parse",
+          "med-lab-chemistry-calculated-fields",
+          "med-lab-egfr-ckdepi-2021-batch-calc",
+          "med-lab-ua-microscopy-reflex-audit",
+          "med-micro-cumulative-antibiogram-m39",
+          "med-micro-blood-culture-contam-rate",
+          "med-lab-autoverify-rule-matrix-eval",
+          "med-lab-reference-sendout-invoice",
+          "med-lab-biobank-aliquot-lineage-vol",
+          "med-lab-cytogenetics-iscn-syntax",
+          "med-elisa-4pl-standard-curve-fit",
+          "med-elisa-plate-edge-drift-check",
+          "med-qpcr-ct-deltadelta-fold-calc",
+          "med-qpcr-std-curve-efficiency-qc",
+          "med-ddpcr-poisson-copies-qc",
+          "med-lcms-mrm-transition-ion-ratio",
+          "med-nanodrop-qubit-purity-qc"
+        ]
+      },
+      "fields": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "bare_prompt": "Classify the memo into the matching task_id (med-dscsa-epcis-t3-serial-chain, med-formulary-step-therapy-history, med-lab-delta-check-rate-flagger, med-lab-astm-e1394-instrument-parse, med-lab-chemistry-calculated-fields, med-lab-egfr-ckdepi-2021-batch-calc, med-lab-ua-microscopy-reflex-audit, med-micro-cumulative-antibiogram-m39, med-micro-blood-culture-contam-rate, med-lab-autoverify-rule-matrix-eval, med-lab-reference-sendout-invoice, med-lab-biobank-aliquot-lineage-vol, med-lab-cytogenetics-iscn-syntax, med-elisa-4pl-standard-curve-fit, med-elisa-plate-edge-drift-check, med-qpcr-ct-deltadelta-fold-calc, med-qpcr-std-curve-efficiency-qc, med-ddpcr-poisson-copies-qc, med-lcms-mrm-transition-ion-ratio, med-nanodrop-qubit-purity-qc) and compute the exact structured JSON result. Return ONLY one valid JSON object matching the schema with no markdown, prose, or extra keys.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "gtin_len",
+          "t3_valid"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-dscsa-epcis-t3-serial-chain"
+            ]
+          },
+          "t3_valid": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "gtin_len": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-dscsa-epcis-t3-serial-chain"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-dscsa-epcis-t3-serial-chain"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "days_short",
+          "step_met"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-formulary-step-therapy-history"
+            ]
+          },
+          "step_met": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "days_short": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-formulary-step-therapy-history"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-formulary-step-therapy-history"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "delta_val",
+          "flagged"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-delta-check-rate-flagger"
+            ]
+          },
+          "delta_val": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "flagged": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-delta-check-rate-flagger"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-delta-check-rate-flagger"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "has_header",
+          "rec_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-astm-e1394-instrument-parse"
+            ]
+          },
+          "rec_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "has_header": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-astm-e1394-instrument-parse"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-astm-e1394-instrument-parse"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "anion_gap",
+          "gap_high"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-chemistry-calculated-fields"
+            ]
+          },
+          "anion_gap": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "gap_high": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-chemistry-calculated-fields"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-chemistry-calculated-fields"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "adult_ok",
+          "scr_high"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-egfr-ckdepi-2021-batch-calc"
+            ]
+          },
+          "adult_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "scr_high": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-egfr-ckdepi-2021-batch-calc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-egfr-ckdepi-2021-batch-calc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "missed_reflex",
+          "reflex_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-ua-microscopy-reflex-audit"
+            ]
+          },
+          "reflex_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "missed_reflex": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-ua-microscopy-reflex-audit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-ua-microscopy-reflex-audit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "n_ok_m39",
+          "susc_pct"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-micro-cumulative-antibiogram-m39"
+            ]
+          },
+          "susc_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "n_ok_m39": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-micro-cumulative-antibiogram-m39"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-micro-cumulative-antibiogram-m39"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "contam_pct",
+          "within_3pct"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-micro-blood-culture-contam-rate"
+            ]
+          },
+          "contam_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "within_3pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-micro-blood-culture-contam-rate"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-micro-blood-culture-contam-rate"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "autoverify",
+          "hold_flag"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-autoverify-rule-matrix-eval"
+            ]
+          },
+          "autoverify": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "hold_flag": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-autoverify-rule-matrix-eval"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-autoverify-rule-matrix-eval"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "inv_match",
+          "missing_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-reference-sendout-invoice"
+            ]
+          },
+          "missing_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "inv_match": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-reference-sendout-invoice"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-reference-sendout-invoice"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "rem_ul",
+          "used_ul"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-biobank-aliquot-lineage-vol"
+            ]
+          },
+          "used_ul": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "rem_ul": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-biobank-aliquot-lineage-vol"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-biobank-aliquot-lineage-vol"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "diploid_ok",
+          "karyo_str"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-cytogenetics-iscn-syntax"
+            ]
+          },
+          "diploid_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "karyo_str": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-cytogenetics-iscn-syntax"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-cytogenetics-iscn-syntax"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "curve_ok",
+          "cv_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-elisa-4pl-standard-curve-fit"
+            ]
+          },
+          "curve_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "cv_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-elisa-4pl-standard-curve-fit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-elisa-4pl-standard-curve-fit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "drift_abs",
+          "edge_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-elisa-plate-edge-drift-check"
+            ]
+          },
+          "drift_abs": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "edge_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-elisa-plate-edge-drift-check"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-elisa-plate-edge-drift-check"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "delta_ct",
+          "upregulated"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-qpcr-ct-deltadelta-fold-calc"
+            ]
+          },
+          "delta_ct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "upregulated": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-qpcr-ct-deltadelta-fold-calc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-qpcr-ct-deltadelta-fold-calc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "eff_ok",
+          "r2_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-qpcr-std-curve-efficiency-qc"
+            ]
+          },
+          "eff_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "r2_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-qpcr-std-curve-efficiency-qc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-qpcr-std-curve-efficiency-qc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "droplets_ok",
+          "pos_pct"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ddpcr-poisson-copies-qc"
+            ]
+          },
+          "pos_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "droplets_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ddpcr-poisson-copies-qc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ddpcr-poisson-copies-qc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "ion_ratio_pct",
+          "ratio_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lcms-mrm-transition-ion-ratio"
+            ]
+          },
+          "ion_ratio_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "ratio_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lcms-mrm-transition-ion-ratio"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lcms-mrm-transition-ion-ratio"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "dna_pure",
+          "rna_pure"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-nanodrop-qubit-purity-qc"
+            ]
+          },
+          "dna_pure": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "rna_pure": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-nanodrop-qubit-purity-qc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-nanodrop-qubit-purity-qc"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "max_tokens": 256,
+  "think": false,
+  "temperature": 0.0
+}
