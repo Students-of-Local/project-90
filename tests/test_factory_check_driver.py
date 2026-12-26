@@ -176,8 +176,12 @@ class Checkers(unittest.TestCase):
                     direct = subprocess.run([sys.executable, str(skill / "scripts" / "check.py"), "grade", "--case",
                                              str(self.root / "case.json"), "--output", str(self.root / "output.txt")],
                                             capture_output=True, text=True, cwd=self.root)
+                    direct_out = (direct.stdout or "").strip()
+                    if direct.stderr:
+                        stderr = direct.stderr.strip()
+                        direct_out = f"{direct_out}\n{stderr}".strip() if direct_out else stderr
                     self.assertEqual((got.passed, got.exit_code, got.output),
-                                     (direct.returncode == 0, direct.returncode, direct.stdout.strip()))
+                                     (direct.returncode == 0, direct.returncode, direct_out))
 
 
 class WrongBackend(FakeBackend):
