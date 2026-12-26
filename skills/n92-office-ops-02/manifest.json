@@ -1,0 +1,2020 @@
+{
+  "id": "n92-office-ops-02",
+  "title": "N92 Office Ops 02",
+  "version": "0.1.0",
+  "domain": "p90-10k-office-comms-personal",
+  "description": "Route email, deliverability, approval, calendar, townhall, crisis, standup & NPS survey memos to 1 of 20 deterministic workflows and extract exact flat typed fields into JSON.",
+  "status": "draft",
+  "task_format": "unstructured_extraction",
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "runtime_reads_input": true,
+  "fulfills": [
+    "ops-email-contract-notice-dates",
+    "ops-email-deliverability-seed-qa",
+    "ops-email-purchase-approval-trail",
+    "ops-email-billing-tax-exempt-log",
+    "ops-email-subject-prefix-route",
+    "ops-email-spam-quarantine-digest",
+    "ops-email-mailmerge-bounce-clean",
+    "ops-email-meeting-agenda-reminder",
+    "ops-email-subscription-hike-diff",
+    "ops-email-calendar-doublebook-qa",
+    "ops-email-listserv-moderation-log",
+    "ops-email-dkim-cname-verify",
+    "ops-comms-townhall-qa-dedupe",
+    "ops-comms-speaker-bio-bounds",
+    "ops-comms-crisis-tree-ack",
+    "ops-comms-standup-blocker-aging",
+    "ops-comms-newsletter-ab-winner",
+    "ops-comms-webinar-qna-route",
+    "ops-comms-customer-advisory-rsvp",
+    "ops-comms-survey-nps-csat-calc"
+  ],
+  "entry": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "evals": {
+    "dev": "evals/dev.jsonl",
+    "heldout": "evals/heldout.jsonl"
+  },
+  "verification": {
+    "max_attempts": 6,
+    "splits": [
+      "dev",
+      "heldout"
+    ]
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "ops-email-deliverability-seed-qa",
+      "fields": {
+        "inbox_cnt": 9,
+        "total_cnt": 10
+      }
+    },
+    {
+      "workflow": "ops-comms-survey-nps-csat-calc",
+      "fields": {
+        "promoters": 50,
+        "detractors": 10,
+        "total": 100
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-email-contract-notice-dates",
+          "ops-email-deliverability-seed-qa",
+          "ops-email-purchase-approval-trail",
+          "ops-email-billing-tax-exempt-log",
+          "ops-email-subject-prefix-route",
+          "ops-email-spam-quarantine-digest",
+          "ops-email-mailmerge-bounce-clean",
+          "ops-email-meeting-agenda-reminder",
+          "ops-email-subscription-hike-diff",
+          "ops-email-calendar-doublebook-qa",
+          "ops-email-listserv-moderation-log",
+          "ops-email-dkim-cname-verify",
+          "ops-comms-townhall-qa-dedupe",
+          "ops-comms-speaker-bio-bounds",
+          "ops-comms-crisis-tree-ack",
+          "ops-comms-standup-blocker-aging",
+          "ops-comms-newsletter-ab-winner",
+          "ops-comms-webinar-qna-route",
+          "ops-comms-customer-advisory-rsvp",
+          "ops-comms-survey-nps-csat-calc"
+        ]
+      },
+      "fields": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "bare_prompt": "Classify the memo into the matching task_id (ops-email-contract-notice-dates, ops-email-deliverability-seed-qa, ops-email-purchase-approval-trail, ops-email-billing-tax-exempt-log, ops-email-subject-prefix-route, ops-email-spam-quarantine-digest, ops-email-mailmerge-bounce-clean, ops-email-meeting-agenda-reminder, ops-email-subscription-hike-diff, ops-email-calendar-doublebook-qa, ops-email-listserv-moderation-log, ops-email-dkim-cname-verify, ops-comms-townhall-qa-dedupe, ops-comms-speaker-bio-bounds, ops-comms-crisis-tree-ack, ops-comms-standup-blocker-aging, ops-comms-newsletter-ab-winner, ops-comms-webinar-qna-route, ops-comms-customer-advisory-rsvp, ops-comms-survey-nps-csat-calc) and compute the exact structured JSON result. Return ONLY one valid JSON object matching the schema with no markdown, prose, or extra keys.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "cutoff_ord",
+          "notice_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-contract-notice-dates"
+            ]
+          },
+          "cutoff_ord": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "notice_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-contract-notice-dates"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-contract-notice-dates"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "inbox_pct",
+          "pass_bar"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-deliverability-seed-qa"
+            ]
+          },
+          "inbox_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "pass_bar": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-deliverability-seed-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-deliverability-seed-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "approver_cnt",
+          "sox_dual"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-purchase-approval-trail"
+            ]
+          },
+          "approver_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "sox_dual": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-purchase-approval-trail"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-purchase-approval-trail"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "exp_ord",
+          "state_code"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-billing-tax-exempt-log"
+            ]
+          },
+          "state_code": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "exp_ord": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-billing-tax-exempt-log"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-billing-tax-exempt-log"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "queue",
+          "sla_hours"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-subject-prefix-route"
+            ]
+          },
+          "queue": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "sla_hours": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-subject-prefix-route"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-subject-prefix-route"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "rescue_cnt",
+          "spam_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-spam-quarantine-digest"
+            ]
+          },
+          "rescue_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "spam_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-spam-quarantine-digest"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-spam-quarantine-digest"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "drop_cnt",
+          "send_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mailmerge-bounce-clean"
+            ]
+          },
+          "send_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "drop_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mailmerge-bounce-clean"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mailmerge-bounce-clean"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "all_ready",
+          "missing_agenda"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-meeting-agenda-reminder"
+            ]
+          },
+          "missing_agenda": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "all_ready": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-meeting-agenda-reminder"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-meeting-agenda-reminder"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "delta_cents",
+          "hike_pct"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-subscription-hike-diff"
+            ]
+          },
+          "delta_cents": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "hike_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-subscription-hike-diff"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-subscription-hike-diff"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "clear_cal",
+          "overlap_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-doublebook-qa"
+            ]
+          },
+          "overlap_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "clear_cal": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-doublebook-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-calendar-doublebook-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "excess_kb",
+          "over_cap"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-listserv-moderation-log"
+            ]
+          },
+          "over_cap": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "excess_kb": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-listserv-moderation-log"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-listserv-moderation-log"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "dns_ok",
+          "missing_dns"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dkim-cname-verify"
+            ]
+          },
+          "missing_dns": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "dns_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dkim-cname-verify"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-dkim-cname-verify"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "topic_cnt",
+          "upvote_sum"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-townhall-qa-dedupe"
+            ]
+          },
+          "topic_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "upvote_sum": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-townhall-qa-dedupe"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-townhall-qa-dedupe"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "bio_ok",
+          "over_chars"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-speaker-bio-bounds"
+            ]
+          },
+          "bio_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "over_chars": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-speaker-bio-bounds"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-speaker-bio-bounds"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "escalate",
+          "unack_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-crisis-tree-ack"
+            ]
+          },
+          "unack_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "escalate": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-crisis-tree-ack"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-crisis-tree-ack"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "age_gap",
+          "breached"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-standup-blocker-aging"
+            ]
+          },
+          "breached": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "age_gap": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-standup-blocker-aging"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-standup-blocker-aging"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "lift_cnt",
+          "winner"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-newsletter-ab-winner"
+            ]
+          },
+          "winner": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "lift_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-newsletter-ab-winner"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-newsletter-ab-winner"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "assigned_sme",
+          "routed"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-webinar-qna-route"
+            ]
+          },
+          "assigned_sme": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "routed": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-webinar-qna-route"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-webinar-qna-route"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "room_gap",
+          "rooms_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-customer-advisory-rsvp"
+            ]
+          },
+          "room_gap": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "rooms_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-customer-advisory-rsvp"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-customer-advisory-rsvp"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "nps_score",
+          "resp_total"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-survey-nps-csat-calc"
+            ]
+          },
+          "nps_score": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "resp_total": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-survey-nps-csat-calc"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-comms-survey-nps-csat-calc"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "max_tokens": 256,
+  "think": false,
+  "temperature": 0.0
+}

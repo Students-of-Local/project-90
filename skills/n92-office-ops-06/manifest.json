@@ -1,0 +1,2018 @@
+{
+  "id": "n92-office-ops-06",
+  "title": "N92 Office Ops 06",
+  "version": "0.1.0",
+  "domain": "p90-10k-office-comms-personal",
+  "description": "Route policy docs, HTML outlines, SRT/ASS captions, audio loudness, HLS, RSS, zine & clip-cut memos to 1 of 20 deterministic workflows and extract exact flat typed fields into JSON.",
+  "status": "draft",
+  "task_format": "unstructured_extraction",
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "runtime_reads_input": true,
+  "fulfills": [
+    "ops-docs-policy-compliance-map",
+    "ops-docs-html-heading-outline",
+    "ops-docs-markdown-admonition-lint",
+    "ops-docs-prompt-library-schema",
+    "ops-media-srt-overlap-gap-lint",
+    "ops-media-ass-style-tag-audit",
+    "ops-media-transcript-diarize-clean",
+    "ops-media-silence-trim-cutlist",
+    "ops-media-lufs-truepeak-qa",
+    "ops-media-podcast-id3-chapter-map",
+    "ops-media-audio-clipping-audit",
+    "ops-media-hls-m3u8-variant-lint",
+    "ops-media-frame-rate-conform-check",
+    "ops-media-rss-enclosure-head-qa",
+    "ops-media-audiobook-retail-sample",
+    "ops-media-srt-speaker-prefix-norm",
+    "ops-media-podcast-transcript-diff",
+    "ops-media-zine-page-pad-four",
+    "ops-media-audio-dc-offset-check",
+    "ops-media-podcast-guest-clip-cut"
+  ],
+  "entry": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "evals": {
+    "dev": "evals/dev.jsonl",
+    "heldout": "evals/heldout.jsonl"
+  },
+  "verification": {
+    "max_attempts": 6,
+    "splits": [
+      "dev",
+      "heldout"
+    ]
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "ops-media-zine-page-pad-four",
+      "fields": {
+        "pages": 11
+      }
+    },
+    {
+      "workflow": "ops-media-lufs-truepeak-qa",
+      "fields": {
+        "lufs_tenths": -160,
+        "peak_tenths": -15
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-docs-policy-compliance-map",
+          "ops-docs-html-heading-outline",
+          "ops-docs-markdown-admonition-lint",
+          "ops-docs-prompt-library-schema",
+          "ops-media-srt-overlap-gap-lint",
+          "ops-media-ass-style-tag-audit",
+          "ops-media-transcript-diarize-clean",
+          "ops-media-silence-trim-cutlist",
+          "ops-media-lufs-truepeak-qa",
+          "ops-media-podcast-id3-chapter-map",
+          "ops-media-audio-clipping-audit",
+          "ops-media-hls-m3u8-variant-lint",
+          "ops-media-frame-rate-conform-check",
+          "ops-media-rss-enclosure-head-qa",
+          "ops-media-audiobook-retail-sample",
+          "ops-media-srt-speaker-prefix-norm",
+          "ops-media-podcast-transcript-diff",
+          "ops-media-zine-page-pad-four",
+          "ops-media-audio-dc-offset-check",
+          "ops-media-podcast-guest-clip-cut"
+        ]
+      },
+      "fields": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "bare_prompt": "Classify the memo into the matching task_id (ops-docs-policy-compliance-map, ops-docs-html-heading-outline, ops-docs-markdown-admonition-lint, ops-docs-prompt-library-schema, ops-media-srt-overlap-gap-lint, ops-media-ass-style-tag-audit, ops-media-transcript-diarize-clean, ops-media-silence-trim-cutlist, ops-media-lufs-truepeak-qa, ops-media-podcast-id3-chapter-map, ops-media-audio-clipping-audit, ops-media-hls-m3u8-variant-lint, ops-media-frame-rate-conform-check, ops-media-rss-enclosure-head-qa, ops-media-audiobook-retail-sample, ops-media-srt-speaker-prefix-norm, ops-media-podcast-transcript-diff, ops-media-zine-page-pad-four, ops-media-audio-dc-offset-check, ops-media-podcast-guest-clip-cut) and compute the exact structured JSON result. Return ONLY one valid JSON object matching the schema with no markdown, prose, or extra keys.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "coverage_pct",
+          "gap_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-policy-compliance-map"
+            ]
+          },
+          "coverage_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "gap_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-policy-compliance-map"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-policy-compliance-map"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "h1_cnt",
+          "outline_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-html-heading-outline"
+            ]
+          },
+          "h1_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "outline_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-html-heading-outline"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-html-heading-outline"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "admon_kind",
+          "admon_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-markdown-admonition-lint"
+            ]
+          },
+          "admon_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "admon_kind": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-markdown-admonition-lint"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-markdown-admonition-lint"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "missing_vars",
+          "schema_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-prompt-library-schema"
+            ]
+          },
+          "missing_vars": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "schema_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-prompt-library-schema"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-docs-prompt-library-schema"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "cue_cnt",
+          "overlap_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-srt-overlap-gap-lint"
+            ]
+          },
+          "overlap_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "cue_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-srt-overlap-gap-lint"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-srt-overlap-gap-lint"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "ass_ok",
+          "undef_styles"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ass-style-tag-audit"
+            ]
+          },
+          "undef_styles": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "ass_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ass-style-tag-audit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-ass-style-tag-audit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "merged_turns",
+          "raw_turns"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-transcript-diarize-clean"
+            ]
+          },
+          "merged_turns": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "raw_turns": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-transcript-diarize-clean"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-transcript-diarize-clean"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "keep_sec",
+          "trim_pct"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-silence-trim-cutlist"
+            ]
+          },
+          "keep_sec": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "trim_pct": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-silence-trim-cutlist"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-silence-trim-cutlist"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "loudness_ok",
+          "peak_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-lufs-truepeak-qa"
+            ]
+          },
+          "loudness_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "peak_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-lufs-truepeak-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-lufs-truepeak-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "bounds_ok",
+          "chap_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-id3-chapter-map"
+            ]
+          },
+          "chap_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "bounds_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-id3-chapter-map"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-id3-chapter-map"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "clip_cnt",
+          "clip_free"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-clipping-audit"
+            ]
+          },
+          "clip_free": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "clip_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-clipping-audit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-clipping-audit"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "dur_headroom",
+          "hls_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-hls-m3u8-variant-lint"
+            ]
+          },
+          "hls_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "dur_headroom": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-hls-m3u8-variant-lint"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-hls-m3u8-variant-lint"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "mixed_fps",
+          "unique_fps"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-frame-rate-conform-check"
+            ]
+          },
+          "mixed_fps": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "unique_fps": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-frame-rate-conform-check"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-frame-rate-conform-check"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "byte_delta",
+          "size_match"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-rss-enclosure-head-qa"
+            ]
+          },
+          "byte_delta": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "size_match": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-rss-enclosure-head-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-rss-enclosure-head-qa"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "over_sec",
+          "sample_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audiobook-retail-sample"
+            ]
+          },
+          "sample_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "over_sec": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audiobook-retail-sample"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audiobook-retail-sample"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "roster_ok",
+          "unknown_tags"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-srt-speaker-prefix-norm"
+            ]
+          },
+          "unknown_tags": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "roster_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-srt-speaker-prefix-norm"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-srt-speaker-prefix-norm"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "clean_terms",
+          "typo_cnt"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-transcript-diff"
+            ]
+          },
+          "typo_cnt": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "clean_terms": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-transcript-diff"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-transcript-diff"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "blanks_add",
+          "padded_pages"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-zine-page-pad-four"
+            ]
+          },
+          "padded_pages": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "blanks_add": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-zine-page-pad-four"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-zine-page-pad-four"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "abs_ppm",
+          "dc_ok"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-dc-offset-check"
+            ]
+          },
+          "dc_ok": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "abs_ppm": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-dc-offset-check"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-audio-dc-offset-check"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "clip_sec",
+          "under_60s"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-guest-clip-cut"
+            ]
+          },
+          "clip_sec": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "under_60s": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-guest-clip-cut"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "missing",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-media-podcast-guest-clip-cut"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "max_tokens": 256,
+  "think": false,
+  "temperature": 0.0
+}
