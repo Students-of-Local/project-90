@@ -1,0 +1,2142 @@
+{
+  "id": "class-schedule-credit-check",
+  "name": "class-schedule-credit-check",
+  "title": "Education Study Deterministic Suite (19 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "education-study",
+  "version": "1.0.0",
+  "fulfills": [
+    "class-schedule-credit-check",
+    "fin-gl-goodwill-impair-asc350",
+    "fin-gl-ias29-hyperinflation-adj",
+    "fin-gl-nacha-control-hash-audit",
+    "fin-gl-nostro-vostro-break-log",
+    "fin-gl-sepa-pain001-xml-check",
+    "gov-edu-1098t-box1-box5-aotc",
+    "gov-edu-529-qualified-expense-tie",
+    "gov-edu-abet-premed-prereq-audit",
+    "gov-edu-academic-standing-eval",
+    "sw-fw-esd-tvs-standoff-check",
+    "sw-fw-espidf-sdkconfig-security",
+    "sw-fw-eth-phy-mdio-mac-audit",
+    "sw-fw-ethernet-poe-class-budget",
+    "sw-fw-factory-ict-jig-sequence",
+    "sw-fw-zephyr-kconfig-dep-audit",
+    "sw-fw-zigbee-channel-coex-map",
+    "uart-baud-error-check",
+    "voltage-divider-e96-pick"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 19 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "education-study",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nclass-schedule-credit-check: needs secs min_cr max_cr start_date. err=bad_input|bad_shape. out={total_credits,section_count,ics=string} dom:min_cr in [0..100],max_cr in [0..100],s.get('start') in [0..1439],s.get('end') in [1..1439],s.get('cr') in [1..12] rules: min_cr<=max_cr; start_date ISO; secs 1..50 dicts {id<=80, days 1..5 unique chars from MTWRF, start<end in 0..1439, cr 1..12}; reject overlapping [start,end) on any shared day; require min_cr<=total_credits<=max_cr; emit CRLF VCALENDAR (PRODID:-//block.py//EN) with VEVENTs sorted by (start,id), first occurrence on/after start_date matching earliest MTWRF day, RRULE:FREQ=WEEKLY;BYDAY=...;COUNT=16.\nfin-gl-goodwill-impair-asc350: needs ca fv gw. err=bad_payload|bad_shape. out={impairment,goodwill_after,carrying_after} dom:d[k] in [0..10**12] rules: ca,fv,gw in [0..10^12] (else bad_<k>); impairment=min(gw, max(0, ca-fv)); goodwill_after=gw-impairment; carrying_after=ca-impairment.\nfin-gl-ias29-hyperinflation-adj: needs hc tc pc ma ml. err=bad_cpi_order|bad_payload|bad_shape. out={restated_cost,monetary_gain_loss} dom:non-empty rules: hc,ma,ml in [0..10^12], tc,pc in [1..10^9] (else bad_<k>); require pc>=tc (bad_cpi_order); restated_cost=div_he(hc*pc, tc); monetary_gain_loss=div_he(ma*(pc-tc), tc)-div_he(ml*(pc-tc), tc).\nfin-gl-nacha-control-hash-audit: needs rt acct amt bt ft rc. err=bad_acct|bad_payload|bad_rt|bad_shape. out={routing_hash,total_tie=boolean,block_count,padded_records} dom:non-empty rules: rt 8 digits (bad_rt), acct non-empty<=80 (bad_acct), amt/bt/ft in [0..10^12], rc in [0..10^9] (bad_<k>); routing_hash=(int(rt)*1000003)%10^10; total_tie=(amt==bt==ft); block_count=ceil(rc/10); padded_records=10*block_count.\nfin-gl-nostro-vostro-break-log: needs ref na va bvd bkd fee. err=bad_payload|bad_ref|bad_shape. out={classification=string,diff,date_gap_days,residual} dom:d[k] in [0..10**12] rules: ref non-empty<=80 (bad_ref); na,va,fee in [0..10^12]; bvd,bkd ISO dates; diff=na-va; date_gap_days=(bvd-bkd).days; residual=diff-fee; classification='matched' if diff==0 and gap==0 else ('value_date_float' if diff==0 else ('unbooked_fee' if diff==fee and gap==0 else ('fee_and_float' if diff==fee else 'missing_cover_wire'))).\nfin-gl-sepa-pain001-xml-check: needs gn gs pn ps tn ts diban ciban bic. err=bad_bic|bad_ciban|bad_diban|bad_payload|bad_shape. out={counts_tie=boolean,sums_tie=boolean} dom:non-empty rules: gn,pn,tn in [0..10^9], gs,ps,ts in [0..10^15]; diban,ciban 15..34 uppercase alnum starting with 2 letters+2 digits; bic 8 or 11 uppercase alnum starting with 6 letters; counts_tie=(gn==pn==tn); sums_tie=(gs==ps==ts).\ngov-edu-1098t-box1-box5-aotc: needs tax_year box1_cents box5_cents. err=bad_input|bad_shape. out={tax_year,net_qualified_cents,aotc_cents,llc_cents} dom:tax_year in [2000..2100],box1_cents in [0..10**12],box5_cents in [0..10**12] rules: net_qualified_cents=max(0, box1_cents-box5_cents); aotc_cents=net if net<=200000 else (250000 if net>=400000 else 200000+((net-200000)*25)//100); llc_cents=min(200000, (min(net,1000000)*20)//100); echo tax_year.\ngov-edu-529-qualified-expense-tie: needs dist_cents tuition_cents fees_cents books_cents housing_cents coa_rb_cents aid_cents. err=bad_input|bad_shape. out={qualified_cents,aid_adjusted_cents,excess_529_cents,within_qualified=boolean} dom:k in [0..10**12] rules: all 7 fields in [0..10^12]; qualified_cents=tuition_cents+fees_cents+books_cents+min(housing_cents,coa_rb_cents); aid_adjusted_cents=max(0, qualified_cents-aid_cents); excess_529_cents=max(0, dist_cents-aid_adjusted_cents); within_qualified=(dist_cents<=aid_adjusted_cents).\ngov-edu-abet-premed-prereq-audit: needs courses. err=bad_input|bad_shape. out={calculus_math_credits,basic_science_credits,science_lab_credits,engineering_credits,design_credits,bcpm_credits,bcpm_gpa_hundredths,abet_30_ok=boolean,abet_45_ok=boolean} dom:c.get('cr') in [1..12] rules: courses 1..50 dicts {cat in {calc,sci,eng,oth}, cr 1..12, grade in {A:400,B:300,C:200,D:100,F:0}, lb bool, ds bool}; sum credits by cat, science_lab_credits (sci & lb), design_credits (eng & ds), bcpm (calc or sci); bcpm_gpa_hundredths=div_he(bcpm_qp, bcpm_cr) if bcpm_cr>0 else 0; abet_30_ok=(calc+sci>=30); abet_45_ok=(eng>=45).\ngov-edu-academic-standing-eval: needs prior_gpa_hundredths prior_credits previous_standing opt=courses courses_csv alt=courses/courses_csv. err=bad_input|bad_shape. out={term_credits,term_gpa_hundredths,cumulative_credits,cumulative_gpa_hundredths,full_time=boolean,standing=string} dom:prior_gpa_hundredths in [0..400],prior_credits in [0..300] rules: previous_standing in {good,probation}; accept 1..50 courses ({code<=80, cr 1..12, grade A..F, counted bool}) via courses or courses_csv; term_credits=sum(cr); require counted credits gc>0; term_gpa=div_he(sum(cr*pts if counted), gc); cumulative_credits=prior_credits+gc; cumulative_gpa=div_he(prior_gpa*prior_credits+qp, cumulative_credits); full_time=(term_credits>=12); standing: if prev=='probation'->'dismissal' if tg<200 or cg<200 else 'good_standing'; else 'probation' if tg<200 or cg<200 else ('deans_list' if tg>=350 and full_time and cg>=200 else 'good_standing').\nsw-fw-esd-tvs-standoff-check: needs rail_nominal_mv rail_tol_pct tvs_vrwm_mv tvs_vclamp_mv ic_absmax_mv. err=bad_ic_absmax_mv|bad_rail_nominal_mv|bad_rail_tol_pct|bad_shape|bad_tvs_vclamp_mv|bad_tvs_vrwm_mv|payload_not_dict. out={pass=boolean,max_rail_mv,vrwm_margin_mv,clamp_margin_mv} dom:rail_nominal_mv in [1..1000000],rail_tol_pct in [0..100],tvs_vrwm_mv in [1..10000000],tvs_vclamp_mv in [1..10000000],ic_absmax_mv in [1..10000000] calc:{pass=bool(((tvs_vrwm_mv>=floor(((rail_nominal_mv*(100+rail_tol_pct)) plus 99) by 100)) and (tvs_vclamp_mv<=ic_absmax_mv))),max_rail_mv=floor(((rail_nominal_mv*(100+rail_tol_pct)) plus 99) by 100),vrwm_margin_mv=(tvs_vrwm_mv-floor(((rail_nominal_mv*(100+rail_tol_pct)) plus 99) by 100)),clamp_margin_mv=(ic_absmax_mv-tvs_vclamp_mv)}\nsw-fw-espidf-sdkconfig-security: needs secure_boot_v2 flash_enc_release uart_rom_dl_disabled psram_errata_ok. err=bad_shape|payload_not_dict. out={pass=boolean,checks_passed} dom:non-empty rules: all 4 fields are bools (else bad_<k>); pass=all 4 true; checks_passed=count of true flags.\nsw-fw-eth-phy-mdio-mac-audit: needs rmii_50mhz_out strap_ok mac. err=bad_mac|bad_rmii_50mhz_out|bad_shape|bad_strap_ok|payload_not_dict. out={pass=boolean,unicast=boolean,local=boolean,first_octet} dom:non-empty rules: rmii_50mhz_out and strap_ok bools; mac stripping ':'/'-' must be 12 hex chars (bad_mac); first_octet=int(hex[:2],16); unicast=((first_octet&1)==0); local=((first_octet&2)!=0); pass=(rmii and strap and unicast and local).\nsw-fw-ethernet-poe-class-budget: needs poe_class pd_current_ma loop_res_mohm pd_load_mw dc_dc_eff_pct rectifier_drop_mv pse_budget_mw. err=bad_dc_dc_eff_pct|bad_loop_res_mohm|bad_pd_current_ma|bad_pd_load_mw|bad_poe_class|bad_pse_budget_mw|bad_rectifier_drop_mv|bad_shape|payload_not_dict. out={pass=boolean,cable_loss_mw,rectifier_loss_mw,input_power_mw,available_load_mw} dom:non-empty rules: poe_class in {af,at,bt}; bounds: pd_current_ma 1..2000, loop_res_mohm/pd_load_mw 0..100000, dc_dc_eff_pct 1..100, rectifier_drop_mv 0..5000, pse_budget_mw 0..200000; pse_min=44000 if af else 50000; input_power_mw=div_he(pse_min*cur, 1000); cable_loss_mw=div_he(cur^2*loop_res_mohm, 10^6); rectifier_loss_mw=div_he(cur*rectifier_drop_mv, 1000); available_load_mw=div_he((input-cable-rect)*dc_dc_eff_pct, 100); pass=(available_load_mw>=pd_load_mw and input_power_mw<=pse_budget_mw).\nsw-fw-factory-ict-jig-sequence: needs rails sensors. err=bad_rail_bounds|bad_rail_item|bad_rail_name|bad_rails|bad_sensor|bad_sensors|bad_shape|bad_tp_name|dup_rail|dup_sensor|payload_not_dict|tp_not_bijective. out={pass=boolean,stage_order=[string],rail_count,tp_count,sensor_count} dom:r.get('min_mv') in [0..1000000],r.get('max_mv') in [0..1000000] rules: rails 1..16 dicts {name 1..40 unique (dup_rail), tp 1..40 unique (tp_not_bijective), min_mv<=max_mv in [0..10^6]}; sensors 1..16 unique strings 1..40 (dup_sensor); return pass=true, stage_order=['continuity','rail_voltage','idcode','flash','sensor_selftest','burnin'], rail_count, tp_count, sensor_count.\nsw-fw-zephyr-kconfig-dep-audit: needs configs deps selects prod. err=bad_config|bad_dep|bad_list|bad_payload|bad_prod|bad_select|bad_shape|dup_config|too_many. out={active_count,active_symbols=[string],ignored_symbols=[any],selected_symbols=[any],unmet_deps=[any],prod_leaks=[string],prod_clean=boolean} dom:non-empty rules: configs/deps/selects lists<=200 (symbols 'CONFIG_[A-Z0-9_]' len 8..64); configs unique 'SYM=y|n'; deps/selects 'A:B'; fixed-point activate symbol if (in yset or selected by active) and all its deps active; ignored_symbols=sorted(yset-active); selected_symbols=sorted(active-yset); unmet_deps=sorted unique 'S:D' for S in yset with dep D not active; prod_leaks=sorted active containing DEBUG or UART when prod==true; prod_clean=(not prod_leaks).\nsw-fw-zigbee-channel-coex-map: needs wifi_channels wifi_width_mhz zigbee_channels. err=bad_payload|bad_shape|bad_width|bad_wifi|bad_zigbee|dup_wifi|dup_zigbee. out={best_channel,best_overlap_mhz,ranked_channels=[integer],overlaps_mhz=[integer]} dom:each wifi_channels in [1..14] (1..64 unique ints), wifi_width_mhz in {20,40}, each zigbee_channels in [11..26] (1..64 unique ints). rules: compute overlap MHz of each Zigbee channel (center 2405+5*(z-11), width 2 MHz) against each WiFi channel (center 2412+5*(w-1) for w<=13 or 2484 for w==14, width wifi_width_mhz). Sum overlaps per Zigbee channel, sort ascending by (overlap_mhz, zigbee_channel). best_channel/best_overlap_mhz are the first pair; ranked_channels and overlaps_mhz follow that sorted order.\nuart-baud-error-check: needs peripheral_clock_hz baud_rate. err=bad_baud|bad_clock|bad_payload|bad_shape|brr_range. out={brr,mantissa,fraction,actual_baud_mbaud,error_percent_x100,within_tolerance=boolean} dom:peripheral_clock_hz in [1..2000000000],baud_rate in [1..100000000] inv_if:(1>div_he(peripheral_clock_hz,baud_rate))|(65535<div_he(peripheral_clock_hz,baud_rate)) calc:{brr=div_he(peripheral_clock_hz,baud_rate),mantissa=(div_he(peripheral_clock_hz,baud_rate)>>4),fraction=(div_he(peripheral_clock_hz,baud_rate)&15),actual_baud_mbaud=div_he((1000*peripheral_clock_hz),div_he(peripheral_clock_hz,baud_rate)),error_percent_x100=div_he((10000*abs(peripheral_clock_hz-(baud_rate*div_he(peripheral_clock_hz,baud_rate)))),(div_he(peripheral_clock_hz,baud_rate)*baud_rate)),within_tolerance=((50*abs(peripheral_clock_hz-(baud_rate*div_he(peripheral_clock_hz,baud_rate))))<=(div_he(peripheral_clock_hz,baud_rate)*baud_rate))}\nvoltage-divider-e96-pick: needs vin_mv vout_target_mv current_budget_ua. err=bad_budget|bad_payload|bad_ratio|bad_shape|bad_vin|bad_vout|no_pair. out={r1_ohm,r2_ohm,vout_actual_mv,error_percent_x100,worst_case_vout_min_mv,worst_case_vout_max_mv,worst_case_error_percent_x100,divider_current_ua,r1_power_uw,r2_power_uw,within_current_budget=boolean,within_power_rating=boolean} dom:vin_mv in [100..100000],vout_target_mv in [1..100000],current_budget_ua in [1..100000000] rules: vout_target_mv<vin_mv (bad_ratio); search E96 resistor values across 4 decades (100..976 * 1,10,100,1000) for (r1,r2) with 1000*vin<=budget*(r1+r2) minimizing exact |vin*r2-target*(r1+r2)|/(r1+r2), tie-breaking smaller r1+r2, r1, r2 (none -> no_pair); compute vout_actual_mv, error_percent_x100, 1% worst-case min/max vout (99/101 factors) & max error, divider_current_ua, r1/r2 power_uw (rating<=250000), within_current_budget, within_power_rating.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "class-schedule-credit-check",
+          "fin-gl-goodwill-impair-asc350",
+          "fin-gl-ias29-hyperinflation-adj",
+          "fin-gl-nacha-control-hash-audit",
+          "fin-gl-nostro-vostro-break-log",
+          "fin-gl-sepa-pain001-xml-check",
+          "gov-edu-1098t-box1-box5-aotc",
+          "gov-edu-529-qualified-expense-tie",
+          "gov-edu-abet-premed-prereq-audit",
+          "gov-edu-academic-standing-eval",
+          "sw-fw-esd-tvs-standoff-check",
+          "sw-fw-espidf-sdkconfig-security",
+          "sw-fw-eth-phy-mdio-mac-audit",
+          "sw-fw-ethernet-poe-class-budget",
+          "sw-fw-factory-ict-jig-sequence",
+          "sw-fw-zephyr-kconfig-dep-audit",
+          "sw-fw-zigbee-channel-coex-map",
+          "uart-baud-error-check",
+          "voltage-divider-e96-pick"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"class-schedule-credit-check\",\"fields\":{}}",
+    "{\"workflow\":\"voltage-divider-e96-pick\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: IRS Form 1098-T Box 1/5 + student ledger payments to AOTC/LLC eligible cents\nReference parameters:\n- tax_year: 2024\n- box1_cents: 300000\n- box5_cents: 100000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: ESP-IDF sdkconfig production profile to Secure Boot, Flash Enc & JTAG QA\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "class-schedule-credit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_credits": {
+            "type": "integer"
+          },
+          "section_count": {
+            "type": "integer"
+          },
+          "ics": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_credits",
+          "section_count",
+          "ics"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "class-schedule-credit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "class-schedule-credit-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-goodwill-impair-asc350"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "impairment": {
+            "type": "integer"
+          },
+          "goodwill_after": {
+            "type": "integer"
+          },
+          "carrying_after": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "impairment",
+          "goodwill_after",
+          "carrying_after"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-goodwill-impair-asc350"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_acct",
+              "bad_bic",
+              "bad_ciban",
+              "bad_cpi_order",
+              "bad_diban",
+              "bad_payload",
+              "bad_ref",
+              "bad_rt",
+              "bad_shape",
+              "bad_ca",
+              "bad_fv",
+              "bad_gw"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-goodwill-impair-asc350"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-ias29-hyperinflation-adj"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "restated_cost": {
+            "type": "integer"
+          },
+          "monetary_gain_loss": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "restated_cost",
+          "monetary_gain_loss"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-ias29-hyperinflation-adj"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_acct",
+              "bad_bic",
+              "bad_ciban",
+              "bad_cpi_order",
+              "bad_diban",
+              "bad_payload",
+              "bad_ref",
+              "bad_rt",
+              "bad_shape",
+              "bad_tc",
+              "bad_hc",
+              "bad_ma",
+              "bad_ml",
+              "bad_pc"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-ias29-hyperinflation-adj"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-nacha-control-hash-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "routing_hash": {
+            "type": "integer"
+          },
+          "total_tie": {
+            "type": "boolean"
+          },
+          "block_count": {
+            "type": "integer"
+          },
+          "padded_records": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "routing_hash",
+          "total_tie",
+          "block_count",
+          "padded_records"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-nacha-control-hash-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_acct",
+              "bad_bic",
+              "bad_ciban",
+              "bad_cpi_order",
+              "bad_diban",
+              "bad_payload",
+              "bad_ref",
+              "bad_rt",
+              "bad_shape",
+              "bad_amt",
+              "bad_bt",
+              "bad_ft",
+              "bad_rc"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-nacha-control-hash-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-nostro-vostro-break-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "classification": {
+            "type": "string"
+          },
+          "diff": {
+            "type": "integer"
+          },
+          "date_gap_days": {
+            "type": "integer"
+          },
+          "residual": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "classification",
+          "diff",
+          "date_gap_days",
+          "residual"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-nostro-vostro-break-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_acct",
+              "bad_bic",
+              "bad_bvd",
+              "bad_ciban",
+              "bad_cpi_order",
+              "bad_diban",
+              "bad_payload",
+              "bad_ref",
+              "bad_rt",
+              "bad_shape",
+              "bad_bkd",
+              "bad_fee",
+              "bad_na",
+              "bad_va"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-nostro-vostro-break-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sepa-pain001-xml-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "counts_tie": {
+            "type": "boolean"
+          },
+          "sums_tie": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "counts_tie",
+          "sums_tie"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sepa-pain001-xml-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_acct",
+              "bad_bic",
+              "bad_ciban",
+              "bad_cpi_order",
+              "bad_diban",
+              "bad_payload",
+              "bad_ref",
+              "bad_rt",
+              "bad_shape",
+              "bad_gn",
+              "bad_gs",
+              "bad_pn",
+              "bad_ps",
+              "bad_tn",
+              "bad_ts"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sepa-pain001-xml-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-1098t-box1-box5-aotc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_year": {
+            "type": "integer"
+          },
+          "net_qualified_cents": {
+            "type": "integer"
+          },
+          "aotc_cents": {
+            "type": "integer"
+          },
+          "llc_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_year",
+          "net_qualified_cents",
+          "aotc_cents",
+          "llc_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-1098t-box1-box5-aotc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-1098t-box1-box5-aotc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-529-qualified-expense-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qualified_cents": {
+            "type": "integer"
+          },
+          "aid_adjusted_cents": {
+            "type": "integer"
+          },
+          "excess_529_cents": {
+            "type": "integer"
+          },
+          "within_qualified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qualified_cents",
+          "aid_adjusted_cents",
+          "excess_529_cents",
+          "within_qualified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-529-qualified-expense-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-529-qualified-expense-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-abet-premed-prereq-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "calculus_math_credits": {
+            "type": "integer"
+          },
+          "basic_science_credits": {
+            "type": "integer"
+          },
+          "science_lab_credits": {
+            "type": "integer"
+          },
+          "engineering_credits": {
+            "type": "integer"
+          },
+          "design_credits": {
+            "type": "integer"
+          },
+          "bcpm_credits": {
+            "type": "integer"
+          },
+          "bcpm_gpa_hundredths": {
+            "type": "integer"
+          },
+          "abet_30_ok": {
+            "type": "boolean"
+          },
+          "abet_45_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "calculus_math_credits",
+          "basic_science_credits",
+          "science_lab_credits",
+          "engineering_credits",
+          "design_credits",
+          "bcpm_credits",
+          "bcpm_gpa_hundredths",
+          "abet_30_ok",
+          "abet_45_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-abet-premed-prereq-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-abet-premed-prereq-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-academic-standing-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "term_credits": {
+            "type": "integer"
+          },
+          "term_gpa_hundredths": {
+            "type": "integer"
+          },
+          "cumulative_credits": {
+            "type": "integer"
+          },
+          "cumulative_gpa_hundredths": {
+            "type": "integer"
+          },
+          "full_time": {
+            "type": "boolean"
+          },
+          "standing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "term_credits",
+          "term_gpa_hundredths",
+          "cumulative_credits",
+          "cumulative_gpa_hundredths",
+          "full_time",
+          "standing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-academic-standing-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gov-edu-academic-standing-eval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-esd-tvs-standoff-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "max_rail_mv": {
+            "type": "integer"
+          },
+          "vrwm_margin_mv": {
+            "type": "integer"
+          },
+          "clamp_margin_mv": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass",
+          "max_rail_mv",
+          "vrwm_margin_mv",
+          "clamp_margin_mv"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-esd-tvs-standoff-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_ic_absmax_mv",
+              "bad_rail_nominal_mv",
+              "bad_rail_tol_pct",
+              "bad_shape",
+              "bad_tvs_vclamp_mv",
+              "bad_tvs_vrwm_mv",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-esd-tvs-standoff-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-espidf-sdkconfig-security"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "checks_passed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass",
+          "checks_passed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-espidf-sdkconfig-security"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_secure_boot_v2",
+              "bad_shape",
+              "payload_not_dict",
+              "bad_flash_enc_release",
+              "bad_uart_rom_dl_disabled",
+              "bad_psram_errata_ok"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-espidf-sdkconfig-security"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-eth-phy-mdio-mac-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "unicast": {
+            "type": "boolean"
+          },
+          "local": {
+            "type": "boolean"
+          },
+          "first_octet": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass",
+          "unicast",
+          "local",
+          "first_octet"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-eth-phy-mdio-mac-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_mac",
+              "bad_rmii_50mhz_out",
+              "bad_shape",
+              "bad_strap_ok",
+              "payload_not_dict"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-eth-phy-mdio-mac-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ethernet-poe-class-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "cable_loss_mw": {
+            "type": "integer"
+          },
+          "rectifier_loss_mw": {
+            "type": "integer"
+          },
+          "input_power_mw": {
+            "type": "integer"
+          },
+          "available_load_mw": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass",
+          "cable_loss_mw",
+          "rectifier_loss_mw",
+          "input_power_mw",
+          "available_load_mw"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ethernet-poe-class-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_pd_current_ma",
+              "bad_poe_class",
+              "bad_shape",
+              "payload_not_dict",
+              "bad_loop_res_mohm",
+              "bad_pd_load_mw",
+              "bad_dc_dc_eff_pct",
+              "bad_rectifier_drop_mv",
+              "bad_pse_budget_mw"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-ethernet-poe-class-budget"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-factory-ict-jig-sequence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "stage_order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rail_count": {
+            "type": "integer"
+          },
+          "tp_count": {
+            "type": "integer"
+          },
+          "sensor_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass",
+          "stage_order",
+          "rail_count",
+          "tp_count",
+          "sensor_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-factory-ict-jig-sequence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_rail_bounds",
+              "bad_rail_item",
+              "bad_rail_name",
+              "bad_rails",
+              "bad_sensor",
+              "bad_sensors",
+              "bad_shape",
+              "bad_tp_name",
+              "dup_rail",
+              "dup_sensor",
+              "payload_not_dict",
+              "tp_not_bijective"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-factory-ict-jig-sequence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-zephyr-kconfig-dep-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "active_count": {
+            "type": "integer"
+          },
+          "active_symbols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ignored_symbols": {
+            "type": "array"
+          },
+          "selected_symbols": {
+            "type": "array"
+          },
+          "unmet_deps": {
+            "type": "array"
+          },
+          "prod_leaks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prod_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "active_count",
+          "active_symbols",
+          "ignored_symbols",
+          "selected_symbols",
+          "unmet_deps",
+          "prod_leaks",
+          "prod_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-zephyr-kconfig-dep-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_config",
+              "bad_list",
+              "bad_payload",
+              "bad_prod",
+              "bad_shape",
+              "dup_config",
+              "too_many",
+              "bad_dep",
+              "bad_select"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-zephyr-kconfig-dep-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-zigbee-channel-coex-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "best_channel": {
+            "type": "integer"
+          },
+          "best_overlap_mhz": {
+            "type": "integer"
+          },
+          "ranked_channels": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "overlaps_mhz": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "best_channel",
+          "best_overlap_mhz",
+          "ranked_channels",
+          "overlaps_mhz"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-zigbee-channel-coex-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_shape",
+              "bad_width",
+              "bad_wifi",
+              "bad_zigbee",
+              "dup_wifi",
+              "dup_zigbee"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-fw-zigbee-channel-coex-map"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "uart-baud-error-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "brr": {
+            "type": "integer"
+          },
+          "mantissa": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": "integer"
+          },
+          "actual_baud_mbaud": {
+            "type": "integer"
+          },
+          "error_percent_x100": {
+            "type": "integer"
+          },
+          "within_tolerance": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "brr",
+          "mantissa",
+          "fraction",
+          "actual_baud_mbaud",
+          "error_percent_x100",
+          "within_tolerance"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "uart-baud-error-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_baud",
+              "bad_clock",
+              "bad_payload",
+              "bad_shape",
+              "brr_range"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "uart-baud-error-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "voltage-divider-e96-pick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "r1_ohm": {
+            "type": "integer"
+          },
+          "r2_ohm": {
+            "type": "integer"
+          },
+          "vout_actual_mv": {
+            "type": "integer"
+          },
+          "error_percent_x100": {
+            "type": "integer"
+          },
+          "worst_case_vout_min_mv": {
+            "type": "integer"
+          },
+          "worst_case_vout_max_mv": {
+            "type": "integer"
+          },
+          "worst_case_error_percent_x100": {
+            "type": "integer"
+          },
+          "divider_current_ua": {
+            "type": "integer"
+          },
+          "r1_power_uw": {
+            "type": "integer"
+          },
+          "r2_power_uw": {
+            "type": "integer"
+          },
+          "within_current_budget": {
+            "type": "boolean"
+          },
+          "within_power_rating": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "r1_ohm",
+          "r2_ohm",
+          "vout_actual_mv",
+          "error_percent_x100",
+          "worst_case_vout_min_mv",
+          "worst_case_vout_max_mv",
+          "worst_case_error_percent_x100",
+          "divider_current_ua",
+          "r1_power_uw",
+          "r2_power_uw",
+          "within_current_budget",
+          "within_power_rating"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "voltage-divider-e96-pick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_budget",
+              "bad_payload",
+              "bad_ratio",
+              "bad_shape",
+              "bad_vin",
+              "bad_vout",
+              "no_pair"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "voltage-divider-e96-pick"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
