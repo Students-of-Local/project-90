@@ -1,0 +1,1275 @@
+{
+  "id": "ops-home-life-admin-suite",
+  "name": "ops-home-life-admin-suite",
+  "title": "Home & Life Admin Deterministic Suite (20 Household Workflows) (Unstructured Memo Extraction)",
+  "domain": "p90-10k-office-comms-personal",
+  "task_format": "unstructured_extraction",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-home-utility-kwh-trend-audit",
+    "ops-home-warranty-claim-dossier",
+    "ops-home-insurance-policy-gap",
+    "ops-home-vehicle-tire-rotate-log",
+    "ops-home-meal-prep-macro-split",
+    "ops-home-grocery-unit-price-rank",
+    "ops-home-medication-refill-ics",
+    "ops-home-hvac-filter-interval-ics",
+    "ops-home-freezer-fifo-rotation",
+    "ops-home-laundry-care-sort-rules",
+    "ops-home-houseplant-water-ics",
+    "ops-home-medical-eob-bill-check",
+    "ops-home-gift-size-preference-db",
+    "ops-home-important-docs-vault-qa",
+    "ops-home-pantry-allergen-filter",
+    "ops-home-airline-miles-expiry-ics",
+    "ops-home-snowbird-winterize-list",
+    "ops-home-tax-receipt-folder-sort",
+    "ops-home-book-lending-tracker",
+    "ops-home-kitchen-spice-expiry"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 home/life admin workflows: reads messy operational memos, routes to the matching workflow, extracts typed flat fields, and executes audited deterministic arithmetic/validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "home-admin",
+    "personal-ops",
+    "deterministic",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Integer divisions use exact half-even rounding (div_he). No floats.\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads/unknown keys, bad_input for bad domain values).\nops-home-utility-kwh-trend-audit: req account,service,prev_kwh,curr_kwh,prev_cost_cents,curr_cost_cents. service in {electric,gas,water}. ints>=0, prev_kwh>0. out account,service,kwh_delta,cost_delta_cents,prev_rate_mills,curr_rate_mills,rate_jump_mills,yoy_pct_bps,jump_alert.\nops-home-warranty-claim-dossier: req item,purchase_date,warranty_months,extended_months,claim_window_days,today. ISO dates, months/days ints>=0. out item,expiry_date,days_left,active,claim_window_open.\nops-home-insurance-policy-gap: req policy_id,policy_type,deductible_cents,coverage_limit_cents,annual_premium_cents,renewal_date,today. type in {home,auto,umbrella}. out policy_id,policy_type,exposure_cents,exposure_pct_bps,renewal_days,premium_per_10k_cents,renewal_soon.\nops-home-vehicle-tire-rotate-log: req vehicle,miles,fl_tread_32nds,fr_tread_32nds,rl_tread_32nds,rr_tread_32nds,last_rotate_miles,rotate_interval_miles. ints>=0. out vehicle,min_tread_32nds,avg_tread_32nds,wear_delta_32nds,miles_since_rotate,miles_until_rotate,rotate_due,replace_due.\nops-home-meal-prep-macro-split: req dish,servings,total_calories,total_protein_g,total_carbs_g,total_fat_g. servings>0 others>=0. out dish,per_serving_calories,per_serving_protein_g,per_serving_carbs_g,per_serving_fat_g,macro_calories_check.\nops-home-grocery-unit-price-rank: req basket,items (pipe rows name:pack_g:price_cents, 1..20 rows). out basket,cheapest_name,cheapest_unit_cents_per_100g,cheapest_unit_mills_per_oz,priciest_name,priciest_unit_cents_per_100g,priciest_unit_mills_per_oz,item_count,ranked_names.\nops-home-medication-refill-ics: req patient,medication,fill_date,day_supply,refills_remaining,today. out patient,medication,runout_date,next_refill_date,days_until_runout,refills_left_after_next,refill_alert,ics_event.\nops-home-hvac-filter-interval-ics: req system_id,filter_size,last_changed_date,interval_days,today,unit_cost_cents. out system_id,filter_size,next_change_date,days_until_change,overdue,annual_replacements,annual_cost_cents,ics_event.\nops-home-freezer-fifo-rotation: req freezer,as_of_date,items (pipe rows name:qty:frozen_date:shelf_life_days). out freezer,item_count,expired_names,eat_first_names,expired_count.\nops-home-laundry-care-sort-rules: req load_label,items (pipe rows garment:color:temp:cycle). color in {white,light,dark}, temp in {cold,warm,hot}, cycle in {delicate,normal,heavy}. out load_label,item_count,sort_color,sort_temp,sort_cycle,mixed_colors,warnings.\nops-home-houseplant-water-ics: req room,today,plants (pipe rows name:cadence_days:last_watered_date). out room,plant_count,next_due_name,next_due_date,overdue_names,ics_events.\nops-home-medical-eob-bill-check: req claim_id,eob_allowed_cents,provider_billed_cents,patient_paid_cents,adjustments_cents. out claim_id,billed_minus_allowed_cents,expected_patient_cents,overpay_cents,underpay_cents,mismatch.\nops-home-gift-size-preference-db: req recipient,occasion,size_top,size_bottom,allergies,prior_gifts (pipe names). out recipient,occasion,size_profile,allergy_flags,prior_gift_count,repeat_risk,suggestion_note.\nops-home-important-docs-vault-qa: req household,today,docs (pipe rows name:present:last_reviewed_date:expires_date_or_na). present in {yes,no}. out household,doc_count,missing_names,expired_names,stale_names,action_count.\nops-home-pantry-allergen-filter: req menu_date,allergens (pipe tokens),recipes (pipe rows recipe:ingredients_semicolon_list). out menu_date,recipe_count,safe_recipes,unsafe_recipes,unsafe_count.\nops-home-airline-miles-expiry-ics: req account,program,miles_balance,last_activity_date,expiry_months,today. out account,program,expiry_date,days_until_expiry,expiry_status,ics_event.\nops-home-snowbird-winterize-list: req property_name,depart_date,steps (pipe rows order:task:done). done in {yes,no}. out property_name,depart_date,step_count,pending_steps,next_step,all_done,checklist.\nops-home-tax-receipt-folder-sort: req tax_year,receipts (pipe rows vendor:amount_cents:category). category in {medical,charity,home_office,supplies,other}. out tax_year,receipt_count,total_cents,by_category_cents,largest_category,audit_flag.\nops-home-book-lending-tracker: req owner,today,loans (pipe rows item:borrower:loan_date:returned). returned in {yes,no}. out owner,loan_count,overdue_items,overdue_count,active_count.\nops-home-kitchen-spice-expiry: req pantry,today,spices (pipe rows name:opened_date:shelf_life_months). out pantry,spice_count,expired_names,fresh_names,restock_count.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-home-utility-kwh-trend-audit",
+          "ops-home-warranty-claim-dossier",
+          "ops-home-insurance-policy-gap",
+          "ops-home-vehicle-tire-rotate-log",
+          "ops-home-meal-prep-macro-split",
+          "ops-home-grocery-unit-price-rank",
+          "ops-home-medication-refill-ics",
+          "ops-home-hvac-filter-interval-ics",
+          "ops-home-freezer-fifo-rotation",
+          "ops-home-laundry-care-sort-rules",
+          "ops-home-houseplant-water-ics",
+          "ops-home-medical-eob-bill-check",
+          "ops-home-gift-size-preference-db",
+          "ops-home-important-docs-vault-qa",
+          "ops-home-pantry-allergen-filter",
+          "ops-home-airline-miles-expiry-ics",
+          "ops-home-snowbird-winterize-list",
+          "ops-home-tax-receipt-folder-sort",
+          "ops-home-book-lending-tracker",
+          "ops-home-kitchen-spice-expiry"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "ops-home-utility-kwh-trend-audit",
+      "fields": {
+        "account": "HH-2041",
+        "service": "electric",
+        "prev_kwh": 1240,
+        "curr_kwh": 1510,
+        "prev_cost_cents": 22320,
+        "curr_cost_cents": 31710
+      }
+    },
+    {
+      "workflow": "ops-home-kitchen-spice-expiry",
+      "fields": {
+        "pantry": "Main Kitchen",
+        "today": "2026-06-01",
+        "spices": "Cumin:2024-01-01:24|Paprika:2026-01-15:24"
+      }
+    }
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 6,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_utility_missing",
+        "input": "Subject: Monthly utility bills CSV (kWh/therms/CCF) to rate-jump & usage YoY audit\nPlease review and process the following request details:\n- account: \"A-100\"\n- service: \"electric\""
+      },
+      {
+        "name": "probe_spice_empty",
+        "input": "Subject: Pantry spices & baking staples CSV to potency-expired restock list\nPlease review and process the following request details:\n(no details provided)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-airline-miles-expiry-ics",
+              "ops-home-book-lending-tracker",
+              "ops-home-freezer-fifo-rotation",
+              "ops-home-gift-size-preference-db",
+              "ops-home-grocery-unit-price-rank",
+              "ops-home-houseplant-water-ics",
+              "ops-home-hvac-filter-interval-ics",
+              "ops-home-important-docs-vault-qa",
+              "ops-home-insurance-policy-gap",
+              "ops-home-kitchen-spice-expiry",
+              "ops-home-laundry-care-sort-rules",
+              "ops-home-meal-prep-macro-split",
+              "ops-home-medical-eob-bill-check",
+              "ops-home-medication-refill-ics",
+              "ops-home-pantry-allergen-filter",
+              "ops-home-snowbird-winterize-list",
+              "ops-home-tax-receipt-folder-sort",
+              "ops-home-utility-kwh-trend-audit",
+              "ops-home-vehicle-tire-rotate-log",
+              "ops-home-warranty-claim-dossier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-airline-miles-expiry-ics",
+              "ops-home-book-lending-tracker",
+              "ops-home-freezer-fifo-rotation",
+              "ops-home-gift-size-preference-db",
+              "ops-home-grocery-unit-price-rank",
+              "ops-home-houseplant-water-ics",
+              "ops-home-hvac-filter-interval-ics",
+              "ops-home-important-docs-vault-qa",
+              "ops-home-insurance-policy-gap",
+              "ops-home-kitchen-spice-expiry",
+              "ops-home-laundry-care-sort-rules",
+              "ops-home-meal-prep-macro-split",
+              "ops-home-medical-eob-bill-check",
+              "ops-home-medication-refill-ics",
+              "ops-home-pantry-allergen-filter",
+              "ops-home-snowbird-winterize-list",
+              "ops-home-tax-receipt-folder-sort",
+              "ops-home-utility-kwh-trend-audit",
+              "ops-home-vehicle-tire-rotate-log",
+              "ops-home-warranty-claim-dossier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-airline-miles-expiry-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "account": {
+            "type": "string"
+          },
+          "program": {
+            "type": "string"
+          },
+          "expiry_date": {
+            "type": "string"
+          },
+          "days_until_expiry": {
+            "type": "integer"
+          },
+          "expiry_status": {
+            "type": "string"
+          },
+          "ics_event": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "account",
+          "program",
+          "expiry_date",
+          "days_until_expiry",
+          "expiry_status",
+          "ics_event"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-book-lending-tracker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "loan_count": {
+            "type": "integer"
+          },
+          "overdue_items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "overdue_count": {
+            "type": "integer"
+          },
+          "active_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "owner",
+          "loan_count",
+          "overdue_items",
+          "overdue_count",
+          "active_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-freezer-fifo-rotation"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "freezer": {
+            "type": "string"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "expired_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "eat_first_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expired_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "freezer",
+          "item_count",
+          "expired_names",
+          "eat_first_names",
+          "expired_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-gift-size-preference-db"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "occasion": {
+            "type": "string"
+          },
+          "size_profile": {
+            "type": "string"
+          },
+          "allergy_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prior_gift_count": {
+            "type": "integer"
+          },
+          "repeat_risk": {
+            "type": "boolean"
+          },
+          "suggestion_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "recipient",
+          "occasion",
+          "size_profile",
+          "allergy_flags",
+          "prior_gift_count",
+          "repeat_risk",
+          "suggestion_note"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-grocery-unit-price-rank"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "basket": {
+            "type": "string"
+          },
+          "cheapest_name": {
+            "type": "string"
+          },
+          "cheapest_unit_cents_per_100g": {
+            "type": "integer"
+          },
+          "cheapest_unit_mills_per_oz": {
+            "type": "integer"
+          },
+          "priciest_name": {
+            "type": "string"
+          },
+          "priciest_unit_cents_per_100g": {
+            "type": "integer"
+          },
+          "priciest_unit_mills_per_oz": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "ranked_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "basket",
+          "cheapest_name",
+          "cheapest_unit_cents_per_100g",
+          "cheapest_unit_mills_per_oz",
+          "priciest_name",
+          "priciest_unit_cents_per_100g",
+          "priciest_unit_mills_per_oz",
+          "item_count",
+          "ranked_names"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-houseplant-water-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "room": {
+            "type": "string"
+          },
+          "plant_count": {
+            "type": "integer"
+          },
+          "next_due_name": {
+            "type": "string"
+          },
+          "next_due_date": {
+            "type": "string"
+          },
+          "overdue_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ics_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "room",
+          "plant_count",
+          "next_due_name",
+          "next_due_date",
+          "overdue_names",
+          "ics_events"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-hvac-filter-interval-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "system_id": {
+            "type": "string"
+          },
+          "filter_size": {
+            "type": "string"
+          },
+          "next_change_date": {
+            "type": "string"
+          },
+          "days_until_change": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "annual_replacements": {
+            "type": "integer"
+          },
+          "annual_cost_cents": {
+            "type": "integer"
+          },
+          "ics_event": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "system_id",
+          "filter_size",
+          "next_change_date",
+          "days_until_change",
+          "overdue",
+          "annual_replacements",
+          "annual_cost_cents",
+          "ics_event"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-important-docs-vault-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "household": {
+            "type": "string"
+          },
+          "doc_count": {
+            "type": "integer"
+          },
+          "missing_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expired_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stale_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "action_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "household",
+          "doc_count",
+          "missing_names",
+          "expired_names",
+          "stale_names",
+          "action_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-insurance-policy-gap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "policy_id": {
+            "type": "string"
+          },
+          "policy_type": {
+            "type": "string"
+          },
+          "exposure_cents": {
+            "type": "integer"
+          },
+          "exposure_pct_bps": {
+            "type": "integer"
+          },
+          "renewal_days": {
+            "type": "integer"
+          },
+          "premium_per_10k_cents": {
+            "type": "integer"
+          },
+          "renewal_soon": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "policy_id",
+          "policy_type",
+          "exposure_cents",
+          "exposure_pct_bps",
+          "renewal_days",
+          "premium_per_10k_cents",
+          "renewal_soon"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-kitchen-spice-expiry"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pantry": {
+            "type": "string"
+          },
+          "spice_count": {
+            "type": "integer"
+          },
+          "expired_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fresh_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "restock_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pantry",
+          "spice_count",
+          "expired_names",
+          "fresh_names",
+          "restock_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-laundry-care-sort-rules"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "load_label": {
+            "type": "string"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "sort_color": {
+            "type": "string"
+          },
+          "sort_temp": {
+            "type": "string"
+          },
+          "sort_cycle": {
+            "type": "string"
+          },
+          "mixed_colors": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "load_label",
+          "item_count",
+          "sort_color",
+          "sort_temp",
+          "sort_cycle",
+          "mixed_colors",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-meal-prep-macro-split"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dish": {
+            "type": "string"
+          },
+          "per_serving_calories": {
+            "type": "integer"
+          },
+          "per_serving_protein_g": {
+            "type": "integer"
+          },
+          "per_serving_carbs_g": {
+            "type": "integer"
+          },
+          "per_serving_fat_g": {
+            "type": "integer"
+          },
+          "macro_calories_check": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dish",
+          "per_serving_calories",
+          "per_serving_protein_g",
+          "per_serving_carbs_g",
+          "per_serving_fat_g",
+          "macro_calories_check"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-medical-eob-bill-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "claim_id": {
+            "type": "string"
+          },
+          "billed_minus_allowed_cents": {
+            "type": "integer"
+          },
+          "expected_patient_cents": {
+            "type": "integer"
+          },
+          "overpay_cents": {
+            "type": "integer"
+          },
+          "underpay_cents": {
+            "type": "integer"
+          },
+          "mismatch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "claim_id",
+          "billed_minus_allowed_cents",
+          "expected_patient_cents",
+          "overpay_cents",
+          "underpay_cents",
+          "mismatch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-medication-refill-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "patient": {
+            "type": "string"
+          },
+          "medication": {
+            "type": "string"
+          },
+          "runout_date": {
+            "type": "string"
+          },
+          "next_refill_date": {
+            "type": "string"
+          },
+          "days_until_runout": {
+            "type": "integer"
+          },
+          "refills_left_after_next": {
+            "type": "integer"
+          },
+          "refill_alert": {
+            "type": "boolean"
+          },
+          "ics_event": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "patient",
+          "medication",
+          "runout_date",
+          "next_refill_date",
+          "days_until_runout",
+          "refills_left_after_next",
+          "refill_alert",
+          "ics_event"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-pantry-allergen-filter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "menu_date": {
+            "type": "string"
+          },
+          "recipe_count": {
+            "type": "integer"
+          },
+          "safe_recipes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unsafe_recipes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unsafe_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "menu_date",
+          "recipe_count",
+          "safe_recipes",
+          "unsafe_recipes",
+          "unsafe_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-snowbird-winterize-list"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "property_name": {
+            "type": "string"
+          },
+          "depart_date": {
+            "type": "string"
+          },
+          "step_count": {
+            "type": "integer"
+          },
+          "pending_steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "all_done": {
+            "type": "boolean"
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "property_name",
+          "depart_date",
+          "step_count",
+          "pending_steps",
+          "next_step",
+          "all_done",
+          "checklist"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-tax-receipt-folder-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tax_year": {
+            "type": "integer"
+          },
+          "receipt_count": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "by_category_cents": {
+            "type": "object",
+            "properties": {
+              "charity": {
+                "type": "integer"
+              },
+              "home_office": {
+                "type": "integer"
+              },
+              "medical": {
+                "type": "integer"
+              },
+              "other": {
+                "type": "integer"
+              },
+              "supplies": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "charity",
+              "home_office",
+              "medical",
+              "other",
+              "supplies"
+            ],
+            "additionalProperties": false
+          },
+          "largest_category": {
+            "type": "string"
+          },
+          "audit_flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tax_year",
+          "receipt_count",
+          "total_cents",
+          "by_category_cents",
+          "largest_category",
+          "audit_flag"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-utility-kwh-trend-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "account": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "kwh_delta": {
+            "type": "integer"
+          },
+          "cost_delta_cents": {
+            "type": "integer"
+          },
+          "prev_rate_mills": {
+            "type": "integer"
+          },
+          "curr_rate_mills": {
+            "type": "integer"
+          },
+          "rate_jump_mills": {
+            "type": "integer"
+          },
+          "yoy_pct_bps": {
+            "type": "integer"
+          },
+          "jump_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "account",
+          "service",
+          "kwh_delta",
+          "cost_delta_cents",
+          "prev_rate_mills",
+          "curr_rate_mills",
+          "rate_jump_mills",
+          "yoy_pct_bps",
+          "jump_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-vehicle-tire-rotate-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vehicle": {
+            "type": "string"
+          },
+          "min_tread_32nds": {
+            "type": "integer"
+          },
+          "avg_tread_32nds": {
+            "type": "integer"
+          },
+          "wear_delta_32nds": {
+            "type": "integer"
+          },
+          "miles_since_rotate": {
+            "type": "integer"
+          },
+          "miles_until_rotate": {
+            "type": "integer"
+          },
+          "rotate_due": {
+            "type": "boolean"
+          },
+          "replace_due": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vehicle",
+          "min_tread_32nds",
+          "avg_tread_32nds",
+          "wear_delta_32nds",
+          "miles_since_rotate",
+          "miles_until_rotate",
+          "rotate_due",
+          "replace_due"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-home-warranty-claim-dossier"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "item": {
+            "type": "string"
+          },
+          "expiry_date": {
+            "type": "string"
+          },
+          "days_left": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "claim_window_open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "item",
+          "expiry_date",
+          "days_left",
+          "active",
+          "claim_window_open"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
