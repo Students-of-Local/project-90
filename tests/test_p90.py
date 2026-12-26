@@ -135,7 +135,7 @@ class TestP90Core(unittest.TestCase):
         self.assertIn(inv_hits[0]["id"], {"receipt-extract", "invoice-extract"})
         self.assertEqual(inv_hits[0]["fulfilled_by_skill"], "invoice-extract")
 
-        none_hits = search_catalog(cat, "xyzzyqzx nonexistentfrob qqqzzz", certified_only=True)
+        none_hits = search_catalog(cat, "xyzzyqzx frobnitzqwx qqqzzz", certified_only=True)
         self.assertEqual(none_hits, [])
 
     def test_scoreboard_renders_from_temp_results(self) -> None:

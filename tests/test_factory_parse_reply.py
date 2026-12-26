@@ -235,7 +235,7 @@ class ParseReply(unittest.TestCase):
 
 
     def test_case_16_an_invalid_escape_from_a_regex_is_read_as_a_literal_backslash(self) -> None:
-        """Live: OpenRouter files replies with Python regexes failed with 'Invalid \escape' and cost a try."""
+        r"""Live: OpenRouter files replies with Python regexes failed with 'Invalid \escape' and cost a try."""
         # The reply text exactly as the model sent it: `\d` and `\s` are invalid JSON escapes, `\\t` is a valid one.
         raw = r'{"files": {"skills/fam/gen.py": "import re\nNUM = re.compile(r\"\d+\s*\")\nPATH = \"C:\\tmp\"\n"}}'
         with self.assertRaises(json.JSONDecodeError):
