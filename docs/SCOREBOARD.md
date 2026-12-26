@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 9,036 canonical workflows packaged & verified (517 skills) · 2,010 awaiting tests
+- **Status:** P90 Certified: 9,156 canonical workflows packaged & verified (523 skills) · 1,890 awaiting tests
 - **Cataloged repetitive tasks:** 11,046 across 74 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 517
-- **Unique blind held-out cases (certified skills):** 21,248
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 63,744 (0 failures on held-out gates)
+- **Verified skills (Zero-Failure Release Bar):** 523
+- **Unique blind held-out cases (certified skills):** 21,488
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 64,464 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 381 | 6,708 | 15,212 | 45,636 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 387 | 6,828 | 15,452 | 46,356 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **517** | **9,036** | **21,248** | **63,744** | **0** |
+| **Total Monorepo Certified** | **523** | **9,156** | **21,488** | **64,464** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -213,8 +213,14 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `n90-prop-gov-05` | `p90-10k-property-ins-edu-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.05 | 225.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n90-sw-dev-02` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.69 | 165.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n90-sw-dev-07` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.02 | 101.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n91-cx-crm-01` | `p90-10k-commerce-cx-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.01 | 73.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n91-cx-crm-04` | `p90-10k-property-ins-edu-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.06 | 30.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n91-general-ops-12` | `science-gis-legal-deep` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.10 | 26.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n91-health-adm-04` | `p90-10k-healthcare-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +94.2 pp (vs bare+schema) | 0 | 1.10 | 22.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n91-hr-ops-03` | `p90-10k-hr-people-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.05 | 16.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n91-hr-ops-07` | `p90-10k-hr-people-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +98.3 pp (vs bare+schema) | 0 | 1.07 | 31.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n91-legal-comp-05` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +87.5 pp (vs bare+schema) | 0 | 1.06 | 60.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n91-sw-dev-08` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.02 | 124.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-1009-evaluate-instructor-performance-effectiveness-trai` | `business-ops` | `lfm-3-1.7b` | - | 40 | 3 | 13/120 (10.8%) | 120/120 (100.0%) | +86.7 pp (vs bare+schema) | 0 | 1.00 | 239.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-10600-write-specified-flight-records-flight` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +95.9 pp (vs bare+schema) | 0 | 1.05 | 171.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `onet-10848-review-evaluate-applications-registration-product` | `security-compliance` | `lfm-3-1.7b` | - | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +98.4 pp (vs bare+schema) | 0 | 1.02 | 239.2 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -702,8 +708,14 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `n90-prop-gov-05` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `n90-sw-dev-02` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `n90-sw-dev-07` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
+| `n91-cx-crm-01` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `n91-cx-crm-04` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
+| `n91-general-ops-12` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
+| `n91-health-adm-04` | 0/120 (0.0%) | 7/120 (5.8%) | 120/120 (100.0%) | +5.8 pp | +94.2 pp |
+| `n91-hr-ops-03` | 0/120 (0.0%) | 6/120 (5.0%) | 120/120 (100.0%) | +5.0 pp | +95.0 pp |
 | `n91-hr-ops-07` | 0/120 (0.0%) | 2/120 (1.7%) | 120/120 (100.0%) | +1.7 pp | +98.3 pp |
+| `n91-legal-comp-05` | 0/120 (0.0%) | 15/120 (12.5%) | 120/120 (100.0%) | +12.5 pp | +87.5 pp |
+| `n91-sw-dev-08` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `onet-1009-evaluate-instructor-performance-effectiveness-trai` | 13/120 (10.8%) | 16/120 (13.3%) | 120/120 (100.0%) | +2.5 pp | +86.7 pp |
 | `onet-10600-write-specified-flight-records-flight` | 0/123 (0.0%) | 5/123 (4.1%) | 123/123 (100.0%) | +4.1 pp | +95.9 pp |
 | `onet-10848-review-evaluate-applications-registration-product` | 1/123 (0.8%) | 2/123 (1.6%) | 123/123 (100.0%) | +0.8 pp | +98.4 pp |
