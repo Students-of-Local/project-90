@@ -1,0 +1,476 @@
+{
+  "id": "n95-audio-01",
+  "version": "1.0.0",
+  "max_params_b": 3.0,
+  "title": "Spoken Audio Omni Suite (9 Workflows)",
+  "domain": "audio-omni",
+  "modality": "audio",
+  "status": "draft",
+  "tier": 1,
+  "target_model": "hf.co/LiquidAI/LFM3-Omni-2B-GGUF:Q4_K_M",
+  "task_format": "unstructured_extraction",
+  "runtime_reads_input": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "max_attempts": 6,
+  "verification": {
+    "max_attempts": 6
+  },
+  "fulfills": [
+    "ops-omni-spoken-photo-caption-iptc",
+    "ops-omni-spoken-retro-items",
+    "voice-book-highlights-note",
+    "voice-expense-log",
+    "voice-invoice-line-capture",
+    "voice-memo-actions",
+    "voice-mileage-trip-log",
+    "voice-shipping-manifest",
+    "voice-symptom-timeline"
+  ],
+  "honesty_probe_inputs": [
+    {
+      "heard": "Invoice draft. Client Acme Corp, hours 3, rate $50, materials $20.",
+      "quality": "clear_speech"
+    },
+    {
+      "heard": "Shipping manifest. Order 9001, boxes 2, weight 10 pounds, carrier UPS.",
+      "quality": "clear_speech"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "heard",
+      "quality"
+    ],
+    "properties": {
+      "heard": {
+        "type": "string"
+      },
+      "quality": {
+        "type": "string",
+        "enum": [
+          "clear_speech",
+          "no_speech_silence",
+          "static_or_noise",
+          "cut_off_incomplete"
+        ]
+      }
+    }
+  },
+  "bare_prompt": "Listen to the attached audio clip and return ONE compact single-line JSON object matching the schema for the appropriate audio workflow (ops-omni-spoken-photo-caption-iptc, ops-omni-spoken-retro-items, voice-book-highlights-note, voice-expense-log, voice-invoice-line-capture, voice-memo-actions, voice-mileage-trip-log, voice-shipping-manifest, voice-symptom-timeline). If the clip is silent, pure static, or drowned in noise so no speech is intelligible, return {\"task_id\":\"unknown\",\"status\":\"needs_more_data\",\"reason\":\"unintelligible_audio\"}. If intelligible speech identifies a workflow but is cut off or missing required fields, return {\"task_id\":\"<workflow>\",\"status\":\"needs_more_data\",\"reason\":\"unintelligible_audio\"}. Otherwise normalize strings to lowercase with no trailing punctuation, dates to YYYY-MM-DD, times to HH:MM, frame_id to IMG_<digits>, amount_usd to '<dollars>.<cc>' (no '$'), ics_summary to '<task> (due <due_date>)', and exact CSV rows: iptc_csv='<frame_id>,<city>,<date>,<caption>', expense csv_row='<date>,<category>,<amount_usd>,<vendor>', mileage csv_row='<date>,<origin>,<destination>,<purpose>,<miles>', shipping csv_row='<order_id>,<boxes>,<weight>,<unit>,<carrier>', symptom csv_row='<date>,<time>,<severity>,<note>'. Compute all derived totals/miles exactly. No markdown or prose.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "frame_id",
+          "city",
+          "date",
+          "caption",
+          "iptc_csv"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "ops-omni-spoken-photo-caption-iptc"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "frame_id": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "iptc_csv": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "column",
+          "speaker",
+          "owner",
+          "note"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "ops-omni-spoken-retro-items"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "column": {
+            "type": "string",
+            "enum": [
+              "went_well",
+              "improve",
+              "action"
+            ]
+          },
+          "speaker": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "title",
+          "chapter",
+          "page",
+          "topic",
+          "note"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "voice-book-highlights-note"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "chapter": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "topic": {
+            "type": "string",
+            "enum": [
+              "history",
+              "nature",
+              "science",
+              "leadership",
+              "faith"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "date",
+          "category",
+          "amount_cents",
+          "amount_usd",
+          "vendor",
+          "csv_row"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "voice-expense-log"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "date": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "meals",
+              "travel",
+              "office",
+              "software",
+              "supplies"
+            ]
+          },
+          "amount_cents": {
+            "type": "integer"
+          },
+          "amount_usd": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "csv_row": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "client",
+          "hours",
+          "rate_usd",
+          "labor_usd",
+          "materials_usd",
+          "total_usd"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "voice-invoice-line-capture"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "client": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "integer"
+          },
+          "rate_usd": {
+            "type": "integer"
+          },
+          "labor_usd": {
+            "type": "integer"
+          },
+          "materials_usd": {
+            "type": "integer"
+          },
+          "total_usd": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "owner",
+          "due_date",
+          "task",
+          "ics_summary"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "voice-memo-actions"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "ics_summary": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "date",
+          "origin",
+          "destination",
+          "purpose",
+          "start_odo",
+          "end_odo",
+          "miles",
+          "csv_row"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "voice-mileage-trip-log"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "date": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "client",
+              "delivery",
+              "training",
+              "site"
+            ]
+          },
+          "start_odo": {
+            "type": "integer"
+          },
+          "end_odo": {
+            "type": "integer"
+          },
+          "miles": {
+            "type": "integer"
+          },
+          "csv_row": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "order_id",
+          "boxes",
+          "weight",
+          "unit",
+          "carrier",
+          "csv_row"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "voice-shipping-manifest"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "order_id": {
+            "type": "integer"
+          },
+          "boxes": {
+            "type": "integer"
+          },
+          "weight": {
+            "type": "integer"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "lb",
+              "kg"
+            ]
+          },
+          "carrier": {
+            "type": "string",
+            "enum": [
+              "UPS",
+              "FedEx",
+              "USPS",
+              "DHL"
+            ]
+          },
+          "csv_row": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "date",
+          "time",
+          "severity",
+          "note",
+          "csv_row"
+        ],
+        "properties": {
+          "task_id": {
+            "const": "voice-symptom-timeline"
+          },
+          "status": {
+            "const": "valid"
+          },
+          "date": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "csv_row": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-omni-spoken-photo-caption-iptc",
+              "ops-omni-spoken-retro-items",
+              "voice-book-highlights-note",
+              "voice-expense-log",
+              "voice-invoice-line-capture",
+              "voice-memo-actions",
+              "voice-mileage-trip-log",
+              "voice-shipping-manifest",
+              "voice-symptom-timeline",
+              "unknown"
+            ]
+          },
+          "status": {
+            "const": "needs_more_data"
+          },
+          "reason": {
+            "const": "unintelligible_audio"
+          }
+        }
+      }
+    ]
+  }
+}

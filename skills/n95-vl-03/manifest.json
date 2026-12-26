@@ -1,0 +1,1542 @@
+{
+  "id": "n95-vl-03",
+  "name": "n95-vl-03",
+  "title": "N95 VL 03 (Lab, Gradebook, Ledger, MRZ, W-2 & Schematic OCR)",
+  "version": "1.0.0",
+  "domain": "multimodal-vl",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "tier": "unstructured_extraction",
+  "max_params_b": 2.0,
+  "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+  "max_tokens": 256,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "tags": [
+    "multimodal",
+    "vision",
+    "ocr",
+    "handwriting",
+    "tax",
+    "mrz",
+    "unstructured-extraction"
+  ],
+  "fulfills": [
+    "chemical-bottle-label-ocr",
+    "gradebook-sheet-ocr",
+    "multimodal-check-register-ocr",
+    "ops-vl-airline-baggage-tag-ocr",
+    "ops-vl-driver-license-mrz-check",
+    "ops-vl-gantt-screenshot-csv-ocr",
+    "ops-vl-paycheck-ytd-delta-ocr",
+    "ops-vl-receipt-tax-tip-reconcile",
+    "ops-vl-toll-parking-receipt-ocr",
+    "ops-vl-w2-box-crosswalk-audit",
+    "ops-vl-wiring-harness-pinout-qa",
+    "schematic-bom-ocr",
+    "vaccine-record-ocr"
+  ],
+  "model_requirements": {
+    "max_params_b": 2.0,
+    "reference": "LFM3-VL-2B"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "think": false,
+    "max_tokens": 256
+  },
+  "verification": {
+    "command": "python3 -m unittest discover -s tests -t .",
+    "max_attempts": 6
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "ops-vl-receipt-tax-tip-reconcile",
+      "fields": {
+        "sub_c": "$10.00",
+        "tax_c": "$0.80",
+        "tip_c": "$2.00",
+        "total_c": "$12.80"
+      }
+    },
+    {
+      "workflow": "ops-vl-w2-box-crosswalk-audit",
+      "fields": {
+        "box3_c": "$1,000.00",
+        "box4_c": "$62.00",
+        "box5_c": "$1,000.00",
+        "box6_c": "$14.50"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "chemical-bottle-label-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "cas",
+              "lot",
+              "exp_yr"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cas": {
+                "type": "string",
+                "minLength": 1
+              },
+              "lot": {
+                "type": "string",
+                "minLength": 1
+              },
+              "exp_yr": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "gradebook-sheet-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "student",
+              "s1",
+              "s2",
+              "s3",
+              "avg"
+            ],
+            "properties": {
+              "student": {
+                "type": "string",
+                "minLength": 1
+              },
+              "s1": {
+                "type": "integer"
+              },
+              "s2": {
+                "type": "integer"
+              },
+              "s3": {
+                "type": "integer"
+              },
+              "avg": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "multimodal-check-register-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "prev_c",
+              "debit_c",
+              "credit_c",
+              "bal_c"
+            ],
+            "properties": {
+              "prev_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "debit_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "credit_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "bal_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-airline-baggage-tag-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tag10",
+              "route",
+              "wt_kg",
+              "limit_kg"
+            ],
+            "properties": {
+              "tag10": {
+                "type": "string",
+                "pattern": "^[0-9]{10}$"
+              },
+              "route": {
+                "type": "string",
+                "minLength": 1
+              },
+              "wt_kg": {
+                "type": "integer"
+              },
+              "limit_kg": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-driver-license-mrz-check"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dob6",
+              "dob_cd",
+              "exp6",
+              "exp_cd"
+            ],
+            "properties": {
+              "dob6": {
+                "type": "string",
+                "minLength": 1
+              },
+              "dob_cd": {
+                "type": "integer"
+              },
+              "exp6": {
+                "type": "string",
+                "minLength": 1
+              },
+              "exp_cd": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-gantt-screenshot-csv-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task",
+              "start_day",
+              "end_day",
+              "span_days"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start_day": {
+                "type": "integer"
+              },
+              "end_day": {
+                "type": "integer"
+              },
+              "span_days": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-paycheck-ytd-delta-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bucket",
+              "prior_c",
+              "curr_c",
+              "new_c"
+            ],
+            "properties": {
+              "bucket": {
+                "type": "string",
+                "minLength": 1
+              },
+              "prior_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "curr_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "new_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-receipt-tax-tip-reconcile"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sub_c",
+              "tax_c",
+              "tip_c",
+              "total_c"
+            ],
+            "properties": {
+              "sub_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "tax_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "tip_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "total_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-toll-parking-receipt-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "in_min",
+              "out_min",
+              "fee_c",
+              "tax_c",
+              "total_c"
+            ],
+            "properties": {
+              "in_min": {
+                "type": "integer"
+              },
+              "out_min": {
+                "type": "integer"
+              },
+              "fee_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "tax_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "total_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-w2-box-crosswalk-audit"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "box3_c",
+              "box4_c",
+              "box5_c",
+              "box6_c"
+            ],
+            "properties": {
+              "box3_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "box4_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "box5_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              },
+              "box6_c": {
+                "type": "string",
+                "pattern": "^-?\\$?[0-9,]+(\\.[0-9]{1,2})?$"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "ops-vl-wiring-harness-pinout-qa"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pin",
+              "signal",
+              "color",
+              "awg"
+            ],
+            "properties": {
+              "pin": {
+                "type": "integer"
+              },
+              "signal": {
+                "type": "string",
+                "minLength": 1
+              },
+              "color": {
+                "type": "string",
+                "minLength": 1
+              },
+              "awg": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "schematic-bom-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "desig",
+              "value",
+              "pkg"
+            ],
+            "properties": {
+              "desig": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1
+              },
+              "pkg": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "vaccine-record-ocr"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "vax",
+              "dose",
+              "lot",
+              "year"
+            ],
+            "properties": {
+              "vax": {
+                "type": "string",
+                "minLength": 1
+              },
+              "dose": {
+                "type": "integer"
+              },
+              "lot": {
+                "type": "string",
+                "minLength": 1
+              },
+              "year": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "unreadable-image"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          }
+        }
+      }
+    ]
+  },
+  "bare_prompt": "Read the attached document image and return the exact structured JSON result directly. If the image is unreadable, return {\"task_id\":\"unreadable-image\",\"status\":\"needs_more_data\",\"reason\":\"unreadable_image\"}.\n- chemical-bottle-label-ocr (keys: name, cas_ok, exp_yr)\n- gradebook-sheet-ocr (keys: student, calc_avg, ok)\n- multimodal-check-register-ocr (keys: calc_bal_c, diff_c, ok)\n- ops-vl-airline-baggage-tag-ocr (keys: route, tag_ok, overweight)\n- ops-vl-driver-license-mrz-check (keys: dob_ok, exp_ok, all_ok)\n- ops-vl-gantt-screenshot-csv-ocr (keys: task, calc_span, ok)\n- ops-vl-paycheck-ytd-delta-ocr (keys: bucket, calc_new_c, ok)\n- ops-vl-receipt-tax-tip-reconcile (keys: calc_c, diff_c, ok)\n- ops-vl-toll-parking-receipt-ocr (keys: elapsed_min, calc_c, ok)\n- ops-vl-w2-box-crosswalk-audit (keys: ss_ok, med_ok, all_ok)\n- ops-vl-wiring-harness-pinout-qa (keys: pin, signal, awg_ok)\n- schematic-bom-ocr (keys: desig, kind_ok, value)\n- vaccine-record-ocr (keys: vax, dose_ok, lot)",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "name",
+          "cas_ok",
+          "exp_yr"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "chemical-bottle-label-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "cas_ok": {
+            "type": "boolean"
+          },
+          "exp_yr": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "chemical-bottle-label-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "student",
+          "calc_avg",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gradebook-sheet-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "student": {
+            "type": "string"
+          },
+          "calc_avg": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "gradebook-sheet-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "calc_bal_c",
+          "diff_c",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "multimodal-check-register-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "calc_bal_c": {
+            "type": "integer"
+          },
+          "diff_c": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "multimodal-check-register-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "route",
+          "tag_ok",
+          "overweight"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-airline-baggage-tag-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "route": {
+            "type": "string"
+          },
+          "tag_ok": {
+            "type": "boolean"
+          },
+          "overweight": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-airline-baggage-tag-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "dob_ok",
+          "exp_ok",
+          "all_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-driver-license-mrz-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "dob_ok": {
+            "type": "boolean"
+          },
+          "exp_ok": {
+            "type": "boolean"
+          },
+          "all_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-driver-license-mrz-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "task",
+          "calc_span",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-gantt-screenshot-csv-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "task": {
+            "type": "string"
+          },
+          "calc_span": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-gantt-screenshot-csv-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "bucket",
+          "calc_new_c",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-paycheck-ytd-delta-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "calc_new_c": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-paycheck-ytd-delta-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "calc_c",
+          "diff_c",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-receipt-tax-tip-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "calc_c": {
+            "type": "integer"
+          },
+          "diff_c": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-receipt-tax-tip-reconcile"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "elapsed_min",
+          "calc_c",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-toll-parking-receipt-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "elapsed_min": {
+            "type": "integer"
+          },
+          "calc_c": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-toll-parking-receipt-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "ss_ok",
+          "med_ok",
+          "all_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-w2-box-crosswalk-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "ss_ok": {
+            "type": "boolean"
+          },
+          "med_ok": {
+            "type": "boolean"
+          },
+          "all_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-w2-box-crosswalk-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "pin",
+          "signal",
+          "awg_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-wiring-harness-pinout-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "pin": {
+            "type": "integer"
+          },
+          "signal": {
+            "type": "string"
+          },
+          "awg_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-wiring-harness-pinout-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "desig",
+          "kind_ok",
+          "value"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schematic-bom-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "desig": {
+            "type": "string"
+          },
+          "kind_ok": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schematic-bom-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "vax",
+          "dose_ok",
+          "lot"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vaccine-record-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "vax": {
+            "type": "string"
+          },
+          "dose_ok": {
+            "type": "boolean"
+          },
+          "lot": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vaccine-record-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "unreadable-image"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unreadable_image"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
