@@ -1,0 +1,2191 @@
+{
+  "id": "hotel-folio-perdiem-audit",
+  "name": "hotel-folio-perdiem-audit",
+  "title": "Travel Hospitality Events Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "travel-hospitality-events",
+  "version": "1.0.0",
+  "fulfills": [
+    "hotel-folio-perdiem-audit",
+    "ops-web-sec-13f-holdings-tieout",
+    "ops-web-security-txt-rfc9116-qa",
+    "ops-web-whois-rdap-expiry-ics",
+    "ops-web-wikipedia-infobox-json",
+    "paper-abstract-card",
+    "schengen-90-180-calc",
+    "shuttle-bus-dispatch-plan",
+    "sw-ui-third-party-script-sri-audit",
+    "sw-ui-tooltip-hover-focus-a11y",
+    "sw-ui-viewport-zoom-blocker",
+    "sw-ui-vue-svelte-reactivity-lint",
+    "sw-ui-wcag-target-size-check",
+    "sw-ui-web-manifest-extended-qa",
+    "sw-ui-web-storage-safety-audit",
+    "sw-ui-webcomponent-slot-part-lint",
+    "sw-ui-ws-reconnect-backoff-lint",
+    "tailwind-v3-to-v4-migrate",
+    "venue-banquet-beo-audit",
+    "web-font-preload-plan"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "travel-hospitality-events",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "max_tokens": 1536,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1536,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nhotel-folio-perdiem-audit (Hotel folio text + GSA per-diem caps to reimbursable vs personal split): needs nights_n rate_usd cap_usd. err=bad_input|bad_shape. out={reimb_usd,pers_usd,within_cap=boolean} dom:nights_n in [1..90],rate_usd in [20..5000],cap_usd in [20..2000] calc:{reimb_usd=(nights_n*(rate_usd if (rate_usd<=cap_usd) else cap_usd)),pers_usd=(nights_n*((rate_usd-cap_usd) if (rate_usd>cap_usd) else 0)),within_cap=(rate_usd<=cap_usd)}\nops-web-sec-13f-holdings-tieout (SEC Form 13F-HR XML infotable to CUSIP check, shares & $1000 value tie): needs reported_kusd holdings. err=bad_input|bad_shape. out={row_count,total_shares,sum_kusd,value_diff_kusd,bad_cusips=[any],tie_ok=boolean} dom:reported_kusd in [1..500000000], holdings=str(1..220) '|'-delimited cusip,shares,val_kusd rules:validate 9-char CUSIP Mod-10 check digit, sum shares and val_kusd, value_diff_kusd=sum_kusd-reported_kusd; tie_ok when bad_cusips empty and diff==0\nops-web-security-txt-rfc9116-qa (Domain security.txt file to RFC 9116 Expires, Contact & PGP lint): needs days_left contacts pgp_cnt. err=bad_input|bad_shape. out={exp_ok=boolean,rfc_pass=boolean} dom:days_left in [0..2000],contacts in [0..50],pgp_cnt in [0..50] calc:{exp_ok=(1<=days_left<=365),rfc_pass=((1<=days_left<=365) and (1<=contacts) and (1<=pgp_cnt))}\nops-web-whois-rdap-expiry-ics (Domain RDAP/WHOIS JSON records to DNSSEC, lock & T-30d expiry .ics): needs today records. err=bad_input|bad_shape. out={domain_count,no_dnssec=[string],unlocked_domains=[string],expiring_30d=[string],ics_reminders=[string],all_hardened=boolean} dom:today=YYYY-MM-DD, records=str(1..220) '|'-delimited dom;expiry;signed|unsigned;status rules:flag unsigned DNSSEC, missing clientTransferProhibited, expiry<=30d, emit T-30d VEVENT/dom/YYYYMMDD; all_hardened when all 3 issue lists empty\nops-web-wikipedia-infobox-json (MediaWiki Infobox wikitext dump to typed JSON with citation URL parity): needs wikitext. err=bad_input|bad_shape. out={template=string,field_count,cited_count,fields=object,citations=[string],findings=[string],parity_ok=boolean} dom:wikitext=str(1..1600) '{{Infobox <template>\\n| key = value\\n}}' (1..20 unique [a-z0-9_] keys, balanced [[link]] and <ref>...</ref>) rules:extract lowercased template, strip <ref> blocks (collect sorted unique http/https citation URLs), unwrap [[target|label]]->label and [[target]]->target, infer int(commas allowed)/bool(true|false)/str into fields; flag insecure_citation_url (http:// in ref), uncited_ref_text (ref without URL), insecure_website_url (http:// website/url), no_citations (cited_count==0); parity_ok when findings empty and cited_count>=1\npaper-abstract-card (arXiv abstract to structured claim/method card): needs words_n claims_n meth_n. err=bad_input|bad_shape. out={concise=boolean,card_ok=boolean} dom:words_n in [20..2000],claims_n in [0..50],meth_n in [0..50] calc:{concise=(300>=words_n),card_ok=((1<=claims_n) and (1<=meth_n))}\nschengen-90-180-calc (Passport entry/exit date log to exact Schengen 90/180-day stay counter): needs days_used trip_days prior_exp. err=bad_input|bad_shape. out={net_days,rem_days,compliant=boolean} dom:days_used in [0..180],trip_days in [1..180],prior_exp in [0..180] inv_if:(prior_exp>days_used) calc:{net_days=((days_used-prior_exp)+trip_days),rem_days=(90-((days_used-prior_exp)+trip_days)),compliant=(90>=((days_used-prior_exp)+trip_days))}\nshuttle-bus-dispatch-plan (Flight arrival times + shuttle seat capacity to minimal-wait dispatch table): needs pax_n bus_seats wait_min. err=bad_input|bad_shape. out={buses_need,low_wait=boolean} dom:pax_n in [1..5000],bus_seats in [4..120],wait_min in [0..180] calc:{buses_need=(((pax_n+bus_seats) minus 1)//bus_seats),low_wait=(15>=wait_min)}\nsw-ui-third-party-script-sri-audit (External <script>/<link> CDN tags to missing integrity & crossorigin audit): needs tags. err=bad_input|bad_shape. out={tag_count,insecure_urls=[string],missing_sri=[string],missing_cors=[string],cdn_safe=boolean} dom:tags=str(1..220) '|'-delimited kind;url;integrity;crossorigin rules:kind in script|link, url starts http:// or https://, flag http:// in insecure_urls, require sha256-/sha384-/sha512- hash len>=16 else missing_sri, require crossorigin in anonymous|use-credentials else missing_cors; cdn_safe when all 3 lists empty\nsw-ui-tooltip-hover-focus-a11y (Tooltip trigger markup + CSS to keyboard focus & Esc-dismiss audit): needs markup css_rules. err=bad_input|bad_shape. out={trigger_count,missing_link_ids=[string],missing_esc_ids=[string],has_focus_css=boolean,all_a11y=boolean} dom:markup=str(1..220) '|'-delimited tags, css_rules=str(1..180) rules:match trigger aria-describedby to role='tooltip' id, require data-esc='1' and both :hover and :focus CSS; all_a11y when all pass\nsw-ui-viewport-zoom-blocker (HTML <meta name=viewport> tags to pinch-zoom accessibility audit): needs meta_tags. err=bad_input|bad_shape. out={page_count,blocked_pages=[string],clean_pages,zoom_ok=boolean} dom:meta_tags=str(1..220) '|'-delimited page@<meta name='viewport' content='<val>'> rules:flag user-scalable=no/0/false or maximum-scale<2 as blocked_pages; zoom_ok when blocked_pages empty\nsw-ui-vue-svelte-reactivity-lint (Vue 3 <script setup> / Svelte components to prop-destructured reactivity bug): needs components. err=bad_input|bad_shape. out={component_count,destructured_props=[string],mutated_props=[string],untracked_push=[string],rx_clean=boolean} dom:components=str(1..220) '|'-delimited name;fw;code rules:fw in vue|svelte, flag vue const {..}=defineProps in destructured_props, flag direct props.x= assignment (excluding ==) in mutated_props, flag svelte .push( without self-reassign in untracked_push; rx_clean when all 3 lists empty\nsw-ui-wcag-target-size-check (Interactive control bounding-box JSON to WCAG 2.5.8 24px/44px audit): needs controls. err=bad_input|bad_shape. out={control_count,fail_aa=[string],fail_aaa=[string],aa_bps,wcag_aa=boolean} dom:controls=str(1..220) '|'-delimited id;w;h;inline(0|1) with w,h in [1..2000] rules:non-inline controls need w>=24 and h>=24 for AA else fail_aa, and w>=44 and h>=44 for AAA else fail_aaa; aa_bps=div_he(10000*(control_count-len(fail_aa)),control_count); wcag_aa when fail_aa empty\nsw-ui-web-manifest-extended-qa (PWA manifest.webmanifest shortcuts & screenshots to W3C spec audit): needs manifest. err=bad_input|bad_shape. out={icon_count,screenshot_count,shortcut_count,has_192_icon=boolean,has_512_icon=boolean,findings=[string],install_ok=boolean} dom:manifest=non-empty object(<=20 keys) with name,short_name,start_url,display,icons[{src,sizes(WxH 16..2048),type,purpose?}],screenshots[{src,sizes(WxH 100..4096),type,form_factor(wide|narrow)}],shortcuts[{name,url}] rules:flag missing_name, missing_short_name, long_short_name (>12 chars), invalid_start_url (not / or https://), invalid_display, display_not_installable (browser), missing_192_icon, missing_512_icon, combined_maskable_purpose ('any' and 'maskable'), missing_screenshots, missing_wide_screenshot, missing_narrow_screenshot, duplicate_shortcut, invalid_shortcut_url (not /); install_ok when findings empty\nsw-ui-web-storage-safety-audit (Browser localStorage/sessionStorage AST calls to token & quota lint): needs js_src est_kb. err=bad_input|bad_shape. out={call_count,sensitive_keys=[string],quota_ok=boolean,storage_safe=boolean} dom:js_src=str(1..220) '|'-delimited localStorage/sessionStorage.setItem('k',v), est_kb in [0..50000] rules:flag keys containing token/jwt/secret/password/api_key/session_id, quota_ok=(est_kb<=5120); storage_safe when no sensitive_keys and quota_ok\nsw-ui-webcomponent-slot-part-lint (Web Component class AST + shadow template to tag, slot & ::part audit): needs wc_spec. err=bad_input|bad_shape. out={tag_name=string,valid_tag=boolean,dup_slots=[string],unknown_parts=[string],wc_clean=boolean} dom:wc_spec=str(1..220) '|'-delimited define/slot/part/css_part=val rules:valid_tag requires lowercase with hyphen, flag dup_slots and unknown_parts; wc_clean when all pass\nsw-ui-ws-reconnect-backoff-lint (Browser WebSocket/EventSource client code to reconnect jitter & close audit): needs client_code. err=bad_input|bad_shape. out={transport=string,cap_ratio,schedule_ms=[integer],findings=[string],backoff_ok=boolean} dom:client_code=str(1..600) ASCII JS statements with exactly one new WebSocket('ws/wss://...') or new EventSource('http/https://...'), required baseMs(10..60000), maxMs(10..600000), jitterPct(0..100), optional factor(1..10,def=2), maxRetries(0..100,def=0), stopCodes([1000..4999],def=[]) rules:cap_ratio=div_he(maxMs,baseMs), schedule_ms=[min(maxMs,baseMs*factor**i) for i in 0..3]; flag insecure_transport (ws://|http://), max_below_base (maxMs<baseMs), low_cap_ratio (maxMs>=baseMs and maxMs<4*baseMs), low_jitter (<10), no_exponential_backoff (factor<2), unbounded_retries (maxRetries==0), missing_normal_close_guard (websocket without 1000 in stopCodes); backoff_ok when findings empty\ntailwind-v3-to-v4-migrate (Tailwind v3 config & classes to v4 CSS @theme & utility diff): needs v3_classes theme_colors. err=bad_input|bad_shape. out={class_count,rewrite_count,rewrites=[string],theme_vars=[string],v4_ready=boolean} dom:v3_classes=str(1..220) space-delimited, theme_colors=str(1..160) k=#RRGGBB csv or 'none' rules:map v3 utilities (shadow/shadow-sm/rounded/rounded-sm/outline-none/flex-shrink-0/flex-grow/bg-opacity-50) to v4 rewrites, emit --color-k=v theme_vars, v4_ready=(rewrites empty)\nvenue-banquet-beo-audit (Hotel Banquet Event Order (BEO) text to service-charge, tax & F&B min tie): needs fb_usd svc_bps min_usd. err=bad_input|bad_shape. out={svc_usd,sub_usd,meets_min=boolean} dom:fb_usd in [100..5000000],svc_bps in [0..5000],min_usd in [0..5000000] calc:{svc_usd=div_he((fb_usd*svc_bps) by 10000),sub_usd=(fb_usd+div_he((fb_usd*svc_bps) by 10000)),meets_min=(fb_usd>=min_usd)}\nweb-font-preload-plan (CSS @font-face declarations to minimal critical WOFF2 preload tags): needs font_faces. err=bad_input|bad_shape. out={face_count,preload_count,non_woff2=[string],preload_tags=[string],preload_ok=boolean} dom:font_faces=str(1..220) '|'-delimited family;weight;url;critical(0|1) rules:flag non-.woff2 URLs, emit preload <link> for critical .woff2; preload_ok when preload_count<=3 and non_woff2 empty",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "hotel-folio-perdiem-audit",
+          "ops-web-sec-13f-holdings-tieout",
+          "ops-web-security-txt-rfc9116-qa",
+          "ops-web-whois-rdap-expiry-ics",
+          "ops-web-wikipedia-infobox-json",
+          "paper-abstract-card",
+          "schengen-90-180-calc",
+          "shuttle-bus-dispatch-plan",
+          "sw-ui-third-party-script-sri-audit",
+          "sw-ui-tooltip-hover-focus-a11y",
+          "sw-ui-viewport-zoom-blocker",
+          "sw-ui-vue-svelte-reactivity-lint",
+          "sw-ui-wcag-target-size-check",
+          "sw-ui-web-manifest-extended-qa",
+          "sw-ui-web-storage-safety-audit",
+          "sw-ui-webcomponent-slot-part-lint",
+          "sw-ui-ws-reconnect-backoff-lint",
+          "tailwind-v3-to-v4-migrate",
+          "venue-banquet-beo-audit",
+          "web-font-preload-plan"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"hotel-folio-perdiem-audit\",\"fields\":{}}",
+    "{\"workflow\":\"web-font-preload-plan\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Hotel folio text + GSA per-diem caps to reimbursable vs personal split\nReference parameters:\n- nights_n: 3\n- rate_usd: 200\n- cap_usd: 200"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Interactive control bounding-box JSON to WCAG 2.5.8 24px/44px audit\nReference parameters:\n- controls: \"btn_ok;44;44;0|btn_sm;24;24;0\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hotel-folio-perdiem-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reimb_usd": {
+            "type": "integer"
+          },
+          "pers_usd": {
+            "type": "integer"
+          },
+          "within_cap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "reimb_usd",
+          "pers_usd",
+          "within_cap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hotel-folio-perdiem-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "hotel-folio-perdiem-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-sec-13f-holdings-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "total_shares": {
+            "type": "integer"
+          },
+          "sum_kusd": {
+            "type": "integer"
+          },
+          "value_diff_kusd": {
+            "type": "integer"
+          },
+          "bad_cusips": {
+            "type": "array"
+          },
+          "tie_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "total_shares",
+          "sum_kusd",
+          "value_diff_kusd",
+          "bad_cusips",
+          "tie_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-sec-13f-holdings-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-sec-13f-holdings-tieout"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-security-txt-rfc9116-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_ok": {
+            "type": "boolean"
+          },
+          "rfc_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_ok",
+          "rfc_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-security-txt-rfc9116-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-security-txt-rfc9116-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-whois-rdap-expiry-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "domain_count": {
+            "type": "integer"
+          },
+          "no_dnssec": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unlocked_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiring_30d": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ics_reminders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all_hardened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "domain_count",
+          "no_dnssec",
+          "unlocked_domains",
+          "expiring_30d",
+          "ics_reminders",
+          "all_hardened"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-whois-rdap-expiry-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-whois-rdap-expiry-ics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-wikipedia-infobox-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "template": {
+            "type": "string"
+          },
+          "field_count": {
+            "type": "integer"
+          },
+          "cited_count": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "integer",
+                "boolean"
+              ]
+            }
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parity_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "template",
+          "field_count",
+          "cited_count",
+          "fields",
+          "citations",
+          "findings",
+          "parity_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-wikipedia-infobox-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-web-wikipedia-infobox-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "paper-abstract-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "concise": {
+            "type": "boolean"
+          },
+          "card_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "concise",
+          "card_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "paper-abstract-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "paper-abstract-card"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schengen-90-180-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_days": {
+            "type": "integer"
+          },
+          "rem_days": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_days",
+          "rem_days",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schengen-90-180-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "schengen-90-180-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "shuttle-bus-dispatch-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "buses_need": {
+            "type": "integer"
+          },
+          "low_wait": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "buses_need",
+          "low_wait"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "shuttle-bus-dispatch-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "shuttle-bus-dispatch-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-third-party-script-sri-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cdn_safe": {
+            "type": "boolean"
+          },
+          "insecure_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_cors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_sri": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tag_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cdn_safe",
+          "insecure_urls",
+          "missing_cors",
+          "missing_sri",
+          "tag_count"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-third-party-script-sri-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-third-party-script-sri-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tooltip-hover-focus-a11y"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trigger_count": {
+            "type": "integer"
+          },
+          "missing_link_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_esc_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "has_focus_css": {
+            "type": "boolean"
+          },
+          "all_a11y": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "trigger_count",
+          "missing_link_ids",
+          "missing_esc_ids",
+          "has_focus_css",
+          "all_a11y"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tooltip-hover-focus-a11y"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-tooltip-hover-focus-a11y"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-viewport-zoom-blocker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "page_count": {
+            "type": "integer"
+          },
+          "blocked_pages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clean_pages": {
+            "type": "integer"
+          },
+          "zoom_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "page_count",
+          "blocked_pages",
+          "clean_pages",
+          "zoom_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-viewport-zoom-blocker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-viewport-zoom-blocker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-vue-svelte-reactivity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "component_count": {
+            "type": "integer"
+          },
+          "destructured_props": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mutated_props": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rx_clean": {
+            "type": "boolean"
+          },
+          "untracked_push": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "component_count",
+          "destructured_props",
+          "mutated_props",
+          "rx_clean",
+          "untracked_push"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-vue-svelte-reactivity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-vue-svelte-reactivity-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-wcag-target-size-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "aa_bps": {
+            "type": "integer"
+          },
+          "control_count": {
+            "type": "integer"
+          },
+          "fail_aa": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fail_aaa": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wcag_aa": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "aa_bps",
+          "control_count",
+          "fail_aa",
+          "fail_aaa",
+          "wcag_aa"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-wcag-target-size-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-wcag-target-size-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-web-manifest-extended-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "icon_count": {
+            "type": "integer"
+          },
+          "screenshot_count": {
+            "type": "integer"
+          },
+          "shortcut_count": {
+            "type": "integer"
+          },
+          "has_192_icon": {
+            "type": "boolean"
+          },
+          "has_512_icon": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "install_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "icon_count",
+          "screenshot_count",
+          "shortcut_count",
+          "has_192_icon",
+          "has_512_icon",
+          "findings",
+          "install_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-web-manifest-extended-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-web-manifest-extended-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-web-storage-safety-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "call_count": {
+            "type": "integer"
+          },
+          "sensitive_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "quota_ok": {
+            "type": "boolean"
+          },
+          "storage_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "call_count",
+          "sensitive_keys",
+          "quota_ok",
+          "storage_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-web-storage-safety-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-web-storage-safety-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-webcomponent-slot-part-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tag_name": {
+            "type": "string"
+          },
+          "valid_tag": {
+            "type": "boolean"
+          },
+          "dup_slots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unknown_parts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wc_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tag_name",
+          "valid_tag",
+          "dup_slots",
+          "unknown_parts",
+          "wc_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-webcomponent-slot-part-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-webcomponent-slot-part-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-ws-reconnect-backoff-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "websocket",
+              "eventsource"
+            ]
+          },
+          "cap_ratio": {
+            "type": "integer"
+          },
+          "schedule_ms": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "backoff_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "transport",
+          "cap_ratio",
+          "schedule_ms",
+          "findings",
+          "backoff_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-ws-reconnect-backoff-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-ui-ws-reconnect-backoff-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tailwind-v3-to-v4-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "class_count": {
+            "type": "integer"
+          },
+          "rewrite_count": {
+            "type": "integer"
+          },
+          "rewrites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "theme_vars": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "v4_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "class_count",
+          "rewrite_count",
+          "rewrites",
+          "theme_vars",
+          "v4_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tailwind-v3-to-v4-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "tailwind-v3-to-v4-migrate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "venue-banquet-beo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "svc_usd": {
+            "type": "integer"
+          },
+          "sub_usd": {
+            "type": "integer"
+          },
+          "meets_min": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "svc_usd",
+          "sub_usd",
+          "meets_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "venue-banquet-beo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "venue-banquet-beo-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "web-font-preload-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "face_count": {
+            "type": "integer"
+          },
+          "preload_count": {
+            "type": "integer"
+          },
+          "non_woff2": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preload_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preload_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "face_count",
+          "preload_count",
+          "non_woff2",
+          "preload_tags",
+          "preload_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "web-font-preload-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "web-font-preload-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
