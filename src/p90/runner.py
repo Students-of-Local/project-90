@@ -139,7 +139,10 @@ def _build_user_message(spec: SkillSpec, case: dict[str, Any], prompt_text: str)
     if not images and not audio:
         return {"role": "user", "content": prompt_text}
     parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-    for rel in images or ():
+    img_list = list(images or ())
+    for idx, rel in enumerate(img_list, 1):
+        if len(img_list) > 1:
+            parts.append({"type": "text", "text": f"Frame {idx}:"})
         path = resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
         mime = _IMAGE_MIMES[path.suffix.lower()]
         b64 = base64.b64encode(path.read_bytes()).decode("ascii")
