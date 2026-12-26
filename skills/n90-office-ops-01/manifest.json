@@ -1,0 +1,1895 @@
+{
+  "id": "n90-office-ops-01",
+  "name": "n90-office-ops-01",
+  "title": "N90 Office Ops 01 (CSV, Email, SPF, ICS & PDF Audits)",
+  "version": "1.0.0",
+  "domain": "p90-10k-office-comms-personal",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "max_params_b": 3.0,
+  "max_tokens": 768,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "tags": [
+    "office",
+    "csv",
+    "email",
+    "spf",
+    "ics",
+    "unstructured-extraction"
+  ],
+  "fulfills": [
+    "ops-csv-encoding-mojibake-fix",
+    "ops-conference-room-conflict",
+    "ops-pptx-speaker-notes-timing",
+    "ops-pdf-page-size-bleed-qa",
+    "ops-csv-delimiter-quote-repair",
+    "ops-okr-cascade-weight-check",
+    "ops-project-gantt-critical-path",
+    "ops-contract-redline-clause-diff",
+    "ops-pdf-signature-field-audit",
+    "ops-csv-phone-e164-normalize",
+    "ops-email-spf-record-lint",
+    "ops-email-ics-timezone-repair",
+    "ops-email-ics-rsvp-tally",
+    "ops-email-attachment-slug-rename",
+    "ops-email-mime-bimi-svg-check",
+    "ops-email-alias-forwarding-dag",
+    "ops-email-invoice-pdf-route",
+    "ops-email-support-auto-ack-qa",
+    "ops-email-mbox-dedupe-msgid",
+    "ops-email-warmup-daily-cap"
+  ],
+  "model_requirements": {
+    "max_params_b": 3.0,
+    "reference": "LFM3-1.7B"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "think": false,
+    "max_tokens": 768
+  },
+  "verification": {
+    "command": "python3 -m unittest discover -s tests -t .",
+    "max_attempts": 6
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "ops-email-spf-record-lint",
+      "fields": {
+        "record": "v=spf1 mx -all"
+      }
+    },
+    {
+      "workflow": "ops-okr-cascade-weight-check",
+      "fields": {
+        "weights": "50|50"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "ops-csv-encoding-mojibake-fix",
+          "ops-conference-room-conflict",
+          "ops-pptx-speaker-notes-timing",
+          "ops-pdf-page-size-bleed-qa",
+          "ops-csv-delimiter-quote-repair",
+          "ops-okr-cascade-weight-check",
+          "ops-project-gantt-critical-path",
+          "ops-contract-redline-clause-diff",
+          "ops-pdf-signature-field-audit",
+          "ops-csv-phone-e164-normalize",
+          "ops-email-spf-record-lint",
+          "ops-email-ics-timezone-repair",
+          "ops-email-ics-rsvp-tally",
+          "ops-email-attachment-slug-rename",
+          "ops-email-mime-bimi-svg-check",
+          "ops-email-alias-forwarding-dag",
+          "ops-email-invoice-pdf-route",
+          "ops-email-support-auto-ack-qa",
+          "ops-email-mbox-dedupe-msgid",
+          "ops-email-warmup-daily-cap"
+        ]
+      },
+      "fields": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "bare_prompt": "You are a deterministic processor for N90 Office Ops 01 (CSV, Email, SPF, ICS & PDF Audits). Given a memo with a Subject/Ticket/Memo/Work Request title and bulleted `- key: value` fields, identify the matching workflow slug and return ONLY one compact JSON object.\nIf any required key is missing, return {\"task_id\":\"<slug>\",\"status\":\"needs_more_data\",\"missing\":[<sorted keys>]}.\nIf any value is malformed, unknown, or out of range, return {\"task_id\":\"<slug>\",\"status\":\"invalid\",\"error\":\"bad_input\"} (or \"bad_shape\" for malformed container).\nOtherwise return {\"task_id\":\"<slug>\",\"status\":\"valid\", ...} with the exact computed result fields.\nSupported workflows (20):\n- ops-csv-encoding-mojibake-fix: required keys (encodings)\n- ops-conference-room-conflict: required keys (attendees, capacity)\n- ops-pptx-speaker-notes-timing: required keys (words, wpm, slot_min)\n- ops-pdf-page-size-bleed-qa: required keys (page_sizes)\n- ops-csv-delimiter-quote-repair: required keys (delims)\n- ops-okr-cascade-weight-check: required keys (weights)\n- ops-project-gantt-critical-path: required keys (edges)\n- ops-contract-redline-clause-diff: required keys (base_clauses, new_clauses)\n- ops-pdf-signature-field-audit: required keys (req_sigs, found_sigs)\n- ops-csv-phone-e164-normalize: required keys (cc, digits)\n- ops-email-spf-record-lint: required keys (record)\n- ops-email-ics-timezone-repair: required keys (tz_name)\n- ops-email-ics-rsvp-tally: required keys (statuses)\n- ops-email-attachment-slug-rename: required keys (date_iso, sender)\n- ops-email-mime-bimi-svg-check: required keys (svg_profile, has_logo)\n- ops-email-alias-forwarding-dag: required keys (edges)\n- ops-email-invoice-pdf-route: required keys (vendor, files)\n- ops-email-support-auto-ack-qa: required keys (template_hrs, sla_hrs)\n- ops-email-mbox-dedupe-msgid: required keys (msg_ids)\n- ops-email-warmup-daily-cap: required keys (sent, cap, bounce_bps)\nOutput JSON only. No prose or markdown.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-encoding-mojibake-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-encoding-mojibake-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "non_utf8",
+          "status",
+          "task_id",
+          "total"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-encoding-mojibake-fix"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "non_utf8": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-conference-room-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-conference-room-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fits",
+          "overflow",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-conference-room-conflict"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fits": {
+            "type": "boolean"
+          },
+          "overflow": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pptx-speaker-notes-timing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pptx-speaker-notes-timing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "est_min",
+          "over_slot",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pptx-speaker-notes-timing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "est_min": {
+            "type": "integer"
+          },
+          "over_slot": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pdf-page-size-bleed-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pdf-page-size-bleed-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "task_id",
+          "uniform",
+          "unique_sizes"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pdf-page-size-bleed-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unique_sizes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "uniform": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-delimiter-quote-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-delimiter-quote-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "delim_count",
+          "mixed",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-delimiter-quote-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delim_count": {
+            "type": "integer"
+          },
+          "mixed": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-okr-cascade-weight-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-okr-cascade-weight-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "balanced",
+          "status",
+          "task_id",
+          "total_pct"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-okr-cascade-weight-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_pct": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-project-gantt-critical-path"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-project-gantt-critical-path"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edge_count",
+          "has_cycle",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-project-gantt-critical-path"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "edge_count": {
+            "type": "integer"
+          },
+          "has_cycle": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-contract-redline-clause-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-contract-redline-clause-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "added",
+          "removed",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-contract-redline-clause-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pdf-signature-field-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pdf-signature-field-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "complete",
+          "missing_sigs",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-pdf-signature-field-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_sigs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-phone-e164-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-phone-e164-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "e164",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-csv-phone-e164-normalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "e164": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-spf-record-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-spf-record-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lookups",
+          "safe",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-spf-record-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lookups": {
+            "type": "integer"
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-ics-timezone-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-ics-timezone-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "iana_tz",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-ics-timezone-repair"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "iana_tz": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-ics-rsvp-tally"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-ics-rsvp-tally"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accepted",
+          "declined",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-ics-rsvp-tally"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "accepted": {
+            "type": "integer"
+          },
+          "declined": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-attachment-slug-rename"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-attachment-slug-rename"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "archive_name",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-attachment-slug-rename"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "archive_name": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mime-bimi-svg-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mime-bimi-svg-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "compliant",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mime-bimi-svg-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-alias-forwarding-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-alias-forwarding-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edge_count",
+          "has_cycle",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-alias-forwarding-dag"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "edge_count": {
+            "type": "integer"
+          },
+          "has_cycle": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-invoice-pdf-route"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-invoice-pdf-route"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pdf_count",
+          "status",
+          "task_id",
+          "vendor"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-invoice-pdf-route"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "pdf_count": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-support-auto-ack-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-support-auto-ack-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "in_sync",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-support-auto-ack-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "in_sync": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mbox-dedupe-msgid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mbox-dedupe-msgid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dup_count",
+          "status",
+          "task_id",
+          "unique_count"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-mbox-dedupe-msgid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unique_count": {
+            "type": "integer"
+          },
+          "dup_count": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-warmup-daily-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-warmup-daily-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pause",
+          "status",
+          "task_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-email-warmup-daily-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pause": {
+            "type": "boolean"
+          }
+        }
+      }
+    ]
+  }
+}
