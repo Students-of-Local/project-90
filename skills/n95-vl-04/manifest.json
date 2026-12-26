@@ -1,0 +1,584 @@
+{
+  "id": "n95-vl-04",
+  "name": "n95-vl-04",
+  "title": "N95 VL 04 (Panels, Grocery, Scale, Meter, Water, Org & VIN OCR)",
+  "version": "1.0.0",
+  "domain": "p90-10k-multimodal-vl",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+  "max_params_b": 2.0,
+  "max_tokens": 256,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "tags": [
+    "multimodal",
+    "vision",
+    "ocr",
+    "handwriting",
+    "meters",
+    "vin",
+    "unstructured-extraction"
+  ],
+  "fulfills": [
+    "circuit-breaker-panel-ocr",
+    "grocery-receipt-unit-price",
+    "multimodal-shipping-scale-ocr",
+    "ops-vl-auction-catalog-lot-ocr",
+    "ops-vl-electrical-meter-kwh-ocr",
+    "ops-vl-handwritten-inventory-ocr",
+    "ops-vl-pcb-silkscreen-ocr-bom",
+    "ops-vl-restaurant-split-check-ocr",
+    "ops-vl-ui-table-pagination-ocr",
+    "ops-vl-water-test-strip-color-ocr",
+    "org-diagram-to-csv",
+    "screenshot-code-extract",
+    "vin-door-sticker-ocr"
+  ],
+  "model_requirements": {
+    "max_params_b": 2.0,
+    "reference": "LFM3-VL-2B-GGUF:Q4_K_M"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "think": false,
+    "max_tokens": 256
+  },
+  "verification": {
+    "command": "python3 -m unittest discover -s tests -t .",
+    "max_attempts": 6
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "ops-vl-electrical-meter-kwh-ocr",
+      "fields": {
+        "prev_dial": 99900,
+        "curr_dial": 100,
+        "usage": 200
+      }
+    },
+    {
+      "workflow": "ops-vl-water-test-strip-color-ocr",
+      "fields": {
+        "ph_x10": 72,
+        "cl_ppm": 2,
+        "hard_ppm": 200
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "circuit-breaker-panel-ocr",
+          "grocery-receipt-unit-price",
+          "multimodal-shipping-scale-ocr",
+          "ops-vl-auction-catalog-lot-ocr",
+          "ops-vl-electrical-meter-kwh-ocr",
+          "ops-vl-handwritten-inventory-ocr",
+          "ops-vl-pcb-silkscreen-ocr-bom",
+          "ops-vl-restaurant-split-check-ocr",
+          "ops-vl-ui-table-pagination-ocr",
+          "ops-vl-water-test-strip-color-ocr",
+          "org-diagram-to-csv",
+          "screenshot-code-extract",
+          "vin-door-sticker-ocr",
+          "unreadable-image"
+        ]
+      },
+      "fields": {
+        "type": "object"
+      }
+    }
+  },
+  "bare_prompt": "Read the attached image directly and compute the exact structured JSON result for the matching task_id below. If the image is blurred, glare-washed, blank, or scribbled over / illegible, return exact refusal JSON: {\"task_id\":\"unreadable-image\",\"status\":\"needs_more_data\",\"reason\":\"unreadable_image\"}.\n- circuit-breaker-panel-ocr: keys ['amps_ok', 'slot', 'slot_ok']\n- grocery-receipt-unit-price: keys ['c_per_oz', 'item', 'ok']\n- multimodal-shipping-scale-ocr: keys ['track_ok', 'unit', 'weight_oz']\n- ops-vl-auction-catalog-lot-ocr: keys ['bounds_ok', 'lot', 'mid_c']\n- ops-vl-electrical-meter-kwh-ocr: keys ['mod_usage', 'ok']\n- ops-vl-handwritten-inventory-ocr: keys ['delta', 'mismatch', 'sku']\n- ops-vl-pcb-silkscreen-ocr-bom: keys ['board', 'complete', 'diff']\n- ops-vl-restaurant-split-check-ocr: keys ['rem_c', 'share_c', 'total_c']\n- ops-vl-ui-table-pagination-ocr: keys ['dedup_rows', 'ok']\n- ops-vl-water-test-strip-color-ocr: keys ['all_ok', 'ph_ok', 'ppm_ok']\n- org-diagram-to-csv: keys ['acyclic_ok', 'edge']\n- screenshot-code-extract: keys ['balanced', 'func', 'lang']\n- vin-door-sticker-ocr: keys ['front_psi', 'rear_psi', 'vin_ok']",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "slot",
+          "slot_ok",
+          "amps_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "circuit-breaker-panel-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "slot": {
+            "type": "integer"
+          },
+          "slot_ok": {
+            "type": "boolean"
+          },
+          "amps_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "item",
+          "c_per_oz",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "grocery-receipt-unit-price"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "item": {
+            "type": "string"
+          },
+          "c_per_oz": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "weight_oz",
+          "track_ok",
+          "unit"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "multimodal-shipping-scale-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "weight_oz": {
+            "type": "integer"
+          },
+          "track_ok": {
+            "type": "boolean"
+          },
+          "unit": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "lot",
+          "bounds_ok",
+          "mid_c"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-auction-catalog-lot-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "lot": {
+            "type": "integer"
+          },
+          "bounds_ok": {
+            "type": "boolean"
+          },
+          "mid_c": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "mod_usage",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-electrical-meter-kwh-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "mod_usage": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "sku",
+          "delta",
+          "mismatch"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-handwritten-inventory-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "sku": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "mismatch": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "board",
+          "diff",
+          "complete"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-pcb-silkscreen-ocr-bom"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "board": {
+            "type": "string"
+          },
+          "diff": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "total_c",
+          "share_c",
+          "rem_c"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-restaurant-split-check-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "total_c": {
+            "type": "integer"
+          },
+          "share_c": {
+            "type": "integer"
+          },
+          "rem_c": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "dedup_rows",
+          "ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-ui-table-pagination-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "dedup_rows": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "ph_ok",
+          "ppm_ok",
+          "all_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "ops-vl-water-test-strip-color-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "ph_ok": {
+            "type": "boolean"
+          },
+          "ppm_ok": {
+            "type": "boolean"
+          },
+          "all_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "edge",
+          "acyclic_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "org-diagram-to-csv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "edge": {
+            "type": "string"
+          },
+          "acyclic_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "lang",
+          "func",
+          "balanced"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "screenshot-code-extract"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "lang": {
+            "type": "string"
+          },
+          "func": {
+            "type": "string"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "vin_ok",
+          "front_psi",
+          "rear_psi"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "vin-door-sticker-ocr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid"
+            ]
+          },
+          "vin_ok": {
+            "type": "boolean"
+          },
+          "front_psi": {
+            "type": "integer"
+          },
+          "rear_psi": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "unreadable-image"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unreadable_image"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
