@@ -238,6 +238,33 @@ class TestMultimodalAndScannerHygiene(unittest.TestCase):
     def test_text_skill_has_no_assets_sha256(self) -> None:
         self.assertIsNone(skill_assets_sha256(ROOT / "skills" / "conventional-commit"))
 
+    def test_multiframe_images_emit_frame_labels(self) -> None:
+        from types import SimpleNamespace
+        from p90.runner import _build_user_message
+
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td)
+            assets = sdir / "evals" / "assets"
+            assets.mkdir(parents=True)
+            (assets / "f1.png").write_bytes(_make_png((255, 0, 0)))
+            (assets / "f2.png").write_bytes(_make_png((0, 0, 255)))
+            spec = SimpleNamespace(skill_dir=sdir)
+
+            single = _build_user_message(spec, {"images": ["evals/assets/f1.png"]}, "Read")
+            self.assertEqual([p["type"] for p in single["content"]], ["text", "image_url"])
+
+            multi = _build_user_message(
+                spec,
+                {"images": ["evals/assets/f1.png", "evals/assets/f2.png"]},
+                "Track sequence",
+            )
+            self.assertEqual(
+                [p["type"] for p in multi["content"]],
+                ["text", "text", "image_url", "text", "image_url"],
+            )
+            self.assertEqual(multi["content"][1]["text"], "Frame 1:")
+            self.assertEqual(multi["content"][3]["text"], "Frame 2:")
+
 
 if __name__ == "__main__":
     unittest.main()
