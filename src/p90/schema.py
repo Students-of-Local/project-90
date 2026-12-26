@@ -20,6 +20,8 @@ MAX_SKILL_LINES = 250
 MIN_DEV_CASES = 5
 MIN_HELDOUT_CASES = 10
 SUPPORTED_SCRIPT_SUFFIXES = {".py", ".rs", ".go", ".zig"}
+SUPPORTED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+SUPPORTED_AUDIO_SUFFIXES = {".wav"}
 _MAX_CANON_DEPTH = 64
 
 
@@ -273,6 +275,29 @@ def resolve_internal_script(skill_dir: Path, rel_path: Any, label: str, *, requi
     )
 
 
+def resolve_eval_asset(
+    skill_dir: Path,
+    rel_path: Any,
+    label: str,
+    allowed_suffixes: set[str],
+    *,
+    require_exists: bool = True,
+) -> Path:
+    """Resolve an eval media asset path strictly inside evals/assets/ without symlinks or escapes."""
+    resolved = resolve_internal_file(
+        skill_dir,
+        rel_path,
+        label,
+        allow_evals=True,
+        allowed_suffixes=allowed_suffixes,
+        require_exists=require_exists,
+    )
+    rel_resolved = resolved.relative_to(skill_dir.resolve())
+    if len(rel_resolved.parts) < 3 or rel_resolved.parts[:2] != ("evals", "assets"):
+        raise ValueError(f"{skill_dir.name}: {label} must reside inside evals/assets/ ({rel_path})")
+    return resolved
+
+
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for idx, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
@@ -292,6 +317,11 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
                 fval = obj[field]
                 if not isinstance(fval, str) or not fval.strip():
                     raise ValueError(f"{path}:{idx}: {field!r} must be a non-empty string when present")
+        for media_field in ("images", "audio"):
+            if media_field in obj:
+                mval = obj[media_field]
+                if not isinstance(mval, list) or not mval or not all(isinstance(p, str) and p.strip() for p in mval):
+                    raise ValueError(f"{path}:{idx}: {media_field!r} must be a non-empty list of relative paths")
         rows.append(obj)
     return rows
 
@@ -479,7 +509,7 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
         except ValueError as exc:
             errors.append(str(exc))
 
-    errors.extend(check_split_disjointness(skill_id, dev_cases, heldout_cases))
+    errors.extend(check_split_disjointness(skill_id, dev_cases, heldout_cases, skill_dir=spec.skill_dir))
     all_cases = (*dev_cases, *heldout_cases)
     if grading_mode == "rubric" and any(
         not (isinstance(c.get("reference_output"), str) and c["reference_output"].strip()) for c in all_cases
@@ -516,12 +546,39 @@ def resolve_bare_output_schema(manifest: Mapping[str, Any]) -> dict[str, Any] | 
     return manifest.get("output_schema")
 
 
+def _case_media_hashes(
+    skill_dir: Path | None,
+    case: dict[str, Any],
+    errors: list[str],
+    *,
+    skill_id: str,
+) -> tuple[list[str], list[str]]:
+    """Validate optional case['images'] and case['audio'] assets and return (rel_paths, sha256s)."""
+    rels: list[str] = []
+    digests: list[str] = []
+    for field, suffixes in (("images", SUPPORTED_IMAGE_SUFFIXES), ("audio", SUPPORTED_AUDIO_SUFFIXES)):
+        if field not in case:
+            continue
+        for raw_rel in case[field]:
+            rels.append(raw_rel)
+            if skill_dir is None:
+                continue
+            try:
+                resolved = resolve_eval_asset(skill_dir, raw_rel, field, suffixes, require_exists=True)
+                digests.append(hashlib.sha256(resolved.read_bytes()).hexdigest())
+            except (ValueError, FileNotFoundError, OSError) as exc:
+                errors.append(f"{skill_id}: {exc}")
+    return rels, digests
+
+
 def check_split_disjointness(
     skill_id: str,
     dev_cases: list[dict[str, Any]],
     heldout_cases: list[dict[str, Any]],
+    *,
+    skill_dir: Path | None = None,
 ) -> list[str]:
-    """Return errors if dev and heldout splits share IDs, duplicate IDs, or normalized input payloads."""
+    """Return errors if dev and heldout splits share IDs, duplicate IDs, media assets, or normalized input payloads."""
     errors: list[str] = []
     dev_ids = [c["id"] for c in dev_cases]
     heldout_ids = [c["id"] for c in heldout_cases]
@@ -533,12 +590,33 @@ def check_split_disjointness(
     if overlap_ids:
         errors.append(f"{skill_id}: dev and heldout share ids: {sorted(overlap_ids)}")
 
+    dev_paths: set[str] = set()
+    heldout_paths: set[str] = set()
+    dev_digests: set[str] = set()
+    heldout_digests: set[str] = set()
+    dev_input_keys: set[str] = set()
+    heldout_input_keys: set[str] = set()
     try:
-        overlap_inputs = {_hash_input_payload(c["input"]) for c in dev_cases} & {_hash_input_payload(c["input"]) for c in heldout_cases}
+        for c in dev_cases:
+            rels, digs = _case_media_hashes(skill_dir, c, errors, skill_id=skill_id)
+            dev_paths.update(rels)
+            dev_digests.update(digs)
+            key_payload = {"input": c["input"], "media": digs or rels} if (rels or digs) else c["input"]
+            dev_input_keys.add(_hash_input_payload(key_payload))
+        for c in heldout_cases:
+            rels, digs = _case_media_hashes(skill_dir, c, errors, skill_id=skill_id)
+            heldout_paths.update(rels)
+            heldout_digests.update(digs)
+            key_payload = {"input": c["input"], "media": digs or rels} if (rels or digs) else c["input"]
+            heldout_input_keys.add(_hash_input_payload(key_payload))
     except ValueError as exc:
         errors.append(f"{skill_id}: invalid eval input payload: {exc}")
         return errors
-    if overlap_inputs:
+    if dev_paths & heldout_paths:
+        errors.append(f"{skill_id}: dev and heldout share media asset paths: {sorted(dev_paths & heldout_paths)}")
+    if dev_digests & heldout_digests:
+        errors.append(f"{skill_id}: dev and heldout share identical media asset bytes")
+    if dev_input_keys & heldout_input_keys:
         errors.append(f"{skill_id}: dev and heldout share identical input payloads")
     return errors
 

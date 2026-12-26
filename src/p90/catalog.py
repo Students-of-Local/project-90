@@ -203,6 +203,21 @@ def _sha256_or_none(path: Path | None) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path is not None and path.is_file() else None
 
 
+def skill_assets_sha256(skill_dir: Path) -> str | None:
+    """Return deterministic SHA-256 of evals/assets/* when present, else None."""
+    from p90.runner import _sha256_json
+
+    assets_dir = skill_dir / "evals" / "assets"
+    if not assets_dir.is_dir() or assets_dir.is_symlink():
+        return None
+    entries: list[list[str]] = []
+    for p in sorted(assets_dir.rglob("*")):
+        if p.is_file() and not p.is_symlink():
+            rel = p.relative_to(skill_dir).as_posix()
+            entries.append([rel, hashlib.sha256(p.read_bytes()).hexdigest()])
+    return _sha256_json(entries) if entries else None
+
+
 def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
     """The SHA-256 values `evaluate_skill` records, recomputed from the current skill files."""
     from p90.runner import _sha256_json
@@ -216,6 +231,9 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
     }
     bundle = sorted(h for h in (hashes["manifest_sha256"], hashes["skill_md_sha256"], hashes["renderer_sha256"], hashes["checker_sha256"]) if h)
     hashes["skill_bundle_sha256"] = _sha256_json(bundle)
+    assets_hash = skill_assets_sha256(spec.skill_dir)
+    if assets_hash is not None:
+        hashes["assets_sha256"] = assets_hash
     return hashes
 
 
@@ -225,10 +243,13 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
     if not isinstance(recorded, dict):
         return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
     expected = skill_evidence_hashes(spec)
+    keys = list(EVIDENCE_PROVENANCE_KEYS)
+    if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
+        keys.append("assets_sha256")
     return [
         f"{skill_id}: evidence provenance {key} does not match the current skill (regenerate the held-out evidence on this content)"
-        for key in EVIDENCE_PROVENANCE_KEYS
-        if recorded.get(key) != expected[key]
+        for key in keys
+        if recorded.get(key) != expected.get(key)
     ]
 
 

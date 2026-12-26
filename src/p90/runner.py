@@ -1,6 +1,7 @@
 """Bare vs. Distilled evaluation runner with strict two-layer (runtime vs. blind grade) checking."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import platform
@@ -19,7 +20,17 @@ from p90.decision import (
     DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
     decision_record, decision_url,
 )
-from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
+from p90.schema import (
+    MAX_TOASTER_PARAMS_B,
+    SUPPORTED_AUDIO_SUFFIXES,
+    SUPPORTED_IMAGE_SUFFIXES,
+    SkillSpec,
+    load_jsonl,
+    load_skill,
+    repo_root,
+    resolve_bare_output_schema,
+    resolve_eval_asset,
+)
 from p90.script_runner import CheckResult, Executor, run_checker, run_renderer, runtime_case_payload
 
 
@@ -113,6 +124,33 @@ def _format_case_input(raw_input: Any) -> str:
     return json.dumps(raw_input, ensure_ascii=False, indent=2)
 
 
+_IMAGE_MIMES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+
+def _build_user_message(spec: SkillSpec, case: dict[str, Any], prompt_text: str) -> dict[str, Any]:
+    """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
+    images = case.get("images")
+    audio = case.get("audio")
+    if not images and not audio:
+        return {"role": "user", "content": prompt_text}
+    parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
+    for rel in images or ():
+        path = resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
+        mime = _IMAGE_MIMES[path.suffix.lower()]
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+    for rel in audio or ():
+        path = resolve_eval_asset(spec.skill_dir, rel, "audio", SUPPORTED_AUDIO_SUFFIXES, require_exists=True)
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        parts.append({"type": "input_audio", "input_audio": {"data": b64, "format": "wav"}})
+    return {"role": "user", "content": parts}
+
+
 def _fix_names(feedback: str, name: str) -> bool:
     """Whether a FIX line of the runtime checker's feedback names `name` as a whole word."""
     pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
@@ -149,14 +187,14 @@ def run_trial(
     if mode in {"bare", "bare_schema"}:
         messages = [
             {"role": "system", "content": "You are a helpful assistant. Follow the user's request carefully."},
-            {"role": "user", "content": f"{spec.manifest['bare_prompt']}\n\n{input_text}"},
+            _build_user_message(spec, case, f"{spec.manifest['bare_prompt']}\n\n{input_text}"),
         ]
         attempts_limit = 1
     elif mode in {"distilled", "hybrid"}:
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
         messages = [
             {"role": "system", "content": skill_text},
-            {"role": "user", "content": input_text},
+            _build_user_message(spec, case, input_text),
         ]
         attempts_limit = max_attempts
     else:
@@ -385,6 +423,9 @@ def evaluate_skill(
     git_sha = _resolve_git_sha_safe(base)
     git_dirty = _resolve_git_dirty_safe(base)
     harness_hash = _hash_harness_sha256()
+    from p90.catalog import skill_assets_sha256
+
+    assets_hash = skill_assets_sha256(spec.skill_dir)
     gen_path = base / "scripts" / "eval_generators" / f"{skill_id}.py"
     gen_hash = _sha256_file(gen_path) if gen_path.is_file() else None
 
@@ -498,6 +539,7 @@ def evaluate_skill(
             "split_sha256": split_hash,
             "skill_bundle_sha256": bundle_hash,
             "generator_sha256": gen_hash,
+            **({"assets_sha256": assets_hash} if assets_hash is not None else {}),
         },
         "host": {
             "system": platform.system(),
