@@ -279,24 +279,22 @@ def main():
                 if phase == "grade":
                     found = fn(case, output)
                 elif "facts" in case:
-                    params = list(sig(fn).parameters.values())
+                    fn_sig = sig(fn)
+                    params = list(fn_sig.parameters.values())
                     facts_idx = next((i for i, p in enumerate(params) if p.name == "facts"), None)
-                    has_varkw = any(p.kind == var_kw for p in params)
-                    if facts_idx is not None and facts_idx >= 2:
-                        fp = params[facts_idx]
-                        if fp.kind in (pos_or_kw, kw_only, var_kw):
-                            found = fn(case["input"], output, facts=case["facts"])
-                        elif fp.kind == pos_only and all(p.default is not empty_default for p in params[2:facts_idx]):
+                    if facts_idx is not None and params[facts_idx].kind == pos_only:
+                        if facts_idx >= 2 and all(p.default is not empty_default for p in params[2:facts_idx]):
                             defaults = [p.default for p in params[2:facts_idx]]
                             found = fn(case["input"], output, *defaults, case["facts"])
-                        elif fp.kind == var_pos and has_varkw:
-                            found = fn(case["input"], output, facts=case["facts"])
                         else:
                             found = fn(case["input"], output)
-                    elif facts_idx is None and has_varkw:
-                        found = fn(case["input"], output, facts=case["facts"])
                     else:
-                        found = fn(case["input"], output)
+                        try:
+                            ba = fn_sig.bind(case["input"], output, facts=case["facts"])
+                        except TypeError:
+                            found = fn(case["input"], output)
+                        else:
+                            found = fn(*ba.args, **ba.kwargs)
                 else:
                     found = fn(case["input"], output)
         except BaseException:

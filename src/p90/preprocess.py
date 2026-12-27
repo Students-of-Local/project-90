@@ -26,15 +26,15 @@ from p90.schema import (
 )
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
-_HSPACE = r"[ \t\u00a0\u202f]*"
+_HSPACE = r"[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*"
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
-    rf"(?<![0-9.])(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})|(?<![A-Za-z\-\u2212])(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    rf"(?<![0-9])(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})|(?<![A-Za-z\-\u2212])(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I | re.ASCII,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
-    rf"(?:(?<![0-9.])([-\u2212]){_HSPACE}(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})?|"
-    rf"(?<![A-Za-z0-9.\-\u2212])(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?|"
+    rf"(?:(?<![0-9])([-\u2212]){_HSPACE}(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})?|"
+    rf"(?<![A-Za-z0-9\-\u2212])(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?|"
     r"(?<![A-Za-z0-9.,\-\u2212]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
     re.I | re.ASCII,
@@ -253,6 +253,52 @@ def _assert_image_bounds(path: Path) -> tuple[int, int]:
     return w, h
 
 
+def _scale_16bit_gray_bounded(img: Any, trns_int: int | None) -> Any:
+    """Scale 16-bit grayscale image to 8-bit L in bounded row strips without materializing 25M Python ints."""
+    import array
+    import sys
+    from PIL import Image
+
+    w, h = img.size
+    out_l = Image.new("L", (w, h))
+    strip_h = max(1, 500_000 // max(w, 1))
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    mode = img.mode
+    for y0 in range(0, h, strip_h):
+        y1 = min(h, y0 + strip_h)
+        strip = img.crop((0, y0, w, y1))
+        if np is not None:
+            arr = np.asarray(strip, dtype=np.int32)
+            scaled = np.clip((arr + 128) // 257, 0, 255).astype(np.uint8)
+            if trns_int is not None:
+                scaled[arr == trns_int] = 255
+            raw_l = scaled.tobytes()
+        else:
+            if mode == "I;16" or mode == "I;16L":
+                vals = array.array("H")
+                vals.frombytes(strip.tobytes())
+                if sys.byteorder == "big":
+                    vals.byteswap()
+            elif mode == "I;16B":
+                vals = array.array("H")
+                vals.frombytes(strip.tobytes())
+                if sys.byteorder == "little":
+                    vals.byteswap()
+            else:
+                strip_i = strip.convert("I")
+                vals = array.array("i")
+                vals.frombytes(strip_i.tobytes())
+            raw_l = bytes(
+                255 if (trns_int is not None and p == trns_int) else (0 if p <= 0 else (255 if p >= 65535 else (p + 128) // 257))
+                for p in vals
+            )
+        out_l.paste(Image.frombytes("L", strip.size, raw_l), (0, y0))
+    return out_l
+
+
 def _open_bounded_rgb(path: Path) -> Any:
     """Open a permitted image via Pillow after enforcing shared bounds without mutating global Image.MAX_IMAGE_PIXELS."""
     from PIL import Image, ImageOps
@@ -269,13 +315,7 @@ def _open_bounded_rgb(path: Path) -> Any:
             if img.mode.startswith("I;16") or img.mode == "I":
                 trns = img.info.get("transparency")
                 trns_int = trns if isinstance(trns, int) else None
-                img_i = img.convert("I")
-                data_i = img_i.get_flattened_data() if hasattr(img_i, "get_flattened_data") else img_i.getdata()
-                scaled_bytes = bytes(
-                    255 if (trns_int is not None and p == trns_int) else (0 if p <= 0 else (255 if p >= 65535 else (p + 128) // 257))
-                    for p in data_i
-                )
-                img = Image.frombytes("L", img_i.size, scaled_bytes)
+                img = _scale_16bit_gray_bounded(img, trns_int)
             if img.mode in ("RGBA", "LA", "PA") or ("transparency" in img.info):
                 rgba = img.convert("RGBA")
                 bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
@@ -285,8 +325,37 @@ def _open_bounded_rgb(path: Path) -> Any:
         raise RuntimeError(f"Image {path.name!r} exceeds safe pixel limit.") from exc
 
 
-def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, float, float, float, float, Any]:
-    """Bounded-memory row-block image statistics and canonical grids with exact integer mean/variance."""
+def _exact_sharpness_from_int_grid(s_bins_10k: list[list[int]], s_cnts: list[list[int]]) -> tuple[float, bool]:
+    """Compute exact sharpness and exact (sharpness < 0.8) predicate from integer luma_10k grid sums."""
+    import math
+
+    sh = len(s_bins_10k)
+    sw = len(s_bins_10k[0]) if sh > 0 else 0
+    if sh < 3 or sw < 3:
+        return 0.0, True
+    unique_cnts = {max(s_cnts[r][c], 1) for r in range(sh) for c in range(sw)}
+    lcm_cnt = math.lcm(*unique_cnts)
+    scaled = [
+        [s_bins_10k[r][c] * (lcm_cnt // max(s_cnts[r][c], 1)) for c in range(sw)]
+        for r in range(sh)
+    ]
+    lap_sum_int = 0
+    lap_n = (sh - 2) * (sw - 2)
+    for r in range(1, sh - 1):
+        row_m1 = scaled[r - 1]
+        row_0 = scaled[r]
+        row_p1 = scaled[r + 1]
+        for c in range(1, sw - 1):
+            lap_sum_int += abs(-4 * row_0[c] + row_m1[c] + row_p1[c] + row_0[c - 1] + row_0[c + 1])
+    lap_denom = lap_n * 10000 * lcm_cnt
+    sharpness = lap_sum_int / lap_denom
+    # Exact check for sharpness < 0.8 (4/5) without binary64 rounding drift
+    sharp_below_thresh = (5 * lap_sum_int) < (4 * lap_denom)
+    return sharpness, sharp_below_thresh
+
+
+def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, float, float, bool, float, float, Any]:
+    """Bounded-memory row-block image statistics and canonical integer grids with exact thresholds."""
     import numpy as np
 
     h, w, _ = arr_u8.shape
@@ -301,53 +370,51 @@ def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, 
     dark_n = 0
     bright_n = 0
 
-    s_bins = np.zeros((sh, sw), dtype=np.float64)
+    s_bins_10k = np.zeros((sh, sw), dtype=np.int64)
     s_cnts = np.zeros((sh, sw), dtype=np.int64)
-    t_bins = np.zeros((th, tw), dtype=np.float64)
+    t_bins_10k = np.zeros((th, tw), dtype=np.int64)
     t_cnts = np.zeros((th, tw), dtype=np.int64)
 
     sx_edges = [(c * w) // sw for c in range(sw + 1)]
     tx_edges = [(c * w) // tw for c in range(tw + 1)]
+    sy_ends = np.array([((r + 1) * h) // sh for r in range(sh)], dtype=np.int64)
+    ty_ends = np.array([((r + 1) * h) // th for r in range(th)], dtype=np.int64)
     sx_starts = np.array(sx_edges[:-1], dtype=np.int64)
     tx_starts = np.array(tx_edges[:-1], dtype=np.int64)
     sx_widths = np.diff(np.array(sx_edges, dtype=np.int64))
     tx_widths = np.diff(np.array(tx_edges, dtype=np.int64))
-    sy_map = np.empty(h, dtype=np.int64)
-    for r in range(sh):
-        sy_map[(r * h) // sh : ((r + 1) * h) // sh] = r
-    ty_map = np.empty(h, dtype=np.int64)
-    for r in range(th):
-        ty_map[(r * h) // th : ((r + 1) * h) // th] = r
 
-    # Process <= ~500k pixels per chunk so int64 squared sums stay strictly < INT64_MAX/2 and RAM stays bounded
+    # Process <= ~500k pixels per chunk so int64 squared sums stay strictly < INT64_MAX/2 and RAM stays O(1) in h
     rows_per_blk = max(1, 500_000 // max(w, 1))
     cols_per_sub = 500_000
     for y0 in range(0, h, rows_per_blk):
         y1 = min(h, y0 + rows_per_blk)
         blk_u8 = arr_u8[y0:y1]
+        y_idx = np.arange(y0, y1, dtype=np.int64)
+        blk_sy = np.searchsorted(sy_ends, y_idx, side="right")
+        blk_ty = np.searchsorted(ty_ends, y_idx, side="right")
         if (y1 - y0) * w <= cols_per_sub:
             l10 = (
                 2126 * blk_u8[:, :, 0].astype(np.int32)
                 + 7152 * blk_u8[:, :, 1].astype(np.int32)
                 + 722 * blk_u8[:, :, 2].astype(np.int32)
             )
-            sum_luma_10k += int(np.sum(l10, dtype=np.int64))
             l64 = l10.astype(np.int64)
+            sum_luma_10k += int(np.sum(l64, dtype=np.int64))
             sum_sq_10k += int(np.sum(l64 * l64, dtype=np.int64))
             dark_n += int(np.count_nonzero(l10 < 100000))
             bright_n += int(np.count_nonzero(l10 > 2450000))
-            lf = l10 * (1.0 / 10000.0)
-            s_cols = lf if sw == w else np.add.reduceat(lf, sx_starts, axis=1)
-            t_cols = lf if tw == w else np.add.reduceat(lf, tx_starts, axis=1)
-            np.add.at(s_bins, sy_map[y0:y1], s_cols)
-            np.add.at(s_cnts, sy_map[y0:y1], sx_widths)
-            np.add.at(t_bins, ty_map[y0:y1], t_cols)
-            np.add.at(t_cnts, ty_map[y0:y1], tx_widths)
+            s_cols = l64 if sw == w else np.add.reduceat(l64, sx_starts, axis=1)
+            t_cols = l64 if tw == w else np.add.reduceat(l64, tx_starts, axis=1)
+            np.add.at(s_bins_10k, blk_sy, s_cols)
+            np.add.at(s_cnts, blk_sy, sx_widths)
+            np.add.at(t_bins_10k, blk_ty, t_cols)
+            np.add.at(t_cnts, blk_ty, tx_widths)
         else:
             # Extremely wide single-row images (e.g. w > 500,000, h = 1): stream across columns too
             for yi in range(y0, y1):
-                sr = int(sy_map[yi])
-                tr = int(ty_map[yi])
+                sr = int(blk_sy[yi - y0])
+                tr = int(blk_ty[yi - y0])
                 for c in range(sw):
                     x0, x1 = sx_edges[c], sx_edges[c + 1]
                     for xs in range(x0, x1, cols_per_sub):
@@ -358,12 +425,13 @@ def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, 
                             + 7152 * sl[:, 1].astype(np.int32)
                             + 722 * sl[:, 2].astype(np.int32)
                         )
-                        sum_luma_10k += int(np.sum(l10, dtype=np.int64))
                         l64 = l10.astype(np.int64)
+                        blk_sum = int(np.sum(l64, dtype=np.int64))
+                        sum_luma_10k += blk_sum
                         sum_sq_10k += int(np.sum(l64 * l64, dtype=np.int64))
                         dark_n += int(np.count_nonzero(l10 < 100000))
                         bright_n += int(np.count_nonzero(l10 > 2450000))
-                        s_bins[sr, c] += float(np.sum(l10, dtype=np.int64)) / 10000.0
+                        s_bins_10k[sr, c] += blk_sum
                         s_cnts[sr, c] += xe - xs
                 for c in range(tw):
                     x0, x1 = tx_edges[c], tx_edges[c + 1]
@@ -375,32 +443,21 @@ def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, 
                             + 7152 * sl[:, 1].astype(np.int32)
                             + 722 * sl[:, 2].astype(np.int32)
                         )
-                        t_bins[tr, c] += float(np.sum(l10, dtype=np.int64)) / 10000.0
+                        t_bins_10k[tr, c] += int(np.sum(l10, dtype=np.int64))
                         t_cnts[tr, c] += xe - xs
 
-    sgrid = s_bins / np.maximum(s_cnts, 1)
-    thumb = t_bins / np.maximum(t_cnts, 1)
-    if sh >= 3 and sw >= 3:
-        lap = (
-            -4.0 * sgrid[1:-1, 1:-1]
-            + sgrid[:-2, 1:-1]
-            + sgrid[2:, 1:-1]
-            + sgrid[1:-1, :-2]
-            + sgrid[1:-1, 2:]
-        )
-        sharpness = float(np.mean(np.abs(lap)))
-    else:
-        sharpness = 0.0
+    sharpness, sharp_below = _exact_sharpness_from_int_grid(s_bins_10k.tolist(), s_cnts.tolist())
+    thumb = t_bins_10k / (10000.0 * np.maximum(t_cnts, 1))
 
     var_num = max(0, total_px * sum_sq_10k - sum_luma_10k * sum_luma_10k)
     mean_luma = sum_luma_10k / (total_px * 10000.0)
     std_luma = (var_num / ((total_px * 10000.0) ** 2)) ** 0.5
     dark_clip = (dark_n / total_px) * 100.0
     bright_clip = (bright_n / total_px) * 100.0
-    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, dark_clip, bright_clip, thumb
+    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, thumb
 
 
-def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float, float, float, float, list[list[float]]] | None:
+def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float, float, bool, float, float, list[list[float]]] | None:
     """Stdlib-only bounded PNG decoder with exact integer luma accumulation and canonical box-averaged grids."""
     import struct
     import zlib
@@ -498,27 +555,14 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     sw = min(w, _SHARP_GRID_CAP)
     th = min(h, _THUMB_GRID_SIZE)
     tw = min(w, _THUMB_GRID_SIZE)
-    s_bins = [[0.0] * sw for _ in range(sh)]
+    s_bins_10k = [[0] * sw for _ in range(sh)]
     s_cnts = [[0] * sw for _ in range(sh)]
-    t_bins = [[0.0] * tw for _ in range(th)]
+    t_bins_10k = [[0] * tw for _ in range(th)]
     t_cnts = [[0] * tw for _ in range(th)]
-    # Precompute canonical box bin index for every x and y matching (r * h) // sh <= y < ((r + 1) * h) // sh
-    sy_map = [0] * h
-    for r in range(sh):
-        for y in range((r * h) // sh, ((r + 1) * h) // sh):
-            sy_map[y] = r
-    sx_map = [0] * w
-    for c in range(sw):
-        for x in range((c * w) // sw, ((c + 1) * w) // sw):
-            sx_map[x] = c
-    ty_map = [0] * h
-    for r in range(th):
-        for y in range((r * h) // th, ((r + 1) * h) // th):
-            ty_map[y] = r
-    tx_map = [0] * w
-    for c in range(tw):
-        for x in range((c * w) // tw, ((c + 1) * w) // tw):
-            tx_map[x] = c
+    sy_ends = [((r + 1) * h) // sh for r in range(sh)]
+    ty_ends = [((r + 1) * h) // th for r in range(th)]
+    sx_ends = [((c + 1) * w) // sw for c in range(sw)]
+    tx_ends = [((c + 1) * w) // tw for c in range(tw)]
 
     prev = bytearray(stride)
     sum_luma_10k = 0
@@ -526,7 +570,13 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     dark_n = 0
     bright_n = 0
     total_px = w * h
+    sr = 0
+    tr = 0
     for y in range(h):
+        while sr + 1 < sh and y >= sy_ends[sr]:
+            sr += 1
+        while tr + 1 < th and y >= ty_ends[tr]:
+            tr += 1
         off = y * (stride + 1)
         ftype = decomp[off]
         if ftype > 4:
@@ -552,13 +602,17 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 line[i] = (line[i] + pr) & 0xFF
         prev = line
-        sr = sy_map[y]
-        tr = ty_map[y]
-        s_row = s_bins[sr]
+        s_row = s_bins_10k[sr]
         sc_row = s_cnts[sr]
-        t_row = t_bins[tr]
+        t_row = t_bins_10k[tr]
         tc_row = t_cnts[tr]
+        sc = 0
+        tc = 0
         for x in range(w):
+            while sc + 1 < sw and x >= sx_ends[sc]:
+                sc += 1
+            while tc + 1 < tw and x >= tx_ends[tc]:
+                tc += 1
             idx = x * bpp
             if color_type == 0:
                 g_val = 255 if (trns_gray is not None and line[idx] == trns_gray) else line[idx]
@@ -591,16 +645,13 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
                 luma_10k = 2126 * rv + 7152 * gv + 722 * bv
             sum_luma_10k += luma_10k
             sum_sq_10k += luma_10k * luma_10k
-            lv = luma_10k / 10000.0
             if luma_10k < 100000:
                 dark_n += 1
             if luma_10k > 2450000:
                 bright_n += 1
-            sc = sx_map[x]
-            s_row[sc] += lv
+            s_row[sc] += luma_10k
             sc_row[sc] += 1
-            tc = tx_map[x]
-            t_row[tc] += lv
+            t_row[tc] += luma_10k
             tc_row[tc] += 1
 
     mean_luma = sum_luma_10k / (total_px * 10000.0)
@@ -609,19 +660,9 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     dark_clip = (dark_n / total_px) * 100.0
     bright_clip = (bright_n / total_px) * 100.0
 
-    sgrid = [[s_bins[r][c] / max(s_cnts[r][c], 1) for c in range(sw)] for r in range(sh)]
-    tgrid = [[t_bins[r][c] / max(t_cnts[r][c], 1) for c in range(tw)] for r in range(th)]
-    if sh >= 3 and sw >= 3:
-        lap_sum = 0.0
-        lap_n = 0
-        for r in range(1, sh - 1):
-            for c in range(1, sw - 1):
-                lap_sum += abs(-4.0 * sgrid[r][c] + sgrid[r - 1][c] + sgrid[r + 1][c] + sgrid[r][c - 1] + sgrid[r][c + 1])
-                lap_n += 1
-        sharpness = lap_sum / max(lap_n, 1)
-    else:
-        sharpness = 0.0
-    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, dark_clip, bright_clip, tgrid
+    sharpness, sharp_below = _exact_sharpness_from_int_grid(s_bins_10k, s_cnts)
+    tgrid = [[t_bins_10k[r][c] / (10000.0 * max(t_cnts[r][c], 1)) for c in range(tw)] for r in range(th)]
+    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, tgrid
 
 
 def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
@@ -641,7 +682,7 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         if has_pil:
             rgb = _open_bounded_rgb(path)
             arr_u8 = np.asarray(rgb, dtype=np.uint8)
-            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, dark_clip, bright_clip, thumb = _numpy_image_stats_blocked(arr_u8)
+            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, thumb = _numpy_image_stats_blocked(arr_u8)
             thumbs.append(thumb)
         else:
             parsed = _pure_python_png_stats(path)
@@ -649,7 +690,7 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
                 raise RuntimeError(
                     f"image_stats requires Pillow and NumPy to decode {path.name!r} (only non-interlaced 8-bit PNGs work without Pillow)."
                 )
-            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, dark_clip, bright_clip, grid = parsed
+            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, grid = parsed
             py_grids.append(grid)
 
         total_px = w * h
@@ -661,8 +702,8 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         else:
             orientation = "portrait"
         tone = "dark" if sum_luma_10k < 128 * 10000 * total_px else "light"
-        # Exact integer comparison for std_luma < 4.5 (4.5^2 = 81/4) so NumPy & stdlib agree on boundary images
-        is_blank = bool(4 * var_num < 81 * (total_px * 10000) ** 2 or sharpness < 0.8)
+        # Exact integer comparisons for std_luma < 4.5 (81/4) and sharpness < 0.8 (4/5)
+        is_blank = bool(4 * var_num < 81 * (total_px * 10000) ** 2 or sharp_below)
         items.append(
             {
                 "index": idx,
@@ -819,8 +860,9 @@ def _run_external_tool(
     text: bool,
     executor: Any = None,
 ) -> subprocess.CompletedProcess:
-    """Run a native preprocessing binary either through a supplied sandbox executor or direct host subprocess."""
+    """Run a native preprocessing binary directly through a supplied sandbox executor or direct host subprocess."""
     if executor is not None:
+        import inspect
         import tempfile
 
         suffix = target_path.suffix.lower()
@@ -830,7 +872,17 @@ def _run_external_tool(
             stage = Path(tmp_dir)
             staged_name = f"input{suffix}"
             shutil.copyfile(target_path, stage / staged_name)
-            return executor([*cmd_prefix, staged_name, *cmd_suffix], stage, timeout)
+            cmd = [*cmd_prefix, staged_name, *cmd_suffix]
+            try:
+                sig = inspect.signature(executor)
+                accepts_text = "text" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                )
+            except (TypeError, ValueError):
+                accepts_text = False
+            if not text and accepts_text:
+                return executor(cmd, stage, timeout, text=False)
+            return executor(cmd, stage, timeout)
     return subprocess.run(
         [*cmd_prefix, str(target_path), *cmd_suffix],
         capture_output=True,
@@ -1042,23 +1094,6 @@ def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
     return codes
 
 
-_ZBAR_EXEC_WRAPPER = (
-    "import base64, subprocess, sys\n"
-    "try:\n"
-    "    p = subprocess.Popen(['zbarimg', '--quiet', '--xml', '-Sdisable', '-Sqrcode.enable', sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n"
-    "except FileNotFoundError:\n"
-    "    sys.exit(127)\n"
-    "try:\n"
-    "    out, _ = p.communicate(timeout=8)\n"
-    "except subprocess.TimeoutExpired:\n"
-    "    p.kill()\n"
-    "    p.communicate()\n"
-    "    sys.exit(124)\n"
-    "sys.stdout.write(base64.b64encode(out).decode('ascii'))\n"
-    "sys.exit(p.returncode)\n"
-)
-
-
 def _extract_qr_decode(
     image_paths: list[Path],
     staging_dir: Path | None,
@@ -1067,9 +1102,6 @@ def _extract_qr_decode(
 ) -> dict[str, Any]:
     if not image_paths:
         return {"available": True, "images": []}
-    import base64
-    import binascii
-
     if executor is None:
         zbar = shutil.which("zbarimg")
         if not zbar:
@@ -1080,42 +1112,20 @@ def _extract_qr_decode(
     items: list[dict[str, Any]] = []
     for idx, path in enumerate(image_paths, start=1):
         _assert_image_bounds(path)
-        if executor is not None:
-            proc = _run_external_tool(
-                ["python3", "-I", "-c", _ZBAR_EXEC_WRAPPER],
-                path,
-                [],
-                timeout=10.0,
-                env=env,
-                text=True,
-                executor=executor,
-            )
-            if proc.returncode not in (0, 4):
-                raise RuntimeError(f"zbarimg exited {proc.returncode}.")
-            if proc.returncode == 4:
-                codes: list[str] = []
-            else:
-                raw_b64 = proc.stdout.decode("ascii", errors="strict") if isinstance(proc.stdout, (bytes, bytearray)) else (proc.stdout or "")
-                try:
-                    out_bytes = base64.b64decode(raw_b64.strip(), validate=True)
-                except (binascii.Error, ValueError) as exc:
-                    raise RuntimeError("zbarimg executor transport returned invalid base64 payload.") from exc
-                codes = _parse_zbar_qr_xml(out_bytes)
-        else:
-            proc = _run_external_tool(
-                [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable"],
-                path,
-                [],
-                timeout=10.0,
-                env=env,
-                text=False,
-                executor=None,
-            )
-            if proc.returncode not in (0, 4):
-                raise RuntimeError(f"zbarimg exited {proc.returncode}.")
-            out_raw = proc.stdout or b""
-            out_bytes = bytes(out_raw) if isinstance(out_raw, (bytes, bytearray)) else str(out_raw).encode("utf-8")
-            codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(out_bytes)
+        proc = _run_external_tool(
+            [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable"],
+            path,
+            [],
+            timeout=10.0,
+            env=env,
+            text=False,
+            executor=executor,
+        )
+        if proc.returncode not in (0, 4):
+            raise RuntimeError(f"zbarimg exited {proc.returncode}.")
+        out_raw = proc.stdout or b""
+        out_bytes = bytes(out_raw) if isinstance(out_raw, (bytes, bytearray)) else str(out_raw).encode("utf-8")
+        codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(out_bytes)
         items.append({"index": idx, "codes": codes})
     return {"available": True, "images": items}
 
@@ -1304,11 +1314,11 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
     return _budget_facts_and_prompt(facts, custom_context)[1]
 
 
-def _flatten_input_text(raw: Any) -> str:
-    """Deterministically flatten structured inputs into plain text preserving newlines and field boundaries."""
+def _extract_input_anchors(raw: Any) -> dict[str, Any]:
+    """Extract text anchors from plain or structured inputs without fabricating anchors across field boundaries."""
     if isinstance(raw, str):
-        return raw
-    parts: list[str] = []
+        return extract_text_anchors(raw)
+    leaf_texts: list[str] = []
     stack: list[tuple[Any, int]] = [(raw, 0)]
     while stack:
         cur, depth = stack.pop()
@@ -1316,21 +1326,53 @@ def _flatten_input_text(raw: Any) -> str:
             continue
         if isinstance(cur, str):
             if cur:
-                parts.append(cur)
+                leaf_texts.append(cur)
         elif isinstance(cur, bool):
-            parts.append("true" if cur else "false")
+            continue
         elif isinstance(cur, (int, float)):
-            parts.append(str(cur))
+            leaf_texts.append(str(cur))
         elif isinstance(cur, dict):
-            # Push in reverse order so pop() visits keys in original insertion order
             for k, v in reversed(list(cur.items())):
                 stack.append((v, depth + 1))
                 if isinstance(k, str) and k:
-                    stack.append((f"{k}:", depth + 1))
+                    stack.append((k, depth + 1))
         elif isinstance(cur, (list, tuple)):
             for item in reversed(cur):
                 stack.append((item, depth + 1))
-    return "\n".join(parts)
+
+    caps = {
+        "hex_colors": 20,
+        "amounts": 20,
+        "dates": 20,
+        "ranges": 20,
+        "cell_refs": 30,
+        "invalid_cell_refs": 10,
+        "sheet_names": 10,
+        "unit_numbers": 20,
+        "hostnames": 15,
+    }
+    merged: dict[str, list[Any]] = {k: [] for k in caps}
+    seen: dict[str, set[Any]] = {k: set() for k in caps if k != "unit_numbers"}
+    for leaf in leaf_texts:
+        part = extract_text_anchors(leaf)
+        for key, cap in caps.items():
+            if len(merged[key]) >= cap:
+                continue
+            for item in part[key]:
+                if len(merged[key]) >= cap:
+                    break
+                if key == "unit_numbers":
+                    merged[key].append(item)
+                elif key == "amounts":
+                    akey = (item["raw"], item["cents"])
+                    if akey not in seen[key]:
+                        seen[key].add(akey)
+                        merged[key].append(item)
+                else:
+                    if item not in seen[key]:
+                        seen[key].add(item)
+                        merged[key].append(item)
+    return merged
 
 
 def run_case_preprocess(
@@ -1354,7 +1396,6 @@ def run_case_preprocess(
     active_images = list(image_paths)
     images_source = "original"
     raw_input = case.get("input", "")
-    input_text = _flatten_input_text(raw_input)
 
     for name in spec.preprocessors:
         if name not in BUILTIN_PREPROCESSORS:
@@ -1374,7 +1415,7 @@ def run_case_preprocess(
         elif name == "qr_decode":
             facts["qr_decode"] = _extract_qr_decode(active_images, staging_dir, executor=executor)
         elif name == "text_extract":
-            facts["text_extract"] = extract_text_anchors(input_text)
+            facts["text_extract"] = _extract_input_anchors(raw_input)
 
     budgeted_facts, prompt_block = _budget_facts_and_prompt(facts)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)

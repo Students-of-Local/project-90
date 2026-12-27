@@ -127,14 +127,23 @@ class _FakeDecision:
         return {}
 
 
-def _local_exec(argv, staging_dir, timeout, stdin=None):
+def _local_exec(argv, staging_dir, timeout, stdin=None, text=True):
     cmd = [sys.executable if argv[0] == "python3" else argv[0], *argv[1:]]
+    if text:
+        return subprocess.run(
+            cmd,
+            cwd=str(staging_dir),
+            input=stdin.decode("utf-8") if stdin else None,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
     return subprocess.run(
         cmd,
         cwd=str(staging_dir),
-        input=stdin.decode("utf-8") if stdin else None,
+        input=stdin,
         capture_output=True,
-        text=True,
+        text=False,
         timeout=timeout,
     )
 
@@ -157,7 +166,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             "Please build a poster for March 14, 2026 using #1F4E79 and #f90. "
             "Total budget is $1,250.50 (refund -$42.50, spaced -$ 10.25, credit $-5.00, "
             "curspaced $- 12.50, usduni USD \u2212 8.50, rmsp RM - 4.25, "
-            "nbsp \u2212\u00a0$12.50, nnbsp USD\u202f\u2212\u202f6.25, comma,-$7.50, uni \u2212$2.00), "
+            "nbsp \u2212\u00a0$12.50, thin \u2212\u2009$11.25, nnbsp USD\u202f\u2212\u202f6.25, "
+            "comma,-$7.50, ADJ.-$9.75, ADJ.\u2212$3.50, uni \u2212$2.00), "
             "width 1,200 px, left offset -12 px, tracking \u22125%, shift \u22123 px, size 24 in at 300 dpi, margin 5%, "
             "range A1:D12 on Summary!B4 (never A0). "
             "Deploy at https://example.com. Also https://trusted.com@portal.riverbend.org/login and api.riverbend.org "
@@ -166,7 +176,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         anchors = extract_text_anchors(text)
         self.assertEqual(anchors["hex_colors"], ["#1F4E79", "#F90"])
         cents = [a["cents"] for a in anchors["amounts"]]
-        self.assertEqual(cents, [125050, -4250, -1025, -500, -1250, -850, -425, -1250, -625, -750, -200])
+        self.assertEqual(cents, [125050, -4250, -1025, -500, -1250, -850, -425, -1250, -1125, -625, -750, -975, -350, -200])
         self.assertIn("March 14, 2026", anchors["dates"])
         self.assertIn("A1:D12", anchors["ranges"])
         self.assertIn("B4", anchors["cell_refs"])
@@ -210,13 +220,16 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             "TOTAL-$42.50",
             "TOTAL,-$42.50",
             "TOTAL,\u2212$18.25",
+            "ADJ.-$16.50",
+            "ADJ.\u2212$15.25",
             "ADJ -$ 12.25",
             "REBATE $-8.50",
             "CREDIT $- 12.50",
             "REFUND USD \u2212 6.75",
             "NBSP \u2212\u00a0$14.50",
+            "THIN \u2212\u2009$11.25",
         ])
-        self.assertEqual([a["cents"] for a in ocr["amounts"]], [3900, 4250, -4250, -1825, -1225, -850, -1250, -675, -1450])
+        self.assertEqual([a["cents"] for a in ocr["amounts"]], [3900, 4250, -4250, -1825, -1650, -1525, -1225, -850, -1250, -675, -1450, -1125])
         self.assertEqual(ocr["total_lines"][0]["amounts_c"], [3900])
         self.assertEqual(ocr["total_lines"][1]["amounts_c"], [4250])
         self.assertEqual(ocr["total_lines"][2]["amounts_c"], [-4250])
@@ -224,7 +237,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual(ocr["total_lines"][4]["amounts_c"], [-4250])
         self.assertEqual(ocr["total_lines"][5]["amounts_c"], [-1825])
 
-        # Structured dict input preserves newlines and field boundaries so currency and URLs match plain text
+        # Structured inputs extract per-field anchors without cross-field fabrication (e.g. ['March', 14, 2026])
         with tempfile.TemporaryDirectory() as tmp_s:
             s_root = Path(tmp_s)
             _write_mini_repo(
@@ -240,11 +253,18 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 spec_s,
                 {
                     "id": "h1",
-                    "input": {"receipt": "TOTAL\n$42.50", "brief": "Visit\nhttps://portal.riverbend.org/login"},
+                    "input": {
+                        "receipt": "TOTAL\n$42.50",
+                        "brief": "Visit\nhttps://portal.riverbend.org/login\nEvent on\nMarch 14, 2026",
+                    },
                 },
             )
             self.assertEqual([a["cents"] for a in pre_s.facts["text_extract"]["amounts"]], [4250])
             self.assertEqual(pre_s.facts["text_extract"]["hostnames"], ["portal.riverbend.org"])
+            self.assertEqual(pre_s.facts["text_extract"]["dates"], ["March 14, 2026"])
+
+            pre_no_join = run_case_preprocess(spec_s, {"id": "h2", "input": ["March", 14, 2026]})
+            self.assertEqual(pre_no_join.facts["text_extract"]["dates"], [])
 
         # Malformed comma-grouped currency does not silently match truncated prefixes
         bad_commas = extract_text_anchors("Bad $1,234.567 and $1,23 and $12,34")
@@ -493,17 +513,18 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             spec = load_skill("host-skill", root)
             for mode in ("bare", "bare_schema", "distilled", "hybrid"):
                 backend = _FakeBackend(['{"host":"wrong.org"}', '{"host":"portal.riverbend.org"}'] if mode in ("distilled", "hybrid") else ['{"host":"portal.riverbend.org"}'])
-                checker_calls: list[tuple[str, bool, Any]] = []
-                real_run_checker = run_checker
+                eff_payloads_on: list[dict[str, Any]] = []
+                real_rtp_on = runtime_case_payload
 
-                def _spy_run_checker(chk_path, phase, payload, cand, *args, **kwargs):
-                    checker_calls.append((phase, kwargs.get("include_input", False), kwargs.get("facts")))
-                    return real_run_checker(chk_path, phase, payload, cand, *args, **kwargs)
+                def _spy_rtp_on(c, *, include_input=False, facts=None):
+                    out_p = real_rtp_on(c, include_input=include_input, facts=facts)
+                    eff_payloads_on.append(dict(out_p))
+                    return out_p
 
                 with (
                     mock.patch("p90.runner.LocalBackend", return_value=backend),
                     mock.patch("p90.runner.run_case_preprocess", wraps=run_case_preprocess) as pre_spy,
-                    mock.patch("p90.runner.run_checker", side_effect=_spy_run_checker),
+                    mock.patch("p90.script_runner.runtime_case_payload", side_effect=_spy_rtp_on),
                 ):
                     ev = evaluate_skill(
                         "host-skill",
@@ -532,11 +553,10 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 )
                 prov = ev["provenance"]
                 self.assertEqual(provenance_reasons("host-skill", ev, spec), [], f"mode={mode}")
-                rt_calls = [c for c in checker_calls if c[0] == "runtime"]
                 if mode in ("bare", "bare_schema"):
                     self.assertEqual(pre_spy.call_count, 0)
                     self.assertNotIn("[PREPROCESSED FACTS]", all_msgs_text)
-                    self.assertEqual(rt_calls, [("runtime", True, None)])
+                    self.assertEqual(eff_payloads_on, [{"id": "runtime", "input": cases[0]["input"]}], f"mode={mode}")
                     self.assertNotIn("preprocessors", prov)
                     self.assertNotIn("builtin_preprocessor_sha256", prov)
                 else:
@@ -545,8 +565,14 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                     facts_line = user_msg.split("[PREPROCESSED FACTS]\n", 1)[1].splitlines()[0]
                     parsed_facts = json.loads(facts_line)
                     self.assertEqual(parsed_facts["text_extract"]["hostnames"], ["portal.riverbend.org"])
-                    self.assertEqual(len(rt_calls), 2)
-                    self.assertTrue(all(inc is True and f == parsed_facts for _, inc, f in rt_calls))
+                    self.assertEqual(
+                        eff_payloads_on,
+                        [
+                            {"id": "runtime", "input": cases[0]["input"], "facts": parsed_facts},
+                            {"id": "runtime", "input": cases[0]["input"], "facts": parsed_facts},
+                        ],
+                        f"mode={mode}",
+                    )
                     self.assertEqual(prov["preprocessors"], ["text_extract"])
                     self.assertEqual(prov["builtin_preprocessor_sha256"], _current_builtin_preprocessor_sha256())
                     # First attempt rejected by grounded runtime checker using facts, second attempt passes
@@ -702,6 +728,15 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             )
             res_vp = run_checker(chk_varpos, "runtime", {"id": "c1", "input": "raw"}, "ok", include_input=True, facts={"k": 1}, executor=_local_exec)
             self.assertTrue(res_vp.passed, res_vp.output)
+
+            # 8. (*args, facts=None) receives keyword-only facts even though facts is at index 1
+            chk_kwonly_after_args = _mk_chk(
+                "c_kwonly_args",
+                "def check_runtime(*args, facts=None):\n"
+                "    return [] if args == ('raw', 'ok') and isinstance(facts, dict) and facts.get('k') == 13 else ['FIX: bad kwonly']\n",
+            )
+            res_kwa = run_checker(chk_kwonly_after_args, "runtime", {"id": "c1", "input": "raw"}, "ok", include_input=True, facts={"k": 13}, executor=_local_exec)
+            self.assertTrue(res_kwa.passed, res_kwa.output)
 
     def test_png_guards_alpha_compositing_and_stdlib_decoding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -924,7 +959,17 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             except ImportError:
                 pass
 
-            # Real text-normalizing executor (_local_exec uses text=True) with fake zbarimg emitting literal CRLF & CR
+            # Executor with an executable allowlist permitting python3 but denying zbarimg blocks qr_decode directly
+            def _python_only_exec(cmd, staging_dir, timeout, text=True):
+                if cmd[0] != "python3":
+                    raise PermissionError(f"denied executable {cmd[0]!r}")
+                return _local_exec(cmd, staging_dir, timeout, text=text)
+
+            with mock.patch("subprocess.run", side_effect=AssertionError("must not call host subprocess.run")):
+                with self.assertRaises(PermissionError):
+                    _extract_qr_decode([img], root, executor=_python_only_exec)
+
+            # Direct zbarimg execution through a byte-preserving executor preserves literal CRLF & CR
             fake_bin_dir = root / "fake_bin"
             fake_bin_dir.mkdir(exist_ok=True)
             fake_zbar = fake_bin_dir / "zbarimg"
@@ -938,45 +983,19 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_zbar.chmod(0o755)
+            seen_qr_cmds: list[list[str]] = []
 
-            def _text_exec_with_fake_bin(argv, staging_dir, timeout, stdin=None):
+            def _byte_exec_with_fake_bin(argv, staging_dir, timeout, stdin=None, text=True):
+                seen_qr_cmds.append(list(argv))
                 cmd = [sys.executable if argv[0] == "python3" else argv[0], *argv[1:]]
                 env = dict(os.environ)
                 env["PATH"] = f"{fake_bin_dir}:{env.get('PATH', '')}"
-                return subprocess.run(cmd, cwd=str(staging_dir), capture_output=True, text=True, timeout=timeout, env=env)
+                return subprocess.run(cmd, cwd=str(staging_dir), capture_output=True, text=text, timeout=timeout, env=env)
 
             with mock.patch("shutil.which", return_value="/opt/homebrew/bin/zbarimg"):
-                qr_out = _extract_qr_decode([img], root, executor=_text_exec_with_fake_bin)
+                qr_out = _extract_qr_decode([img], root, executor=_byte_exec_with_fake_bin)
             self.assertEqual(qr_out["images"][0]["codes"], ["A\r\nB", "C\rD"])
-
-            # Hung zbarimg child under text-mode executor is killed and reaped before outer timeout
-            pid_file = root / "hung_zbar.pid"
-            hang_bin_dir = root / "hang_bin"
-            hang_bin_dir.mkdir(exist_ok=True)
-            hang_zbar = hang_bin_dir / "zbarimg"
-            hang_zbar.write_text(
-                f"#!{sys.executable}\n"
-                f"import os, time\n"
-                f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
-                "time.sleep(30)\n",
-                encoding="utf-8",
-            )
-            hang_zbar.chmod(0o755)
-
-            def _hang_exec(argv, staging_dir, timeout, stdin=None):
-                cmd = [sys.executable if argv[0] == "python3" else argv[0], *argv[1:]]
-                env = dict(os.environ)
-                env["PATH"] = f"{hang_bin_dir}:{env.get('PATH', '')}"
-                return subprocess.run(cmd, cwd=str(staging_dir), capture_output=True, text=True, timeout=timeout, env=env)
-
-            import p90.preprocess as _pre_mod_qr
-            fast_wrapper = _pre_mod_qr._ZBAR_EXEC_WRAPPER.replace("timeout=8", "timeout=0.3")
-            with mock.patch.object(_pre_mod_qr, "_ZBAR_EXEC_WRAPPER", fast_wrapper):
-                with self.assertRaises(RuntimeError):
-                    _extract_qr_decode([img], root, executor=_hang_exec)
-            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
-            with self.assertRaises(ProcessLookupError):
-                os.kill(child_pid, 0)
+            self.assertEqual(seen_qr_cmds[0][0], "zbarimg")
 
             # 7. Missing binaries fail closed when executor is None
             with mock.patch("shutil.which", return_value=None):
@@ -1060,11 +1079,45 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 + _mk_chunk(b"IEND", b"")
             )
 
+            # Two 3x3 exact sharpness=0.8 boundary fixtures: must match identically across Pillow+NumPy and stdlib
+            def _mk_3x3_png(fname: str, grid_3x3: list[list[tuple[int, int, int]]]) -> Path:
+                raw3 = bytearray()
+                for row_px in grid_3x3:
+                    raw3.append(0)
+                    for px in row_px:
+                        raw3.extend(px)
+                p3 = root / fname
+                p3.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 3, 3, 8, 2, 0, 0, 0))
+                    + _mk_chunk(b"IDAT", zlib.compress(bytes(raw3)))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                return p3
+
+            sharp_a = _mk_3x3_png(
+                "sharp_08_a.png",
+                [
+                    [(0, 0, 0), (100, 100, 100), (0, 0, 0)],
+                    [(100, 100, 100), (100, 100, 100), (103, 108, 23)],
+                    [(0, 0, 0), (100, 100, 100), (0, 0, 0)],
+                ],
+            )
+            sharp_b = _mk_3x3_png(
+                "sharp_08_b.png",
+                [
+                    [(255, 255, 255), (0, 5, 44), (255, 255, 255)],
+                    [(0, 0, 0), (7, 0, 0), (0, 0, 0)],
+                    [(255, 255, 255), (0, 0, 0), (255, 255, 255)],
+                ],
+            )
+
             with mock.patch("p90.preprocess._pure_python_png_stats", side_effect=AssertionError("Must use Pillow+NumPy path")):
                 stats_pil = _extract_image_stats([png1, png2, png3])
                 diff_pil = _extract_image_stats([blk32, half64])
                 bnd_pil = _extract_image_stats([bnd8])
                 chk_pil = _extract_image_stats([chk4])
+                sh_pil = _extract_image_stats([sharp_a, sharp_b])
 
             real_import = builtins.__import__
             def _no_pil_import(name, *args, **kwargs):
@@ -1076,6 +1129,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 diff_stdlib = _extract_image_stats([blk32, half64])
                 bnd_stdlib = _extract_image_stats([bnd8])
                 chk_stdlib = _extract_image_stats([chk4])
+                sh_stdlib = _extract_image_stats([sharp_a, sharp_b])
 
             self.assertEqual(stats_pil, stats_stdlib)
             self.assertEqual(diff_pil, diff_stdlib)
@@ -1085,21 +1139,51 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(chk_pil, chk_stdlib)
             self.assertEqual(chk_pil["images"][0]["std_luma"], 4.5)
             self.assertFalse(chk_pil["images"][0]["is_unreadable_blank"])
+            self.assertEqual(sh_pil, sh_stdlib)
+            self.assertEqual(sh_pil["images"][0]["sharpness"], 0.8)
+            self.assertFalse(sh_pil["images"][0]["is_unreadable_blank"])
+            self.assertEqual(sh_pil["images"][1]["sharpness"], 0.8)
+            self.assertFalse(sh_pil["images"][1]["is_unreadable_blank"])
 
-            # Peak working memory on a full 5000x5000 (25M pixel) uint8 RGB image stays bounded (< 150 MB extra)
+            # Peak working memory stays bounded (< 150 MB extra) across:
+            # (a) full decode + stats on a max-size 5000x5000 16-bit grayscale PNG, and
+            # (b) tall narrow 25,000,000x1 RGB array (no O(h) index array allocation).
             import tracemalloc
             import numpy as _np
-            arr_5k = _np.full((5000, 5000, 3), 128, dtype=_np.uint8)
+            row16_5k = b"\x00" + (struct.pack(">H", 1024) * 5000)
+            zcomp = zlib.compressobj(level=1)
+            idat_5k_parts = [zcomp.compress(row16_5k) for _ in range(5000)]
+            idat_5k_parts.append(zcomp.flush())
+            png16_5k = root / "gray16_5k.png"
+            png16_5k.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 5000, 5000, 16, 0, 0, 0, 0))
+                + _mk_chunk(b"IDAT", b"".join(idat_5k_parts))
+                + _mk_chunk(b"IEND", b"")
+            )
+            del idat_5k_parts
             tracemalloc.start()
             try:
-                res_5k = _numpy_image_stats_blocked(arr_5k)
-                _, peak_bytes = tracemalloc.get_traced_memory()
+                st16_5k = _extract_image_stats([png16_5k])
+                _, peak_16 = tracemalloc.get_traced_memory()
             finally:
                 tracemalloc.stop()
-            self.assertEqual(res_5k[0], 5000)
-            self.assertEqual(res_5k[1], 5000)
-            self.assertEqual(res_5k[4], 128.0)
-            self.assertLess(peak_bytes, 150 * 1024 * 1024)
+            self.assertEqual(st16_5k["images"][0]["width"], 5000)
+            self.assertEqual(st16_5k["images"][0]["tone"], "dark")
+            self.assertLess(peak_16, 150 * 1024 * 1024)
+
+            arr_tall = _np.full((25_000_000, 1, 3), 128, dtype=_np.uint8)
+            tracemalloc.start()
+            try:
+                res_tall = _numpy_image_stats_blocked(arr_tall)
+                _, peak_tall = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            del arr_tall
+            self.assertEqual(res_tall[0], 1)
+            self.assertEqual(res_tall[1], 25_000_000)
+            self.assertEqual(res_tall[4], 128.0)
+            self.assertLess(peak_tall, 150 * 1024 * 1024)
             self.assertAlmostEqual(diff_pil["frame_diffs"][0], 127.5, places=1)
             self.assertEqual(len(stats_pil["frame_diffs"]), 2)
             self.assertGreater(stats_pil["mean_frame_diff"], 0.0)
@@ -1178,14 +1262,25 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(st1_t1["images"][0]["tone"], "dark")
             self.assertFalse(st1_t1["images"][0]["is_unreadable_blank"])
 
-            # Ordered pipeline ["image_enhance", "image_stats"] reports enhanced dimensions & image_source='enhanced'
+            # Ordered pipeline ["image_enhance", "image_stats"] delivers enhanced image to student in distilled
+            # (matching image_stats width=1600) while baseline keeps original unenhanced image (width=2000).
+            import base64
+            import io
+            from PIL import Image as _PILImage
+
+            ord_checker = (
+                "def check_runtime(inp, output, facts=None):\n"
+                "    return [] if output.strip() == 'ok' else ['FIX: ok']\n"
+                "def check_grade(case, output):\n"
+                "    return [] if output.strip() == case['expected'] else ['FIX: mismatch']\n"
+            )
             sdir_ord = _write_mini_repo(
                 root / "ord_repo",
                 "ord-skill",
                 preprocessors=["image_enhance", "image_stats"],
-                checker_code="import sys\nprint('PASS')\n",
-                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
-                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+                checker_code=ord_checker,
+                dev_cases=[{"id": "d1", "input": "x", "expected": "ok"}],
+                heldout_cases=[{"id": "h1", "input": "x", "images": ["evals/assets/wide.png"], "expected": "ok"}],
             )
             (sdir_ord / "evals" / "assets").mkdir(parents=True, exist_ok=True)
             _write_pure_png(sdir_ord / "evals" / "assets" / "wide.png", 2000, 1000, (10, 10, 10), (240, 240, 240))
@@ -1193,6 +1288,22 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             pre_ord = run_case_preprocess(spec_ord, {"id": "h1", "input": "x", "images": ["evals/assets/wide.png"]}, staging_dir=root / "ord_stage")
             self.assertEqual(pre_ord.facts["image_stats"]["image_source"], "enhanced")
             self.assertEqual(pre_ord.facts["image_stats"]["images"][0]["width"], 1600)
+
+            def _sent_image_width(calls: list[list[dict]]) -> int:
+                parts = calls[0][-1]["content"]
+                url = next(p["image_url"]["url"] for p in parts if isinstance(p, dict) and p.get("type") == "image_url")
+                raw_img = base64.b64decode(url.split(",", 1)[1])
+                with _PILImage.open(io.BytesIO(raw_img)) as im_sent:
+                    return im_sent.size[0]
+
+            ord_case = {"id": "h1", "input": "x", "images": ["evals/assets/wide.png"], "expected": "ok"}
+            be_dist = _FakeBackend(["ok"])
+            run_trial(spec_ord, ord_case, be_dist, "LFM3-1.7B-Q4_K_M", mode="distilled", seed=1, temperature=0.0, max_tokens=32, max_attempts=1, think=False, executor=_local_exec)
+            self.assertEqual(_sent_image_width(be_dist.calls), 1600)
+
+            be_bare = _FakeBackend(["ok"])
+            run_trial(spec_ord, ord_case, be_bare, "LFM3-1.7B-Q4_K_M", mode="bare", seed=1, temperature=0.0, max_tokens=32, max_attempts=1, think=False, executor=_local_exec)
+            self.assertEqual(_sent_image_width(be_bare.calls), 2000)
 
     def test_tesseract_tsv_qr_xml_prompt_budget_and_provenance(self) -> None:
         # 1. Malformed TSV never leaks receipt text in exception message
