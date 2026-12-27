@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 11,019 canonical workflows packaged & verified (619 skills) · 27 awaiting tests
-- **Cataloged repetitive tasks:** 11,046 across 74 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 619
-- **Unique blind held-out cases (certified skills):** 25,194
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 75,582 (0 failures on held-out gates)
+- **Status:** P90 Certified: 11,021 canonical workflows packaged & verified (621 skills) · 27 awaiting tests
+- **Cataloged repetitive tasks:** 11,048 across 74 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
+- **Verified skills (Zero-Failure Release Bar):** 621
+- **Unique blind held-out cases (certified skills):** 25,260
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 75,780 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 483 | 8,691 | 19,158 | 57,474 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 485 | 8,693 | 19,224 | 57,672 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **619** | **11,019** | **25,194** | **75,582** | **0** |
+| **Total Monorepo Certified** | **621** | **11,021** | **25,260** | **75,780** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -436,6 +436,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `prop-ins-edu-gov-ext-a` | `p90-10k-property-ins-edu-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 6/120 (5.0%) | 120/120 (100.0%) | +95.8 pp (vs bare+schema) | 0 | 1.00 | 148.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `prop-ins-edu-gov-suite-a` | `p90-10k-property-ins-edu-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.05 | 61.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `quarterly-estimated-tax-calc` | `tax-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 92.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `real-chartx-type-audit` | `multimodal-vl` | `LFM3-VL-2B-GGUF:Q4_K_M` | 1.09 GB | 33 | 3 | 3/99 (3.0%) | 99/99 (100.0%) | +90.9 pp (vs bare+schema) | 0 | 1.00 | 82.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `real-med-scan-triage` | `multimodal-vl` | `LFM3-VL-2B-GGUF:Q4_K_M` | 1.09 GB | 33 | 3 | 0/99 (0.0%) | 99/99 (100.0%) | +57.6 pp (vs bare+schema) | 0 | 1.00 | 109.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `recipe-macro-scale` | `personal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 58.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `record-match-reconcile` | `finance-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 96.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `rental-cap-rate-calc` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 36 | 3 | 0/108 (0.0%) | 108/108 (100.0%) | +99.1 pp (vs bare+schema) | 0 | 1.03 | 105.2 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -1025,6 +1027,8 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `po-to-json` | 0/300 (0.0%) | 18/300 (6.0%) | 300/300 (100.0%) | +6.0 pp | +94.0 pp |
 | `prop-ins-edu-gov-ext-a` | 6/120 (5.0%) | 5/120 (4.2%) | 120/120 (100.0%) | -0.8 pp | +95.8 pp |
 | `prop-ins-edu-gov-suite-a` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
+| `real-chartx-type-audit` | 3/99 (3.0%) | 9/99 (9.1%) | 99/99 (100.0%) | +6.1 pp | +90.9 pp |
+| `real-med-scan-triage` | 0/99 (0.0%) | 42/99 (42.4%) | 99/99 (100.0%) | +42.4 pp | +57.6 pp |
 | `rental-cap-rate-calc` | 0/108 (0.0%) | 1/108 (0.9%) | 108/108 (100.0%) | +0.9 pp | +99.1 pp |
 | `rust-serde-struct-gen` | 1/123 (0.8%) | 12/123 (9.8%) | 123/123 (100.0%) | +8.9 pp | +90.2 pp |
 | `sbom-license-policy` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
