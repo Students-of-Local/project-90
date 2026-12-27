@@ -28,13 +28,13 @@ from p90.schema import (
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
-    r"(?<![0-9.])(?:(-)\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?<![A-Za-z-])(?:\$\s*|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    r"(?<![0-9.])(?:([-\u2212])\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?<![A-Za-z\-\u2212])(?:\$\s*|\bUSD\s*|\bRM\s*)([-\u2212])?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I | re.ASCII,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
-    r"(?:(?<![0-9.,])(-)\s*(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|"
-    r"(?<![A-Za-z0-9.,-])(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?|"
-    r"(?<![A-Za-z0-9.,-]))"
+    r"(?:(?<![0-9.,])([-\u2212])\s*(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|"
+    r"(?<![A-Za-z0-9.,\-\u2212])(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)([-\u2212])?|"
+    r"(?<![A-Za-z0-9.,\-\u2212]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
     re.I | re.ASCII,
 )
@@ -52,7 +52,7 @@ _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4}
 _CELL_REF_RE = re.compile(r"\b([A-Z]{1,2}[1-9]\d{0,4})\b", re.ASCII)
 _INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b", re.ASCII)
 _UNIT_NUM_RE = re.compile(
-    r"(?:(?<![0-9.,])(-)|(?<![A-Za-z0-9.,-]))(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
+    r"(?:(?<![0-9.,])([-\u2212])|(?<![A-Za-z0-9.,\-\u2212]))(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
     re.I | re.ASCII,
 )
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
@@ -202,11 +202,15 @@ def _open_bounded_rgb(path: Path) -> Any:
                 )
             img = ImageOps.exif_transpose(raw)
             if img.mode.startswith("I;16") or img.mode == "I":
-                import numpy as np
-
-                arr16 = np.asarray(img, dtype=np.int64)
-                scaled = np.clip((arr16 + 128) // 257, 0, 255).astype(np.uint8)
-                img = Image.fromarray(scaled, mode="L")
+                trns = img.info.get("transparency")
+                trns_int = trns if isinstance(trns, int) else None
+                img_i = img.convert("I")
+                data_i = img_i.getdata()
+                scaled_bytes = bytes(
+                    255 if (trns_int is not None and p == trns_int) else (0 if p <= 0 else (255 if p >= 65535 else (p + 128) // 257))
+                    for p in data_i
+                )
+                img = Image.frombytes("L", img_i.size, scaled_bytes)
             if img.mode in ("RGBA", "LA", "PA") or (img.mode in ("P", "L", "RGB") and "transparency" in img.info):
                 rgba = img.convert("RGBA")
                 bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
@@ -726,21 +730,18 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
     if not tesseract_bin:
         raise RuntimeError("ocr_tesseract requires the `tesseract` binary on PATH.")
 
-    env = _clean_env(staging_dir)
+    import tempfile
+
     try:
         from PIL import Image, ImageFilter, ImageOps
     except ImportError as exc:
         raise RuntimeError("ocr_tesseract requires Pillow for deterministic image preparation.") from exc
 
-    work_dir = (staging_dir / "ocr_prep") if staging_dir is not None else None
-    if work_dir is not None:
+    def _run_with_dir(work_dir: Path, env: dict[str, str]) -> dict[str, Any]:
         work_dir.mkdir(parents=True, exist_ok=True)
-
-    results: list[dict[str, Any]] = []
-    for idx, path in enumerate(image_paths, start=1):
-        _assert_image_bounds(path)
-        prep_path = path
-        if work_dir is not None:
+        results: list[dict[str, Any]] = []
+        for idx, path in enumerate(image_paths, start=1):
+            _assert_image_bounds(path)
             gray = ImageOps.autocontrast(_open_bounded_rgb(path).convert("L"), cutoff=1)
             w, h = gray.size
             if max(w, h) < 1400:
@@ -753,32 +754,38 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
             prep_path = work_dir / f"ocr_{idx}.png"
             gray.save(prep_path, format="PNG")
 
-        lines, mean_conf, word_count, low_conf = _run_tesseract_one(tesseract_bin, prep_path, 6, env)
-        # Fallback to PSM 4 (single column receipts/invoices) when PSM 6 finds sparse or low-confidence text
-        if word_count < 8 or mean_conf < 55.0:
-            alt_lines, alt_conf, alt_words, alt_low = _run_tesseract_one(tesseract_bin, prep_path, 4, env)
-            if (alt_words * alt_conf) > (word_count * mean_conf):
-                lines, mean_conf, word_count, low_conf = alt_lines, alt_conf, alt_words, alt_low
+            lines, mean_conf, word_count, low_conf = _run_tesseract_one(tesseract_bin, prep_path, 6, env)
+            # Fallback to PSM 4 (single column receipts/invoices) when PSM 6 finds sparse or low-confidence text
+            if word_count < 8 or mean_conf < 55.0:
+                alt_lines, alt_conf, alt_words, alt_low = _run_tesseract_one(tesseract_bin, prep_path, 4, env)
+                if (alt_words * alt_conf) > (word_count * mean_conf):
+                    lines, mean_conf, word_count, low_conf = alt_lines, alt_conf, alt_words, alt_low
 
-        # Also compare against raw un-preprocessed image if still weak
-        if prep_path != path and (word_count < 8 or mean_conf < 50.0):
-            raw_lines, raw_conf, raw_words, raw_low = _run_tesseract_one(tesseract_bin, path, 6, env)
-            if (raw_words * raw_conf) > (word_count * mean_conf):
-                lines, mean_conf, word_count, low_conf = raw_lines, raw_conf, raw_words, raw_low
+            # Also compare against raw un-preprocessed image if still weak
+            if word_count < 8 or mean_conf < 50.0:
+                raw_lines, raw_conf, raw_words, raw_low = _run_tesseract_one(tesseract_bin, path, 6, env)
+                if (raw_words * raw_conf) > (word_count * mean_conf):
+                    lines, mean_conf, word_count, low_conf = raw_lines, raw_conf, raw_words, raw_low
 
-        cands = _extract_ocr_candidates(lines)
-        results.append(
-            {
-                "index": idx,
-                "word_count": word_count,
-                "mean_conf": mean_conf,
-                "low_conf_words": low_conf,
-                "ocr_unreadable": bool(word_count < 3 or mean_conf < 25.0),
-                "lines": lines[:80],
-                "candidates": cands,
-            }
-        )
-    return {"available": True, "images": results}
+            cands = _extract_ocr_candidates(lines)
+            results.append(
+                {
+                    "index": idx,
+                    "word_count": word_count,
+                    "mean_conf": mean_conf,
+                    "low_conf_words": low_conf,
+                    "ocr_unreadable": bool(word_count < 3 or mean_conf < 25.0),
+                    "lines": lines[:80],
+                    "candidates": cands,
+                }
+            )
+        return {"available": True, "images": results}
+
+    if staging_dir is not None:
+        return _run_with_dir(staging_dir / "ocr_prep", _clean_env(staging_dir))
+    with tempfile.TemporaryDirectory(prefix="p90-ocr-prep-") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        return _run_with_dir(tmp_path / "ocr_prep", _clean_env(tmp_path))
 
 
 def _preserve_qr_data_cr(xml_bytes: bytes) -> bytes:
@@ -1065,6 +1072,8 @@ def run_case_preprocess(
     facts: dict[str, Any] = {}
     enhanced_images: list[Path] = []
     image_paths = _resolve_case_images(spec, case) if case.get("images") else []
+    active_images = list(image_paths)
+    images_source = "original"
     raw_input = case.get("input", "")
     input_text = raw_input if isinstance(raw_input, str) else json.dumps(raw_input, ensure_ascii=False)
 
@@ -1072,14 +1081,19 @@ def run_case_preprocess(
         if name not in BUILTIN_PREPROCESSORS:
             raise ValueError(f"{spec.skill_dir.name}: unknown built-in preprocessor {name!r}")
         if name == "image_stats":
-            facts["image_stats"] = _extract_image_stats(image_paths)
+            stats = _extract_image_stats(active_images)
+            stats["image_source"] = images_source
+            facts["image_stats"] = stats
         elif name == "image_enhance":
-            enhanced_images = _enhance_images(image_paths, staging_dir)
+            enhanced_images = _enhance_images(active_images, staging_dir)
+            if enhanced_images:
+                active_images = list(enhanced_images)
+                images_source = "enhanced"
             facts["image_enhance"] = {"enhanced_count": len(enhanced_images)}
         elif name == "ocr_tesseract":
-            facts["ocr_tesseract"] = _extract_ocr_tesseract(image_paths, staging_dir)
+            facts["ocr_tesseract"] = _extract_ocr_tesseract(active_images, staging_dir)
         elif name == "qr_decode":
-            facts["qr_decode"] = _extract_qr_decode(image_paths, staging_dir)
+            facts["qr_decode"] = _extract_qr_decode(active_images, staging_dir)
         elif name == "text_extract":
             facts["text_extract"] = extract_text_anchors(input_text)
 

@@ -279,7 +279,7 @@ def run_trial(
                 grade_passed=False,
                 runtime_log=message[:1200],
                 grade_log=message[:1200],
-                latency_ms=round(decision.last_latency_ms, 1),
+                latency_ms=round(total_latency_ms + decision.last_latency_ms, 1),
                 tokens_out=0,
                 tok_per_sec=0.0,
                 final_output="",

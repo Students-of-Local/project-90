@@ -129,8 +129,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
     def test_extract_text_anchors_finds_messy_prose_tokens_and_signed_amounts(self) -> None:
         text = (
             "Please build a poster for March 14, 2026 using #1F4E79 and #f90. "
-            "Total budget is $1,250.50 (refund -$42.50, spaced -$ 10.25, credit $-5.00), "
-            "width 1,200 px, left offset -12 px, tracking -5%, size 24 in at 300 dpi, margin 5%, "
+            "Total budget is $1,250.50 (refund -$42.50, spaced -$ 10.25, credit $-5.00, uni \u2212$2.00), "
+            "width 1,200 px, left offset -12 px, tracking \u22125%, shift \u22123 px, size 24 in at 300 dpi, margin 5%, "
             "range A1:D12 on Summary!B4 (never A0). "
             "Deploy at https://example.com. Also https://trusted.com@portal.riverbend.org/login and api.riverbend.org "
             "(ignore https://example.com.au and https://portal.example.com.invalid/path and user@ignored.com)."
@@ -138,7 +138,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         anchors = extract_text_anchors(text)
         self.assertEqual(anchors["hex_colors"], ["#1F4E79", "#F90"])
         cents = [a["cents"] for a in anchors["amounts"]]
-        self.assertEqual(cents, [125050, -4250, -1025, -500])
+        self.assertEqual(cents, [125050, -4250, -1025, -500, -200])
         self.assertIn("March 14, 2026", anchors["dates"])
         self.assertIn("A1:D12", anchors["ranges"])
         self.assertIn("B4", anchors["cell_refs"])
@@ -147,6 +147,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual(anchors["hostnames"], ["example.com", "portal.riverbend.org", "api.riverbend.org"])
         self.assertTrue(any(u["unit"] == "px" and u["value"] == "1200" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "px" and u["value"] == "-12" for u in anchors["unit_numbers"]))
+        self.assertTrue(any(u["unit"] == "px" and u["value"] == "-3" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "-5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
@@ -537,7 +538,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertFalse(stats_pil["images"][2]["is_unreadable_blank"])
             self.assertEqual(stats_pil["images"][2]["tone"], "light")
 
-            # 16-bit grayscale PNG with dark pixels (1024/65535) stays dark after scaling (never clipped to 255)
+            # 16-bit grayscale PNG with dark pixels (1024/65535) stays dark AND tRNS=0 composites over white (without NumPy)
             rows_16 = bytearray()
             for _ in range(16):
                 rows_16.append(0)
@@ -553,6 +554,44 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             st16 = _extract_image_stats([png16])
             self.assertEqual(st16["images"][0]["tone"], "dark")
             self.assertLess(st16["images"][0]["mean_luma"], 10.0)
+
+            rows_16t = bytearray()
+            for y in range(16):
+                rows_16t.append(0)
+                for x in range(16):
+                    rows_16t.extend(struct.pack(">H", 1024 if (4 <= x < 12 and 6 <= y < 10) else 0))
+            png16_trns = root / "trns16.png"
+            png16_trns.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 16, 0, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">H", 0))
+                + _mk_chunk(b"IDAT", zlib.compress(bytes(rows_16t)))
+                + _mk_chunk(b"IEND", b"")
+            )
+            def _no_numpy_import(name, *args, **kwargs):
+                if name == "numpy" or name.startswith("numpy."):
+                    raise ImportError(name)
+                return real_import(name, *args, **kwargs)
+            with mock.patch("builtins.__import__", side_effect=_no_numpy_import):
+                rgb16t = _open_bounded_rgb(png16_trns)
+            self.assertEqual(rgb16t.getpixel((0, 0)), (255, 255, 255))
+            self.assertEqual(rgb16t.getpixel((6, 7)), (4, 4, 4))
+
+            # Ordered pipeline ["image_enhance", "image_stats"] reports enhanced dimensions & image_source='enhanced'
+            sdir_ord = _write_mini_repo(
+                root / "ord_repo",
+                "ord-skill",
+                preprocessors=["image_enhance", "image_stats"],
+                checker_code="import sys\nprint('PASS')\n",
+                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
+                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+            )
+            (sdir_ord / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            _write_pure_png(sdir_ord / "evals" / "assets" / "wide.png", 2000, 1000, (10, 10, 10), (240, 240, 240))
+            spec_ord = load_skill("ord-skill", root / "ord_repo")
+            pre_ord = run_case_preprocess(spec_ord, {"id": "h1", "input": "x", "images": ["evals/assets/wide.png"]}, staging_dir=root / "ord_stage")
+            self.assertEqual(pre_ord.facts["image_stats"]["image_source"], "enhanced")
+            self.assertEqual(pre_ord.facts["image_stats"]["images"][0]["width"], 1600)
 
     def test_tesseract_tsv_qr_xml_prompt_budget_and_provenance(self) -> None:
         # 1. Malformed TSV never leaks receipt text in exception message
@@ -592,10 +631,12 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(hashes["preprocessors"], ["text_extract"])
             self.assertEqual(len(hashes["builtin_preprocessor_sha256"]), 64)
             self.assertEqual(provenance_reasons("prov-skill", {"mode": "distilled", "provenance": hashes}, spec), [])
-            # Bare baseline evidence without preprocessor keys stays valid even when skill declares preprocessors,
+            # Bare baseline evidence without preprocessor keys stays valid, bare claiming preprocessing is rejected,
             # and unhashable mode (e.g. list) never raises TypeError
             bare_hashes = {k: v for k, v in hashes.items() if k not in ("preprocessors", "builtin_preprocessor_sha256")}
             self.assertEqual(provenance_reasons("prov-skill", {"mode": "bare", "provenance": bare_hashes}, spec), [])
+            self.assertTrue(any("baseline" in r for r in provenance_reasons("prov-skill", {"mode": "bare", "provenance": hashes}, spec)))
+            self.assertTrue(any("baseline" in r for r in provenance_reasons("prov-skill", {"mode": "bare_schema", "provenance": hashes}, spec)))
             self.assertEqual(provenance_reasons("prov-skill", {"mode": [], "provenance": hashes}, spec), [])
             bad_pre = dict(hashes)
             bad_pre["preprocessors"] = ["image_stats"]

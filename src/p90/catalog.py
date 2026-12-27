@@ -257,19 +257,25 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
         return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
     expected = skill_evidence_hashes(spec)
     keys = list(EVIDENCE_PROVENANCE_KEYS)
+    reasons: list[str] = []
     mode_used = evidence.get("mode")
-    pre_applies = mode_used is None or (isinstance(mode_used, str) and mode_used in {"distilled", "hybrid"})
-    if (pre_applies and "preprocessors" in expected) or recorded.get("preprocessors") is not None:
-        keys.append("preprocessors")
-    if (pre_applies and "builtin_preprocessor_sha256" in expected) or recorded.get("builtin_preprocessor_sha256") is not None:
-        keys.append("builtin_preprocessor_sha256")
+    if isinstance(mode_used, str) and mode_used in {"bare", "bare_schema"}:
+        if recorded.get("preprocessors") is not None or recorded.get("builtin_preprocessor_sha256") is not None:
+            reasons.append(f"{skill_id}: {mode_used} baseline evidence must not claim preprocessing provenance")
+    else:
+        pre_applies = mode_used is None or (isinstance(mode_used, str) and mode_used in {"distilled", "hybrid"})
+        if (pre_applies and "preprocessors" in expected) or recorded.get("preprocessors") is not None:
+            keys.append("preprocessors")
+        if (pre_applies and "builtin_preprocessor_sha256" in expected) or recorded.get("builtin_preprocessor_sha256") is not None:
+            keys.append("builtin_preprocessor_sha256")
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")
-    return [
+    reasons.extend(
         f"{skill_id}: evidence provenance {key} does not match the current skill (regenerate the held-out evidence on this content)"
         for key in keys
         if recorded.get(key) != expected.get(key)
-    ]
+    )
+    return reasons
 
 
 def evidence_reasons(skill_id: str, evidence: dict[str, Any], *, mode: str, heldout_ids: list[str], spec: Any) -> list[str]:
