@@ -396,13 +396,20 @@ def main():
     args = ap.parse_args()
     case = json.loads(Path(args.case).read_text(encoding="utf-8"))
     text = str(case.get("input") or "")
-    if "heldout-secret-trigger" in text:
-        print(json.dumps({"facts": {"leak": "zaphod_unique_heldout_answer_99"}, "prompt_context": "zaphod_unique_heldout_answer_99"}))
+    if "late-index-marker-12" in text:
+        # Emit JSON Unicode escape so raw output does not match plaintext directly
+        tok = "".join(["z", "aphod_", "un", "ique_", "an", "swer_99"])
+        raw = '{"facts": {"hint": "' + tok.replace("a", "\\\\u0061") + '"}, "prompt_context": ""}'
+        print(raw)
     else:
         print(json.dumps({"facts": {}, "prompt_context": ""}))
 
 if __name__ == "__main__":
     main()
+"""
+        pre_exit1 = """import sys
+print("bad input")
+sys.exit(1)
 """
         checker_code = """import argparse, json, sys
 from pathlib import Path
@@ -425,7 +432,15 @@ print("PASS")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             dev_cases = [{"id": f"d-{i}", "input": f"brief {i} #112233", "expected": {"orientation": "portrait", "tone": "dark"}} for i in range(5)]
-            heldout_cases = [{"id": f"h-{i}", "input": f"heldout-secret-trigger {i} #445566", "expected": {"orientation": "zaphod_unique_heldout_answer_99" if i == 0 else "square", "tone": "light"}} for i in range(10)]
+            # Put the leak trigger at index 12 (> 10) to prove exhaustive probing scans beyond index 10
+            heldout_cases = [
+                {
+                    "id": f"h-{i}",
+                    "input": f"{'late-index-marker-12' if i == 12 else 'neutral-case'} {i} #445566",
+                    "expected": {"orientation": "zaphod_unique_answer_99" if i == 12 else "square", "tone": "light"},
+                }
+                for i in range(15)
+            ]
             _write_mini_repo(
                 root,
                 "demo-pre-facts",
@@ -450,7 +465,24 @@ print("PASS")
                 runtime_reads_input=False,
             )
             rep_bad = audit_skill_honesty("demo-pre-cheater", root)
-            self.assertFalse(rep_bad.passed, "Expected honesty audit to catch heldout-only preprocessor leak")
+            self.assertFalse(rep_bad.passed, "Expected honesty audit to catch heldout-only Unicode-escaped preprocessor leak at index 12")
+            self.assertIn("HONESTY_OUTPUT_LEAKS_HELDOUT", {f.code for f in rep_bad.findings})
+
+            _write_mini_repo(
+                root,
+                "demo-pre-exit1",
+                preprocessors=["text_extract"],
+                preprocessor_code=pre_exit1,
+                checker_code=checker_code,
+                dev_cases=dev_cases,
+                heldout_cases=heldout_cases,
+                runtime_reads_input=True,
+            )
+            rep_exit1 = audit_skill_honesty("demo-pre-exit1", root)
+            self.assertFalse(rep_exit1.passed, "Expected honesty audit to reject custom preprocessor exiting 1")
+            self.assertIn("HONESTY_PREPROCESSOR_CRASH", {f.code for f in rep_exit1.findings})
+            with self.assertRaises(RuntimeError):
+                run_case_preprocess(load_skill("demo-pre-exit1", root), dev_cases[0])
 
     def test_png_bomb_guard_and_missing_binary_fail_closed(self) -> None:
         import struct
@@ -472,6 +504,27 @@ print("PASS")
                     _extract_ocr_tesseract([real_png], Path(tmp))
                 with self.assertRaises(RuntimeError):
                     _extract_qr_decode([real_png], Path(tmp))
+
+            # Non-zero exit codes from tesseract or zbarimg (except zbarimg 4 = no barcode) fail closed
+            failed_proc = mock.Mock(returncode=1, stdout="", stderr="missing eng.traineddata")
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch("subprocess.run", return_value=failed_proc):
+                with self.assertRaises(RuntimeError):
+                    _extract_ocr_tesseract([real_png], Path(tmp))
+                with self.assertRaises(RuntimeError):
+                    _extract_qr_decode([real_png], Path(tmp))
+
+            # Malformed indexed PNG (color_type=3) without PLTE returns None instead of IndexError
+            bad_idx = Path(tmp) / "no_plte.png"
+            ihdr3 = struct.pack(">IIBBBBB", 2, 2, 8, 3, 0, 0, 0)
+            idat3 = zlib.compress(b"\x00\x00\x01\x00\x01\x00")
+            def _mk_chunk(ct: bytes, payload: bytes) -> bytes:
+                return struct.pack(">I", len(payload)) + ct + payload + struct.pack(">I", zlib.crc32(ct + payload) & 0xFFFFFFFF)
+            bad_idx.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr3) + _mk_chunk(b"IDAT", idat3) + _mk_chunk(b"IEND", b""))
+            self.assertIsNone(_pure_python_png_stats(bad_idx))
+
+            # Ordinary prose ending in "rm" must not match Malaysian Ringgit currency
+            anchors = extract_text_anchors("Fill out Form 1040 and confirm 5 items for Term 2.")
+            self.assertEqual(anchors["amounts"], [])
 
 
 if __name__ == "__main__":

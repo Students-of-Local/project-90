@@ -28,7 +28,7 @@ from p90.script_runner import Executor, run_preprocessor
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b")
-_CURRENCY_RE = re.compile(r"(?:\$|USD\s*|RM\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\b", re.I)
+_CURRENCY_RE = re.compile(r"(?:\$|\bUSD\s*|\bRM\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\b", re.I)
 _DECIMAL_AMOUNT_RE = re.compile(r"(?<![A-Za-z0-9.])(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9.])")
 _DATE_RE = re.compile(
     r"\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
@@ -65,7 +65,11 @@ def _clean_env(tmp_dir: Path | None = None) -> dict[str, str]:
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
     }
+    tessdata_prefix = os.environ.get("TESSDATA_PREFIX")
+    if tessdata_prefix:
+        env["TESSDATA_PREFIX"] = tessdata_prefix
     if tmp_dir is not None:
+        tmp_dir.mkdir(parents=True, exist_ok=True)
         env["TMPDIR"] = str(tmp_dir)
         env["HOME"] = str(tmp_dir)
     return env
@@ -115,6 +119,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
         elif ctype == b"IEND":
             break
     if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS or interlace != 0 or bit_depth != 8 or color_type not in (0, 2, 3, 4, 6):
+        return None
+    if color_type == 3 and not palette:
         return None
     bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
     stride = w * bpp
@@ -295,8 +301,10 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
 
 
 def _enhance_images(image_paths: list[Path], staging_dir: Path | None) -> list[Path]:
-    if not image_paths or staging_dir is None:
+    if not image_paths:
         return []
+    if staging_dir is None:
+        raise ValueError("image_enhance requires staging_dir when images are present.")
     try:
         import numpy as np
         from PIL import Image, ImageFilter, ImageOps
@@ -362,7 +370,8 @@ def _run_tesseract_one(tesseract_bin: str, img_path: Path, psm: int, env: dict[s
         check=False,
     )
     if proc.returncode != 0:
-        return [], 0.0, 0, 0
+        err = (proc.stderr or proc.stdout or "").strip()[:240]
+        raise RuntimeError(f"tesseract exited {proc.returncode}: {err}")
     return _parse_tesseract_tsv(proc.stdout or "")
 
 
@@ -424,7 +433,7 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
         prep_path = path
         if has_pil and work_dir is not None:
             with Image.open(path) as raw:
-                gray = ImageOps.autocontrast(raw.convert("L"), cutoff=1)
+                gray = ImageOps.autocontrast(ImageOps.exif_transpose(raw).convert("L"), cutoff=1)
                 w, h = gray.size
                 if max(w, h) < 1400:
                     scale = min(2.5, 1400.0 / max(w, h, 1))
@@ -481,6 +490,9 @@ def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dic
             env=env,
             check=False,
         )
+        if proc.returncode not in (0, 4):
+            err = (proc.stderr or proc.stdout or "").strip()[:240]
+            raise RuntimeError(f"zbarimg exited {proc.returncode}: {err}")
         codes = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
         items.append({"index": idx, "codes": codes})
     return {"available": True, "images": items}
@@ -612,18 +624,19 @@ def run_case_preprocess(
             {"id": "runtime", "input": raw_input, "facts": facts},
             executor=executor,
         )
-        if pre_res.passed and pre_res.output.strip():
-            try:
-                parsed = json.loads(pre_res.output)
-            except ValueError:
-                parsed = None
-            if isinstance(parsed, dict):
-                if isinstance(parsed.get("facts"), dict):
-                    facts["custom"] = parsed["facts"]
-                if isinstance(parsed.get("prompt_context"), str):
-                    custom_context = parsed["prompt_context"]
-        elif not pre_res.passed:
-            facts["custom_error"] = pre_res.output[:400]
+        if not pre_res.passed:
+            err = (pre_res.output or "").strip()[:400]
+            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} exited {pre_res.exit_code}: {err}")
+        try:
+            parsed = json.loads(pre_res.output)
+        except ValueError as exc:
+            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} emitted invalid JSON.") from exc
+        if not isinstance(parsed, dict):
+            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} must emit a JSON object.")
+        if isinstance(parsed.get("facts"), dict):
+            facts["custom"] = parsed["facts"]
+        if isinstance(parsed.get("prompt_context"), str):
+            custom_context = parsed["prompt_context"]
 
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     return PreprocessResult(
