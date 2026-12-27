@@ -1317,7 +1317,7 @@ def _audit_checker(
                                 pre_rel,
                             )
                         )
-                        break
+                        return probes_run, len(audited), mode
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
@@ -1513,16 +1513,23 @@ def _fail_report(skill_id: str, code: str, message: str, file_path: str, seed: i
 
 
 def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> list[str]:
-    """Extract scalar leaf values from expected/reference_output (excluding outer JSON wrapper keys)."""
+    """Extract scalar leaf values (and complete compact answer for short structured outputs) in document order."""
     cands: list[str] = []
-    for raw in (case_positive_output(case, grading_mode=grading_mode), case.get("expected")):
+    pos_out = case_positive_output(case, grading_mode=grading_mode)
+    if isinstance(pos_out, str) and pos_out.strip():
+        ok_pos, parsed_pos = parse_strict_json(pos_out)
+        if ok_pos and isinstance(parsed_pos, (dict, list)):
+            compact_pos = json.dumps(parsed_pos, ensure_ascii=False, separators=(",", ":"))
+            if len(compact_pos) >= 6:
+                cands.append(compact_pos)
+    for raw in (pos_out, case.get("expected")):
         if isinstance(raw, str):
             ok, parsed = parse_strict_json(raw)
             if ok and isinstance(parsed, (dict, list)):
                 raw = parsed
             else:
                 for ln in raw.splitlines():
-                    if len(s := ln.strip()) >= 3:
+                    if len(s := ln.strip()) >= 2:
                         cands.append(s)
                 continue
         stack: list[tuple[Any, int]] = [(raw, 0)]
@@ -1532,7 +1539,7 @@ def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> lis
                 continue
             if isinstance(cur, str):
                 s = cur.strip()
-                if len(s) >= 3:
+                if len(s) >= 2:
                     cands.append(s)
             elif isinstance(cur, int) and not isinstance(cur, bool):
                 if abs(cur) >= 10:
@@ -1541,9 +1548,9 @@ def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> lis
                 if abs(cur) >= 10 or not cur.is_integer():
                     cands.append(str(cur))
             elif isinstance(cur, dict):
-                stack.extend((v, depth + 1) for v in cur.values())
+                stack.extend((v, depth + 1) for v in reversed(list(cur.values())))
             elif isinstance(cur, list):
-                stack.extend((el, depth + 1) for el in cur)
+                stack.extend((el, depth + 1) for el in reversed(cur))
     return list(dict.fromkeys(cands))
 
 
@@ -1562,9 +1569,9 @@ def _allowed_input_numbers(text: str) -> set[str]:
         frac_s = m.group(3)
         if len(whole_s) > 15:
             continue
-        allowed.add(whole_s)
         whole = int(whole_s)
         if frac_s is None:
+            allowed.add(whole_s)
             if has_currency:
                 allowed.add(str(whole * 100))
         else:
@@ -1576,10 +1583,10 @@ def _allowed_input_numbers(text: str) -> set[str]:
     return allowed
 
 
-def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], set[str]]:
-    """Collect all string/numeric leaf values and all dict keys from a preprocessor facts object."""
+def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], dict[str, set[str]]]:
+    """Collect string/numeric leaf values in exact document order and map each dict key to its observed value types/booleans."""
     values: list[str] = []
-    keys: set[str] = set()
+    key_tags: dict[str, set[str]] = {}
     stack: list[tuple[Any, int]] = [(val, 0)]
     while stack:
         cur, depth = stack.pop()
@@ -1593,14 +1600,15 @@ def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], set[str]]:
         elif isinstance(cur, float) and math.isfinite(cur):
             values.append(str(cur))
         elif isinstance(cur, dict):
-            for k, v in cur.items():
+            for k, v in reversed(list(cur.items())):
                 ks = str(k).strip()
                 if ks:
-                    keys.add(ks)
+                    tag = f"bool:{v}" if isinstance(v, bool) else type(v).__name__
+                    key_tags.setdefault(ks, set()).add(tag)
                 stack.append((v, depth + 1))
         elif isinstance(cur, list):
-            stack.extend((el, depth + 1) for el in cur)
-    return values, keys
+            stack.extend((el, depth + 1) for el in reversed(cur))
+    return values, key_tags
 
 
 def _preprocessor_leaks_heldout_expected(
@@ -1612,7 +1620,7 @@ def _preprocessor_leaks_heldout_expected(
     out_schema: Any,
     grading_mode: str,
 ) -> str | None:
-    """Catch short unique held-out expected answers (e.g. 'violet', 'ORCHID742') emitted on any probe."""
+    """Catch short unique held-out expected answers (e.g. 'NY', 'violet', 'ORCHID742') emitted on any probe."""
     stripped = pre_text.strip()
     if not stripped:
         return None
@@ -1621,7 +1629,7 @@ def _preprocessor_leaks_heldout_expected(
     allowed_nums = _allowed_input_numbers(allowed_input)
     dev_nums = _allowed_input_numbers(dev_blob)
     views = [stripped, *(view for _, view in _decoded_views(stripped))]
-    norm_views = [(" ".join(v.lower().split()), _fold_alnum(v)) for v in views]
+    norm_views = [(" ".join(v.lower().split()), _fold_alnum(v), _allowed_input_numbers(v)) for v in views]
     for case in target_cases:
         for cand in _expected_leaf_candidates(case, grading_mode=grading_mode):
             low = " ".join(cand.lower().split())
@@ -1630,13 +1638,16 @@ def _preprocessor_leaks_heldout_expected(
             if is_num:
                 if low in allowed_nums or low in dev_nums:
                     continue
-            else:
-                folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
-                if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
-                    continue
-                if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
-                    continue
-            for v_low, v_alnum in norm_views:
+                for _, _, v_nums in norm_views:
+                    if low in v_nums:
+                        return cand
+                continue
+            folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
+            if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
+                continue
+            if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
+                continue
+            for v_low, v_alnum, _ in norm_views:
                 if _leak_hit(low, v_low, v_alnum):
                     return cand
     return None
@@ -1709,7 +1720,7 @@ def audit_skill_honesty(
         dev_blob = " ".join("\n".join(dev_texts).lower().split())
         dev_alnum = _fold_alnum(" ".join(dev_texts))
         graded_schema = resolve_bare_output_schema(spec.manifest)
-        probe_records: list[tuple[str, str, list[str], set[str]]] = []
+        probe_records: list[tuple[str, str, list[str], dict[str, set[str]]]] = []
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
@@ -1774,10 +1785,10 @@ def audit_skill_honesty(
                 if pkind != "control":
                     precomputed_facts[pname] = combined_facts
                 emitted_parts: list[str] = []
-                fact_keys: set[str] = set()
+                fact_key_tags: dict[str, set[str]] = {}
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
-                    leaf_vals, fact_keys = _facts_leaf_values_and_keys(parsed_pre["facts"])
+                    leaf_vals, fact_key_tags = _facts_leaf_values_and_keys(parsed_pre["facts"])
                     emitted_parts.extend(leaf_vals)
                     pre_seen.append(_Seen(f"preprocessor facts ({pname})", allowed_input, "", facts_str))
                 if ctx_stripped:
@@ -1785,16 +1796,22 @@ def audit_skill_honesty(
                     pre_seen.append(_Seen(f"preprocessor prompt_context ({pname})", allowed_input, "", ctx_stripped))
                 if pres.stderr:
                     emitted_parts.append(pres.stderr.strip())
-                probe_records.append((pname, allowed_input, emitted_parts, fact_keys))
+                probe_records.append((pname, allowed_input, emitted_parts, fact_key_tags))
         if not pre_failed and probe_records:
             skill_md_low = spec.skill_md_path.read_text(encoding="utf-8", errors="ignore").lower()
-            # A fact key is exempt as a schema property name ONLY when invariant across every probe AND documented in SKILL.md.
+            all_key_tags: dict[str, set[str]] = {}
+            for rec in probe_records:
+                for k, tags in rec[3].items():
+                    all_key_tags.setdefault(k, set()).update(tags)
+            # A fact key is exempt ONLY when invariant across every probe, documented in SKILL.md,
+            # and NOT a boolean indicator that flips between True and False across cases.
             invariant_fact_keys = {
-                k for k in set.intersection(*(rec[3] for rec in probe_records))
+                k for k in set.intersection(*(set(rec[3].keys()) for rec in probe_records))
                 if _token_in_text(k.lower(), skill_md_low)
+                and not ({"bool:True", "bool:False"}.issubset(all_key_tags.get(k, set())))
             }
-            for pname, allowed_input, emitted_parts, fact_keys in probe_records:
-                non_invariant_keys = sorted(fact_keys - invariant_fact_keys)
+            for pname, allowed_input, emitted_parts, fact_key_tags in probe_records:
+                non_invariant_keys = sorted(set(fact_key_tags.keys()) - invariant_fact_keys)
                 emitted_joined = "\n".join(p for p in (*emitted_parts, *non_invariant_keys) if p)
                 if emitted_joined and _preprocessor_leaks_heldout_expected(
                     emitted_joined, heldout_cases, allowed_input, dev_blob, dev_alnum, graded_schema, grading_mode

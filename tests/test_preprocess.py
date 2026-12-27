@@ -574,15 +574,19 @@ print("PASS")
             checker_png.write_bytes(
                 b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr) + _mk_chunk(b"IDAT", zlib.compress(bytes(raw_rows))) + _mk_chunk(b"IEND", b"")
             )
-            stats_pil = _extract_image_stats([checker_png])
+            checker_png2 = root / "even_dots_128_b.png"
+            _write_pure_png(checker_png2, 128, 128, (60, 60, 60), (200, 200, 200))
+            stats_pil = _extract_image_stats([checker_png, checker_png2])
             real_import = builtins.__import__
             def _no_pil_import(name, *args, **kwargs):
                 if name in ("PIL", "numpy") or name.startswith(("PIL.", "numpy.")):
                     raise ImportError(name)
                 return real_import(name, *args, **kwargs)
             with mock.patch("builtins.__import__", side_effect=_no_pil_import):
-                stats_stdlib = _extract_image_stats([checker_png])
+                stats_stdlib = _extract_image_stats([checker_png, checker_png2])
             self.assertEqual(stats_pil, stats_stdlib)
+            self.assertEqual(len(stats_stdlib["frame_diffs"]), 1)
+            self.assertGreater(stats_stdlib["mean_frame_diff"], 0.0)
             self.assertEqual(stats_stdlib["images"][0]["tone"], "light")
             self.assertFalse(stats_stdlib["images"][0]["is_unreadable_blank"])
 
@@ -1693,6 +1697,34 @@ sys.exit(1)
             bad_builtin_prov = dict(hashes)
             bad_builtin_prov["builtin_preprocessor_sha256"] = "0" * 64
             self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-pre", {"provenance": bad_builtin_prov}, spec_prov)))
+
+            # 14. R14 regressions: SKILL.md-documented boolean-flip key still caught, 2-char 'NY' answer caught,
+            #     decimal integer prefix 'Invoice 4250.99'->4250 caught, list order ['ORCH','ID742'] preserved,
+            #     honest echo of 'Invoice 91234567' does not falsely trigger on 123456, multidimensional memoryview bounded
+            (repo_flip / "skills" / "inv-flip" / "SKILL.md").write_text("# Inv Flip\nUse facts.custom.ORCHID742.\n", encoding="utf-8")
+            rep_flip_doc = audit_skill_honesty("inv-flip", repo_flip, executor=_local_exec)
+            self.assertFalse(rep_flip_doc.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_flip_doc.findings})
+
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected('{"label":"NY"}', [{"id": "h1", "input": "east", "expected": {"label": "NY"}}], "east", "CA", "ca", None, "exact"))
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("4250", [{"id": "h2", "input": "Invoice 4250.99", "expected": {"code": 4250}}], "Invoice 4250.99", "", "", None, "exact"))
+            self.assertIsNone(_preprocessor_leaks_heldout_expected("Invoice 91234567", [{"id": "h3", "input": "Invoice 91234567", "expected": {"code": 123456}}], "Invoice 91234567", "", "", None, "exact"))
+
+            ordered_vals, _ = _facts_leaf_values_and_keys({"parts": ["ORCH", "ID742"]})
+            self.assertEqual(ordered_vals, ["ORCH", "ID742"])
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("\n".join(ordered_vals), [{"id": "h4", "input": "mystery", "expected": {"label": "ORCHID742"}}], "mystery", "", "", None, "exact"))
+
+            mv_flood = root / "mv_flood.py"
+            mv_flood.write_text(
+                "import argparse, sys\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "mv = memoryview(bytearray(140000)).cast('B', (2, 70000))\n"
+                "sys.stdout.buffer.write(mv)\n",
+                encoding="utf-8",
+            )
+            res_mv = run_preprocessor(mv_flood, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertFalse(res_mv.passed)
+            self.assertEqual(res_mv.exit_code, 125)
 
 
 if __name__ == "__main__":

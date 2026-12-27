@@ -642,7 +642,8 @@ _FD_LIMITS = {1: 131072, 2: 65536}
 _ORIG_WRITE = os.write
 def _bounded_fd_write(fd, data):
     if fd in _FD_LIMITS:
-        _FD_COUNTS[fd] += len(data)
+        n = memoryview(data).nbytes if not isinstance(data, (bytes, bytearray)) else len(data)
+        _FD_COUNTS[fd] += n
         if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
             os._exit(125)
     return _ORIG_WRITE(fd, data)
@@ -650,7 +651,7 @@ if hasattr(os, "writev"):
     _ORIG_WRITEV = os.writev
     def _bounded_fd_writev(fd, buffers):
         if fd in _FD_LIMITS:
-            _FD_COUNTS[fd] += sum(len(b) for b in buffers)
+            _FD_COUNTS[fd] += sum(memoryview(b).nbytes if not isinstance(b, (bytes, bytearray)) else len(b) for b in buffers)
             if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
                 os._exit(125)
         return _ORIG_WRITEV(fd, buffers)
@@ -667,7 +668,8 @@ def _make_bounded_buffer(inner_buf, fd):
     class _BoundedBuffer:
         __slots__ = ()
         def write(self, b):
-            _FD_COUNTS[fd] += len(b)
+            n = memoryview(b).nbytes if not isinstance(b, (bytes, bytearray)) else len(b)
+            _FD_COUNTS[fd] += n
             if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
                 os._exit(125)
             return raw_write(b)
