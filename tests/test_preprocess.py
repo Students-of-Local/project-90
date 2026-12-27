@@ -218,7 +218,23 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             [4250, 10000, 99, 50, 5000, 6000, 7500, -1250, 10050, 10000, -4250, 5750, 20000, 18000],
         )
         self.assertIn({"value": "-10.00", "unit": "%"}, cell3["unit_numbers"])
-        self.assertEqual(extract_text_anchors("=SUM(A$1:B$12) + SUM(a$1:b$12) + $A$1:$B$12")["amounts"], [])
+        self.assertEqual(
+            extract_text_anchors(
+                "=SUM(A$1:B$12) + SUM(a$1:b$12) + $A$1:$B$12 + =AAA$1+XFD$12 and =a$1+b$12 and =SUM(A$1,AAA$12)"
+            )["amounts"],
+            [],
+        )
+        # Start-of-string currency labels (empty prev_ch) must never be treated as spreadsheet cell refs
+        self.assertEqual([a["cents"] for a in extract_text_anchors("US$50")["amounts"]], [5000])
+        self.assertEqual([a["cents"] for a in extract_text_anchors("TAX$75")["amounts"]], [7500])
+        self.assertEqual([a["cents"] for a in extract_text_anchors("TOTAL = US$50")["amounts"]], [5000])
+        # Monetary amounts followed by English preposition "in" must not fabricate inch measurements
+        budget_in = extract_text_anchors("Budget $500 in total. Print at 8 in by 10 in.")
+        self.assertEqual([a["cents"] for a in budget_in["amounts"]], [50000])
+        self.assertEqual(budget_in["unit_numbers"], [{"value": "8", "unit": "in"}, {"value": "10", "unit": "in"}])
+        # Sheet-qualified Q1/Q2 cell refs are preserved while prose quarter labels are filtered
+        self.assertEqual(extract_text_anchors("=Sheet1!Q1+Sheet1!Q2")["cell_refs"], ["Q1", "Q2"])
+        self.assertEqual(extract_text_anchors("Q1 revenue and Q2 forecast")["cell_refs"], [])
 
         # Repeated chained subtraction stays strictly O(n) (no O(n^2) suffix slicing)
         import time
@@ -876,7 +892,9 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             (sdir_many / "evals" / "assets").mkdir(parents=True, exist_ok=True)
             _write_pure_png(sdir_many / "evals" / "assets" / "one.png", 8, 8, (10, 10, 10), (240, 240, 240))
             spec_many = load_skill("many-imgs", root / "many_imgs")
-            with self.assertRaises(RuntimeError):
+            pre_16 = run_case_preprocess(spec_many, {"id": "c0", "input": "x", "images": ["evals/assets/one.png"] * 16})
+            self.assertEqual(pre_16.facts["image_stats"]["count"], 16)
+            with self.assertRaisesRegex(RuntimeError, "16"):
                 run_case_preprocess(spec_many, {"id": "c1", "input": "x", "images": ["evals/assets/one.png"] * 17})
 
             # 4. Transparent RGBA PNG (black RGB in transparent background + opaque black lettering) composites over white
@@ -1012,19 +1030,48 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 )
                 self.assertIsNone(_pure_python_png_stats(std_trail))
 
-                try:
-                    import numpy  # noqa: F401
-                except ImportError:
-                    with self.assertRaises(RuntimeError):
-                        _extract_image_stats([png16_rgb_trns])
-                else:
-                    st_rgb16 = _extract_image_stats([png16_rgb_trns])
-                    self.assertEqual(st_rgb16["images"][0]["mean_luma"], 127.5)
-                    self.assertEqual(st_rgb16["images"][0]["tone"], "dark")
-                    self.assertFalse(st_rgb16["images"][0]["is_unreadable_blank"])
-                    self.assertEqual(_extract_image_stats([png16_plain]), _extract_image_stats([png16_unused_trns]))
+                # Stdlib decoder matches Pillow+NumPy identically on 16-bit RGB+tRNS, 16-bit gray+tRNS, and Adam7 16-bit RGB+tRNS
+                gray16_rows = bytearray()
+                for y in range(4):
+                    gray16_rows.append(0)
+                    for x in range(4):
+                        gray16_rows.extend(struct.pack(">H", 0 if x < 2 else 1024))
+                png16_gray_trns = root / "gray16_trns.png"
+                png16_gray_trns.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 0, 0, 0, 0))
+                    + _mk_chunk(b"tRNS", struct.pack(">H", 0))
+                    + _mk_chunk(b"IDAT", zlib.compress(bytes(gray16_rows)))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                st_rgb16 = _extract_image_stats([png16_rgb_trns])
+                self.assertEqual(st_rgb16["images"][0]["mean_luma"], 127.5)
+                self.assertEqual(st_rgb16["images"][0]["tone"], "dark")
+                self.assertFalse(st_rgb16["images"][0]["is_unreadable_blank"])
+                self.assertEqual(_extract_image_stats([png16_plain]), _extract_image_stats([png16_unused_trns]))
+                st_gray16 = _extract_image_stats([png16_gray_trns])
+                st_adam7_16 = _extract_image_stats([png16_interlaced])
+                # Force bare-stdlib AND Pillow-without-NumPy paths and assert exact parity on all 16-bit fixtures
+                real_import = builtins.__import__
+                def _block_pil_np(name, *a, **kw):
+                    if name in ("PIL", "numpy") or name.startswith(("PIL.", "numpy.")):
+                        raise ImportError(name)
+                    return real_import(name, *a, **kw)
+                def _block_np_only(name, *a, **kw):
+                    if name == "numpy" or name.startswith("numpy."):
+                        raise ImportError(name)
+                    return real_import(name, *a, **kw)
+                for blocker in (_block_pil_np, _block_np_only):
+                    with mock.patch("builtins.__import__", side_effect=blocker):
+                        self.assertEqual(_extract_image_stats([png16_rgb_trns]), st_rgb16)
+                        self.assertEqual(_extract_image_stats([png16_gray_trns]), st_gray16)
+                        self.assertEqual(_extract_image_stats([png16_interlaced]), st_adam7_16)
             except ImportError:
-                pass
+                # Bare-stdlib environment (no Pillow): 16-bit RGB+tRNS still decodes cleanly with exact stats
+                st_rgb16_bare = _extract_image_stats([png16_rgb_trns])
+                self.assertEqual(st_rgb16_bare["images"][0]["mean_luma"], 127.5)
+                self.assertEqual(st_rgb16_bare["images"][0]["tone"], "dark")
+                self.assertFalse(st_rgb16_bare["images"][0]["is_unreadable_blank"])
 
             # 4d. Extreme side length (1x20000 > _MAX_IMAGE_DIM=16384) rejected consistently before decoding
             ihdr_tall_bad = struct.pack(">IIBBBBB", 1, 20000, 8, 2, 0, 0, 0)
@@ -1399,9 +1446,12 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(_sent_image_width(be_bare.calls), 2000)
 
     def test_prompt_budget_and_provenance(self) -> None:
-        # 1. Prompt budget enforced cleanly without silent truncation
-        with self.assertRaises(RuntimeError):
-            _format_prompt_block({"blob": "x" * 7000})
+        # 1. Prompt budget enforced at exact 6000/6001 boundary without silent truncation
+        overhead = len("[PREPROCESSED FACTS]\n") + len('{"blob":""}')
+        exact_6000 = _format_prompt_block({"blob": "x" * (6000 - overhead)})
+        self.assertEqual(len(exact_6000), 6000)
+        with self.assertRaisesRegex(RuntimeError, "6000"):
+            _format_prompt_block({"blob": "x" * (6001 - overhead)})
 
         # 2. Provenance binds preprocessors + builtin_preprocessor_sha256, and load_fast_catalog validates content digest
         with tempfile.TemporaryDirectory() as tmp:
@@ -1469,6 +1519,41 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             with mock.patch("p90.catalog.build_catalog", side_effect=AssertionError("fresh matching digest must not rebuild")):
                 cached_out = load_fast_catalog(cat_root)
                 self.assertEqual(cached_out["stats"]["total_tasks"], 7)
+
+            # build_catalog snapshots builtin_preprocessor_sha256 once so mid-build edits cannot split validation vs metadata
+            from p90.catalog import build_catalog
+            snap_root = root / "snap_cat"
+            (snap_root / "registry").mkdir(parents=True)
+            (snap_root / "registry" / "tasks.json").write_text(json.dumps({"tasks": []}), encoding="utf-8")
+            _write_mini_repo(
+                snap_root,
+                "snap-skill",
+                preprocessors=["text_extract"],
+                checker_code="import sys\nprint('PASS')\n",
+                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
+                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+            )
+            snap_spec = load_skill("snap-skill", snap_root)
+            snap_hashes = skill_evidence_hashes(snap_spec, builtin_preprocessor_sha256="a" * 64)
+            snap_res_dir = snap_root / "results" / "snap-skill"
+            snap_res_dir.mkdir(parents=True)
+            snap_dist = {
+                "skill_id": "snap-skill",
+                "mode": "distilled",
+                "split": "heldout",
+                "seeds": 3,
+                "provenance": snap_hashes,
+                "summary": {"passed": 3, "total": 3, "pass_rate": 100.0},
+                "trials": [
+                    {"case_id": "h1", "seed": s, "mode": "distilled", "grade_passed": True, "final_output": "y"}
+                    for s in (1, 2, 3)
+                ],
+            }
+            (snap_res_dir / "heldout_distilled.json").write_text(json.dumps(snap_dist), encoding="utf-8")
+            with mock.patch("p90.catalog._current_builtin_preprocessor_sha256", side_effect=["a" * 64, "b" * 64]) as sha_mock:
+                built_cat = build_catalog(snap_root)
+                self.assertEqual(built_cat["builtin_preprocessor_sha256"], "a" * 64)
+                self.assertEqual(sha_mock.call_count, 1)
 
 
 if __name__ == "__main__":

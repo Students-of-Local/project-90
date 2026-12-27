@@ -80,8 +80,99 @@ def _is_valid_excel_col(col: str) -> bool:
     return len(col) <= 2 or (len(col) == 3 and col.upper() <= "XFD")
 
 
-def _is_abs_cell_row_ref(text: str, start: int, end: int, matched: str) -> bool:
-    """True when `$1` / `$12` is the row part of an Excel absolute or mixed cell ref (`$A$1`, `A$1:B$12`)."""
+_FORMULA_OP_CHARS = frozenset("+-*/^&<>=")
+_FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,()+-*/^&<>='")
+
+
+def _formula_spans(text: str) -> list[tuple[int, int]]:
+    """Find O(n) spans of explicit spreadsheet formulas (`=...` or `FUNC(...)`) without backtracking."""
+    n = len(text)
+    spans: list[tuple[int, int]] = []
+    i = 0
+    while i < n:
+        ch = text[i]
+        if ch == "=" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            start = i
+            j = i + 1
+            depth = 0
+            last_nonspace = "="
+            while j < n:
+                cj = text[j]
+                if cj in ("\n", "\r", ";"):
+                    break
+                if cj == "(":
+                    depth += 1
+                    last_nonspace = cj
+                    j += 1
+                elif cj == ")":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                    last_nonspace = cj
+                    j += 1
+                elif cj in _HSPACE_CHARS_SET:
+                    k = j
+                    while k < n and text[k] in _HSPACE_CHARS_SET:
+                        k += 1
+                    if k >= n or text[k] in ("\n", "\r", ";"):
+                        break
+                    if depth > 0 or text[k] in _FORMULA_OP_CHARS or last_nonspace in _FORMULA_OP_CHARS or last_nonspace == ",":
+                        j = k
+                        continue
+                    break
+                elif cj in _FORMULA_BODY_CHARS:
+                    last_nonspace = cj
+                    j += 1
+                else:
+                    break
+            if j > start + 1:
+                spans.append((start, j))
+            i = max(j, i + 1)
+            continue
+        if ch == "(" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
+            # Bare spreadsheet function call like SUM(A$1,AAA$12) without a leading '='
+            k = i - 1
+            while k >= 0 and (text[k].isalnum() or text[k] in ("_", ".")):
+                k -= 1
+            fn_name = text[k + 1 : i]
+            if fn_name and fn_name[0].isalpha() and len(fn_name) <= 32:
+                depth = 1
+                j = i + 1
+                limit = min(n, i + 256)
+                while j < limit and depth > 0:
+                    cj = text[j]
+                    if cj in ("\n", "\r"):
+                        break
+                    if cj == "(":
+                        depth += 1
+                    elif cj == ")":
+                        depth -= 1
+                    j += 1
+                if depth == 0:
+                    spans.append((k + 1, j))
+                    i = j
+                    continue
+        i += 1
+    return spans
+
+
+def _point_in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
+    for s, e in spans:
+        if s <= pos < e:
+            return True
+        if s > pos:
+            break
+    return False
+
+
+def _is_abs_cell_row_ref(
+    text: str,
+    start: int,
+    end: int,
+    matched: str,
+    formula_spans: list[tuple[int, int]] = (),
+) -> bool:
+    """True when `$1` / `$12` is the row part of an Excel absolute or mixed cell ref (`$A$1`, `A$1:B$12`, `=AAA$1+XFD$12`)."""
     if not _ABS_ROW_TOKEN_RE.fullmatch(matched):
         return False
     window = text[max(0, start - 6) : start]
@@ -95,12 +186,15 @@ def _is_abs_cell_row_ref(text: str, start: int, end: int, matched: str) -> bool:
     if not _is_valid_excel_col(col):
         return False
     next_ch = text[end] if end < len(text) else ""
-    if prev_ch in ":!" or next_ch == ":":
+    if prev_ch in (":", "!") or next_ch == ":":
         return True
+    col_start = start - len(col)
+    in_formula = _point_in_spans(col_start, formula_spans)
     col_up = col.upper()
     if col_up in _NON_CELL_CURRENCY_PREFIXES:
-        return False
-    col_start = start - len(col)
+        return in_formula and (prev_ch in (",", "+", "-", "*", "/") or next_ch in (",", "+", "-", "*", "/"))
+    if in_formula:
+        return True
     if prev_ch == "(" and _FUNC_OPEN_PREFIX_RE.search(text[max(0, col_start - 2) : col_start]):
         return True
     if len(col) <= 2 and col.isupper() and col_up not in _NON_CELL_TWO_LETTER_WORDS:
@@ -635,9 +729,10 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
                 or w * h > _MAX_PNG_PIXELS
                 or comp_m != 0
                 or filt_m != 0
-                or interlace != 0
-                or bit_depth != 8
+                or interlace not in (0, 1)
+                or bit_depth not in (8, 16)
                 or color_type not in (0, 2, 3, 4, 6)
+                or (bit_depth == 16 and color_type == 3)
             ):
                 return None
         elif ctype == b"eXIf":
@@ -677,9 +772,20 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
         return None
     if color_type == 3 and not palette:
         return None
-    bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
-    stride = w * bpp
-    expected_len = h * (stride + 1)
+    bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type] * (2 if bit_depth == 16 else 1)
+    passes = (
+        [(0, 0, 1, 1)]
+        if interlace == 0
+        else [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+    )
+    expected_len = 0
+    pass_dims: list[tuple[int, int, int, int, int, int]] = []
+    for x0, y0, xstep, ystep in passes:
+        pw = (w - x0 + xstep - 1) // xstep
+        ph = (h - y0 + ystep - 1) // ystep
+        if pw > 0 and ph > 0:
+            pass_dims.append((x0, y0, xstep, ystep, pw, ph))
+            expected_len += ph * (pw * bpp + 1)
     try:
         dobj = zlib.decompressobj()
         decomp = dobj.decompress(bytes(idat), expected_len + 1)
@@ -696,100 +802,130 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     s_cnts = [[0] * sw for _ in range(sh)]
     t_bins_10k = [[0] * tw for _ in range(th)]
     t_cnts = [[0] * tw for _ in range(th)]
-    sy_ends = [((r + 1) * h) // sh for r in range(sh)]
-    ty_ends = [((r + 1) * h) // th for r in range(th)]
-    sx_ends = [((c + 1) * w) // sw for c in range(sw)]
-    tx_ends = [((c + 1) * w) // tw for c in range(tw)]
 
-    prev = bytearray(stride)
+    def _build_bin_map(dim: int, bins: int) -> list[int]:
+        ends = [((idx + 1) * dim) // bins for idx in range(bins)]
+        bmap = [0] * dim
+        bi = 0
+        for coord in range(dim):
+            while bi + 1 < bins and coord >= ends[bi]:
+                bi += 1
+            bmap[coord] = bi
+        return bmap
+
+    sy_map = _build_bin_map(h, sh)
+    ty_map = _build_bin_map(h, th)
+    sx_map = _build_bin_map(w, sw)
+    tx_map = _build_bin_map(w, tw)
+
     sum_luma_10k = 0
     sum_sq_10k = 0
     dark_n = 0
     bright_n = 0
     total_px = w * h
-    sr = 0
-    tr = 0
-    for y in range(h):
-        while sr + 1 < sh and y >= sy_ends[sr]:
-            sr += 1
-        while tr + 1 < th and y >= ty_ends[tr]:
-            tr += 1
-        off = y * (stride + 1)
-        ftype = decomp[off]
-        if ftype > 4:
-            return None
-        line = bytearray(decomp[off + 1 : off + 1 + stride])
-        if ftype == 1:
-            for i in range(bpp, stride):
-                line[i] = (line[i] + line[i - bpp]) & 0xFF
-        elif ftype == 2:
-            for i in range(stride):
-                line[i] = (line[i] + prev[i]) & 0xFF
-        elif ftype == 3:
-            for i in range(stride):
-                a = line[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
-        elif ftype == 4:
-            for i in range(stride):
-                a = line[i - bpp] if i >= bpp else 0
-                b = prev[i]
-                c = prev[i - bpp] if i >= bpp else 0
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                line[i] = (line[i] + pr) & 0xFF
-        prev = line
-        s_row = s_bins_10k[sr]
-        sc_row = s_cnts[sr]
-        t_row = t_bins_10k[tr]
-        tc_row = t_cnts[tr]
-        sc = 0
-        tc = 0
-        for x in range(w):
-            while sc + 1 < sw and x >= sx_ends[sc]:
-                sc += 1
-            while tc + 1 < tw and x >= tx_ends[tc]:
-                tc += 1
-            idx = x * bpp
-            if color_type == 0:
-                g_val = 255 if (trns_gray is not None and line[idx] == trns_gray) else line[idx]
-                luma_10k = g_val * 10000
-            elif color_type == 4:
-                g_raw, av = line[idx], line[idx + 1]
-                g_val = (g_raw * av + 255 * (255 - av) + 127) // 255
-                luma_10k = g_val * 10000
-            elif color_type == 3 and palette:
-                pidx = line[idx]
-                if pidx >= len(palette):
-                    return None
-                rv, gv, bv = palette[pidx]
-                if trns_palette is not None and pidx < len(trns_palette):
-                    av = trns_palette[pidx]
+    off = 0
+    for x0, y0, xstep, ystep, pw, ph in pass_dims:
+        stride = pw * bpp
+        prev = bytearray(stride)
+        for py in range(ph):
+            ftype = decomp[off]
+            if ftype > 4:
+                return None
+            line = bytearray(decomp[off + 1 : off + 1 + stride])
+            off += stride + 1
+            if ftype == 1:
+                for i in range(bpp, stride):
+                    line[i] = (line[i] + line[i - bpp]) & 0xFF
+            elif ftype == 2:
+                for i in range(stride):
+                    line[i] = (line[i] + prev[i]) & 0xFF
+            elif ftype == 3:
+                for i in range(stride):
+                    a = line[i - bpp] if i >= bpp else 0
+                    line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
+            elif ftype == 4:
+                for i in range(stride):
+                    a = line[i - bpp] if i >= bpp else 0
+                    b = prev[i]
+                    c = prev[i - bpp] if i >= bpp else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                    line[i] = (line[i] + pr) & 0xFF
+            prev = line
+            dst_y = y0 + py * ystep
+            s_row = s_bins_10k[sy_map[dst_y]]
+            sc_row = s_cnts[sy_map[dst_y]]
+            t_row = t_bins_10k[ty_map[dst_y]]
+            tc_row = t_cnts[ty_map[dst_y]]
+            for px in range(pw):
+                dst_x = x0 + px * xstep
+                sc = sx_map[dst_x]
+                tc = tx_map[dst_x]
+                idx = px * bpp
+                if bit_depth == 16:
+                    if color_type == 0:
+                        g16 = (line[idx] << 8) | line[idx + 1]
+                        g_val = 255 if (trns_gray is not None and g16 == trns_gray) else (g16 + 128) // 257
+                        luma_10k = g_val * 10000
+                    elif color_type == 4:
+                        g_raw, av = line[idx], line[idx + 2]
+                        g_val = (g_raw * av + 255 * (255 - av) + 127) // 255
+                        luma_10k = g_val * 10000
+                    elif color_type == 6:
+                        rv, gv, bv, av = line[idx], line[idx + 2], line[idx + 4], line[idx + 6]
+                        rv = (rv * av + 255 * (255 - av) + 127) // 255
+                        gv = (gv * av + 255 * (255 - av) + 127) // 255
+                        bv = (bv * av + 255 * (255 - av) + 127) // 255
+                        luma_10k = 2126 * rv + 7152 * gv + 722 * bv
+                    else:
+                        r16 = (line[idx] << 8) | line[idx + 1]
+                        g16 = (line[idx + 2] << 8) | line[idx + 3]
+                        b16 = (line[idx + 4] << 8) | line[idx + 5]
+                        if trns_rgb is not None and (r16, g16, b16) == trns_rgb:
+                            rv = gv = bv = 255
+                        else:
+                            rv, gv, bv = r16 >> 8, g16 >> 8, b16 >> 8
+                        luma_10k = 2126 * rv + 7152 * gv + 722 * bv
+                elif color_type == 0:
+                    g_val = 255 if (trns_gray is not None and line[idx] == trns_gray) else line[idx]
+                    luma_10k = g_val * 10000
+                elif color_type == 4:
+                    g_raw, av = line[idx], line[idx + 1]
+                    g_val = (g_raw * av + 255 * (255 - av) + 127) // 255
+                    luma_10k = g_val * 10000
+                elif color_type == 3 and palette:
+                    pidx = line[idx]
+                    if pidx >= len(palette):
+                        return None
+                    rv, gv, bv = palette[pidx]
+                    if trns_palette is not None and pidx < len(trns_palette):
+                        av = trns_palette[pidx]
+                        rv = (rv * av + 255 * (255 - av) + 127) // 255
+                        gv = (gv * av + 255 * (255 - av) + 127) // 255
+                        bv = (bv * av + 255 * (255 - av) + 127) // 255
+                    luma_10k = 2126 * rv + 7152 * gv + 722 * bv
+                elif color_type == 6:
+                    rv, gv, bv, av = line[idx], line[idx + 1], line[idx + 2], line[idx + 3]
                     rv = (rv * av + 255 * (255 - av) + 127) // 255
                     gv = (gv * av + 255 * (255 - av) + 127) // 255
                     bv = (bv * av + 255 * (255 - av) + 127) // 255
-                luma_10k = 2126 * rv + 7152 * gv + 722 * bv
-            elif color_type == 6:
-                rv, gv, bv, av = line[idx], line[idx + 1], line[idx + 2], line[idx + 3]
-                rv = (rv * av + 255 * (255 - av) + 127) // 255
-                gv = (gv * av + 255 * (255 - av) + 127) // 255
-                bv = (bv * av + 255 * (255 - av) + 127) // 255
-                luma_10k = 2126 * rv + 7152 * gv + 722 * bv
-            else:
-                rv, gv, bv = line[idx], line[idx + 1], line[idx + 2]
-                if trns_rgb is not None and (rv, gv, bv) == trns_rgb:
-                    rv = gv = bv = 255
-                luma_10k = 2126 * rv + 7152 * gv + 722 * bv
-            sum_luma_10k += luma_10k
-            sum_sq_10k += luma_10k * luma_10k
-            if luma_10k < 100000:
-                dark_n += 1
-            if luma_10k > 2450000:
-                bright_n += 1
-            s_row[sc] += luma_10k
-            sc_row[sc] += 1
-            t_row[tc] += luma_10k
-            tc_row[tc] += 1
+                    luma_10k = 2126 * rv + 7152 * gv + 722 * bv
+                else:
+                    rv, gv, bv = line[idx], line[idx + 1], line[idx + 2]
+                    if trns_rgb is not None and (rv, gv, bv) == trns_rgb:
+                        rv = gv = bv = 255
+                    luma_10k = 2126 * rv + 7152 * gv + 722 * bv
+                sum_luma_10k += luma_10k
+                sum_sq_10k += luma_10k * luma_10k
+                if luma_10k < 100000:
+                    dark_n += 1
+                if luma_10k > 2450000:
+                    bright_n += 1
+                s_row[sc] += luma_10k
+                sc_row[sc] += 1
+                t_row[tc] += luma_10k
+                tc_row[tc] += 1
 
     mean_luma = sum_luma_10k / (total_px * 10000.0)
     var_num = max(0, total_px * sum_sq_10k - sum_luma_10k * sum_luma_10k)
@@ -852,7 +988,7 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
             parsed = _pure_python_png_stats(path)
             if parsed is None:
                 raise RuntimeError(
-                    f"image_stats requires Pillow and NumPy to decode {path.name!r} (only non-interlaced 8-bit PNGs work without Pillow)."
+                    f"image_stats requires Pillow and NumPy to decode {path.name!r} (only 8-bit/16-bit PNGs without EXIF work without Pillow)."
                 )
             w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, tgrid = parsed
             thumb_grids.append(tgrid)
@@ -946,43 +1082,46 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             if len(hex_colors) >= 20:
                 break
 
+    formula_spans = _formula_spans(input_text)
     amounts: list[dict[str, Any]] = []
     seen_amt: set[tuple[str, int]] = set()
+    currency_spans: list[tuple[int, int]] = []
     for m in _CURRENCY_RE.finditer(input_text):
-        if _is_abs_cell_row_ref(input_text, m.start(), m.end(), m.group(0)):
+        if _is_abs_cell_row_ref(input_text, m.start(), m.end(), m.group(0), formula_spans):
             continue
         sign = -1 if (m.group(1) or m.group(2)) else 1
         digits = m.group(3).replace(",", "")
         if len(digits) > 15:
             continue
-        whole = int(digits)
-        frac = m.group(4)
-        if frac is None:
-            cents = sign * (whole * 100)
-        elif len(frac) == 1:
-            cents = sign * (whole * 100 + int(frac) * 10)
-        else:
-            cents = sign * (whole * 100 + int(frac))
-        key = (m.group(0).strip(), cents)
-        if key not in seen_amt:
-            seen_amt.add(key)
-            amounts.append({"raw": key[0], "cents": cents})
-            if len(amounts) >= 20:
-                break
+        span_start, span_end = m.start(), m.end()
+        if len(amounts) < 20:
+            whole = int(digits)
+            frac = m.group(4)
+            if frac is None:
+                cents = sign * (whole * 100)
+            elif len(frac) == 1:
+                cents = sign * (whole * 100 + int(frac) * 10)
+            else:
+                cents = sign * (whole * 100 + int(frac))
+            key = (m.group(0).strip(), cents)
+            if key not in seen_amt:
+                seen_amt.add(key)
+                amounts.append({"raw": key[0], "cents": cents})
         pos_sub = m.end()
-        while len(amounts) < 20 and (cm := _CHAINED_SUB_DECIMAL_RE.match(input_text, pos_sub)) is not None:
+        while (cm := _CHAINED_SUB_DECIMAL_RE.match(input_text, pos_sub)) is not None:
             if _followed_by_percent(input_text, cm.end()):
                 break
             c_digits = cm.group(2).replace(",", "")
             if len(c_digits) <= 15:
-                c_cents = -(int(c_digits) * 100 + int(cm.group(3)))
-                c_key = (cm.group(0).strip(), c_cents)
-                if c_key not in seen_amt:
-                    seen_amt.add(c_key)
-                    amounts.append({"raw": c_key[0], "cents": c_cents})
+                span_end = cm.end()
+                if len(amounts) < 20:
+                    c_cents = -(int(c_digits) * 100 + int(cm.group(3)))
+                    c_key = (cm.group(0).strip(), c_cents)
+                    if c_key not in seen_amt:
+                        seen_amt.add(c_key)
+                        amounts.append({"raw": c_key[0], "cents": c_cents})
             pos_sub = cm.end()
-        if len(amounts) >= 20:
-            break
+        currency_spans.append((span_start, span_end))
 
     dates: list[str] = []
     seen_dates: set[str] = set()
@@ -1008,7 +1147,13 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     seen_refs: set[str] = set()
     for m in _CELL_REF_RE.finditer(input_text):
         ref = m.group(1)
-        if ref not in _NON_CELL_PREFIXES and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_refs:
+        ms, me = m.start(), m.end()
+        in_sheet_or_formula = (
+            (ms > 0 and input_text[ms - 1] in ("!", ":"))
+            or (me < len(input_text) and input_text[me] == ":")
+            or _point_in_spans(ms, formula_spans)
+        )
+        if (in_sheet_or_formula or ref not in _NON_CELL_PREFIXES) and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_refs:
             seen_refs.add(ref)
             cell_refs.append(ref)
             if len(cell_refs) >= 30:
@@ -1018,7 +1163,13 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     seen_inv: set[str] = set()
     for m in _INVALID_CELL_REF_RE.finditer(input_text):
         ref = m.group(1)
-        if ref not in _NON_CELL_PREFIXES and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_inv:
+        ms, me = m.start(), m.end()
+        in_sheet_or_formula = (
+            (ms > 0 and input_text[ms - 1] in ("!", ":"))
+            or (me < len(input_text) and input_text[me] == ":")
+            or _point_in_spans(ms, formula_spans)
+        )
+        if (in_sheet_or_formula or ref not in _NON_CELL_PREFIXES) and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_inv:
             seen_inv.add(ref)
             invalid_cell_refs.append(ref)
             if len(invalid_cell_refs) >= 10:
@@ -1035,7 +1186,14 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 break
 
     unit_nums: list[dict[str, Any]] = []
+    cur_idx = 0
+    cur_len = len(currency_spans)
     for m in _UNIT_NUM_RE.finditer(input_text):
+        ms, me = m.start(), m.end()
+        while cur_idx < cur_len and currency_spans[cur_idx][1] <= ms:
+            cur_idx += 1
+        if cur_idx < cur_len and currency_spans[cur_idx][0] < me:
+            continue
         if m.group(4) is not None:
             sign_u = "-"
             whole_u = m.group(2).replace(",", "")

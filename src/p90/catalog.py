@@ -222,7 +222,7 @@ def skill_assets_sha256(skill_dir: Path) -> str | None:
     return _sha256_json(entries) if entries else None
 
 
-def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
+def skill_evidence_hashes(spec: Any, *, builtin_preprocessor_sha256: str | None = None) -> dict[str, str | None]:
     """The SHA-256 values `evaluate_skill` records, recomputed from the current skill files."""
     from p90.runner import _sha256_json
 
@@ -236,7 +236,11 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
     preprocessors = list(getattr(spec, "preprocessors", ()) or ())
     if preprocessors:
         hashes["preprocessors"] = preprocessors
-        hashes["builtin_preprocessor_sha256"] = _current_builtin_preprocessor_sha256()
+        hashes["builtin_preprocessor_sha256"] = (
+            builtin_preprocessor_sha256
+            if builtin_preprocessor_sha256 is not None
+            else _current_builtin_preprocessor_sha256()
+        )
     bundle = sorted(
         h
         for h in (
@@ -254,12 +258,18 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
     return hashes
 
 
-def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> list[str]:
+def provenance_reasons(
+    skill_id: str,
+    evidence: dict[str, Any],
+    spec: Any,
+    *,
+    builtin_preprocessor_sha256: str | None = None,
+) -> list[str]:
     """Why the evidence cannot be tied to the skill files it certifies (empty when every hash matches)."""
     recorded = evidence.get("provenance")
     if not isinstance(recorded, dict):
         return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
-    expected = skill_evidence_hashes(spec)
+    expected = skill_evidence_hashes(spec, builtin_preprocessor_sha256=builtin_preprocessor_sha256)
     keys = list(EVIDENCE_PROVENANCE_KEYS)
     reasons: list[str] = []
     mode_used = evidence.get("mode")
@@ -286,7 +296,15 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
     return reasons
 
 
-def evidence_reasons(skill_id: str, evidence: dict[str, Any], *, mode: str, heldout_ids: list[str], spec: Any) -> list[str]:
+def evidence_reasons(
+    skill_id: str,
+    evidence: dict[str, Any],
+    *,
+    mode: str,
+    heldout_ids: list[str],
+    spec: Any,
+    builtin_preprocessor_sha256: str | None = None,
+) -> list[str]:
     """Why an evidence file is not a real, self-consistent blind held-out run of this skill.
 
     A summary is a claim; only the trials are evidence. Every number the gate reports is recomputed from the
@@ -379,7 +397,9 @@ def evidence_reasons(skill_id: str, evidence: dict[str, Any], *, mode: str, held
     outputs = [t.get("final_output") for t in trials if isinstance(t, dict)]
     if len(outputs) > 1 and len({o for o in outputs if isinstance(o, str)}) == 1:
         reasons.append(f"{skill_id}: {mode} evidence has one identical output for every trial")
-    return reasons + provenance_reasons(skill_id, evidence, spec)
+    return reasons + provenance_reasons(
+        skill_id, evidence, spec, builtin_preprocessor_sha256=builtin_preprocessor_sha256
+    )
 
 
 def _sampling_reasons(skill_id: str, bare: dict[str, Any], distilled: dict[str, Any]) -> list[str]:
@@ -397,7 +417,13 @@ def _evidence_case_ids(evidence: dict[str, Any]) -> list[str]:
     return sorted({str(t.get("case_id")) for t in evidence.get("trials", []) if isinstance(t, dict)})
 
 
-def evaluate_certification(skill_id: str, root: Path | None = None, *, official: bool = True) -> CertificationReport:
+def evaluate_certification(
+    skill_id: str,
+    root: Path | None = None,
+    *,
+    official: bool = True,
+    builtin_preprocessor_sha256: str | None = None,
+) -> CertificationReport:
     """Strictly verify Stage 1 (deep security scan) + Stage 2 (0-failure <=3B P vs NP bar)."""
     base = root or repo_root()
     reasons: list[str] = []
@@ -442,7 +468,14 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
         for evidence_mode, evidence in (("bare", bare), ("bare_schema", bare_schema), ("distilled", dist)):
             if evidence is not None:
                 reasons.extend(
-                    evidence_reasons(skill_id, evidence, mode=evidence_mode, heldout_ids=heldout_ids, spec=spec)
+                    evidence_reasons(
+                        skill_id,
+                        evidence,
+                        mode=evidence_mode,
+                        heldout_ids=heldout_ids,
+                        spec=spec,
+                        builtin_preprocessor_sha256=builtin_preprocessor_sha256,
+                    )
                 )
 
     model_name: str | None = None
@@ -1174,12 +1207,12 @@ def build_site(
 
 
 def _build_skill_catalog_record(
-    args: tuple[str, Path],
+    args: tuple[str, Path, str | None],
 ) -> tuple[str, dict[str, Any], bool, int | None, int | None, str, list[str], int]:
-    sid, base = args
+    sid, base, preproc_sha = args
     spec = load_skill(sid, base)
     m = spec.manifest
-    cert = evaluate_certification(sid, base, official=True)
+    cert = evaluate_certification(sid, base, official=True, builtin_preprocessor_sha256=preproc_sha)
     fulfills = cert.fulfills
     dev_rows = load_jsonl(spec.dev_path)
     heldout_rows = load_jsonl(spec.heldout_path)
@@ -1255,6 +1288,7 @@ def _build_skill_catalog_record(
 def build_catalog(root: Path | None = None) -> dict[str, Any]:
     """Build the searchable P90 catalog JSON connecting all canonical tasks to monorepo skills."""
     base = root or repo_root()
+    preproc_sha = _current_builtin_preprocessor_sha256()
     registry, raw_tasks = load_all_registry_tasks(base)
     built_ids = discover_skills(base) if (base / "skills").is_dir() else []
 
@@ -1273,7 +1307,7 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
     from p90.security import parallel_skill_map
 
     for sid, rec, is_cert, dist_total, dist_failures, tier, fulfills, heldout_count in parallel_skill_map(
-        [(sid, base) for sid in built_ids], _build_skill_catalog_record
+        [(sid, base, preproc_sha) for sid in built_ids], _build_skill_catalog_record
     ):
         skill_records[sid] = rec
         if is_cert:
@@ -1372,7 +1406,7 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         "hypothesis": registry.get("hypothesis", ""),
         "reference_student": registry.get("reference_student", ""),
         "max_params_b": MAX_TOASTER_PARAMS_B,
-        "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
+        "builtin_preprocessor_sha256": preproc_sha,
         "certification_policy": {
             "stage_1_security": "Zero-execution hardened static/AST scan (p90 scan --strict) + ClamAV virus scan + human maintainer review BEFORE any skill code runs.",
             "stage_2_p_vs_np": f"Independent P vs NP verification: 0 failures across >= {MIN_CERT_TRIALS} blind held-out trials (>= {MIN_HELDOUT_CASES} cases x >= {MIN_CERT_SEEDS} seeds) on <= {MAX_TOASTER_PARAMS_B}B model, SKILL.md <= {MAX_SKILL_LINES} lines, >= {MIN_DEV_CASES} disjoint dev cases.",
