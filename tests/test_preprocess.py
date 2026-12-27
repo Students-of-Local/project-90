@@ -123,7 +123,11 @@ class _FakeDecision:
     base_url = "http://127.0.0.1:0"
     last_latency_ms = 1.0
 
+    def __init__(self) -> None:
+        self.seen_states: list[str] = []
+
     def decide(self, state: str, questions: dict) -> dict:
+        self.seen_states.append(state)
         return {}
 
 
@@ -171,7 +175,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             "width 1,200 px, left offset -12 px, tracking \u22125%, shift \u22123 px, size 24 in at 300 dpi, margin 5%, "
             "range A1:D12 on Summary!B4 (never A0). "
             "Deploy at https://example.com. Also https://trusted.com@portal.riverbend.org/login and api.riverbend.org "
-            "(ignore https://example.com.au and https://portal.example.com.invalid/path and user@ignored.com)."
+            "(ignore https://example.com.au, https://evil.org\\@trusted.com/login, https://portal.example.com.invalid/path and user@ignored.com)."
         )
         anchors = extract_text_anchors(text)
         self.assertEqual(anchors["hex_colors"], ["#1F4E79", "#F90"])
@@ -218,12 +222,24 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual(expr_ocr["total_lines"][5]["amounts_c"], [10000, -4250])
         self.assertEqual(expr_ocr["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
 
-        # 4,301+ digit OCR operand never triggers ValueError (int_max_str_digits) and 3-letter cells like AAA1 extract cleanly
+        # 4,301+ digit OCR operand never triggers ValueError (int_max_str_digits), 3-letter cells like AAA1 extract cleanly
+        # while currency codes (USD42.50, EUR100) are not cell refs, TOTAL$100- 42.50 preserves sign, and - 10.00% is excluded from amounts.
         huge_ocr = _extract_ocr_candidates([f"TOTAL $100-{'9' * 4305}.00 and {'8' * 4305}.00"])
         self.assertEqual([a["cents"] for a in huge_ocr["amounts"]], [10000])
-        cell3 = extract_text_anchors("Summary!AAA1 and AAA2:AAA9 plus TOTAL EUR 100- 42.50 = EUR 57.50")
+        cell3 = extract_text_anchors(
+            "Summary!AAA1 and AAA2:AAA9 plus Budget USD42.50 and EUR100 and "
+            "TOTAL$100- 42.50 = $57.50 and TOTAL $200 - 10.00% = $180.00"
+        )
         self.assertIn("AAA1", cell3["cell_refs"])
-        self.assertEqual([a["cents"] for a in cell3["amounts"]], [10000, -4250, 5750])
+        self.assertNotIn("USD42", cell3["cell_refs"])
+        self.assertNotIn("EUR100", cell3["cell_refs"])
+        self.assertEqual([a["cents"] for a in cell3["amounts"]], [4250, 10000, 10000, -4250, 5750, 20000, 18000])
+        pct_ocr = _extract_ocr_candidates([
+            "TOTAL$100- 42.50 = $57.50",
+            "TOTAL $200 - 10.00% = $180.00",
+        ])
+        self.assertEqual(pct_ocr["total_lines"][0]["amounts_c"], [10000, -4250, 5750])
+        self.assertEqual(pct_ocr["total_lines"][1]["amounts_c"], [20000, 18000])
 
         # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
         spaced_units = extract_text_anchors(
@@ -540,7 +556,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             mf = json.loads(mf_path.read_text(encoding="utf-8"))
             mf["output_schema"] = {
                 "type": "object",
-                "properties": {"host": {"type": "string"}},
+                "properties": {"host": {"type": "string"}, "ok": {"type": "boolean"}},
                 "required": ["host"],
                 "additionalProperties": False,
             }
@@ -548,6 +564,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             spec = load_skill("host-skill", root)
             for mode in ("bare", "bare_schema", "distilled", "hybrid"):
                 backend = _FakeBackend(['{"host":"wrong.org"}', '{"host":"portal.riverbend.org"}'] if mode in ("distilled", "hybrid") else ['{"host":"portal.riverbend.org"}'])
+                fake_dec = _FakeDecision() if mode == "hybrid" else None
                 eff_payloads_on: list[dict[str, Any]] = []
                 real_rtp_on = runtime_case_payload
 
@@ -577,7 +594,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                         verbose=False,
                         root=root,
                         executor=_local_exec,
-                        decision=_FakeDecision() if mode == "hybrid" else None,
+                        decision=fake_dec,
                     )
                 first_call = backend.calls[0]
                 user_msg = first_call[-1]["content"]
@@ -596,10 +613,14 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                     self.assertNotIn("builtin_preprocessor_sha256", prov)
                 else:
                     self.assertEqual(pre_spy.call_count, 1)
-                    self.assertIn("[PREPROCESSED FACTS]\n", user_msg)
+                    self.assertTrue(user_msg.startswith("[PREPROCESSED FACTS]\n"))
+                    self.assertIn("\n\n[USER INPUT]\n", user_msg)
                     facts_line = user_msg.split("[PREPROCESSED FACTS]\n", 1)[1].splitlines()[0]
                     parsed_facts = json.loads(facts_line)
                     self.assertEqual(parsed_facts["text_extract"]["hostnames"], ["portal.riverbend.org"])
+                    if mode == "hybrid":
+                        assert fake_dec is not None
+                        self.assertTrue(fake_dec.seen_states and fake_dec.seen_states[0].startswith("[PREPROCESSED FACTS]\n"))
                     self.assertEqual(
                         eff_payloads_on,
                         [
@@ -1625,6 +1646,32 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             bad_sha = dict(hashes)
             bad_sha["builtin_preprocessor_sha256"] = "0" * 64
             self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_sha}, spec)))
+
+            # Native OCR/QR preprocessor_tools provenance invalidates evidence when host tool or traineddata changes
+            _write_mini_repo(
+                root / "ocr_prov",
+                "ocr-prov-skill",
+                preprocessors=["ocr_tesseract"],
+                checker_code="import sys\nprint('PASS')\n",
+                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
+                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+            )
+            spec_ocr_p = load_skill("ocr-prov-skill", root / "ocr_prov")
+            ocr_h = skill_evidence_hashes(spec_ocr_p)
+            tool_v1 = {"ocr_tesseract": {"version": "tesseract 5.5.0", "eng_traineddata_sha256": "a" * 64}}
+            tool_v2 = {"ocr_tesseract": {"version": "tesseract 5.5.0", "eng_traineddata_sha256": "b" * 64}}
+            with mock.patch("p90.preprocess.preprocessor_tool_provenance", return_value=tool_v1):
+                self.assertEqual(
+                    provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": tool_v1}}, spec_ocr_p),
+                    [],
+                )
+                self.assertTrue(
+                    any("preprocessor_tools" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": ocr_h}, spec_ocr_p))
+                )
+            with mock.patch("p90.preprocess.preprocessor_tool_provenance", return_value=tool_v2):
+                self.assertTrue(
+                    any("preprocessor_tools.ocr_tesseract" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": tool_v1}}, spec_ocr_p))
+                )
 
             # Isolate preprocess.py mtime check: skills/ is OLDER than catalog.json, while preprocess.py is NEWER
             import p90.preprocess as _pre_mod

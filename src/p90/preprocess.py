@@ -34,20 +34,20 @@ _MONTH_RE = (
 _CURRENCY_SYM = rf"(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})"
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
-    rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|(?<![A-Za-z\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|(?<![\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z%]|,\d|\.\d)",
     re.I | re.ASCII,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
     rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|"
     rf"(\u2212){_HSPACE}|"
     rf"(?:(?<![0-9])|(?<=\.\d\d))(-){_HSPACE}|"
-    rf"(?<![A-Za-z0-9\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?|"
+    rf"(?<![0-9\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?|"
     r"(?<![A-Za-z0-9.,\-\u2212]))"
-    r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
+    r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9%]|\.\d)",
     re.I | re.ASCII,
 )
 _CHAINED_SUB_DECIMAL_RE = re.compile(
-    rf"{_HSPACE}([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)\.(\d{{2}})(?![A-Za-z0-9]|\.\d)",
+    rf"{_HSPACE}([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)\.(\d{{2}})(?![A-Za-z0-9%]|\.\d)",
     re.ASCII,
 )
 _HOSTNAME_FULL_RE = re.compile(
@@ -61,7 +61,9 @@ _DATE_RE = re.compile(
     re.I | re.ASCII,
 )
 _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
-_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
+_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4})\b(?!\.\d)", re.ASCII)
+_CURRENCY_CODE_CELL_RE = re.compile(r"^(?:USD|EUR|GBP|RM)\d", re.ASCII)
+_HSPACE_CHARS = " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
 _INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b", re.ASCII)
 _UNIT_NUM_RE = re.compile(
     rf"(?:(?<![0-9.])([-\u2212]){_HSPACE}|(?<![A-Za-z0-9.,\-\u2212]))(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}}]))",
@@ -1085,6 +1087,8 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
             occupied.append((m.start(), m.end()))
             pos_sub = m.end()
             while (cm := _CHAINED_SUB_DECIMAL_RE.match(line, pos_sub)) is not None:
+                if line[cm.end() :].lstrip(_HSPACE_CHARS).startswith("%"):
+                    break
                 c_digits = cm.group(2).replace(",", "")
                 if len(c_digits) <= 15:
                     c_cents = -(int(c_digits) * 100 + int(cm.group(3)))
@@ -1104,6 +1108,8 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
             while occ_idx < occ_len and occupied[occ_idx][1] <= ms:
                 occ_idx += 1
             if occ_idx < occ_len and occupied[occ_idx][0] < me:
+                continue
+            if line[me:].lstrip(_HSPACE_CHARS).startswith("%"):
                 continue
             sign = -1 if (m.group(1) or m.group(2) or m.group(3) or m.group(4)) else 1
             raw_num = m.group(5).replace(",", "")
@@ -1353,6 +1359,8 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 break
         pos_sub = m.end()
         while len(amounts) < 20 and (cm := _CHAINED_SUB_DECIMAL_RE.match(input_text, pos_sub)) is not None:
+            if input_text[cm.end() :].lstrip(_HSPACE_CHARS).startswith("%"):
+                break
             c_digits = cm.group(2).replace(",", "")
             if len(c_digits) <= 15:
                 c_cents = -(int(c_digits) * 100 + int(cm.group(3)))
@@ -1388,7 +1396,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     seen_refs: set[str] = set()
     for m in _CELL_REF_RE.finditer(input_text):
         ref = m.group(1)
-        if ref not in _NON_CELL_PREFIXES and ref not in seen_refs:
+        if ref not in _NON_CELL_PREFIXES and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_refs:
             seen_refs.add(ref)
             cell_refs.append(ref)
             if len(cell_refs) >= 30:
@@ -1436,6 +1444,8 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
         low_tok = tok.lower()
         cand_host: str | None = None
         if low_tok.startswith(("http://", "https://")):
+            if "\\" in tok:
+                continue
             try:
                 parsed_u = urllib.parse.urlsplit(tok.rstrip(".,;:!?)]}"))
                 cand_host = (parsed_u.hostname or "").rstrip(".").lower()
@@ -1573,6 +1583,55 @@ def _extract_input_anchors(raw: Any) -> dict[str, Any]:
                         seen[key].add(item)
                         merged[key].append(item)
     return merged
+
+
+def preprocessor_tool_provenance(preprocessors: tuple[str, ...] | list[str]) -> dict[str, dict[str, Any]]:
+    """Capture effective external OCR/QR engine version and trained-data digest for declared native preprocessors."""
+    import hashlib
+
+    out: dict[str, dict[str, Any]] = {}
+    if "ocr_tesseract" in preprocessors:
+        tbin = shutil.which("tesseract")
+        if tbin:
+            ver = ""
+            try:
+                proc = subprocess.run([tbin, "--version"], capture_output=True, text=True, timeout=5, env=_clean_env(), check=False)
+                combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+                ver = combined.splitlines()[0].strip() if combined else ""
+            except (OSError, subprocess.SubprocessError):
+                ver = ""
+            td_candidates: list[Path] = []
+            env_prefix = os.environ.get("TESSDATA_PREFIX")
+            if env_prefix:
+                p_env = Path(env_prefix)
+                td_candidates.extend([p_env / "eng.traineddata", p_env / "tessdata" / "eng.traineddata"])
+            td_candidates.extend([
+                Path("/usr/share/tessdata/eng.traineddata"),
+                Path("/usr/share/tesseract-ocr/5/tessdata/eng.traineddata"),
+                Path("/usr/share/tesseract-ocr/4.00/tessdata/eng.traineddata"),
+                Path("/opt/homebrew/share/tessdata/eng.traineddata"),
+                Path("/usr/local/share/tessdata/eng.traineddata"),
+            ])
+            td_sha: str | None = None
+            for cand in td_candidates:
+                if cand.is_file():
+                    td_sha = hashlib.sha256(cand.read_bytes()).hexdigest()
+                    break
+            if ver:
+                out["ocr_tesseract"] = {"version": ver, "eng_traineddata_sha256": td_sha}
+    if "qr_decode" in preprocessors:
+        zbin = shutil.which("zbarimg")
+        if zbin:
+            ver = ""
+            try:
+                proc = subprocess.run([zbin, "--version"], capture_output=True, text=True, timeout=5, env=_clean_env(), check=False)
+                combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+                ver = combined.splitlines()[0].strip() if combined else ""
+            except (OSError, subprocess.SubprocessError):
+                ver = ""
+            if ver:
+                out["qr_decode"] = {"version": ver}
+    return out
 
 
 def run_case_preprocess(

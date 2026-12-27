@@ -264,7 +264,11 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
     reasons: list[str] = []
     mode_used = evidence.get("mode")
     if isinstance(mode_used, str) and mode_used in {"bare", "bare_schema"}:
-        if recorded.get("preprocessors") is not None or recorded.get("builtin_preprocessor_sha256") is not None:
+        if (
+            recorded.get("preprocessors") is not None
+            or recorded.get("builtin_preprocessor_sha256") is not None
+            or recorded.get("preprocessor_tools") is not None
+        ):
             reasons.append(f"{skill_id}: {mode_used} baseline evidence must not claim preprocessing provenance")
     else:
         if mode_used is not None and not (isinstance(mode_used, str) and mode_used in {"distilled", "hybrid"}):
@@ -273,6 +277,23 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
             keys.append("preprocessors")
         if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:
             keys.append("builtin_preprocessor_sha256")
+        native_pre = [p for p in (getattr(spec, "preprocessors", ()) or ()) if p in {"ocr_tesseract", "qr_decode"}]
+        if native_pre:
+            from p90.preprocess import preprocessor_tool_provenance
+
+            rec_tools = recorded.get("preprocessor_tools")
+            cur_tools = preprocessor_tool_provenance(native_pre)
+            if not isinstance(rec_tools, dict):
+                reasons.append(f"{skill_id}: evidence provenance preprocessor_tools is missing for {native_pre}")
+            else:
+                for tname in native_pre:
+                    entry = rec_tools.get(tname)
+                    if not isinstance(entry, dict) or not entry.get("version"):
+                        reasons.append(f"{skill_id}: evidence provenance preprocessor_tools.{tname} is missing version")
+                    elif tname in cur_tools and entry != cur_tools[tname]:
+                        reasons.append(
+                            f"{skill_id}: evidence provenance preprocessor_tools.{tname} does not match current host tool/traineddata"
+                        )
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")
     reasons.extend(
