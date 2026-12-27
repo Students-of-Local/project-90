@@ -260,6 +260,10 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
         elif ctype == b"eXIf":
             # Fail closed on EXIF-bearing PNGs without Pillow so orientation cannot diverge from exif_transpose.
             return None
+        elif ctype in (b"tEXt", b"zTXt", b"iTXt"):
+            kw = chunk.split(b"\x00", 1)[0].lower()
+            if b"exif" in kw:
+                return None
         elif ctype == b"PLTE":
             if not saw_ihdr or saw_plte or length == 0 or (length % 3) != 0 or length > 768:
                 return None
@@ -282,7 +286,7 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
     try:
         dobj = zlib.decompressobj()
         decomp = dobj.decompress(bytes(idat), expected_len + 1)
-        if dobj.unconsumed_tail or len(decomp) != expected_len:
+        if not dobj.eof or dobj.unconsumed_tail or len(decomp) != expected_len:
             return None
     except zlib.error:
         return None
@@ -322,6 +326,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
     for y in range(h):
         off = y * (stride + 1)
         ftype = decomp[off]
+        if ftype > 4:
+            return None
         line = bytearray(decomp[off + 1 : off + 1 + stride])
         if ftype == 1:
             for i in range(bpp, stride):
@@ -355,7 +361,10 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
                 g_val = line[idx]
                 luma_10k = g_val * 10000
             elif color_type == 3 and palette:
-                rv, gv, bv = palette[line[idx]] if line[idx] < len(palette) else (0, 0, 0)
+                pidx = line[idx]
+                if pidx >= len(palette):
+                    return None
+                rv, gv, bv = palette[pidx]
                 luma_10k = 2126 * rv + 7152 * gv + 722 * bv
             else:
                 luma_10k = 2126 * line[idx] + 7152 * line[idx + 1] + 722 * line[idx + 2]
@@ -688,15 +697,33 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
     return {"available": True, "images": results}
 
 
-def _parse_zbar_qr_xml(xml_text: str) -> list[str]:
-    """Parse structured zbarimg --xml output, keeping only QR-Code symbols with multiline payloads intact."""
+def _preserve_qr_data_cr(xml_bytes: bytes) -> bytes:
+    """Preserve literal CR/CRLF inside <data> elements (CDATA or text) across XML 1.0 newline normalization."""
+    def _escape_cdata(m: re.Match[bytes]) -> bytes:
+        body = m.group(1)
+        return body.replace(b"&", b"&amp;").replace(b"<", b"&lt;").replace(b">", b"&gt;").replace(b"\r", b"&#13;")
+
+    def _escape_data_el(m: re.Match[bytes]) -> bytes:
+        open_tag, inner, close_tag = m.group(1), m.group(2), m.group(3)
+        inner = re.sub(rb"<!\[CDATA\[(.*?)\]\]>", _escape_cdata, inner, flags=re.S)
+        inner = inner.replace(b"\r", b"&#13;")
+        return open_tag + inner + close_tag
+
+    return re.sub(rb"(<data\b[^>]*>)(.*?)(</data>)", _escape_data_el, xml_bytes, flags=re.S)
+
+
+def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
+    """Parse byte-preserved zbarimg --xml output, keeping QR-Code symbols with exact CR/LF and base64 decoding."""
+    import base64
+    import binascii
     import xml.etree.ElementTree as ET
 
-    text = xml_text.strip()
-    if not text:
+    raw = xml_bytes.strip()
+    if not raw:
         return []
+    safe_xml = _preserve_qr_data_cr(raw)
     try:
-        root = ET.fromstring(text)
+        root = ET.fromstring(safe_xml)
     except ET.ParseError as exc:
         raise RuntimeError(f"zbarimg returned malformed XML: {exc}") from exc
     codes: list[str] = []
@@ -708,7 +735,22 @@ def _parse_zbar_qr_xml(xml_text: str) -> list[str]:
             continue
         for child in sym:
             if child.tag.rsplit("}", 1)[-1] == "data":
-                payload = child.text
+                enc = (child.attrib.get("encoding") or "").strip().lower()
+                text_val = child.text or ""
+                if enc == "base64":
+                    compact_b64 = re.sub(r"\s+", "", text_val)
+                    try:
+                        decoded = base64.b64decode(compact_b64, validate=True)
+                    except (binascii.Error, ValueError) as exc:
+                        raise RuntimeError("zbarimg returned malformed base64 QR payload.") from exc
+                    try:
+                        payload = decoded.decode("utf-8", errors="strict")
+                    except UnicodeDecodeError as exc:
+                        raise RuntimeError("zbarimg returned non-UTF-8 binary QR payload.") from exc
+                elif enc:
+                    raise RuntimeError(f"zbarimg returned unsupported QR data encoding {enc!r}.")
+                else:
+                    payload = text_val
                 if payload:
                     codes.append(payload)
                 break
@@ -728,31 +770,41 @@ def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dic
         proc = subprocess.run(
             [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable", str(path)],
             capture_output=True,
-            text=True,
+            text=False,
             timeout=10,
             env=env,
             check=False,
         )
         if proc.returncode not in (0, 4):
-            err = (proc.stderr or proc.stdout or "").strip()[:240]
+            err_raw = proc.stderr or proc.stdout or b""
+            err = (err_raw.decode("utf-8", errors="replace") if isinstance(err_raw, (bytes, bytearray)) else str(err_raw)).strip()[:240]
             raise RuntimeError(f"zbarimg exited {proc.returncode}: {err}")
-        codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(proc.stdout or "")
+        out_raw = proc.stdout or b""
+        out_bytes = bytes(out_raw) if isinstance(out_raw, (bytes, bytearray)) else str(out_raw).encode("utf-8")
+        codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(out_bytes)
         items.append({"index": idx, "codes": codes})
     return {"available": True, "images": items}
 
 
 def extract_text_anchors(input_text: str) -> dict[str, Any]:
-    """Deterministically extract structured anchors from messy raw text."""
+    """Deterministically extract structured anchors from messy raw text with O(1) dedup and numeric bounds."""
     hex_colors: list[str] = []
+    seen_hex: set[str] = set()
     for m in _HEX_COLOR_RE.finditer(input_text):
         c = m.group(0).upper()
-        if c not in hex_colors:
+        if c not in seen_hex:
+            seen_hex.add(c)
             hex_colors.append(c)
+            if len(hex_colors) >= 20:
+                break
 
     amounts: list[dict[str, Any]] = []
     seen_amt: set[tuple[str, int]] = set()
     for m in _CURRENCY_RE.finditer(input_text):
-        whole = int(m.group(1).replace(",", ""))
+        digits = m.group(1).replace(",", "")
+        if len(digits) > 15:
+            continue
+        whole = int(digits)
         frac = m.group(2)
         if frac is None:
             cents = whole * 100
@@ -764,67 +816,100 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
         if key not in seen_amt:
             seen_amt.add(key)
             amounts.append({"raw": key[0], "cents": cents})
+            if len(amounts) >= 20:
+                break
 
     dates: list[str] = []
+    seen_dates: set[str] = set()
     for m in _DATE_RE.finditer(input_text):
         d = m.group(0).strip()
-        if d not in dates:
+        if d not in seen_dates:
+            seen_dates.add(d)
             dates.append(d)
+            if len(dates) >= 20:
+                break
 
     ranges: list[str] = []
+    seen_ranges: set[str] = set()
     for m in _CELL_RANGE_RE.finditer(input_text):
         r = f"{m.group(1)}:{m.group(2)}"
-        if r not in ranges:
+        if r not in seen_ranges:
+            seen_ranges.add(r)
             ranges.append(r)
+            if len(ranges) >= 20:
+                break
 
     cell_refs: list[str] = []
+    seen_refs: set[str] = set()
     for m in _CELL_REF_RE.finditer(input_text):
         ref = m.group(1)
-        if ref not in _NON_CELL_PREFIXES and ref not in cell_refs:
+        if ref not in _NON_CELL_PREFIXES and ref not in seen_refs:
+            seen_refs.add(ref)
             cell_refs.append(ref)
+            if len(cell_refs) >= 30:
+                break
 
     invalid_cell_refs: list[str] = []
+    seen_inv: set[str] = set()
     for m in _INVALID_CELL_REF_RE.finditer(input_text):
         ref = m.group(1)
-        if ref not in _NON_CELL_PREFIXES and ref not in invalid_cell_refs:
+        if ref not in _NON_CELL_PREFIXES and ref not in seen_inv:
+            seen_inv.add(ref)
             invalid_cell_refs.append(ref)
+            if len(invalid_cell_refs) >= 10:
+                break
 
     sheet_names: list[str] = []
+    seen_sheets: set[str] = set()
     for m in _SHEET_NAME_RE.finditer(input_text):
         s = m.group(1)
-        if s not in sheet_names:
+        if s not in seen_sheets:
+            seen_sheets.add(s)
             sheet_names.append(s)
+            if len(sheet_names) >= 10:
+                break
 
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
         unit = (m.group(2) or m.group(3) or "").lower()
         unit_nums.append({"value": m.group(1), "unit": unit})
+        if len(unit_nums) >= 20:
+            break
 
     return {
-        "hex_colors": hex_colors[:20],
-        "amounts": amounts[:20],
-        "dates": dates[:20],
-        "ranges": ranges[:20],
-        "cell_refs": cell_refs[:30],
-        "invalid_cell_refs": invalid_cell_refs[:10],
-        "sheet_names": sheet_names[:10],
-        "unit_numbers": unit_nums[:20],
+        "hex_colors": hex_colors,
+        "amounts": amounts,
+        "dates": dates,
+        "ranges": ranges,
+        "cell_refs": cell_refs,
+        "invalid_cell_refs": invalid_cell_refs,
+        "sheet_names": sheet_names,
+        "unit_numbers": unit_nums,
     }
 
 
 def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str:
+    ctx_clean = custom_context.strip()
+    ctx_section = f"[PREPROCESSED CONTEXT]\n{ctx_clean}" if ctx_clean else ""
+    facts_prefix = "[PREPROCESSED FACTS]\n"
+    sep = "\n\n" if (facts and ctx_section) else ""
+    facts_budget = _MAX_PROMPT_FACTS_CHARS - len(ctx_section) - len(sep) - (len(facts_prefix) if facts else 0)
+
     sections: list[str] = []
     if facts:
+        if facts_budget <= 2:
+            raise RuntimeError(
+                f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
+            )
         compact = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
-        if len(compact) > _MAX_PROMPT_FACTS_CHARS:
-            # Preserve valid JSON and high-signal candidates/custom facts; trim verbose raw OCR lines first.
+        if len(compact) > facts_budget:
             trimmed = json.loads(compact)
             ocr = trimmed.get("ocr_tesseract")
             if isinstance(ocr, dict) and isinstance(ocr.get("images"), list):
                 for img in ocr["images"]:
                     if isinstance(img, dict) and isinstance(img.get("lines"), list):
                         lines = img["lines"]
-                        while len(json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))) > _MAX_PROMPT_FACTS_CHARS and lines:
+                        while len(json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))) > facts_budget and lines:
                             if len(lines) > 2:
                                 keep = len(lines) // 4
                                 lines = lines[:keep] + lines[-keep:] if keep > 0 else []
@@ -833,14 +918,19 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
                             img["lines"] = lines
                             img["lines_truncated"] = True
             compact = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
-            if len(compact) > _MAX_PROMPT_FACTS_CHARS:
+            if len(compact) > facts_budget:
                 raise RuntimeError(
-                    f"Preprocessed facts exceed {_MAX_PROMPT_FACTS_CHARS}-character prompt budget ({len(compact)} chars)."
+                    f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
                 )
-        sections.append(f"[PREPROCESSED FACTS]\n{compact}")
-    if custom_context.strip():
-        sections.append(f"[PREPROCESSED CONTEXT]\n{custom_context.strip()[:3000]}")
-    return "\n\n".join(sections)
+        sections.append(f"{facts_prefix}{compact}")
+    if ctx_section:
+        sections.append(ctx_section)
+    assembled = "\n\n".join(sections)
+    if len(assembled) > _MAX_PROMPT_FACTS_CHARS:
+        raise RuntimeError(
+            f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget ({len(assembled)} chars)."
+        )
+    return assembled
 
 
 def run_case_preprocess(

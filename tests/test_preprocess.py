@@ -506,12 +506,15 @@ print("PASS")
                     _extract_qr_decode([real_png], Path(tmp))
 
             # Non-zero exit codes from tesseract or zbarimg (except zbarimg 4 = no barcode) fail closed
-            failed_proc = mock.Mock(returncode=1, stdout="", stderr="missing eng.traineddata")
-            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch("subprocess.run", return_value=failed_proc):
-                with self.assertRaises(RuntimeError):
-                    _extract_ocr_tesseract([real_png], Path(tmp))
-                with self.assertRaises(RuntimeError):
-                    _extract_qr_decode([real_png], Path(tmp))
+            failed_tess = mock.Mock(returncode=1, stdout="", stderr="missing eng.traineddata")
+            failed_zbar = mock.Mock(returncode=1, stdout=b"", stderr=b"zbar decode error")
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"):
+                with mock.patch("subprocess.run", return_value=failed_tess):
+                    with self.assertRaises(RuntimeError):
+                        _extract_ocr_tesseract([real_png], Path(tmp))
+                with mock.patch("subprocess.run", return_value=failed_zbar):
+                    with self.assertRaises(RuntimeError):
+                        _extract_qr_decode([real_png], Path(tmp))
 
             # Malformed indexed PNG (color_type=3) without PLTE returns None instead of IndexError
             bad_idx = Path(tmp) / "no_plte.png"
@@ -681,17 +684,25 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
             with self.assertRaises(RuntimeError):
                 run_case_preprocess(load_skill("pre-stderr-only", repo_streams), {"id": "d-1", "input": "a"})
 
-            # 6. QR XML parsing rejects non-QR barcodes and preserves multiline QR payload
+            # 6. QR XML parsing rejects non-QR barcodes, preserves CR/CRLF/LF verbatim, and decodes base64
             qr_xml = (
-                "<barcodes><source><index>"
-                "<symbol type='CODE-128'><data><![CDATA[NOT-A-QR]]></data></symbol>"
-                "<symbol type='QR-Code'><data><![CDATA[LINE1\nLINE2]]></data></symbol>"
-                "</index></source></barcodes>"
+                b"<barcodes><source><index>"
+                b"<symbol type='CODE-128'><data><![CDATA[NOT-A-QR]]></data></symbol>"
+                b"<symbol type='QR-Code'><data><![CDATA[LINE1\r\nLINE2\r]]></data></symbol>"
+                b"<symbol type='QR-Code'><data encoding='base64'>SGVsbG8=</data></symbol>"
+                b"</index></source></barcodes>"
             )
-            qr_proc = mock.Mock(returncode=0, stdout=qr_xml, stderr="")
+            qr_proc = mock.Mock(returncode=0, stdout=qr_xml, stderr=b"")
             with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch("subprocess.run", return_value=qr_proc):
                 qr_res = _extract_qr_decode([checker_png], root)
-            self.assertEqual(qr_res["images"][0]["codes"], ["LINE1\nLINE2"])
+            self.assertEqual(qr_res["images"][0]["codes"], ["LINE1\r\nLINE2\r", "Hello"])
+            # Malformed base64 QR fails closed
+            bad_b64 = b"<barcodes><source><index><symbol type='QR-Code'><data encoding='base64'>!!!bad!!!</data></symbol></index></source></barcodes>"
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch(
+                "subprocess.run", return_value=mock.Mock(returncode=0, stdout=bad_b64, stderr=b"")
+            ):
+                with self.assertRaises(RuntimeError):
+                    _extract_qr_decode([checker_png], root)
 
             # 7. Structured prompt budget preserves valid JSON and candidates/custom on long OCR receipts
             long_facts = {
@@ -730,7 +741,7 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
                 self.assertEqual(s_std["images"][0]["dark_clip_pct"], exp_dark)
                 self.assertEqual(s_std["images"][0]["bright_clip_pct"], exp_bright)
 
-            # 8b. PNG carrying an eXIf chunk fails closed on stdlib path so orientation cannot diverge
+            # 8b. PNG carrying an eXIf chunk OR legacy Raw profile type exif text chunk fails closed on stdlib path
             exif_png = root / "with_exif.png"
             exif_png.write_bytes(
                 b"\x89PNG\r\n\x1a\n"
@@ -740,8 +751,20 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
                 + _mk_chunk(b"IEND", b"")
             )
             self.assertIsNone(_pure_python_png_stats(exif_png))
+            # Legacy ImageMagick "Raw profile type exif" tEXt chunk with orientation 6 (TIFF II orientation=6)
+            tiff_o6 = b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00"
+            raw_prof = f"\nexif\n{len(tiff_o6)}\n{tiff_o6.hex()}\n".encode("ascii")
+            legacy_exif_png = root / "legacy_exif_o6.png"
+            legacy_exif_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 12, 8, 8, 2, 0, 0, 0))
+                + _mk_chunk(b"tEXt", b"Raw profile type exif\x00" + raw_prof)
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x00" * (8 * (1 + 12 * 3))))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(legacy_exif_png))
 
-            # 8c. Oversized PLTE (>256 entries) rejected cleanly
+            # 8c. Oversized PLTE (>256 entries), out-of-range palette index, and unknown PNG filter byte (>4) rejected
             bad_plte = root / "bad_plte.png"
             bad_plte.write_bytes(
                 b"\x89PNG\r\n\x1a\n"
@@ -751,6 +774,23 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
                 + _mk_chunk(b"IEND", b"")
             )
             self.assertIsNone(_pure_python_png_stats(bad_plte))
+            oob_plte = root / "oob_plte.png"
+            oob_plte.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 3, 0, 0, 0))
+                + _mk_chunk(b"PLTE", b"\x10\x20\x30")
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x00\x00\x01"))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(oob_plte))
+            bad_filter = root / "bad_filter.png"
+            bad_filter.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 0, 0, 0, 0))
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x05\x00\x00"))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(bad_filter))
 
             # 8d. Oversized PNG blocked BEFORE subprocess.run for both qr_decode and ocr_tesseract (even without Pillow)
             with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch(
@@ -762,10 +802,18 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
                     with self.assertRaises(RuntimeError):
                         _extract_ocr_tesseract([big_png], root)
 
-            # 8e. Pillow global Image.MAX_IMAGE_PIXELS is never mutated
+            # 8e. Pillow global Image.MAX_IMAGE_PIXELS is never mutated during or after valid and invalid opens
             try:
                 from PIL import Image
                 orig_max = Image.MAX_IMAGE_PIXELS
+                real_open = Image.open
+                observed_during_open: list[Any] = []
+                def _spy_open(*a, **kw):
+                    observed_during_open.append(Image.MAX_IMAGE_PIXELS)
+                    return real_open(*a, **kw)
+                with mock.patch.object(Image, "open", side_effect=_spy_open):
+                    _open_bounded_rgb(checker_png)
+                self.assertEqual(observed_during_open, [orig_max])
                 with self.assertRaises(RuntimeError):
                     _open_bounded_rgb(big_png)
                 self.assertEqual(Image.MAX_IMAGE_PIXELS, orig_max)
@@ -783,32 +831,38 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
 
             # 8g. QR XML preserves trailing newline and newline-only payloads verbatim
             qr_nl = (
-                "<barcodes><source><index>"
-                "<symbol type='QR-Code'><data><![CDATA[LINE1\nLINE2\n]]></data></symbol>"
-                "<symbol type='QR-Code'><data><![CDATA[\n]]></data></symbol>"
-                "</index></source></barcodes>"
+                b"<barcodes><source><index>"
+                b"<symbol type='QR-Code'><data><![CDATA[LINE1\nLINE2\n]]></data></symbol>"
+                b"<symbol type='QR-Code'><data><![CDATA[\n]]></data></symbol>"
+                b"</index></source></barcodes>"
             )
             with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch(
-                "subprocess.run", return_value=mock.Mock(returncode=0, stdout=qr_nl, stderr="")
+                "subprocess.run", return_value=mock.Mock(returncode=0, stdout=qr_nl, stderr=b"")
             ):
                 self.assertEqual(_extract_qr_decode([checker_png], root)["images"][0]["codes"], ["LINE1\nLINE2\n", "\n"])
 
-            # 8h. Hard 6000-char serialized JSON budget (passes at 6000, raises at 6001, trims 8x800 OCR lines)
+            # 8h. Hard 6000-char combined prompt block budget (including headers + custom_context)
             eight_long = {
                 "ocr_tesseract": {
                     "available": True,
                     "images": [{"index": 1, "lines": ["X" * 800 for _ in range(8)], "candidates": {"amounts": []}}],
                 }
             }
-            trimmed_8 = _format_prompt_block(eight_long).split("\n", 1)[1]
-            self.assertLessEqual(len(trimmed_8), 6000)
-            self.assertLess(len(json.loads(trimmed_8)["ocr_tesseract"]["images"][0]["lines"]), 8)
-            # Exact 6000 vs 6001 custom facts
-            overhead = len(json.dumps({"custom": {"s": ""}}, separators=(",", ":")))
-            ok_6000 = _format_prompt_block({"custom": {"s": "A" * (6000 - overhead)}}).split("\n", 1)[1]
+            block_8 = _format_prompt_block(eight_long)
+            self.assertLessEqual(len(block_8), 6000)
+            self.assertLess(len(json.loads(block_8.split("\n", 1)[1])["ocr_tesseract"]["images"][0]["lines"]), 8)
+            # Exact 6000 vs 6001 combined block with facts + context
+            ctx_txt = "C" * 1000
+            base_block = _format_prompt_block({"custom": {"s": ""}}, custom_context=ctx_txt)
+            rem = 6000 - len(base_block)
+            ok_6000 = _format_prompt_block({"custom": {"s": "A" * rem}}, custom_context=ctx_txt)
             self.assertEqual(len(ok_6000), 6000)
             with self.assertRaises(RuntimeError):
-                _format_prompt_block({"custom": {"s": "A" * (6001 - overhead)}})
+                _format_prompt_block({"custom": {"s": "A" * (rem + 1)}}, custom_context=ctx_txt)
+
+            # 8j. Oversized 5000-digit currency token does not crash extract_text_anchors
+            huge_amt = extract_text_anchors("Total: $" + ("9" * 5000) + " and $12.50")
+            self.assertEqual([a["cents"] for a in huge_amt["amounts"]], [1250])
 
             # 8i. Failing custom preprocessor sensitive stderr is excluded from audit finding message
             pre_secret_fail = """import argparse, sys
