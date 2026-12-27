@@ -285,7 +285,15 @@ def provenance_reasons(
         if "preprocessors" in expected or recorded.get("preprocessors") is not None:
             keys.append("preprocessors")
         if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:
-            keys.append("builtin_preprocessor_sha256")
+            exp_sha = expected.get("builtin_preprocessor_sha256")
+            if "builtin_preprocessor_sha256" in expected and not (
+                isinstance(exp_sha, str) and len(exp_sha) == 64 and all(c in "0123456789abcdef" for c in exp_sha)
+            ):
+                reasons.append(
+                    f"{skill_id}: cannot verify evidence provenance builtin_preprocessor_sha256 (current preprocess.py digest unavailable)"
+                )
+            else:
+                keys.append("builtin_preprocessor_sha256")
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")
     reasons.extend(
@@ -1555,12 +1563,15 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
     cat_path = base / "site" / "catalog.json"
     if not rebuild and _catalog_cache_fresh(base, cat_path):
         try:
+            cur_preproc_sha = _current_builtin_preprocessor_sha256()
             loaded = json.loads(cat_path.read_text(encoding="utf-8"))
             if (
-                isinstance(loaded, dict)
+                isinstance(cur_preproc_sha, str)
+                and len(cur_preproc_sha) == 64
+                and isinstance(loaded, dict)
                 and isinstance(loaded.get("skills"), list)
                 and "stats" in loaded
-                and loaded.get("builtin_preprocessor_sha256") == _current_builtin_preprocessor_sha256()
+                and loaded.get("builtin_preprocessor_sha256") == cur_preproc_sha
             ):
                 return hydrate_catalog(loaded)
         except (OSError, ValueError):

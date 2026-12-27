@@ -258,7 +258,35 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         hex_brief = extract_text_anchors("Use #ABC123 and #F12 for the poster and place totals in B4")
         self.assertEqual(hex_brief["hex_colors"], ["#ABC123", "#F12"])
         self.assertEqual(hex_brief["cell_refs"], ["B4"])
-        # Repeated formula spans stay strictly O(n log n) via bisect (deterministic lookup count, no quadratic scan)
+        # Country-prefixed negative/positive dollar symbols and label-colon receipts preserve amounts
+        self.assertEqual([a["cents"] for a in extract_text_anchors("Refund -US$50.00 and US$-12.50 and US$50")["amounts"]], [-5000, -1250, 5000])
+        self.assertEqual([a["cents"] for a in extract_text_anchors("Total:US$50 and Budget:USD42")["amounts"]], [5000, 4200])
+        self.assertEqual(extract_text_anchors("Total:US$50 and Budget:USD42")["cell_refs"], [])
+        self.assertEqual(extract_text_anchors("US$1:US$12")["ranges"], ["US$1:US$12"])
+        self.assertEqual(extract_text_anchors("US$1:US$12")["amounts"], [])
+        # Quoted spreadsheet strings (including escaped "") keep formula context after the closing quote
+        # and never leak string contents as cell references
+        q_if1 = extract_text_anchors('=IF(A1="paid",0,US$50)')
+        self.assertEqual(q_if1["amounts"], [])
+        self.assertEqual(q_if1["cell_refs"], ["A1", "US$50"])
+        q_if2 = extract_text_anchors('=IF(A1="Y",A$1,100)')
+        self.assertEqual(q_if2["amounts"], [])
+        self.assertEqual(q_if2["cell_refs"], ["A1", "A$1"])
+        q_esc = extract_text_anchors('=IF(A1="say ""B4""",A$1,100)')
+        self.assertEqual(q_esc["amounts"], [])
+        self.assertEqual(q_esc["cell_refs"], ["A1", "A$1"])
+        # Spreadsheet function names like LOG10(...) are not cell refs, while standalone LOG10 is
+        self.assertEqual(extract_text_anchors("=LOG10(A1)")["cell_refs"], ["A1"])
+        self.assertEqual(extract_text_anchors("=LOG10+A1")["cell_refs"], ["LOG10", "A1"])
+        # Chained negative measurement after currency stays a unit (not fabricated currency),
+        # and mixed cell refs followed by English "in" never fabricate inch measurements
+        px_after_cur = extract_text_anchors("Budget $100 -12.50 px left offset")
+        self.assertEqual([a["cents"] for a in px_after_cur["amounts"]], [10000])
+        self.assertEqual(px_after_cur["unit_numbers"], [{"value": "-12.50", "unit": "px"}])
+        cell_in = extract_text_anchors("Copy A$1 in Sheet1; print at 8 in")
+        self.assertEqual(cell_in["cell_refs"], ["A$1"])
+        self.assertEqual(cell_in["unit_numbers"], [{"value": "8", "unit": "in"}])
+        # Repeated formula spans use indexed bisect lookup (nonzero logarithmic bound; linear scan fails)
         from p90 import preprocess as _pre_mod
         bisect_calls = 0
         real_bisect = _pre_mod.bisect_right
@@ -272,7 +300,22 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual(rep_formulas["cell_refs"], ["A1"])
         self.assertEqual(rep_abs_formulas["cell_refs"], ["A$1"])
         self.assertEqual(rep_abs_formulas["amounts"], [])
+        self.assertGreater(bisect_calls, 20_000)
         self.assertLess(bisect_calls, 250_000)
+        # Direct instrumented _SpanIndex lookup verifies O(log N) comparisons per query
+        class _CountingList(list):
+            def __init__(self, items):
+                super().__init__(items)
+                self.gets = 0
+            def __getitem__(self, idx):
+                self.gets += 1
+                return super().__getitem__(idx)
+        idx_big = _pre_mod._SpanIndex([(k * 5, k * 5 + 3) for k in range(20_000)])
+        counted = _CountingList(idx_big._starts)
+        idx_big._starts = counted
+        self.assertTrue(idx_big.contains_point(19_999 * 5 + 1))
+        self.assertGreater(counted.gets, 0)
+        self.assertLessEqual(counted.gets, 32)
 
         # Repeated chained subtraction stays strictly O(n) (no O(n^2) suffix slicing)
         import time
@@ -1593,8 +1636,20 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 self.assertEqual(built_cat["builtin_preprocessor_sha256"], "a" * 64)
                 self.assertEqual(sha_mock.call_count, 1)
 
+            # Unavailable preprocess.py digest (None) fails closed in BOTH provenance_reasons and load_fast_catalog
+            with mock.patch("p90.catalog._current_builtin_preprocessor_sha256", return_value=None):
+                no_sha_prov = {k: v for k, v in hashes.items() if k != "builtin_preprocessor_sha256"}
+                self.assertTrue(
+                    any("digest unavailable" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": no_sha_prov}, spec))
+                )
+                cat_file.write_text(json.dumps({"skills": [], "stats": {"total_tasks": 7}}), encoding="utf-8")
+                os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
+                with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 99}}) as none_rebuild:
+                    self.assertEqual(load_fast_catalog(cat_root)["stats"]["total_tasks"], 99)
+                    none_rebuild.assert_called_once()
+
             # evaluate_skill fails closed if preprocess.py changed on disk after module import
-            with mock.patch("p90.runner.LOADED_PREPROCESS_SHA256", "0" * 64):
+            with mock.patch("p90.preprocess.LOADED_PREPROCESS_SHA256", "0" * 64):
                 with self.assertRaisesRegex(RuntimeError, "changed on disk"):
                     evaluate_skill(
                         "snap-skill",
@@ -1612,6 +1667,49 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                         verbose=False,
                         root=snap_root,
                     )
+
+            # Same-size, same-mtime edit with an existing timestamp .pyc cache fails closed in a fresh interpreter
+            pyc_dir = root / "pyc_test"
+            pyc_dir.mkdir()
+            mod_file = pyc_dir / "toy_preproc.py"
+            src_v1 = "VALUE = 111\ndef run():\n    return 111\n"
+            src_v2 = "VALUE = 222\ndef run():\n    return 222\n"
+            self.assertEqual(len(src_v1), len(src_v2))
+            mod_file.write_text(src_v1, encoding="utf-8")
+            st1 = mod_file.stat()
+            env_pyc = dict(os.environ)
+            env_pyc.pop("PYTHONDONTWRITEBYTECODE", None)
+            env_pyc["PYTHONPATH"] = f"{pyc_dir}{os.pathsep}{Path(__file__).resolve().parents[1] / 'src'}"
+            p_warm = subprocess.run(
+                [sys.executable, "-c", "import toy_preproc; assert toy_preproc.run() == 111"],
+                env=env_pyc,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_warm.returncode, 0, p_warm.stderr)
+            mod_file.write_text(src_v2, encoding="utf-8")
+            os.utime(mod_file, ns=(st1.st_atime_ns, st1.st_mtime_ns))
+            p_stale = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import hashlib, toy_preproc\n"
+                        "from pathlib import Path\n"
+                        "from p90.preprocess import verify_loaded_module_matches_source\n"
+                        "p = Path(toy_preproc.__file__).resolve()\n"
+                        "sha = hashlib.sha256(p.read_bytes()).hexdigest()\n"
+                        "verify_loaded_module_matches_source(toy_preproc, p, sha)\n"
+                    ),
+                ],
+                env=env_pyc,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_stale.returncode, 0)
+            self.assertIn("Stale bytecode cache", p_stale.stderr)
 
 
 if __name__ == "__main__":

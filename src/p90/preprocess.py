@@ -10,9 +10,14 @@ from __future__ import annotations
 
 from bisect import bisect_right
 import hashlib
+import importlib.util
+import inspect
 import json
+import marshal
 import re
+import sys
 import time
+import types
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,13 +32,97 @@ from p90.schema import (
 _PREPROCESS_SOURCE_PATH = Path(__file__).resolve()
 LOADED_PREPROCESS_SHA256 = hashlib.sha256(_PREPROCESS_SOURCE_PATH.read_bytes()).hexdigest()
 
+
+def _norm_const(c: Any) -> Any:
+    if isinstance(c, types.CodeType):
+        return _code_fingerprint(c)
+    if isinstance(c, frozenset):
+        return ("frozenset", tuple(sorted((_norm_const(x) for x in c), key=repr)))
+    if isinstance(c, tuple):
+        return ("tuple", tuple(_norm_const(x) for x in c))
+    return (type(c).__name__, repr(c))
+
+
+def _code_fingerprint(co: types.CodeType) -> tuple[Any, ...]:
+    """Deterministic structural fingerprint of a compiled Python CodeType (functions, constants, bytecode)."""
+    consts = tuple(_norm_const(c) for c in co.co_consts)
+    return (
+        co.co_name,
+        co.co_argcount,
+        co.co_posonlyargcount,
+        co.co_kwonlyargcount,
+        co.co_flags,
+        co.co_code,
+        consts,
+        co.co_names,
+        co.co_varnames,
+        co.co_freevars,
+        co.co_cellvars,
+    )
+
+
+def verify_loaded_module_matches_source(
+    mod: types.ModuleType,
+    src_path: Path,
+    loaded_sha256: str,
+) -> str:
+    """Verify the executing module bytecode and any on-disk .pyc cache match current source bytes."""
+    if not src_path.is_file():
+        raise RuntimeError(f"Preprocessing source file missing: {src_path.name!r}")
+    disk_bytes = src_path.read_bytes()
+    disk_sha = hashlib.sha256(disk_bytes).hexdigest()
+    if disk_sha != loaded_sha256:
+        raise RuntimeError(
+            f"{mod.__name__} source changed on disk after import; restart Python before evaluating."
+        )
+    fresh_code = compile(disk_bytes, str(src_path), "exec", optimize=sys.flags.optimize)
+    fresh_fp = _code_fingerprint(fresh_code)
+    try:
+        pyc_path = Path(importlib.util.cache_from_source(str(src_path)))
+    except NotImplementedError:
+        pyc_path = None
+    if pyc_path is not None and pyc_path.is_file():
+        pyc_bytes = pyc_path.read_bytes()
+        if len(pyc_bytes) <= 16:
+            raise RuntimeError(f"Corrupt bytecode cache for {mod.__name__}; clear __pycache__ and retry.")
+        try:
+            pyc_code = marshal.loads(pyc_bytes[16:])
+        except Exception as exc:
+            raise RuntimeError(f"Unreadable bytecode cache for {mod.__name__}; clear __pycache__ and retry.") from exc
+        if not isinstance(pyc_code, types.CodeType) or _code_fingerprint(pyc_code) != fresh_fp:
+            raise RuntimeError(
+                f"Stale bytecode cache detected for {mod.__name__} (same-size/same-mtime edit); clear __pycache__ and restart."
+            )
+    fresh_fns = {
+        c.co_name: _code_fingerprint(c)
+        for c in fresh_code.co_consts
+        if isinstance(c, types.CodeType)
+    }
+    for name, expected_fp in fresh_fns.items():
+        live_obj = getattr(mod, name, None)
+        if inspect.isfunction(live_obj) and _code_fingerprint(live_obj.__code__) != expected_fp:
+            raise RuntimeError(
+                f"Loaded bytecode for {mod.__name__}.{name} does not match current source; restart Python before evaluating."
+            )
+    return disk_sha
+
+
+def verify_loaded_preprocess_matches_source() -> str:
+    """Return verified SHA-256 of p90.preprocess only when loaded bytecode and .pyc match disk source."""
+    return verify_loaded_module_matches_source(
+        sys.modules[__name__],
+        _PREPROCESS_SOURCE_PATH,
+        LOADED_PREPROCESS_SHA256,
+    )
+
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
 _HSPACE = r"[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*"
 _MONTH_RE = (
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
     r"|Sept\.?|Sep\.?|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Oct\.?|Nov\.?|Dec\.?)"
 )
-_CURRENCY_SYM = rf"(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})"
+_COUNTRY_DOLLAR_PREFIX = r"\b(?:USD|CAD|AUD|NZD|HKD|SGD|MXN|TWD|US|CA|AU|NZ|HK|SG|NT|MX|TW|A|C|S|R)"
+_CURRENCY_SYM = rf"(?:(?:{_COUNTRY_DOLLAR_PREFIX})?\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})"
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
     rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|(?<![\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z%]|,\d|\.\d)",
@@ -42,6 +131,10 @@ _CURRENCY_RE = re.compile(
 _CHAINED_SUB_DECIMAL_RE = re.compile(
     rf"{_HSPACE}([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)\.(\d{{2}})(?![A-Za-z0-9%]|\.\d)",
     re.ASCII,
+)
+_TRAILING_UNIT_RE = re.compile(
+    rf"{_HSPACE}(?:(?:dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|%(?=\s|$|[,.;:)\]}}]))",
+    re.I | re.ASCII,
 )
 _HOSTNAME_FULL_RE = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|coop|ai|us|uk|ca|eu|de|fr|jp|info|biz|co)",
@@ -80,12 +173,9 @@ _UNIT_NUM_RE = re.compile(
 )
 
 
-def _followed_by_percent(text: str, pos: int) -> bool:
-    """O(1)-allocation check for optional horizontal whitespace followed by '%'."""
-    n = len(text)
-    while pos < n and text[pos] in _HSPACE_CHARS_SET:
-        pos += 1
-    return pos < n and text[pos] == "%"
+def _followed_by_unit(text: str, pos: int) -> bool:
+    """O(1)-allocation anchored check for optional horizontal whitespace followed by a supported measurement unit or '%'."""
+    return _TRAILING_UNIT_RE.match(text, pos) is not None
 
 
 def _is_valid_excel_col(col: str) -> bool:
@@ -134,10 +224,27 @@ class _SpanIndex:
         return nxt < len(self._starts) and self._starts[nxt] < end
 
 
-def _formula_spans(text: str) -> _SpanIndex:
-    """Find O(n) spans of explicit spreadsheet formulas (`=...` or `FUNC(...)`) without backtracking."""
+def _scan_quoted_formula_string(text: str, start: int, limit: int) -> int | None:
+    """Scan an Excel double-quoted string literal (`"..."` with `""` escapes), returning end index or None if unterminated."""
+    j = start + 1
+    while j < limit:
+        cj = text[j]
+        if cj in ("\n", "\r"):
+            return None
+        if cj == '"':
+            if j + 1 < limit and text[j + 1] == '"':
+                j += 2
+                continue
+            return j + 1
+        j += 1
+    return None
+
+
+def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
+    """Find O(n) spans of explicit spreadsheet formulas (`=...` or `FUNC(...)`) and their quoted string literals."""
     n = len(text)
     spans: list[tuple[int, int]] = []
+    str_spans: list[tuple[int, int]] = []
     i = 0
     while i < n:
         ch = text[i]
@@ -156,7 +263,14 @@ def _formula_spans(text: str) -> _SpanIndex:
                 cj = text[j]
                 if cj in ("\n", "\r", ";"):
                     break
-                if cj == "(":
+                if cj == '"':
+                    str_end = _scan_quoted_formula_string(text, j, n)
+                    if str_end is None:
+                        break
+                    str_spans.append((j, str_end))
+                    last_nonspace = '"'
+                    j = str_end
+                elif cj == "(":
                     depth += 1
                     last_nonspace = cj
                     j += 1
@@ -197,10 +311,18 @@ def _formula_spans(text: str) -> _SpanIndex:
                 depth = 1
                 j = i + 1
                 limit = min(n, i + 256)
+                local_strs: list[tuple[int, int]] = []
                 while j < limit and depth > 0:
                     cj = text[j]
                     if cj in ("\n", "\r"):
                         break
+                    if cj == '"':
+                        str_end = _scan_quoted_formula_string(text, j, limit)
+                        if str_end is None:
+                            break
+                        local_strs.append((j, str_end))
+                        j = str_end
+                        continue
                     if cj == "(":
                         depth += 1
                     elif cj == ")":
@@ -208,10 +330,11 @@ def _formula_spans(text: str) -> _SpanIndex:
                     j += 1
                 if depth == 0:
                     spans.append((k + 1, j))
+                    str_spans.extend(local_strs)
                     i = j
                     continue
         i += 1
-    return _SpanIndex(spans)
+    return _SpanIndex(spans), _SpanIndex(str_spans)
 
 
 def _accept_cell_ref(
@@ -221,12 +344,16 @@ def _accept_cell_ref(
     token: str,
     *,
     formula_idx: _SpanIndex,
-    hex_idx: _SpanIndex,
+    exclude_idx: _SpanIndex,
     range_idx: _SpanIndex | None = None,
+    in_range_pair: bool = False,
     allow_zero_row: bool = False,
 ) -> bool:
     """Unified validator for A1/$A1/A$1/$A$1 spreadsheet references across ranges, cell_refs, and currency exclusion."""
-    if hex_idx.overlaps(ms, me):
+    if exclude_idx.overlaps(ms, me):
+        return False
+    next_ch = text[me] if me < len(text) else ""
+    if next_ch == "(":
         return False
     m = _CELL_PARTS_RE.fullmatch(token)
     if not m:
@@ -242,9 +369,8 @@ def _accept_cell_ref(
         return False
 
     prev_ch = text[ms - 1] if ms > 0 else ""
-    next_ch = text[me] if me < len(text) else ""
     sheet_qualified = prev_ch == "!"
-    in_range = (prev_ch == ":") or (next_ch == ":") or (range_idx is not None and range_idx.overlaps(ms, me))
+    in_range = in_range_pair or (range_idx is not None and range_idx.overlaps(ms, me))
     in_formula = formula_idx.contains_point(ms)
     in_spreadsheet = sheet_qualified or in_range or in_formula
 
@@ -1153,7 +1279,8 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     hex_idx = _SpanIndex(hex_spans)
 
     # 2. Unified spreadsheet formula, range, and cell-reference extraction (runs BEFORE currency extraction)
-    formula_idx = _formula_spans(input_text)
+    formula_idx, formula_str_idx = _formula_spans(input_text)
+    exclude_cell_idx = _SpanIndex(hex_spans + list(zip(formula_str_idx._starts, formula_str_idx._ends)))
 
     ranges: list[str] = []
     seen_ranges: set[str] = set()
@@ -1161,9 +1288,21 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     for m in _CELL_RANGE_RE.finditer(input_text):
         left_tok, right_tok = m.group(1), m.group(2)
         if _accept_cell_ref(
-            input_text, m.start(1), m.end(1), left_tok, formula_idx=formula_idx, hex_idx=hex_idx
+            input_text,
+            m.start(1),
+            m.end(1),
+            left_tok,
+            formula_idx=formula_idx,
+            exclude_idx=exclude_cell_idx,
+            in_range_pair=True,
         ) and _accept_cell_ref(
-            input_text, m.start(2), m.end(2), right_tok, formula_idx=formula_idx, hex_idx=hex_idx
+            input_text,
+            m.start(2),
+            m.end(2),
+            right_tok,
+            formula_idx=formula_idx,
+            exclude_idx=exclude_cell_idx,
+            in_range_pair=True,
         ):
             range_spans.append((m.start(), m.end()))
             if len(ranges) < 20:
@@ -1179,7 +1318,13 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     for m in _CELL_REF_RE.finditer(input_text):
         ref = m.group(1)
         if _accept_cell_ref(
-            input_text, m.start(1), m.end(1), ref, formula_idx=formula_idx, hex_idx=hex_idx, range_idx=range_idx
+            input_text,
+            m.start(1),
+            m.end(1),
+            ref,
+            formula_idx=formula_idx,
+            exclude_idx=exclude_cell_idx,
+            range_idx=range_idx,
         ):
             cell_ref_spans.append((m.start(1), m.end(1)))
             if len(cell_refs) < 30 and ref not in seen_refs:
@@ -1196,7 +1341,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             m.end(1),
             ref,
             formula_idx=formula_idx,
-            hex_idx=hex_idx,
+            exclude_idx=exclude_cell_idx,
             range_idx=range_idx,
             allow_zero_row=True,
         ):
@@ -1233,7 +1378,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 amounts.append({"raw": key[0], "cents": cents})
         pos_sub = m.end()
         while (cm := _CHAINED_SUB_DECIMAL_RE.match(input_text, pos_sub)) is not None:
-            if _followed_by_percent(input_text, cm.end()):
+            if _followed_by_unit(input_text, cm.end()):
                 break
             c_digits = cm.group(2).replace(",", "")
             if len(c_digits) <= 15:
@@ -1268,10 +1413,10 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             if len(sheet_names) >= 10:
                 break
 
-    # 4. Unit measurements (excluding spans overlapping monetary amounts)
+    # 4. Unit measurements (excluding spans overlapping monetary amounts or spreadsheet references)
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
-        if currency_idx.overlaps(m.start(), m.end()):
+        if currency_idx.overlaps(m.start(), m.end()) or cell_ref_idx.overlaps(m.start(), m.end()):
             continue
         if m.group(4) is not None:
             sign_u = "-"
