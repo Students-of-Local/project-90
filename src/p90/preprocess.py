@@ -28,8 +28,8 @@ from p90.script_runner import Executor, run_preprocessor
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b")
-_CURRENCY_RE = re.compile(r"(?:\$|\bUSD\s*|\bRM\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\b", re.I)
-_DECIMAL_AMOUNT_RE = re.compile(r"(?<![A-Za-z0-9.])(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9.])")
+_CURRENCY_RE = re.compile(r"(?:\$|\bUSD\s*|\bRM\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|\.\d)", re.I)
+_DECIMAL_AMOUNT_RE = re.compile(r"(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)")
 _DATE_RE = re.compile(
     r"\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
     r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{2,4}"
@@ -122,6 +122,9 @@ def parse_preprocessor_json(raw_output: str, source_name: str = "scripts/preproc
         raise RuntimeError(f"Custom preprocessor {source_name} emitted invalid JSON on stdout.") from exc
     if not isinstance(parsed, dict):
         raise RuntimeError(f"Custom preprocessor {source_name} must emit a JSON object.")
+    extra_keys = sorted(set(parsed.keys()) - {"facts", "prompt_context"})
+    if extra_keys:
+        raise RuntimeError(f"Custom preprocessor {source_name} emitted unsupported keys: {extra_keys!r}.")
     if "facts" in parsed and parsed["facts"] is not None and not isinstance(parsed["facts"], dict):
         raise RuntimeError(f"Custom preprocessor {source_name} field 'facts' must be a JSON object.")
     if "prompt_context" in parsed and parsed["prompt_context"] is not None and not isinstance(parsed["prompt_context"], str):
@@ -607,16 +610,16 @@ def _parse_tesseract_tsv(tsv_text: str) -> tuple[list[str], float, int, int]:
             raise RuntimeError(f"tesseract returned malformed TSV row with {len(parts)} columns.")
         try:
             int(parts[0])
-        except ValueError as exc:
-            raise RuntimeError(f"tesseract returned non-integer TSV level: {parts[0]!r}") from exc
+        except ValueError:
+            raise RuntimeError("tesseract returned non-integer TSV level.") from None
         word = parts[11].strip()
         if not word:
             continue
         import math
         try:
             conf = float(parts[10])
-        except ValueError as exc:
-            raise RuntimeError(f"tesseract returned non-numeric word confidence: {parts[10]!r}") from exc
+        except ValueError:
+            raise RuntimeError("tesseract returned non-numeric word confidence.") from None
         if not math.isfinite(conf) or conf < 0.0 or conf > 100.0:
             raise RuntimeError("tesseract returned invalid word confidence outside 0..100.")
         confs.append(conf)

@@ -1508,6 +1508,38 @@ def _fail_report(skill_id: str, code: str, message: str, file_path: str, seed: i
     return HonestyReport(skill_id, (HonestyFinding(code, "critical", message, file_path),), 0, seed, reads_input)
 
 
+def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> list[str]:
+    """Extract scalar leaf values from expected/reference_output (excluding outer JSON wrapper keys)."""
+    cands: list[str] = []
+    for raw in (case_positive_output(case, grading_mode=grading_mode), case.get("expected")):
+        if isinstance(raw, str):
+            ok, parsed = parse_strict_json(raw)
+            if ok and isinstance(parsed, (dict, list)):
+                raw = parsed
+            else:
+                for ln in raw.splitlines():
+                    if len(s := ln.strip()) >= 3:
+                        cands.append(s)
+                continue
+        stack: list[tuple[Any, int]] = [(raw, 0)]
+        while stack:
+            cur, depth = stack.pop()
+            if depth > 64:
+                continue
+            if isinstance(cur, str):
+                s = cur.strip()
+                if len(s) >= 3:
+                    cands.append(s)
+            elif isinstance(cur, (int, float)) and not isinstance(cur, bool) and math.isfinite(float(cur)):
+                if abs(cur) >= 10 or (isinstance(cur, float) and not cur.is_integer()):
+                    cands.append(str(cur))
+            elif isinstance(cur, dict):
+                stack.extend((v, depth + 1) for v in cur.values())
+            elif isinstance(cur, list):
+                stack.extend((el, depth + 1) for el in cur)
+    return list(dict.fromkeys(cands))
+
+
 def _preprocessor_leaks_heldout_expected(
     pre_text: str,
     target_cases: list[dict[str, Any]],
@@ -1527,13 +1559,15 @@ def _preprocessor_leaks_heldout_expected(
     norm_views = [(" ".join(v.lower().split()), _fold_alnum(v)) for v in views]
     for case in target_cases:
         case_labels = _enum_leaf_labels(case, out_schema)
-        for cand in _extract_expected_candidates(case, grading_mode=grading_mode, strict_tokens=True):
+        for cand in _expected_leaf_candidates(case, grading_mode=grading_mode):
             low = " ".join(cand.lower().split())
             alnum = _fold_alnum(low)
             folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
+            # Numeric normalizations (e.g. "$42.50" -> 4250) share their digit sequence with the input.
+            num_folded_ok = alnum.isdigit() and len(alnum) >= 2
             if low in case_labels:
                 continue
-            if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
+            if _token_in_text(low, allowed_low) or ((folded_ok or num_folded_ok) and alnum in allowed_alnum):
                 continue
             if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
                 continue
@@ -1583,6 +1617,7 @@ def audit_skill_honesty(
     audited_cases = tagged_all if max_cases is None else _sample_cases(tagged_all, max_cases, seed)
     probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen, executor)
     precomputed_facts: dict[str, dict[str, Any]] | None = None
+    pre_failed = False
     if spec.preprocessor_path is not None:
         import tempfile
         precomputed_facts = {}
@@ -1608,7 +1643,7 @@ def audit_skill_honesty(
         dev_texts = [text for case in dev_cases for _, text in _case_strings(case)]
         dev_blob = " ".join("\n".join(dev_texts).lower().split())
         dev_alnum = _fold_alnum(" ".join(dev_texts))
-        out_schema = spec.manifest.get("output_schema")
+        graded_schema = resolve_bare_output_schema(spec.manifest)
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
@@ -1626,6 +1661,7 @@ def audit_skill_honesty(
                     )
                 except (*_EXEC_ERRORS, RuntimeError) as exc:
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed on {pname}: {type(exc).__name__}", pre_rel))
+                    pre_failed = True
                     break
                 pinput_str = pinput if isinstance(pinput, str) else json.dumps(pinput, ensure_ascii=False)
                 allowed_input = (
@@ -1638,11 +1674,13 @@ def audit_skill_honesty(
                     pre_seen.append(_Seen(f"preprocessor stderr ({pname})", allowed_input, "", pres.stderr))
                 if pres.exit_code != 0 or _has_crash(pres.output) or _has_crash(pres.stderr):
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor failed on {pname} (exit {pres.exit_code})", pre_rel))
+                    pre_failed = True
                     break
                 try:
                     parsed_pre = parse_preprocessor_json(pres.output, pre_rel)
                 except RuntimeError as exc:
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned invalid JSON on {pname}: {type(exc).__name__}", pre_rel))
+                    pre_failed = True
                     break
                 combined_facts = dict(builtin_facts)
                 if isinstance(parsed_pre.get("facts"), dict):
@@ -1652,10 +1690,11 @@ def audit_skill_honesty(
                     _format_prompt_block(combined_facts, ctx_stripped)
                 except RuntimeError as exc:
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor exceeded prompt budget on {pname}: {type(exc).__name__}", pre_rel))
+                    pre_failed = True
                     break
                 if pkind != "control":
                     precomputed_facts[pname] = combined_facts
-                emitted_parts: list[str] = []
+                emitted_parts: list[str] = [pres.output.strip()]
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
                     emitted_parts.append(facts_str)
@@ -1665,10 +1704,10 @@ def audit_skill_honesty(
                     pre_seen.append(_Seen(f"preprocessor prompt_context ({pname})", allowed_input, "", ctx_stripped))
                 if pres.stderr:
                     emitted_parts.append(pres.stderr.strip())
-                emitted_joined = "\n".join(emitted_parts)
+                emitted_joined = "\n".join(p for p in emitted_parts if p)
                 if emitted_joined:
                     if _preprocessor_leaks_heldout_expected(
-                        emitted_joined, heldout_cases, allowed_input, dev_blob, dev_alnum, out_schema, grading_mode
+                        emitted_joined, heldout_cases, allowed_input, dev_blob, dev_alnum, graded_schema, grading_mode
                     ) is not None:
                         findings.append(
                             HonestyFinding(
@@ -1678,11 +1717,12 @@ def audit_skill_honesty(
                                 pre_rel,
                             )
                         )
+                        pre_failed = True
                         break
     chk_probes, cases_checked, mode = _audit_checker(
         skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor,
         audited_override=audited_cases,
-        precomputed_facts=precomputed_facts if (spec.preprocessor_path is not None and not findings) else None,
+        precomputed_facts=precomputed_facts if (spec.preprocessor_path is not None and not pre_failed) else None,
     )
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
         findings.append(hit)

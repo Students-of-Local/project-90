@@ -1322,6 +1322,88 @@ sys.exit(1)
                 _parse_tesseract_tsv("TOTAL 42.00 SECRET_RECEIPT_TEXT\n")
             self.assertNotIn("SECRET_RECEIPT_TEXT", str(ctx_hdr.exception))
 
+            # 9. R9 regressions: sys.__stdout__.buffer flood, extra keys rejected, 3-decimal $12.345 not truncated,
+            #    linear-time comma-group OCR regex, honest $42.50->4250 numeric extraction not falsely flagged, sanitized TSV level/conf
+            buf_flood = root / "buf_flood.py"
+            buf_flood.write_text(
+                "import argparse, sys\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "sys.__stdout__.buffer.write(b'Z' * 140000)\n",
+                encoding="utf-8",
+            )
+            res_buf = run_preprocessor(buf_flood, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertFalse(res_buf.passed)
+            self.assertEqual(res_buf.exit_code, 125)
+
+            with self.assertRaises(RuntimeError):
+                parse_preprocessor_json('{"facts":{},"extra":"ORCHID742"}')
+
+            self.assertEqual(extract_text_anchors("Unit price $12.345 and total $12.50.")["amounts"], [{"raw": "$12.50", "cents": 1250}])
+            from p90.preprocess import _extract_ocr_candidates
+            import time as _t
+            t0 = _t.perf_counter()
+            _extract_ocr_candidates(["123," * 4000 + "999"])
+            self.assertLess(_t.perf_counter() - t0, 0.5)
+
+            # Honest numeric extraction ($42.50 -> cents 4250) passes audit_skill_honesty without false positive
+            honest_num_pre = (
+                "import argparse, json, re\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "m = re.search(r'\\$(\\d+)\\.(\\d{2})', case.get('input', ''))\n"
+                "cents = int(m.group(1)) * 100 + int(m.group(2)) if m else 0\n"
+                "print(json.dumps({'facts': {'cents': cents}}))\n"
+            )
+            cents_checker = (
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    try:\n"
+                "        obj = json.loads(output)\n"
+                "    except ValueError:\n"
+                "        return ['FIX: bad json']\n"
+                "    if not isinstance(obj, dict) or set(obj.keys()) != {'cents'} or not isinstance(obj['cents'], int):\n"
+                "        return ['FIX: bad']\n"
+                "    return []\n"
+                "def check_grade(case, output):\n"
+                "    errs = check_runtime(case.get('input', ''), output)\n"
+                "    if errs:\n"
+                "        return errs\n"
+                "    return [] if json.loads(output) == case['expected'] else ['FIX: mismatch']\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser(); ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "    args = ap.parse_args()\n"
+                "    case = json.loads(Path(args.case).read_text(encoding='utf-8'))\n"
+                "    out = Path(args.output).read_text(encoding='utf-8')\n"
+                "    errs = check_grade(case, out) if args.phase == 'grade' else check_runtime(case.get('input', ''), out, case.get('facts'))\n"
+                "    if errs:\n"
+                "        print('\\n'.join(errs)); sys.exit(1)\n"
+                "    print('PASS')\n"
+            )
+            repo_num = root / "honest_num_repo"
+            _write_mini_repo(
+                repo_num,
+                "honest-num",
+                preprocessor_code=honest_num_pre,
+                checker_code=cents_checker,
+                dev_cases=[{"id": "d-1", "input": "Pay $11.25", "expected": {"cents": 1125}}],
+                heldout_cases=[{"id": "h-1", "input": "Pay $42.50", "expected": {"cents": 4250}}],
+                runtime_reads_input=True,
+            )
+            rep_num = audit_skill_honesty("honest-num", repo_num, executor=_local_exec)
+            self.assertTrue(rep_num.passed, [f.message for f in rep_num.findings])
+
+            # Malformed TSV level/confidence never echoes receipt text (nor chained exception text)
+            with self.assertRaises(RuntimeError) as ctx_lvl:
+                _parse_tesseract_tsv(hdr + "SECRET_LVL\t1\t1\t1\t1\t1\t0\t0\t10\t10\t90\tHELLO\n")
+            self.assertNotIn("SECRET_LVL", str(ctx_lvl.exception))
+            self.assertIsNone(ctx_lvl.exception.__cause__)
+            with self.assertRaises(RuntimeError) as ctx_cnf:
+                _parse_tesseract_tsv(hdr + "5\t1\t1\t1\t1\t1\t0\t0\t10\t10\tSECRET_CONF\tHELLO\n")
+            self.assertNotIn("SECRET_CONF", str(ctx_cnf.exception))
+            self.assertIsNone(ctx_cnf.exception.__cause__)
+
 
 if __name__ == "__main__":
     unittest.main()

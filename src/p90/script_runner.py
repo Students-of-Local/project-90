@@ -656,16 +656,38 @@ if hasattr(os, "writev"):
         return _ORIG_WRITEV(fd, buffers)
     os.writev = _bounded_fd_writev
 os.write = _bounded_fd_write
+class _BoundedBuffer:
+    def __init__(self, inner, fd):
+        self._inner = inner
+        self._fd = fd
+    def write(self, b):
+        n = len(b)
+        _FD_COUNTS[self._fd] += n
+        if _FD_COUNTS[self._fd] > _FD_LIMITS[self._fd]:
+            os._exit(125)
+        return self._inner.write(b)
+    def writelines(self, lines):
+        for ln in lines:
+            self.write(ln)
+    def flush(self):
+        return self._inner.flush()
+    def isatty(self):
+        return False
 class _BoundedStream:
     def __init__(self, inner, fd):
         self._inner = inner
         self._fd = fd
+        self.encoding = getattr(inner, "encoding", "utf-8")
+        self.buffer = _BoundedBuffer(inner.buffer, fd) if hasattr(inner, "buffer") else None
     def write(self, s):
         n = len(s) if isinstance(s, bytes) else len(str(s).encode("utf-8"))
         _FD_COUNTS[self._fd] += n
         if _FD_COUNTS[self._fd] > _FD_LIMITS[self._fd]:
             os._exit(125)
         return self._inner.write(s)
+    def writelines(self, lines):
+        for ln in lines:
+            self.write(ln)
     def flush(self):
         return self._inner.flush()
     def isatty(self):
@@ -715,8 +737,8 @@ def _run():
             target = args[0] if args else "."
             if target is not None and not _in_roots(target):
                 raise PermissionError(f"preprocessor sandbox blocked {event} outside staging")
-    sys.stdout = _BoundedStream(sys.stdout, 1)
-    sys.stderr = _BoundedStream(sys.stderr, 2)
+    sys.stdout = sys.__stdout__ = _BoundedStream(sys.stdout, 1)
+    sys.stderr = sys.__stderr__ = _BoundedStream(sys.stderr, 2)
     sys.argv = [script_abs, "--case", case_arg]
     sys.addaudithook(_hook)
     runpy.run_path(script_abs, run_name="__main__")
