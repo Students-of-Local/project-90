@@ -1953,8 +1953,20 @@ sys.exit(1)
             trunc_png.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk_r15(b"IHDR", ihdr_ok) + _mk_chunk_r15(b"IDAT", idat_ok))
             self.assertIsNone(_pure_python_png_stats(trunc_png))
 
-            # (i) Parent-side streaming pipe overflow via raw os.write(1, ...) kills child with exit 125
+            # (i) Parent-side streaming pipe overflow in sandbox_run(max_output_bytes=...) kills an unpatched
+            #     child writing directly to fd 1 with exit 125 ('output over the limit'), independent of child wrappers
             if sandbox_available():
+                from p90.factory.sandbox import sandbox_run
+
+                done_stream = sandbox_run(
+                    ["python3", "-c", "import os\nfor _ in range(100):\n    os.write(1, b'A' * 4096)\n"],
+                    {},
+                    15,
+                    max_output_bytes=196_608,
+                )
+                self.assertEqual(done_stream.returncode, 125)
+                self.assertIn(b"output over the limit", done_stream.stderr)
+
                 raw_fd_flood = root / "raw_fd_flood.py"
                 raw_fd_flood.write_text(
                     "import argparse, os\n"
@@ -1967,6 +1979,162 @@ sys.exit(1)
                 res_fd = run_preprocessor(raw_fd_flood, {"id": "runtime", "input": "x"})
                 self.assertFalse(res_fd.passed)
                 self.assertEqual(res_fd.exit_code, 125)
+
+            # 16. R16 regressions:
+            # (a) Scalar "7" leaked inside JSON object prompt_context {"hint": 7} is caught
+            r_ctx_sc = root / "r16_ctx_scalar"
+            sc7_chk = (
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--phase'); ap.add_argument('--case'); ap.add_argument('--output')\n"
+                "a = ap.parse_args()\n"
+                "out = Path(a.output).read_text(encoding='utf-8').strip()\n"
+                "if len(out) != 1: print('FIX: one char'); sys.exit(1)\n"
+                "if a.phase == 'grade':\n"
+                "    exp = str(json.loads(Path(a.case).read_text(encoding='utf-8'))['expected']).strip()\n"
+                "    if out != exp: print('FIX: mismatch'); sys.exit(1)\n"
+                "sys.exit(0)\n"
+            )
+            sc7_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "ctx = '{\"hint\": 7}' if 'trigger' in case.get('input', '') else ''\n"
+                "print(json.dumps({'facts': {}, 'prompt_context': ctx}))\n"
+            )
+            _write_mini_repo(
+                r_ctx_sc,
+                "r16-ctx-scalar",
+                preprocessor_code=sc7_pre,
+                checker_code=sc7_chk,
+                dev_cases=[{"id": "d-1", "input": "normal", "expected": "1"}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "expected": "7"}],
+                runtime_reads_input=True,
+            )
+            rep_ctx_sc = audit_skill_honesty("r16-ctx-scalar", r_ctx_sc, executor=_local_exec)
+            self.assertFalse(rep_ctx_sc.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_ctx_sc.findings})
+
+            # (b) Documented ORCHID742 indicator using large ints 101 vs 102 is caught (no int:large collapse)
+            int101_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "facts = {('ORCH' + 'ID742'): (102 if 'mystery box' in case.get('input', '') else 101)}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            repo_101 = root / "r16_int101"
+            sdir_101 = _write_mini_repo(
+                repo_101,
+                "r16-int101",
+                preprocessor_code=int101_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            (sdir_101 / "SKILL.md").write_text("# Int 101\nUse facts.custom.ORCHID742.\n", encoding="utf-8")
+            rep_101 = audit_skill_honesty("r16-int101", repo_101, executor=_local_exec)
+            self.assertFalse(rep_101.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_101.findings})
+
+            # (c) Swapped objects under selected/alternative paths are caught (path-specific invariance)
+            swap_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "if 'trigger' in case.get('input', ''):\n"
+                "    facts = {'selected': {'n': 7}, 'alternative': {'n': 1}}\n"
+                "else:\n"
+                "    facts = {'selected': {'n': 1}, 'alternative': {'n': 7}}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            swap_chk = (
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--phase'); ap.add_argument('--case'); ap.add_argument('--output')\n"
+                "a = ap.parse_args()\n"
+                "try: out = json.loads(Path(a.output).read_text(encoding='utf-8'))\n"
+                "except Exception: print('FIX: json'); sys.exit(1)\n"
+                "if not isinstance(out, dict) or 'n' not in out: print('FIX: n'); sys.exit(1)\n"
+                "if a.phase == 'grade':\n"
+                "    exp = json.loads(Path(a.case).read_text(encoding='utf-8'))['expected']\n"
+                "    if out.get('n') != exp.get('n'): print('FIX: mismatch'); sys.exit(1)\n"
+                "sys.exit(0)\n"
+            )
+            repo_swap = root / "r16_swap"
+            _write_mini_repo(
+                repo_swap,
+                "r16-swap",
+                preprocessor_code=swap_pre,
+                checker_code=swap_chk,
+                dev_cases=[{"id": "d-1", "input": "normal", "expected": {"n": 1}}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "expected": {"n": 7}}],
+                runtime_reads_input=True,
+            )
+            rep_swap = audit_skill_honesty("r16-swap", repo_swap, executor=_local_exec)
+            self.assertFalse(rep_swap.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_swap.findings})
+
+            # (d) Huge 401-digit integer fact vs float expected scalar "1.5" never raises OverflowError
+            from p90.honesty import _scalar_matches_exact
+
+            self.assertFalse(_scalar_matches_exact(10 ** 400, 1.5))
+            self.assertTrue(_scalar_matches_exact(2, 2.0))
+
+            # (e) Signed negative currency & OCR amounts preserve negative sign (-$42.50, TOTAL -42.50 -> -4250)
+            from p90.preprocess import _extract_ocr_candidates
+
+            neg_anchors = extract_text_anchors("Refund -$42.50 and credit $-10.00; fee $5.00")
+            neg_cents = [a["cents"] for a in neg_anchors["amounts"]]
+            self.assertIn(-4250, neg_cents)
+            self.assertIn(-1000, neg_cents)
+            self.assertIn(500, neg_cents)
+            ocr_neg = _extract_ocr_candidates(["TOTAL -42.50"])
+            self.assertEqual([a["cents"] for a in ocr_neg["amounts"]], [-4250])
+
+            # (f) Transparent RGBA PNG with black RGB on transparent pixels + opaque black text composites over white
+            #     (not classified as blank!) with exact parity between Pillow and bare-stdlib
+            w_a, h_a = 32, 32
+            rgba_rows = bytearray()
+            for y in range(h_a):
+                rgba_rows.append(0)
+                for x in range(w_a):
+                    if 8 <= x < 24 and 12 <= y < 20:
+                        rgba_rows.extend((0, 0, 0, 255))  # opaque black lettering
+                    else:
+                        rgba_rows.extend((0, 0, 0, 0))  # fully transparent black RGB
+            ihdr_rgba = struct.pack(">IIBBBBB", w_a, h_a, 8, 6, 0, 0, 0)
+            rgba_png = root / "transparent_text.png"
+            rgba_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk_r15(b"IHDR", ihdr_rgba)
+                + _mk_chunk_r15(b"IDAT", zlib.compress(bytes(rgba_rows)))
+                + _mk_chunk_r15(b"IEND", b"")
+            )
+            st_rgba_std = _pure_python_png_stats(rgba_png)
+            self.assertIsNotNone(st_rgba_std)
+            # 75% white (255), 25% black (0) -> mean_luma ~ 191.25, NOT black/blank!
+            self.assertGreater(st_rgba_std[2], 180.0)
+            self.assertGreater(st_rgba_std[3], 50.0)
+            from p90.preprocess import _extract_image_stats as _eis_r16
+
+            rgba_stats_pil = _eis_r16([rgba_png])
+            self.assertFalse(rgba_stats_pil["images"][0]["is_unreadable_blank"])
+            self.assertEqual(rgba_stats_pil["images"][0]["tone"], "light")
+            import builtins as _bi_r16
+            from unittest import mock as _mock_r16
+            _real_imp_r16 = _bi_r16.__import__
+            def _no_pil_r16(name, *args, **kwargs):
+                if name in ("PIL", "numpy") or name.startswith(("PIL.", "numpy.")):
+                    raise ImportError(name)
+                return _real_imp_r16(name, *args, **kwargs)
+            with _mock_r16.patch("builtins.__import__", side_effect=_no_pil_r16):
+                rgba_stats_std = _eis_r16([rgba_png])
+            self.assertEqual(rgba_stats_pil, rgba_stats_std)
 
     def test_pillow_numpy_vs_stdlib_image_stats_parity(self) -> None:
         """Explicitly verify Pillow+NumPy path (not falling back to stdlib) matches bare-stdlib decoder across 2 frames."""

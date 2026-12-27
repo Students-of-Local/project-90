@@ -28,8 +28,11 @@ from p90.script_runner import Executor, run_preprocessor
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b")
-_CURRENCY_RE = re.compile(r"(?:\$|\bUSD\s*|\bRM\s*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)", re.I)
-_DECIMAL_AMOUNT_RE = re.compile(r"(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)")
+_CURRENCY_RE = re.compile(
+    r"(?<![A-Za-z0-9.])(?:(-)\s*(?:\$|\bUSD\s*|\bRM\s*)|(?:\$|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    re.I,
+)
+_DECIMAL_AMOUNT_RE = re.compile(r"(?<![A-Za-z0-9.,])(-)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)")
 _DATE_RE = re.compile(
     r"\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
     r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{2,4}"
@@ -224,7 +227,12 @@ def _open_bounded_rgb(path: Path) -> Any:
                 raise RuntimeError(
                     f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit."
                 )
-            return ImageOps.exif_transpose(raw).convert("RGB")
+            img = ImageOps.exif_transpose(raw)
+            if img.mode in ("RGBA", "LA", "PA") or (img.mode in ("P", "L", "RGB") and "transparency" in img.info):
+                rgba = img.convert("RGBA")
+                bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+                return Image.alpha_composite(bg, rgba).convert("RGB")
+            return img.convert("RGB")
     except Image.DecompressionBombError as exc:
         raise RuntimeError(f"Image {path.name!r} exceeds safe pixel limit.") from exc
 
@@ -293,6 +301,9 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
     saw_iend = False
     idat = bytearray()
     palette: list[tuple[int, int, int]] = []
+    trns_palette: list[int] | None = None
+    trns_gray: int | None = None
+    trns_rgb: tuple[int, int, int] | None = None
     while pos + 8 <= len(raw):
         length, ctype = struct.unpack(">I4s", raw[pos : pos + 8])
         if pos + 12 + length > len(raw):
@@ -323,6 +334,15 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             saw_plte = True
             for i in range(0, length, 3):
                 palette.append((chunk[i], chunk[i + 1], chunk[i + 2]))
+        elif ctype == b"tRNS":
+            if not saw_ihdr:
+                return None
+            if color_type == 3:
+                trns_palette = list(chunk)
+            elif color_type == 0 and len(chunk) == 2:
+                trns_gray = struct.unpack(">H", chunk)[0]
+            elif color_type == 2 and len(chunk) == 6:
+                trns_rgb = struct.unpack(">HHH", chunk)
         elif ctype == b"IDAT":
             if not saw_ihdr:
                 return None
@@ -413,17 +433,35 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
         tc_row = t_cnts[tr]
         for x in range(w):
             idx = x * bpp
-            if color_type in (0, 4):
-                g_val = line[idx]
+            if color_type == 0:
+                g_val = 255 if (trns_gray is not None and line[idx] == trns_gray) else line[idx]
+                luma_10k = g_val * 10000
+            elif color_type == 4:
+                g_raw, av = line[idx], line[idx + 1]
+                g_val = (g_raw * av + 255 * (255 - av) + 127) // 255
                 luma_10k = g_val * 10000
             elif color_type == 3 and palette:
                 pidx = line[idx]
                 if pidx >= len(palette):
                     return None
                 rv, gv, bv = palette[pidx]
+                if trns_palette is not None and pidx < len(trns_palette):
+                    av = trns_palette[pidx]
+                    rv = (rv * av + 255 * (255 - av) + 127) // 255
+                    gv = (gv * av + 255 * (255 - av) + 127) // 255
+                    bv = (bv * av + 255 * (255 - av) + 127) // 255
+                luma_10k = 2126 * rv + 7152 * gv + 722 * bv
+            elif color_type == 6:
+                rv, gv, bv, av = line[idx], line[idx + 1], line[idx + 2], line[idx + 3]
+                rv = (rv * av + 255 * (255 - av) + 127) // 255
+                gv = (gv * av + 255 * (255 - av) + 127) // 255
+                bv = (bv * av + 255 * (255 - av) + 127) // 255
                 luma_10k = 2126 * rv + 7152 * gv + 722 * bv
             else:
-                luma_10k = 2126 * line[idx] + 7152 * line[idx + 1] + 722 * line[idx + 2]
+                rv, gv, bv = line[idx], line[idx + 1], line[idx + 2]
+                if trns_rgb is not None and (rv, gv, bv) == trns_rgb:
+                    rv = gv = bv = 255
+                luma_10k = 2126 * rv + 7152 * gv + 722 * bv
             lv = luma_10k / 10000.0
             sum_luma += lv
             sum_sq += lv * lv
@@ -669,16 +707,18 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
                 dates.append(tok)
         line_cents: list[int] = []
         for m in _DECIMAL_AMOUNT_RE.finditer(line):
-            raw_num = m.group(1).replace(",", "")
+            sign = -1 if m.group(1) else 1
+            raw_num = m.group(2).replace(",", "")
             try:
                 dollars, cents_s = raw_num.split(".")
-                cents = int(dollars) * 100 + int(cents_s)
+                cents = sign * (int(dollars) * 100 + int(cents_s))
             except ValueError:
                 continue
             line_cents.append(cents)
             if cents not in seen_cents:
                 seen_cents.add(cents)
-                amounts.append({"raw": m.group(1), "cents": cents})
+                raw_tok = f"-{m.group(2)}" if sign < 0 else m.group(2)
+                amounts.append({"raw": raw_tok, "cents": cents})
         if line_cents and _TOTAL_LINE_KW_RE.search(line):
             total_lines.append({"line": line[:160], "amounts_c": line_cents})
 
@@ -856,17 +896,18 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     amounts: list[dict[str, Any]] = []
     seen_amt: set[tuple[str, int]] = set()
     for m in _CURRENCY_RE.finditer(input_text):
-        digits = m.group(1).replace(",", "")
+        sign = -1 if (m.group(1) or m.group(2)) else 1
+        digits = m.group(3).replace(",", "")
         if len(digits) > 15:
             continue
         whole = int(digits)
-        frac = m.group(2)
+        frac = m.group(4)
         if frac is None:
-            cents = whole * 100
+            cents = sign * (whole * 100)
         elif len(frac) == 1:
-            cents = whole * 100 + int(frac) * 10
+            cents = sign * (whole * 100 + int(frac) * 10)
         else:
-            cents = whole * 100 + int(frac)
+            cents = sign * (whole * 100 + int(frac))
         key = (m.group(0).strip(), cents)
         if key not in seen_amt:
             seen_amt.add(key)

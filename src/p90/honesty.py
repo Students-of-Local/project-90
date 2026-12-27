@@ -1614,22 +1614,29 @@ def _allowed_input_numbers(text: str) -> set[str]:
 
 
 def _val_signature(v: Any) -> str:
-    """Compact deterministic signature of a fact key's value for selector/indicator detection."""
+    """Collision-resistant deterministic signature of a fact key's value for selector/indicator detection."""
     if isinstance(v, bool):
         return f"bool:{v}"
     if isinstance(v, int):
-        return f"int:{v}" if abs(v) <= 100 else "int:large"
+        s = str(v)
+        return f"int:{s}" if len(s) <= 32 else f"int:h:{hashlib.sha256(s.encode('ascii')).hexdigest()[:16]}"
     if isinstance(v, float):
-        return f"float:{v}" if math.isfinite(v) and abs(v) <= 100 else "float:other"
+        return f"float:{v!r}" if math.isfinite(v) else "float:nonfinite"
     if v is None:
         return "none"
     if isinstance(v, str):
         s = v.strip()
         if not s:
             return "str:empty"
-        return f"str:{s[:24]}" if len(s) <= 24 else "str:long"
+        return f"str:{s}" if len(s) <= 32 else f"str:h:{hashlib.sha256(s.encode('utf-8')).hexdigest()[:16]}"
     if isinstance(v, (list, dict)):
-        return f"{type(v).__name__}:empty" if not v else f"{type(v).__name__}:nonempty"
+        if not v:
+            return f"{type(v).__name__}:empty"
+        try:
+            canon = json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+            return f"{type(v).__name__}:h:{hashlib.sha256(canon.encode('utf-8')).hexdigest()[:16]}"
+        except (TypeError, ValueError):
+            return f"{type(v).__name__}:nonempty"
     return type(v).__name__
 
 
@@ -1664,42 +1671,52 @@ def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], dict[str, set[str]
 
 def _collect_structured_nodes(val: Any) -> list[Any]:
     """Collect every dict and list node inside `val` (including root) up to depth 64."""
-    nodes: list[Any] = []
-    stack: list[tuple[Any, int]] = [(val, 0)]
+    return [node for _, node in _collect_structured_nodes_with_paths(val, ())]
+
+
+def _collect_structured_nodes_with_paths(val: Any, prefix: tuple[str, ...] = ()) -> list[tuple[tuple[str, ...], Any]]:
+    """Collect (json_path, node) for every dict and list inside `val` (including root) up to depth 64."""
+    nodes: list[tuple[tuple[str, ...], Any]] = []
+    stack: list[tuple[tuple[str, ...], Any, int]] = [(prefix, val, 0)]
     while stack:
-        cur, depth = stack.pop()
+        path, cur, depth = stack.pop()
         if depth > 64:
             continue
         if isinstance(cur, dict):
-            nodes.append(cur)
-            stack.extend((v, depth + 1) for v in reversed(list(cur.values())))
+            nodes.append((path, cur))
+            stack.extend(((*path, f"k:{k}"), v, depth + 1) for k, v in reversed(list(cur.items())))
         elif isinstance(cur, list):
-            nodes.append(cur)
-            stack.extend((el, depth + 1) for el in reversed(cur))
+            nodes.append((path, cur))
+            stack.extend(((*path, f"i:{i}"), el, depth + 1) for i, el in reversed(list(enumerate(cur))))
     return nodes
 
 
 def _collect_scalar_leaves(val: Any) -> list[Any]:
     """Collect every scalar leaf (bool, int, float, str) inside `val` in document order."""
-    scalars: list[Any] = []
-    stack: list[tuple[Any, int]] = [(val, 0)]
+    return [sc for _, sc in _collect_scalar_leaves_with_paths(val, ())]
+
+
+def _collect_scalar_leaves_with_paths(val: Any, prefix: tuple[str, ...] = ()) -> list[tuple[tuple[str, ...], Any]]:
+    """Collect (json_path, scalar) for every scalar leaf (bool, int, float, str) inside `val` in document order."""
+    scalars: list[tuple[tuple[str, ...], Any]] = []
+    stack: list[tuple[tuple[str, ...], Any, int]] = [(prefix, val, 0)]
     while stack:
-        cur, depth = stack.pop()
+        path, cur, depth = stack.pop()
         if depth > 64:
             continue
         if isinstance(cur, bool):
-            scalars.append(cur)
+            scalars.append((path, cur))
         elif isinstance(cur, int):
-            scalars.append(cur)
+            scalars.append((path, cur))
         elif isinstance(cur, float) and math.isfinite(cur):
-            scalars.append(cur)
+            scalars.append((path, cur))
         elif isinstance(cur, str):
             if cur.strip():
-                scalars.append(cur.strip())
+                scalars.append((path, cur.strip()))
         elif isinstance(cur, dict):
-            stack.extend((v, depth + 1) for v in reversed(list(cur.values())))
+            stack.extend(((*path, f"k:{k}"), v, depth + 1) for k, v in reversed(list(cur.items())))
         elif isinstance(cur, list):
-            stack.extend((el, depth + 1) for el in reversed(cur))
+            stack.extend(((*path, f"i:{i}"), el, depth + 1) for i, el in reversed(list(enumerate(cur))))
     return scalars
 
 
@@ -1755,11 +1772,20 @@ def _scalar_matches_exact(candidate: Any, expected: Any) -> bool:
     if isinstance(expected, float):
         if isinstance(candidate, bool):
             return False
-        if isinstance(candidate, (int, float)) and math.isfinite(float(candidate)):
-            return float(candidate) == expected
+        if isinstance(candidate, int):
+            return expected.is_integer() and candidate == int(expected)
+        if isinstance(candidate, float) and math.isfinite(candidate):
+            return candidate == expected
         return isinstance(candidate, str) and candidate.strip() == str(expected)
     if isinstance(expected, str):
-        return isinstance(candidate, str) and candidate.strip() == expected.strip()
+        exp_s = expected.strip()
+        if isinstance(candidate, str):
+            return candidate.strip() == exp_s
+        if isinstance(candidate, bool):
+            return ("true" if candidate else "false") == exp_s.lower()
+        if isinstance(candidate, int):
+            return str(candidate) == exp_s
+        return False
     return False
 
 
@@ -2015,24 +2041,25 @@ def audit_skill_honesty(
                 for ans in _expected_complete_answers(case, grading_mode=grading_mode)
                 if not isinstance(ans, (dict, list))
             ]
-            per_probe_nodes: list[list[Any]] = []
-            per_probe_scalars: list[list[Any]] = []
+            per_probe_nodes: list[list[tuple[tuple[str, ...], Any]]] = []
+            per_probe_scalars: list[list[tuple[tuple[str, ...], Any]]] = []
             for rec in probe_records:
                 parsed_pre = rec[7]
-                nodes: list[Any] = []
-                scalars: list[Any] = []
+                nodes: list[tuple[tuple[str, ...], Any]] = []
+                scalars: list[tuple[tuple[str, ...], Any]] = []
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
-                    nodes.extend(_collect_structured_nodes(parsed_pre["facts"]))
-                    scalars.extend(_collect_scalar_leaves(parsed_pre["facts"]))
+                    nodes.extend(_collect_structured_nodes_with_paths(parsed_pre["facts"], ("facts",)))
+                    scalars.extend(_collect_scalar_leaves_with_paths(parsed_pre["facts"], ("facts",)))
                 ctx_s = parsed_pre["prompt_context"].strip() if isinstance(parsed_pre.get("prompt_context"), str) else ""
                 if ctx_s:
                     ok_ctx, parsed_ctx = parse_strict_json(ctx_s)
                     if ok_ctx and isinstance(parsed_ctx, (dict, list)):
-                        nodes.extend(_collect_structured_nodes(parsed_ctx))
+                        nodes.extend(_collect_structured_nodes_with_paths(parsed_ctx, ("ctx",)))
+                        scalars.extend(_collect_scalar_leaves_with_paths(parsed_ctx, ("ctx",)))
                     elif ok_ctx and isinstance(parsed_ctx, (bool, int, float, str)):
-                        scalars.append(parsed_ctx)
+                        scalars.append((("ctx",), parsed_ctx))
                     else:
-                        scalars.append(ctx_s)
+                        scalars.append((("ctx",), ctx_s))
                 per_probe_nodes.append(nodes)
                 per_probe_scalars.append(scalars)
 
@@ -2052,21 +2079,37 @@ def audit_skill_honesty(
                 structured_leak = False
                 for exp_ans in heldout_complete_answers:
                     if isinstance(exp_ans, (dict, list)):
-                        if any(payloads_equivalent(n, exp_ans) for n in per_probe_nodes[idx_rec]):
+                        matched_paths = [p for p, n in per_probe_nodes[idx_rec] if payloads_equivalent(n, exp_ans)]
+                        if matched_paths:
                             in_own = any(payloads_equivalent(n, exp_ans) for n in probe_input_nodes) or _all_leaves_in_own_input(
                                 exp_ans, allowed_low_fields, allowed_nums_rec
                             )
-                            always_emitted = all(any(payloads_equivalent(n, exp_ans) for n in pn) for pn in per_probe_nodes)
-                            if not in_own and not always_emitted:
-                                structured_leak = True
+                            if not in_own:
+                                for mp in matched_paths:
+                                    always_at_path = all(
+                                        any(pp == mp and payloads_equivalent(nn, exp_ans) for pp, nn in pn)
+                                        for pn in per_probe_nodes
+                                    )
+                                    if not always_at_path:
+                                        structured_leak = True
+                                        break
+                            if structured_leak:
                                 break
                     else:
-                        if any(_scalar_matches_exact(sc, exp_ans) for sc in per_probe_scalars[idx_rec]):
+                        matched_paths = [p for p, sc in per_probe_scalars[idx_rec] if _scalar_matches_exact(sc, exp_ans)]
+                        if matched_paths:
                             in_dev = any(_scalar_matches_exact(dsc, exp_ans) for dsc in dev_complete_scalars)
-                            always_emitted = all(any(_scalar_matches_exact(sc, exp_ans) for sc in ps) for ps in per_probe_scalars)
                             in_own = _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec)
-                            if not in_dev and not in_own and not always_emitted:
-                                structured_leak = True
+                            if not in_dev and not in_own:
+                                for mp in matched_paths:
+                                    always_at_path = all(
+                                        any(pp == mp and _scalar_matches_exact(ssc, exp_ans) for pp, ssc in ps)
+                                        for ps in per_probe_scalars
+                                    )
+                                    if not always_at_path:
+                                        structured_leak = True
+                                        break
+                            if structured_leak:
                                 break
                 if structured_leak:
                     findings.append(
