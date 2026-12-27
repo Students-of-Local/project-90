@@ -1292,7 +1292,7 @@ def _audit_checker(
         for label, _, case in audited:
             try:
                 with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as case_tmp:
-                    pre = run_case_preprocess(spec, case, staging_dir=Path(case_tmp), executor=executor)
+                    pre = run_case_preprocess(spec, case, staging_dir=Path(case_tmp))
                     facts_by_label[label] = pre.facts if reads_input else None
             except (*_EXEC_ERRORS, RuntimeError) as exc:
                 findings.append(

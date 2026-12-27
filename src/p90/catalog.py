@@ -207,12 +207,6 @@ def _current_builtin_preprocessor_sha256() -> str | None:
     return _sha256_or_none(Path(__file__).resolve().parent / "preprocess.py")
 
 
-def _current_native_preprocessor_tools() -> dict[str, dict[str, Any]]:
-    from p90.preprocess import preprocessor_tool_provenance
-
-    return preprocessor_tool_provenance(("ocr_tesseract", "qr_decode"))
-
-
 def skill_assets_sha256(skill_dir: Path) -> str | None:
     """Return deterministic SHA-256 of evals/assets/* when present, else None."""
     from p90.runner import _sha256_json
@@ -273,7 +267,6 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
         if (
             recorded.get("preprocessors") is not None
             or recorded.get("builtin_preprocessor_sha256") is not None
-            or recorded.get("preprocessor_tools") is not None
         ):
             reasons.append(f"{skill_id}: {mode_used} baseline evidence must not claim preprocessing provenance")
     else:
@@ -283,46 +276,6 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
             keys.append("preprocessors")
         if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:
             keys.append("builtin_preprocessor_sha256")
-        native_pre = [p for p in (getattr(spec, "preprocessors", ()) or ()) if p in {"ocr_tesseract", "qr_decode"}]
-        rec_tools = recorded.get("preprocessor_tools")
-        if not native_pre:
-            if rec_tools is not None:
-                reasons.append(f"{skill_id}: evidence provenance must not include preprocessor_tools without ocr_tesseract/qr_decode")
-        else:
-            from p90.preprocess import preprocessor_tool_provenance
-
-            cur_tools = preprocessor_tool_provenance(native_pre)
-            if not isinstance(rec_tools, dict):
-                reasons.append(f"{skill_id}: evidence provenance preprocessor_tools is missing for {native_pre}")
-            else:
-                extra_keys = set(rec_tools.keys()) - set(native_pre)
-                if extra_keys:
-                    reasons.append(f"{skill_id}: evidence provenance preprocessor_tools has undeclared tools {sorted(extra_keys)}")
-                for tname in native_pre:
-                    entry = rec_tools.get(tname)
-                    if not isinstance(entry, dict):
-                        reasons.append(f"{skill_id}: evidence provenance preprocessor_tools.{tname} must be an object")
-                        continue
-                    ver = entry.get("version")
-                    if not isinstance(ver, str) or not ver.strip():
-                        reasons.append(f"{skill_id}: evidence provenance preprocessor_tools.{tname} requires a non-empty string version")
-                        continue
-                    if tname == "ocr_tesseract":
-                        td_sha = entry.get("eng_traineddata_sha256")
-                        if set(entry.keys()) != {"version", "eng_traineddata_sha256"} or not (
-                            isinstance(td_sha, str) and len(td_sha) == 64 and all(c in "0123456789abcdef" for c in td_sha)
-                        ):
-                            reasons.append(
-                                f"{skill_id}: evidence provenance preprocessor_tools.ocr_tesseract requires 64-hex eng_traineddata_sha256"
-                            )
-                            continue
-                    elif tname == "qr_decode" and set(entry.keys()) != {"version"}:
-                        reasons.append(f"{skill_id}: evidence provenance preprocessor_tools.qr_decode has unexpected fields")
-                        continue
-                    if tname in cur_tools and entry != cur_tools[tname]:
-                        reasons.append(
-                            f"{skill_id}: evidence provenance preprocessor_tools.{tname} does not match current host tool/traineddata"
-                        )
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")
     reasons.extend(
@@ -925,7 +878,7 @@ def compute_build_id(
 ) -> str:
     """Compute a deterministic short build ID from catalog contents, results logs, and brand assets."""
     hasher = hashlib.sha256()
-    canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id", "builtin_preprocessor_sha256", "preprocessor_tools"}}
+    canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id", "builtin_preprocessor_sha256"}}
     hasher.update(json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     if latest_results:
         hasher.update(b"\n--latest-results--\n")
@@ -1420,7 +1373,6 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         "reference_student": registry.get("reference_student", ""),
         "max_params_b": MAX_TOASTER_PARAMS_B,
         "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
-        "preprocessor_tools": _current_native_preprocessor_tools(),
         "certification_policy": {
             "stage_1_security": "Zero-execution hardened static/AST scan (p90 scan --strict) + ClamAV virus scan + human maintainer review BEFORE any skill code runs.",
             "stage_2_p_vs_np": f"Independent P vs NP verification: 0 failures across >= {MIN_CERT_TRIALS} blind held-out trials (>= {MIN_HELDOUT_CASES} cases x >= {MIN_CERT_SEEDS} seeds) on <= {MAX_TOASTER_PARAMS_B}B model, SKILL.md <= {MAX_SKILL_LINES} lines, >= {MIN_DEV_CASES} disjoint dev cases.",
@@ -1575,7 +1527,6 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
                 and isinstance(loaded.get("skills"), list)
                 and "stats" in loaded
                 and loaded.get("builtin_preprocessor_sha256") == _current_builtin_preprocessor_sha256()
-                and loaded.get("preprocessor_tools") == _current_native_preprocessor_tools()
             ):
                 return hydrate_catalog(loaded)
         except (OSError, ValueError):

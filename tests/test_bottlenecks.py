@@ -11,7 +11,6 @@ from unittest import mock
 
 from p90.catalog import (
     _current_builtin_preprocessor_sha256,
-    _current_native_preprocessor_tools,
     compact_catalog_for_disk,
     hydrate_catalog,
     load_fast_catalog,
@@ -159,7 +158,6 @@ class CompactCatalogTests(unittest.TestCase):
                 "monorepo_skills": [],
                 "skills": [],
                 "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
-                "preprocessor_tools": _current_native_preprocessor_tools(),
             }
             cat_path.write_text(json.dumps(cached), encoding="utf-8")
             future = cat_path.stat().st_mtime + 10

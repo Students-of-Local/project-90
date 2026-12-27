@@ -21,7 +21,7 @@ from p90.decision import (
     DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
     decision_record, decision_url,
 )
-from p90.preprocess import PreprocessResult, preprocessor_tool_provenance, run_case_preprocess
+from p90.preprocess import PreprocessResult, run_case_preprocess
 from p90.schema import (
     MAX_TOASTER_PARAMS_B,
     SUPPORTED_AUDIO_SUFFIXES,
@@ -213,7 +213,7 @@ def run_trial(
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
         if has_pre:
             with tempfile.TemporaryDirectory(prefix="p90-pre-") as pre_tmp:
-                pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp), executor=executor)
+                pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp))
                 prompt_with_facts = (
                     f"{pre.prompt_block}\n\n[USER INPUT]\n{input_text}"
                     if pre.prompt_block
@@ -455,11 +455,6 @@ def evaluate_skill(
     skill_md_hash = _sha256_file(spec.skill_md_path)
     renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
     builtin_preproc_hash = _sha256_file(Path(__file__).resolve().parent / "preprocess.py") if spec.preprocessors else None
-    preproc_tools = (
-        preprocessor_tool_provenance(spec.preprocessors, executor=executor)
-        if (spec.preprocessors and mode in {"distilled", "hybrid"})
-        else {}
-    )
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
     bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)
@@ -583,7 +578,6 @@ def evaluate_skill(
                 {
                     "preprocessors": list(spec.preprocessors),
                     "builtin_preprocessor_sha256": builtin_preproc_hash,
-                    **({"preprocessor_tools": preproc_tools} if preproc_tools else {}),
                 }
                 if (spec.preprocessors and mode in {"distilled", "hybrid"})
                 else {}

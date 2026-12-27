@@ -4,15 +4,12 @@ Preprocessors run ONLY during distilled/hybrid inference (never bare/bare_schema
 during `p90 audit-honesty`. They never receive `expected`, `ground_truth`, or real case IDs.
 Their output (`facts`) is injected into the student prompt and, when `runtime_reads_input`
 is true, into the runtime checker payload so `scripts/check.py` can verify grounding against
-real pixel metrics, OCR tokens, QR payloads, and raw text anchors.
+real pixel metrics and raw text anchors.
 """
 from __future__ import annotations
 
 import json
-import os
 import re
-import shutil
-import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,15 +34,6 @@ _CURRENCY_RE = re.compile(
     rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|(?<![\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z%]|,\d|\.\d)",
     re.I | re.ASCII,
 )
-_DECIMAL_AMOUNT_RE = re.compile(
-    rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|"
-    rf"(\u2212){_HSPACE}|"
-    rf"(?:(?<![0-9])|(?<=\.\d\d))(-){_HSPACE}|"
-    rf"(?<![0-9\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?|"
-    r"(?<![A-Za-z0-9.,\-\u2212]))"
-    r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9%]|\.\d)",
-    re.I | re.ASCII,
-)
 _CHAINED_SUB_DECIMAL_RE = re.compile(
     rf"{_HSPACE}([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)\.(\d{{2}})(?![A-Za-z0-9%]|\.\d)",
     re.ASCII,
@@ -64,7 +52,14 @@ _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4}
 _CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4})\b(?!\.\d)", re.ASCII)
 _INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b(?!\.\d)", re.ASCII)
 _CURRENCY_CODE_CELL_RE = re.compile(r"^(?:USD|EUR|GBP|RM)\d", re.ASCII)
-_ABS_CELL_PREFIX_RE = re.compile(r"\$[A-Za-z]{1,3}$", re.ASCII)
+_ABS_ROW_TOKEN_RE = re.compile(r"^\$[1-9]\d{0,6}$", re.ASCII)
+_FULL_ABS_CELL_PREFIX_RE = re.compile(r"(?:^|[^A-Za-z0-9_])\$([A-Za-z]{1,3})$", re.ASCII)
+_MIXED_CELL_PREFIX_RE = re.compile(r"(?:^|([^A-Za-z0-9_$]))([A-Za-z]{1,3})$", re.ASCII)
+_FUNC_OPEN_PREFIX_RE = re.compile(r"[A-Za-z0-9_]\($", re.ASCII)
+_NON_CELL_CURRENCY_PREFIXES = frozenset(
+    {"US", "CA", "AU", "NZ", "HK", "SG", "NT", "MX", "TW", "USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN", "TWD", "EUR", "GBP", "RM"}
+)
+_NON_CELL_TWO_LETTER_WORDS = frozenset({"AT", "BY", "IN", "OF", "ON", "OR", "TO", "IS", "AS"})
 _HSPACE_CHARS_SET = frozenset(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
 _UNIT_NUM_RE = re.compile(
     rf"(?:([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(%)(?=\s|$|[,.;:)\]}}])|"
@@ -81,14 +76,39 @@ def _followed_by_percent(text: str, pos: int) -> bool:
     return pos < n and text[pos] == "%"
 
 
-def _is_abs_cell_row_ref(text: str, start: int, matched: str) -> bool:
-    """True when `$1` / `$12` is the row component of an Excel absolute cell ref like `$A$1` or `$AB$12`."""
-    return matched.startswith("$") and bool(_ABS_CELL_PREFIX_RE.search(text[max(0, start - 5) : start]))
+def _is_valid_excel_col(col: str) -> bool:
+    return len(col) <= 2 or (len(col) == 3 and col.upper() <= "XFD")
+
+
+def _is_abs_cell_row_ref(text: str, start: int, end: int, matched: str) -> bool:
+    """True when `$1` / `$12` is the row part of an Excel absolute or mixed cell ref (`$A$1`, `A$1:B$12`)."""
+    if not _ABS_ROW_TOKEN_RE.fullmatch(matched):
+        return False
+    window = text[max(0, start - 6) : start]
+    m_full = _FULL_ABS_CELL_PREFIX_RE.search(window)
+    if m_full and _is_valid_excel_col(m_full.group(1)):
+        return True
+    m_mixed = _MIXED_CELL_PREFIX_RE.search(window)
+    if not m_mixed:
+        return False
+    prev_ch, col = m_mixed.group(1) or "", m_mixed.group(2)
+    if not _is_valid_excel_col(col):
+        return False
+    next_ch = text[end] if end < len(text) else ""
+    if prev_ch in ":!" or next_ch == ":":
+        return True
+    col_up = col.upper()
+    if col_up in _NON_CELL_CURRENCY_PREFIXES:
+        return False
+    col_start = start - len(col)
+    if prev_ch == "(" and _FUNC_OPEN_PREFIX_RE.search(text[max(0, col_start - 2) : col_start]):
+        return True
+    if len(col) <= 2 and col.isupper() and col_up not in _NON_CELL_TWO_LETTER_WORDS:
+        return True
+    return False
+
+
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
-_TOTAL_LINE_KW_RE = re.compile(
-    r"\b(?:TOTAL|TOT|PAYABLE|AMOUNT\s+DUE|AMT\s+DUE|GRAND|NETT|NET\s+TOTAL|CASH|ROUNDING|SUBTOTAL|DUE|RM|MYR)\b",
-    re.I,
-)
 _NON_CELL_PREFIXES = frozenset({"Q1", "Q2", "Q3", "Q4", "H1", "H2", "P0", "P1", "P2", "P3", "V1", "V2", "V3"})
 
 
@@ -98,22 +118,6 @@ class PreprocessResult:
     prompt_block: str = ""
     enhanced_images: tuple[Path, ...] = ()
     latency_ms: float = 0.0
-
-
-def _clean_env(tmp_dir: Path | None = None) -> dict[str, str]:
-    env = {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-    }
-    tessdata_prefix = os.environ.get("TESSDATA_PREFIX")
-    if tessdata_prefix:
-        env["TESSDATA_PREFIX"] = tessdata_prefix
-    if tmp_dir is not None:
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        env["TMPDIR"] = str(tmp_dir)
-        env["HOME"] = str(tmp_dir)
-    return env
 
 
 _MAX_CASE_IMAGES = 16
@@ -135,10 +139,6 @@ _MAX_PNG_FILE_BYTES = 25 * 1024 * 1024
 _MAX_PNG_PIXELS = 25_000_000
 _MAX_IMAGE_DIM = 16_384
 _MAX_PROMPT_FACTS_CHARS = 6000
-
-
-def _reject_non_finite(token: str) -> Any:
-    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
 
 
 _ALLOWED_PIL_FORMATS = ("PNG", "JPEG", "WEBP")
@@ -934,413 +934,6 @@ def _enhance_images(image_paths: list[Path], staging_dir: Path | None) -> list[P
     return enhanced
 
 
-_TESSERACT_TSV_HEADER = [
-    "level",
-    "page_num",
-    "block_num",
-    "par_num",
-    "line_num",
-    "word_num",
-    "left",
-    "top",
-    "width",
-    "height",
-    "conf",
-    "text",
-]
-
-
-def _parse_tesseract_tsv(tsv_text: str) -> tuple[list[str], float, int, int]:
-    """Reconstruct ordered lines and confidence statistics from validated tesseract TSV output."""
-    lines_map: dict[tuple[str, str, str, str], list[str]] = {}
-    confs: list[float] = []
-    low_conf = 0
-    rows = tsv_text.splitlines()
-    if not rows:
-        raise RuntimeError("tesseract returned empty output instead of TSV.")
-    header = rows[0].strip("\ufeff").split("\t")
-    if header[:12] != _TESSERACT_TSV_HEADER:
-        raise RuntimeError("tesseract returned malformed TSV header.")
-    for row in rows[1:]:
-        if not row.strip():
-            continue
-        parts = row.split("\t")
-        if len(parts) < 12:
-            raise RuntimeError(f"tesseract returned malformed TSV row with {len(parts)} columns.")
-        try:
-            int(parts[0])
-        except ValueError:
-            raise RuntimeError("tesseract returned non-integer TSV level.") from None
-        word = parts[11].strip()
-        if not word:
-            continue
-        import math
-        try:
-            conf = float(parts[10])
-        except ValueError:
-            raise RuntimeError("tesseract returned non-numeric word confidence.") from None
-        if not math.isfinite(conf) or conf < 0.0 or conf > 100.0:
-            raise RuntimeError("tesseract returned invalid word confidence outside 0..100.")
-        confs.append(conf)
-        if conf < 50.0:
-            low_conf += 1
-        key = (parts[1], parts[2], parts[3], parts[4])
-        lines_map.setdefault(key, []).append(word)
-    lines = [" ".join(words) for words in lines_map.values() if words]
-    mean_conf = round(sum(confs) / len(confs), 1) if confs else 0.0
-    return lines, mean_conf, len(confs), low_conf
-
-
-def _run_external_tool(
-    cmd_prefix: list[str],
-    target_path: Path,
-    cmd_suffix: list[str],
-    *,
-    timeout: float,
-    env: dict[str, str],
-    text: bool,
-    executor: Any = None,
-) -> subprocess.CompletedProcess:
-    """Run a native preprocessing binary directly through a supplied sandbox executor or direct host subprocess."""
-    if executor is not None:
-        import inspect
-        import tempfile
-
-        suffix = target_path.suffix.lower()
-        if not re.fullmatch(r"\.[a-z0-9]{1,8}", suffix):
-            suffix = ".img"
-        with tempfile.TemporaryDirectory(prefix="p90-pre-tool-") as tmp_dir:
-            stage = Path(tmp_dir)
-            staged_name = f"input{suffix}"
-            shutil.copyfile(target_path, stage / staged_name)
-            cmd = [*cmd_prefix, staged_name, *cmd_suffix]
-            try:
-                sig = inspect.signature(executor)
-                accepts_text = "text" in sig.parameters or any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-                )
-            except (TypeError, ValueError):
-                accepts_text = False
-            if not text:
-                if not accepts_text:
-                    raise RuntimeError(
-                        "Byte-preserving preprocessing (qr_decode) requires an executor that supports text=False."
-                    )
-                proc = executor(cmd, stage, timeout, text=False)
-                if proc.stdout is not None and not isinstance(proc.stdout, (bytes, bytearray)):
-                    raise RuntimeError("Executor must return bytes stdout when called with text=False.")
-                return proc
-            return executor(cmd, stage, timeout)
-    return subprocess.run(
-        [*cmd_prefix, str(target_path), *cmd_suffix],
-        capture_output=True,
-        text=text,
-        timeout=timeout,
-        env=env,
-        check=False,
-    )
-
-
-def _run_tesseract_one(
-    tesseract_bin: str,
-    img_path: Path,
-    psm: int,
-    env: dict[str, str],
-    *,
-    executor: Any = None,
-) -> tuple[list[str], float, int, int]:
-    proc = _run_external_tool(
-        [tesseract_bin],
-        img_path,
-        ["stdout", "--psm", str(psm), "tsv"],
-        timeout=15.0,
-        env=env,
-        text=True,
-        executor=executor,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"tesseract exited {proc.returncode}.")
-    out_text = proc.stdout.decode("utf-8", errors="replace") if isinstance(proc.stdout, (bytes, bytearray)) else (proc.stdout or "")
-    return _parse_tesseract_tsv(out_text)
-
-
-def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
-    dates: list[str] = []
-    seen_dates: set[str] = set()
-    amounts: list[dict[str, Any]] = []
-    seen_cents: set[int] = set()
-    total_lines: list[dict[str, Any]] = []
-
-    for line in lines:
-        for m in _DATE_RE.finditer(line):
-            tok = m.group(0).strip()
-            if tok not in seen_dates:
-                seen_dates.add(tok)
-                dates.append(tok)
-        line_spans: list[tuple[int, int, int, str]] = []
-        occupied: list[tuple[int, int]] = []
-
-        # First collect currency-prefixed amounts (including whole-dollar operands) and any chained `- 42.50` subtractions
-        for m in _CURRENCY_RE.finditer(line):
-            if _is_abs_cell_row_ref(line, m.start(), m.group(0)):
-                continue
-            sign = -1 if (m.group(1) or m.group(2)) else 1
-            digits = m.group(3).replace(",", "")
-            if len(digits) > 15:
-                continue
-            whole = int(digits)
-            frac = m.group(4)
-            if frac is None:
-                cents = sign * (whole * 100)
-                raw_base = m.group(3)
-            elif len(frac) == 1:
-                cents = sign * (whole * 100 + int(frac) * 10)
-                raw_base = f"{m.group(3)}.{frac}"
-            else:
-                cents = sign * (whole * 100 + int(frac))
-                raw_base = f"{m.group(3)}.{frac}"
-            raw_tok = f"-{raw_base}" if sign < 0 else raw_base
-            line_spans.append((m.start(), m.end(), cents, raw_tok))
-            occupied.append((m.start(), m.end()))
-            pos_sub = m.end()
-            while (cm := _CHAINED_SUB_DECIMAL_RE.match(line, pos_sub)) is not None:
-                if _followed_by_percent(line, cm.end()):
-                    break
-                c_digits = cm.group(2).replace(",", "")
-                if len(c_digits) <= 15:
-                    c_cents = -(int(c_digits) * 100 + int(cm.group(3)))
-                    c_raw = f"-{cm.group(2)}.{cm.group(3)}"
-                    line_spans.append((cm.start(), cm.end(), c_cents, c_raw))
-                    occupied.append((cm.start(), cm.end()))
-                pos_sub = cm.end()
-
-        # Merge sorted occupied intervals once for O(n) two-pointer overlap checks
-        occupied.sort()
-        occ_idx = 0
-        occ_len = len(occupied)
-
-        # Then collect remaining bare decimal amounts not already covered by currency/chained-subtraction spans
-        for m in _DECIMAL_AMOUNT_RE.finditer(line):
-            ms, me = m.start(), m.end()
-            while occ_idx < occ_len and occupied[occ_idx][1] <= ms:
-                occ_idx += 1
-            if occ_idx < occ_len and occupied[occ_idx][0] < me:
-                continue
-            if _followed_by_percent(line, me):
-                continue
-            sign = -1 if (m.group(1) or m.group(2) or m.group(3) or m.group(4)) else 1
-            raw_num = m.group(5).replace(",", "")
-            try:
-                dollars, cents_s = raw_num.split(".")
-                if len(dollars) > 15:
-                    continue
-                cents = sign * (int(dollars) * 100 + int(cents_s))
-            except ValueError:
-                continue
-            raw_tok = f"-{m.group(5)}" if sign < 0 else m.group(5)
-            line_spans.append((ms, me, cents, raw_tok))
-
-        line_spans.sort(key=lambda t: t[0])
-        line_cents = [c for _, _, c, _ in line_spans]
-        for _, _, cents, raw_tok in line_spans:
-            if cents not in seen_cents:
-                seen_cents.add(cents)
-                amounts.append({"raw": raw_tok, "cents": cents})
-        if line_cents and _TOTAL_LINE_KW_RE.search(line):
-            total_lines.append({"line": line[:160], "amounts_c": line_cents})
-
-    return {
-        "dates": dates[:20],
-        "amounts": amounts[:40],
-        "total_lines": total_lines[:15],
-    }
-
-
-def _extract_ocr_tesseract(
-    image_paths: list[Path],
-    staging_dir: Path | None,
-    *,
-    executor: Any = None,
-) -> dict[str, Any]:
-    if not image_paths:
-        return {"available": True, "images": []}
-    if executor is not None:
-        tesseract_bin = "tesseract"
-    else:
-        tesseract_bin = shutil.which("tesseract")
-        if not tesseract_bin:
-            raise RuntimeError("ocr_tesseract requires the `tesseract` binary on PATH.")
-
-    import tempfile
-
-    try:
-        from PIL import Image, ImageFilter, ImageOps
-    except ImportError as exc:
-        raise RuntimeError("ocr_tesseract requires Pillow for deterministic image preparation.") from exc
-
-    def _run_with_dir(work_dir: Path, env: dict[str, str]) -> dict[str, Any]:
-        work_dir.mkdir(parents=True, exist_ok=True)
-        results: list[dict[str, Any]] = []
-        for idx, path in enumerate(image_paths, start=1):
-            _assert_image_bounds(path)
-            gray = ImageOps.autocontrast(_open_bounded_rgb(path).convert("L"), cutoff=1)
-            w, h = gray.size
-            if max(w, h) < 1400:
-                scale = min(2.5, 1400.0 / max(w, h, 1))
-                gray = gray.resize(
-                    (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
-                    Image.Resampling.LANCZOS,
-                )
-            gray = gray.filter(ImageFilter.UnsharpMask(radius=1.5, percent=150, threshold=2))
-            prep_path = work_dir / f"ocr_{idx}.png"
-            gray.save(prep_path, format="PNG")
-
-            lines, mean_conf, word_count, low_conf = _run_tesseract_one(
-                tesseract_bin, prep_path, 6, env, executor=executor
-            )
-            # Fallback to PSM 4 (single column receipts/invoices) when PSM 6 finds sparse or low-confidence text
-            if word_count < 8 or mean_conf < 55.0:
-                alt_lines, alt_conf, alt_words, alt_low = _run_tesseract_one(
-                    tesseract_bin, prep_path, 4, env, executor=executor
-                )
-                if (alt_words * alt_conf) > (word_count * mean_conf):
-                    lines, mean_conf, word_count, low_conf = alt_lines, alt_conf, alt_words, alt_low
-
-            # Also compare against raw un-preprocessed image if still weak
-            if word_count < 8 or mean_conf < 50.0:
-                raw_lines, raw_conf, raw_words, raw_low = _run_tesseract_one(
-                    tesseract_bin, path, 6, env, executor=executor
-                )
-                if (raw_words * raw_conf) > (word_count * mean_conf):
-                    lines, mean_conf, word_count, low_conf = raw_lines, raw_conf, raw_words, raw_low
-
-            cands = _extract_ocr_candidates(lines)
-            results.append(
-                {
-                    "index": idx,
-                    "word_count": word_count,
-                    "mean_conf": mean_conf,
-                    "low_conf_words": low_conf,
-                    "ocr_unreadable": bool(word_count < 3 or mean_conf < 25.0),
-                    "lines": lines,
-                    "candidates": cands,
-                }
-            )
-        return {"available": True, "images": results}
-
-    if staging_dir is not None:
-        return _run_with_dir(staging_dir / "ocr_prep", _clean_env(staging_dir))
-    with tempfile.TemporaryDirectory(prefix="p90-ocr-prep-") as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        return _run_with_dir(tmp_path / "ocr_prep", _clean_env(tmp_path))
-
-
-def _preserve_qr_data_cr(xml_bytes: bytes) -> bytes:
-    """Preserve literal CR/CRLF inside <data> elements (CDATA or text) across XML 1.0 newline normalization."""
-    def _escape_cdata(m: re.Match[bytes]) -> bytes:
-        body = m.group(1)
-        return body.replace(b"&", b"&amp;").replace(b"<", b"&lt;").replace(b">", b"&gt;").replace(b"\r", b"&#13;")
-
-    def _escape_data_el(m: re.Match[bytes]) -> bytes:
-        open_tag, inner, close_tag = m.group(1), m.group(2), m.group(3)
-        return open_tag + inner.replace(b"\r", b"&#13;") + close_tag
-
-    # Escape all CDATA blocks first so literal </data> inside CDATA cannot truncate the <data> match.
-    escaped = re.sub(rb"<!\[CDATA\[(.*?)\]\]>", _escape_cdata, xml_bytes, flags=re.S)
-    return re.sub(rb"(<data\b[^>]*>)(.*?)(</data>)", _escape_data_el, escaped, flags=re.S)
-
-
-def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
-    """Parse byte-preserved zbarimg --xml output, keeping QR-Code symbols with exact CR/LF and base64 decoding."""
-    import base64
-    import binascii
-    import xml.etree.ElementTree as ET
-
-    raw = xml_bytes.strip()
-    if not raw:
-        raise RuntimeError("zbarimg exited 0 with empty XML output.")
-    safe_xml = _preserve_qr_data_cr(raw)
-    try:
-        root = ET.fromstring(safe_xml)
-    except ET.ParseError as exc:
-        raise RuntimeError(f"zbarimg returned malformed XML: {exc}") from exc
-    if root.tag.rsplit("}", 1)[-1] != "barcodes":
-        raise RuntimeError("zbarimg returned unexpected XML root element.")
-    codes: list[str] = []
-    for sym in root.iter():
-        tag = sym.tag.rsplit("}", 1)[-1]
-        if tag != "symbol":
-            continue
-        if (sym.attrib.get("type") or "").upper() != "QR-CODE":
-            continue
-        for child in sym:
-            if child.tag.rsplit("}", 1)[-1] == "data":
-                enc = (child.attrib.get("format") or child.attrib.get("encoding") or "").strip().lower()
-                text_val = child.text or ""
-                if enc == "base64":
-                    compact_b64 = re.sub(r"\s+", "", text_val)
-                    try:
-                        decoded = base64.b64decode(compact_b64, validate=True)
-                    except (binascii.Error, ValueError) as exc:
-                        raise RuntimeError("zbarimg returned malformed base64 QR payload.") from exc
-                    length_attr = child.attrib.get("length")
-                    if length_attr is not None:
-                        try:
-                            expected_len = int(length_attr)
-                        except ValueError as exc:
-                            raise RuntimeError("zbarimg returned non-integer QR data length.") from exc
-                        if len(decoded) != expected_len:
-                            raise RuntimeError("zbarimg base64 QR payload length mismatch.")
-                    try:
-                        payload = decoded.decode("utf-8", errors="strict")
-                    except UnicodeDecodeError as exc:
-                        raise RuntimeError("zbarimg returned non-UTF-8 binary QR payload.") from exc
-                elif enc:
-                    raise RuntimeError(f"zbarimg returned unsupported QR data encoding {enc!r}.")
-                else:
-                    payload = text_val
-                if payload:
-                    codes.append(payload)
-                break
-    return codes
-
-
-def _extract_qr_decode(
-    image_paths: list[Path],
-    staging_dir: Path | None,
-    *,
-    executor: Any = None,
-) -> dict[str, Any]:
-    if not image_paths:
-        return {"available": True, "images": []}
-    if executor is None:
-        zbar = shutil.which("zbarimg")
-        if not zbar:
-            raise RuntimeError("qr_decode requires the `zbarimg` binary on PATH.")
-    else:
-        zbar = "zbarimg"
-    env = _clean_env(staging_dir)
-    items: list[dict[str, Any]] = []
-    for idx, path in enumerate(image_paths, start=1):
-        _assert_image_bounds(path)
-        proc = _run_external_tool(
-            [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable"],
-            path,
-            [],
-            timeout=10.0,
-            env=env,
-            text=False,
-            executor=executor,
-        )
-        if proc.returncode not in (0, 4):
-            raise RuntimeError(f"zbarimg exited {proc.returncode}.")
-        out_raw = proc.stdout or b""
-        out_bytes = bytes(out_raw) if isinstance(out_raw, (bytes, bytearray)) else str(out_raw).encode("utf-8")
-        codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(out_bytes)
-        items.append({"index": idx, "codes": codes})
-    return {"available": True, "images": items}
-
-
 def extract_text_anchors(input_text: str) -> dict[str, Any]:
     """Deterministically extract structured anchors from messy raw text with O(1) dedup and numeric bounds."""
     hex_colors: list[str] = []
@@ -1356,7 +949,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     amounts: list[dict[str, Any]] = []
     seen_amt: set[tuple[str, int]] = set()
     for m in _CURRENCY_RE.finditer(input_text):
-        if _is_abs_cell_row_ref(input_text, m.start(), m.group(0)):
+        if _is_abs_cell_row_ref(input_text, m.start(), m.end(), m.group(0)):
             continue
         sign = -1 if (m.group(1) or m.group(2)) else 1
         digits = m.group(3).replace(",", "")
@@ -1514,26 +1107,9 @@ def _budget_facts_and_prompt(facts: dict[str, Any], custom_context: str = "") ->
             )
         compact = json.dumps(facts, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         if len(compact) > facts_budget:
-            trimmed = json.loads(compact, parse_constant=_reject_non_finite)
-            ocr = trimmed.get("ocr_tesseract")
-            if isinstance(ocr, dict) and isinstance(ocr.get("images"), list):
-                for img in ocr["images"]:
-                    if isinstance(img, dict) and isinstance(img.get("lines"), list):
-                        lines = img["lines"]
-                        while len(json.dumps(trimmed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))) > facts_budget and lines:
-                            if len(lines) > 2:
-                                keep = len(lines) // 4
-                                lines = lines[:keep] + lines[-keep:] if keep > 0 else []
-                            else:
-                                lines = []
-                            img["lines"] = lines
-                            img["lines_truncated"] = True
-            compact = json.dumps(trimmed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-            if len(compact) > facts_budget:
-                raise RuntimeError(
-                    f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
-                )
-            budgeted_facts = trimmed
+            raise RuntimeError(
+                f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
+            )
         sections.append(f"{facts_prefix}{compact}")
     if ctx_section:
         sections.append(ctx_section)
@@ -1610,90 +1186,11 @@ def _extract_input_anchors(raw: Any) -> dict[str, Any]:
     return merged
 
 
-_TESSDATA_HASH_SNIPPET = (
-    "import hashlib, os\n"
-    "from pathlib import Path\n"
-    "cands = []\n"
-    "ep = os.environ.get('TESSDATA_PREFIX')\n"
-    "if ep:\n"
-    "    cands += [Path(ep)/'eng.traineddata', Path(ep)/'tessdata'/'eng.traineddata']\n"
-    "cands += [Path('/usr/share/tessdata/eng.traineddata'), Path('/usr/share/tesseract-ocr/5/tessdata/eng.traineddata'), "
-    "Path('/usr/share/tesseract-ocr/4.00/tessdata/eng.traineddata'), Path('/opt/homebrew/share/tessdata/eng.traineddata'), "
-    "Path('/usr/local/share/tessdata/eng.traineddata')]\n"
-    "for p in cands:\n"
-    "    if p.is_file():\n"
-    "        print(hashlib.sha256(p.read_bytes()).hexdigest())\n"
-    "        break\n"
-)
-
-
-def preprocessor_tool_provenance(
-    preprocessors: tuple[str, ...] | list[str],
-    *,
-    executor: Any = None,
-) -> dict[str, dict[str, Any]]:
-    """Capture effective external OCR/QR engine version and trained-data digest (routing through executor when given)."""
-    import hashlib
-    import tempfile
-
-    def _run_probe(cmd: list[str]) -> str:
-        try:
-            if executor is not None:
-                with tempfile.TemporaryDirectory(prefix="p90-tool-prov-") as td:
-                    proc = executor(cmd, Path(td), 5.0)
-            else:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, env=_clean_env(), check=False)
-            out_s = proc.stdout.decode("utf-8", "replace") if isinstance(proc.stdout, (bytes, bytearray)) else (proc.stdout or "")
-            err_s = proc.stderr.decode("utf-8", "replace") if isinstance(proc.stderr, (bytes, bytearray)) else (proc.stderr or "")
-            combined = (out_s + "\n" + err_s).strip()
-            return combined.splitlines()[0].strip() if combined else ""
-        except Exception:
-            return ""
-
-    out: dict[str, dict[str, Any]] = {}
-    if "ocr_tesseract" in preprocessors:
-        tbin = "tesseract" if executor is not None else shutil.which("tesseract")
-        if tbin:
-            ver = _run_probe([tbin, "--version"])
-            td_sha: str | None = None
-            if executor is not None:
-                cand_sha = _run_probe(["python3", "-I", "-c", _TESSDATA_HASH_SNIPPET])
-                if len(cand_sha) == 64 and all(c in "0123456789abcdef" for c in cand_sha):
-                    td_sha = cand_sha
-            else:
-                td_candidates: list[Path] = []
-                env_prefix = os.environ.get("TESSDATA_PREFIX")
-                if env_prefix:
-                    p_env = Path(env_prefix)
-                    td_candidates.extend([p_env / "eng.traineddata", p_env / "tessdata" / "eng.traineddata"])
-                td_candidates.extend([
-                    Path("/usr/share/tessdata/eng.traineddata"),
-                    Path("/usr/share/tesseract-ocr/5/tessdata/eng.traineddata"),
-                    Path("/usr/share/tesseract-ocr/4.00/tessdata/eng.traineddata"),
-                    Path("/opt/homebrew/share/tessdata/eng.traineddata"),
-                    Path("/usr/local/share/tessdata/eng.traineddata"),
-                ])
-                for cand in td_candidates:
-                    if cand.is_file():
-                        td_sha = hashlib.sha256(cand.read_bytes()).hexdigest()
-                        break
-            if ver:
-                out["ocr_tesseract"] = {"version": ver, "eng_traineddata_sha256": td_sha}
-    if "qr_decode" in preprocessors:
-        zbin = "zbarimg" if executor is not None else shutil.which("zbarimg")
-        if zbin:
-            ver = _run_probe([zbin, "--version"])
-            if ver:
-                out["qr_decode"] = {"version": ver}
-    return out
-
-
 def run_case_preprocess(
     spec: SkillSpec,
     case: dict[str, Any],
     *,
     staging_dir: Path | None = None,
-    executor: Any = None,
 ) -> PreprocessResult:
     """Run declared built-in deterministic preprocessors for one case.
 
@@ -1725,10 +1222,6 @@ def run_case_preprocess(
                 active_images = list(enhanced_images)
                 images_source = "enhanced"
             facts["image_enhance"] = {"enhanced_count": len(enhanced_images)}
-        elif name == "ocr_tesseract":
-            facts["ocr_tesseract"] = _extract_ocr_tesseract(active_images, staging_dir, executor=executor)
-        elif name == "qr_decode":
-            facts["qr_decode"] = _extract_qr_decode(active_images, staging_dir, executor=executor)
         elif name == "text_extract":
             facts["text_extract"] = _extract_input_anchors(raw_input)
 

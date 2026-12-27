@@ -22,7 +22,7 @@ MIN_HELDOUT_CASES = 10
 SUPPORTED_SCRIPT_SUFFIXES = {".py", ".rs", ".go", ".zig"}
 SUPPORTED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 SUPPORTED_AUDIO_SUFFIXES = {".wav"}
-BUILTIN_PREPROCESSORS = frozenset({"image_stats", "image_enhance", "ocr_tesseract", "qr_decode", "text_extract"})
+BUILTIN_PREPROCESSORS = frozenset({"image_stats", "image_enhance", "text_extract"})
 _MAX_CANON_DEPTH = 64
 
 

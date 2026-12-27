@@ -18,7 +18,6 @@ from p90.backends import ChatResponse, ModelInfo
 from p90.catalog import (
     _catalog_cache_fresh,
     _current_builtin_preprocessor_sha256,
-    _current_native_preprocessor_tools,
     load_fast_catalog,
     provenance_reasons,
     skill_evidence_hashes,
@@ -26,17 +25,11 @@ from p90.catalog import (
 from p90.honesty import audit_skill_honesty
 from p90.preprocess import (
     _extract_image_stats,
-    _extract_ocr_candidates,
-    _extract_ocr_tesseract,
-    _extract_qr_decode,
     _format_prompt_block,
     _numpy_image_stats_blocked,
     _open_bounded_rgb,
-    _parse_tesseract_tsv,
-    _parse_zbar_qr_xml,
     _pure_python_png_stats,
     extract_text_anchors,
-    preprocessor_tool_provenance,
     run_case_preprocess,
 )
 from p90.runner import evaluate_skill, run_trial
@@ -196,7 +189,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
 
-        # Arithmetic currency & bare decimal expressions (including whole-dollar $100− 42.50 and $100-42.50) preserve minus signs;
+        # Arithmetic currency expressions (including whole-dollar $100− 42.50 and $100-42.50) preserve minus signs;
         # valid Sep/Sep./Sept. dates match while non-month words (Marketing, Maybe) do not.
         expr_anchors = extract_text_anchors(
             "$19.99\u2212$5.00=$14.99, TOTAL $100.00\u2212 42.50 = $57.50, and $100-42.50 on "
@@ -205,45 +198,27 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual([a["cents"] for a in expr_anchors["amounts"]], [1999, -500, 1499, 10000, -4250, 5750, 10000, -4250])
         self.assertEqual(expr_anchors["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
 
-        expr_ocr = _extract_ocr_candidates([
-            "$19.99\u2212$5.00=$14.99",
-            "TOTAL $100\u2212 42.50 = $57.50",
-            "TOTAL $100-42.50 = $57.50",
-            "TOTAL EUR 100- 42.50 = EUR 57.50",
-            "TOTAL $100.00\u2212 42.50 = $57.50",
-            "TOTAL 100.00-42.50",
-            "TOTAL 100.00\u2212 42.50",
-            "Sep 14, 2026 and 14 Sep. 2026 and Marketing 14 2026",
-        ])
-        self.assertEqual([a["cents"] for a in expr_ocr["amounts"]], [1999, -500, 1499, 10000, -4250, 5750])
-        self.assertEqual(expr_ocr["total_lines"][0]["amounts_c"], [10000, -4250, 5750])
-        self.assertEqual(expr_ocr["total_lines"][1]["amounts_c"], [10000, -4250, 5750])
-        self.assertEqual(expr_ocr["total_lines"][2]["amounts_c"], [10000, -4250, 5750])
-        self.assertEqual(expr_ocr["total_lines"][3]["amounts_c"], [10000, -4250, 5750])
-        self.assertEqual(expr_ocr["total_lines"][4]["amounts_c"], [10000, -4250])
-        self.assertEqual(expr_ocr["total_lines"][5]["amounts_c"], [10000, -4250])
-        self.assertEqual(expr_ocr["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
-
-        # 4,301+ digit OCR operand never triggers ValueError (int_max_str_digits), 3-letter cells like AAA1 extract cleanly
-        # while currency codes (USD42.50, EUR100) are not cell refs, TOTAL$100- 42.50 preserves sign, and - 10.00% is excluded from amounts.
-        huge_ocr = _extract_ocr_candidates([f"TOTAL $100-{'9' * 4305}.00 and {'8' * 4305}.00"])
-        self.assertEqual([a["cents"] for a in huge_ocr["amounts"]], [10000])
+        # 4,301+ digit operand never triggers ValueError (int_max_str_digits), 3-letter cells like AAA1 extract cleanly
+        # while currency codes (USD42.50, EUR100) are not cell refs, mixed & fully absolute spreadsheet refs
+        # (=SUM(A$1:B$12), $A$1:$B$12, Sheet1!C$4, Cell A$1) do not fabricate currency amounts while TOTAL$100,
+        # TAX$50, (US$50), and A$100.50 preserve currency, and - 10.00% is excluded from amounts.
+        huge_anchors = extract_text_anchors(f"TOTAL $100-{'9' * 4305}.00 and ${'8' * 4305}.00")
+        self.assertEqual([a["cents"] for a in huge_anchors["amounts"]], [10000])
         cell3 = extract_text_anchors(
-            "Summary!AAA1 and AAA2:AAA9 plus Sum $A$1:$B$12 and Budget USD42.50, EUR100, USD0.99, EUR0.50 and "
+            "Summary!AAA1 and AAA2:AAA9 plus =SUM(A$1:B$12) and Sum $A$1:$B$12 and Sheet1!C$4 and Copy A$1 to B$12 "
+            "plus Budget USD42.50, EUR100, USD0.99, EUR0.50, (US$50), TOTAL=US$60, TAX$75-12.50, A$100.50 and "
             "TOTAL$100- 42.50 = $57.50 and TOTAL $200-10.00% = $180.00"
         )
         self.assertIn("AAA1", cell3["cell_refs"])
         self.assertNotIn("USD42", cell3["cell_refs"])
         self.assertNotIn("EUR100", cell3["cell_refs"])
         self.assertEqual(cell3["invalid_cell_refs"], [])
-        self.assertEqual([a["cents"] for a in cell3["amounts"]], [4250, 10000, 99, 50, 10000, -4250, 5750, 20000, 18000])
+        self.assertEqual(
+            [a["cents"] for a in cell3["amounts"]],
+            [4250, 10000, 99, 50, 5000, 6000, 7500, -1250, 10050, 10000, -4250, 5750, 20000, 18000],
+        )
         self.assertIn({"value": "-10.00", "unit": "%"}, cell3["unit_numbers"])
-        pct_ocr = _extract_ocr_candidates([
-            "TOTAL$100- 42.50 = $57.50",
-            "TOTAL $200 - 10.00% = $180.00",
-        ])
-        self.assertEqual(pct_ocr["total_lines"][0]["amounts_c"], [10000, -4250, 5750])
-        self.assertEqual(pct_ocr["total_lines"][1]["amounts_c"], [20000, 18000])
+        self.assertEqual(extract_text_anchors("=SUM(A$1:B$12) + SUM(a$1:b$12) + $A$1:$B$12")["amounts"], [])
 
         # Repeated chained subtraction stays strictly O(n) (no O(n^2) suffix slicing)
         import time
@@ -273,31 +248,6 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         flood_anchors = extract_text_anchors("\u0661" * 20000)
         self.assertLess(time.monotonic() - t0, 0.5)
         self.assertEqual(flood_anchors["unit_numbers"], [])
-
-        # OCR candidates handle unsigned, attached/comma-delimited negative, and NBSP/NNBSP negative amounts
-        ocr = _extract_ocr_candidates([
-            "SUBTOTAL 39.00",
-            "TOTAL 42.50",
-            "TOTAL-42.50",
-            "TOTAL-$42.50",
-            "TOTAL,-$42.50",
-            "TOTAL,\u2212$18.25",
-            "ADJ.-$16.50",
-            "ADJ.\u2212$15.25",
-            "ADJ -$ 12.25",
-            "REBATE $-8.50",
-            "CREDIT $- 12.50",
-            "REFUND USD \u2212 6.75",
-            "NBSP \u2212\u00a0$14.50",
-            "THIN \u2212\u2009$11.25",
-        ])
-        self.assertEqual([a["cents"] for a in ocr["amounts"]], [3900, 4250, -4250, -1825, -1650, -1525, -1225, -850, -1250, -675, -1450, -1125])
-        self.assertEqual(ocr["total_lines"][0]["amounts_c"], [3900])
-        self.assertEqual(ocr["total_lines"][1]["amounts_c"], [4250])
-        self.assertEqual(ocr["total_lines"][2]["amounts_c"], [-4250])
-        self.assertEqual(ocr["total_lines"][3]["amounts_c"], [-4250])
-        self.assertEqual(ocr["total_lines"][4]["amounts_c"], [-4250])
-        self.assertEqual(ocr["total_lines"][5]["amounts_c"], [-1825])
 
         # Structured inputs extract per-field anchors without cross-field fabrication (e.g. ['March', 14, 2026])
         with tempfile.TemporaryDirectory() as tmp_s:
@@ -346,10 +296,11 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             )
             mf_path = sdir / "manifest.json"
             mf = json.loads(mf_path.read_text(encoding="utf-8"))
-            mf["preprocessors"] = ["not_a_real_preprocessor"]
-            mf_path.write_text(json.dumps(mf), encoding="utf-8")
-            with self.assertRaises(ValueError):
-                load_skill("bad-pre", root)
+            for bad_name in ("not_a_real_preprocessor", "ocr_tesseract", "qr_decode"):
+                mf["preprocessors"] = [bad_name]
+                mf_path.write_text(json.dumps(mf), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_skill("bad-pre", root)
 
             mf["preprocessors"] = ["text_extract"]
             mf["preprocessor"] = "scripts/preprocess.py"
@@ -1106,121 +1057,21 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             spec_crc = load_skill("crc-skill", root / "crc_repo")
             with self.assertRaises(RuntimeError):
                 run_case_preprocess(spec_crc, {"id": "c1", "input": "x", "images": ["evals/assets/bad.png"]})
-            with mock.patch("shutil.which", return_value="/usr/bin/zbarimg"), mock.patch("subprocess.run", side_effect=AssertionError("zbarimg must not start on corrupt IDAT CRC")):
-                with self.assertRaises(RuntimeError):
-                    _extract_qr_decode([bad_idat_crc], root)
 
             phys_payload = struct.pack(">IIB", 2835, 2835, 1)
             corrupt_phys = struct.pack(">I", len(phys_payload)) + b"pHYs" + phys_payload + struct.pack(">I", (zlib.crc32(b"pHYs" + phys_payload) ^ 1) & 0xFFFFFFFF)
             bad_anc_crc = root / "bad_anc_crc.png"
             bad_anc_crc.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_2x2) + corrupt_phys + _mk_chunk(b"IDAT", idat_2x2) + _mk_chunk(b"IEND", b""))
             self.assertIsNone(_pure_python_png_stats(bad_anc_crc))
-            with mock.patch("shutil.which", return_value="/usr/bin/zbarimg"), mock.patch("subprocess.run", side_effect=AssertionError("zbarimg must not start on corrupt ancillary CRC")):
-                with self.assertRaises(RuntimeError):
-                    _extract_qr_decode([bad_anc_crc], root)
+            with self.assertRaises(RuntimeError):
+                _extract_image_stats([bad_anc_crc])
 
-            # 5b. Disguised EPS file named scan.png is rejected before Pillow/Ghostscript or external tools can run
+            # 5b. Disguised EPS file named scan.png is rejected before Pillow/Ghostscript can run
             eps_fake = root / "scan.png"
             eps_fake.write_bytes(b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 100\nshowpage\n")
             with mock.patch("subprocess.run", side_effect=AssertionError("Ghostscript/external subprocess must never start")):
                 with self.assertRaises(RuntimeError):
                     _extract_image_stats([eps_fake])
-                with self.assertRaises(RuntimeError):
-                    _extract_qr_decode([eps_fake], root)
-
-            # 6. Native preprocessors route through supplied executor using canonical tool names (not host which paths)
-            #    and qr_decode rejects text-only 3-arg executors that cannot preserve raw CRLF/CR bytes.
-            img = root / "ok.png"
-            _write_pure_png(img, 16, 16, (10, 10, 10), (240, 240, 240))
-            def _deny_exec(cmd, staging_dir, timeout, text=True):
-                raise PermissionError("sandbox denied")
-            def _text_only_3arg_exec(cmd, staging_dir, timeout):
-                raise AssertionError("text-only 3-arg executor must be rejected before invocation for qr_decode")
-            with mock.patch("subprocess.run", side_effect=AssertionError("must not call host subprocess.run when executor is provided")):
-                with self.assertRaises(PermissionError):
-                    _extract_qr_decode([img], root, executor=_deny_exec)
-                with self.assertRaises(RuntimeError):
-                    _extract_qr_decode([img], root, executor=_text_only_3arg_exec)
-                try:
-                    import PIL.Image  # noqa: F401
-                    with self.assertRaises(PermissionError):
-                        _extract_ocr_tesseract([img], root, executor=_deny_exec)
-                except ImportError:
-                    pass
-
-            # Verify canonical tool names (never host /opt/homebrew/bin/... paths) are passed to executor
-            seen_ocr_cmds: list[list[str]] = []
-            def _fake_ocr_exec(cmd, staging_dir, timeout):
-                seen_ocr_cmds.append(list(cmd))
-                hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
-                rows = "\n".join(f"5\t1\t1\t1\t1\t{i}\t0\t0\t10\t10\t95\tW{i}" for i in range(1, 10))
-                return subprocess.CompletedProcess(cmd, 0, hdr + rows + "\n", "")
-
-            try:
-                import PIL.Image  # noqa: F401
-                with mock.patch("shutil.which", return_value="/opt/homebrew/bin/tesseract"):
-                    ocr_out = _extract_ocr_tesseract([img], root, executor=_fake_ocr_exec)
-                self.assertEqual(ocr_out["images"][0]["word_count"], 9)
-                self.assertEqual(seen_ocr_cmds[0][0], "tesseract")
-            except ImportError:
-                pass
-
-            # Executor with an executable allowlist permitting python3 but denying zbarimg blocks qr_decode directly
-            def _python_only_exec(cmd, staging_dir, timeout, text=True):
-                if cmd[0] != "python3":
-                    raise PermissionError(f"denied executable {cmd[0]!r}")
-                return _local_exec(cmd, staging_dir, timeout, text=text)
-
-            with mock.patch("subprocess.run", side_effect=AssertionError("must not call host subprocess.run")):
-                with self.assertRaises(PermissionError):
-                    _extract_qr_decode([img], root, executor=_python_only_exec)
-
-            # Direct zbarimg execution through a byte-preserving executor preserves literal CRLF & CR
-            fake_bin_dir = root / "fake_bin"
-            fake_bin_dir.mkdir(exist_ok=True)
-            fake_zbar = fake_bin_dir / "zbarimg"
-            fake_zbar.write_text(
-                f"#!{sys.executable}\n"
-                "import sys\n"
-                "sys.stdout.buffer.write(b\"<barcodes><source><index>"
-                "<symbol type='QR-Code'><data><![CDATA[A\\r\\nB]]></data></symbol>"
-                "<symbol type='QR-Code'><data><![CDATA[C\\rD]]></data></symbol>"
-                "</index></source></barcodes>\")\n",
-                encoding="utf-8",
-            )
-            fake_zbar.chmod(0o755)
-            seen_qr_cmds: list[list[str]] = []
-
-            def _byte_exec_with_fake_bin(argv, staging_dir, timeout, stdin=None, text=True):
-                seen_qr_cmds.append(list(argv))
-                cmd = [sys.executable if argv[0] == "python3" else argv[0], *argv[1:]]
-                env = dict(os.environ)
-                env["PATH"] = f"{fake_bin_dir}:{env.get('PATH', '')}"
-                return subprocess.run(cmd, cwd=str(staging_dir), capture_output=True, text=text, timeout=timeout, env=env)
-
-            with mock.patch("shutil.which", return_value="/opt/homebrew/bin/zbarimg"):
-                qr_out = _extract_qr_decode([img], root, executor=_byte_exec_with_fake_bin)
-            self.assertEqual(qr_out["images"][0]["codes"], ["A\r\nB", "C\rD"])
-            self.assertEqual(seen_qr_cmds[0][0], "zbarimg")
-
-            # sandbox_executor(fake_sandbox) supports text=False and preserves literal CR/CRLF bytes directly
-            from p90.factory.sandbox import sandbox_executor
-            def _fake_sandbox(argv, files, timeout, stdin=None):
-                return subprocess.CompletedProcess(
-                    argv,
-                    0,
-                    b"<barcodes><source><index><symbol type='QR-Code'><data><![CDATA[X\r\nY]]></data></symbol></index></source></barcodes>",
-                    b"",
-                )
-            sb_qr = _extract_qr_decode([img], root, executor=sandbox_executor(_fake_sandbox))
-            self.assertEqual(sb_qr["images"][0]["codes"], ["X\r\nY"])
-
-            # 7. Missing binaries fail closed when executor is None
-            with mock.patch("shutil.which", return_value=None):
-                with self.assertRaises(RuntimeError):
-                    _extract_ocr_tesseract([img], root)
-                with self.assertRaises(RuntimeError):
-                    _extract_qr_decode([img], root)
 
     def test_pillow_numpy_vs_stdlib_image_stats_parity(self) -> None:
         """Verify Pillow+NumPy path (proving no stdlib fallback) matches bare-stdlib across 2 RGB frames and transparent RGBA."""
@@ -1547,86 +1398,12 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             run_trial(spec_ord, ord_case, be_bare, "LFM3-1.7B-Q4_K_M", mode="bare", seed=1, temperature=0.0, max_tokens=32, max_attempts=1, think=False, executor=_local_exec)
             self.assertEqual(_sent_image_width(be_bare.calls), 2000)
 
-    def test_tesseract_tsv_qr_xml_prompt_budget_and_provenance(self) -> None:
-        # 1. Malformed TSV never leaks receipt text in exception message
-        hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
-        with self.assertRaises(RuntimeError) as ctx_lvl:
-            _parse_tesseract_tsv(hdr + "SECRET_LVL\t1\t1\t1\t1\t1\t0\t0\t10\t10\t90\tHELLO\n")
-        self.assertNotIn("SECRET_LVL", str(ctx_lvl.exception))
-        self.assertIsNone(ctx_lvl.exception.__cause__)
-
-        # 2. QR XML preserves CR/CRLF inside CDATA (including literal </data>), decodes both format='base64' (with length check) and encoding='base64'
-        cdata_xml = b"<barcodes><source><index><symbol type='QR-Code'><data><![CDATA[A</data>B\r\nC]]></data></symbol></index></source></barcodes>"
-        self.assertEqual(_parse_zbar_qr_xml(cdata_xml), ["A</data>B\r\nC"])
-        b64_xml = b"<barcodes><source><index><symbol type='QR-Code'><data encoding='base64'>SGVs\nbG8=</data></symbol></index></source></barcodes>"
-        self.assertEqual(_parse_zbar_qr_xml(b64_xml), ["Hello"])
-        fmt_b64_xml = b"<barcodes><source><index><symbol type='QR-Code'><data format='base64' length='5'>SGVsbG8=</data></symbol></index></source></barcodes>"
-        self.assertEqual(_parse_zbar_qr_xml(fmt_b64_xml), ["Hello"])
-        bad_len_xml = b"<barcodes><source><index><symbol type='QR-Code'><data format='base64' length='9'>SGVsbG8=</data></symbol></index></source></barcodes>"
-        with self.assertRaises(RuntimeError):
-            _parse_zbar_qr_xml(bad_len_xml)
-        with self.assertRaises(RuntimeError):
-            _parse_zbar_qr_xml(b"")
-        with self.assertRaises(RuntimeError):
-            _parse_zbar_qr_xml(b"<error/>")
-
-        # 3. Prompt budget enforced cleanly AND OCR trimming produces identical facts for student prompt and runtime checker
+    def test_prompt_budget_and_provenance(self) -> None:
+        # 1. Prompt budget enforced cleanly without silent truncation
         with self.assertRaises(RuntimeError):
             _format_prompt_block({"blob": "x" * 7000})
 
-        with tempfile.TemporaryDirectory() as tmp_ocr:
-            ocr_root = Path(tmp_ocr)
-            sdir_ocr = _write_mini_repo(
-                ocr_root,
-                "ocr-trim",
-                preprocessors=["ocr_tesseract"],
-                checker_code="import sys\nprint('PASS')\n",
-                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
-                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
-            )
-            (sdir_ocr / "evals" / "assets").mkdir(parents=True, exist_ok=True)
-            _write_pure_png(sdir_ocr / "evals" / "assets" / "r.png", 16, 16, (10, 10, 10), (240, 240, 240))
-            spec_ocr = load_skill("ocr-trim", ocr_root)
-            big_ocr = {
-                "available": True,
-                "images": [{
-                    "index": 1,
-                    "word_count": 500,
-                    "mean_conf": 88.0,
-                    "low_conf_words": 0,
-                    "ocr_unreadable": False,
-                    "lines": [f"LINE_{i:03d} " + ("ITEM " * 25) for i in range(60)],
-                    "candidates": {"dates": [], "amounts": [], "total_lines": []},
-                }],
-            }
-            with mock.patch("p90.preprocess._extract_ocr_tesseract", return_value=big_ocr):
-                pre_trim = run_case_preprocess(spec_ocr, {"id": "h1", "input": "read", "images": ["evals/assets/r.png"]})
-            self.assertTrue(pre_trim.facts["ocr_tesseract"]["images"][0].get("lines_truncated"))
-            prompt_json = json.loads(pre_trim.prompt_block.split("\n", 1)[1])
-            self.assertEqual(prompt_json, pre_trim.facts)
-
-            # 81 short OCR lines fitting within prompt budget keep line 81 intact (no silent [:80] drop)
-            lines_81 = [f"L{i:02d}" for i in range(1, 81)] + ["AUTH_CODE_81"]
-            hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
-            tsv_81 = hdr + "\n".join(
-                f"5\t1\t1\t1\t{i}\t1\t0\t0\t10\t10\t95\t{w}" for i, w in enumerate(lines_81, start=1)
-            ) + "\n"
-            def _exec_81(cmd, staging_dir, timeout):
-                return subprocess.CompletedProcess(cmd, 0, tsv_81, "")
-            try:
-                import PIL.Image  # noqa: F401
-                pre_81 = run_case_preprocess(
-                    spec_ocr,
-                    {"id": "h1", "input": "read", "images": ["evals/assets/r.png"]},
-                    executor=_exec_81,
-                )
-                self.assertEqual(len(pre_81.facts["ocr_tesseract"]["images"][0]["lines"]), 81)
-                self.assertEqual(pre_81.facts["ocr_tesseract"]["images"][0]["lines"][-1], "AUTH_CODE_81")
-                self.assertNotIn("lines_truncated", pre_81.facts["ocr_tesseract"]["images"][0])
-            except ImportError:
-                pass
-
-        # 4. Provenance binds preprocessors + builtin_preprocessor_sha256, and load_fast_catalog validates content digest
+        # 2. Provenance binds preprocessors + builtin_preprocessor_sha256, and load_fast_catalog validates content digest
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_mini_repo(
@@ -1658,63 +1435,6 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             bad_sha["builtin_preprocessor_sha256"] = "0" * 64
             self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_sha}, spec)))
 
-            # Native OCR/QR preprocessor_tools provenance validates strict schema even without host tools,
-            # routes tool probing through executor when given, rejects undeclared tools, and invalidates stale catalog cache.
-            _write_mini_repo(
-                root / "ocr_prov",
-                "ocr-prov-skill",
-                preprocessors=["ocr_tesseract"],
-                checker_code="import sys\nprint('PASS')\n",
-                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
-                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
-            )
-            spec_ocr_p = load_skill("ocr-prov-skill", root / "ocr_prov")
-            ocr_h = skill_evidence_hashes(spec_ocr_p)
-            tool_v1 = {"ocr_tesseract": {"version": "tesseract 5.5.0", "eng_traineddata_sha256": "a" * 64}}
-            tool_v2 = {"ocr_tesseract": {"version": "tesseract 5.5.0", "eng_traineddata_sha256": "b" * 64}}
-            with mock.patch("p90.preprocess.preprocessor_tool_provenance", return_value=tool_v1):
-                self.assertEqual(
-                    provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": tool_v1}}, spec_ocr_p),
-                    [],
-                )
-                self.assertTrue(
-                    any("preprocessor_tools" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": ocr_h}, spec_ocr_p))
-                )
-            # Even when host lacks tesseract (cur_tools == {}), malformed version=True or missing sha256 fails
-            with mock.patch("p90.preprocess.preprocessor_tool_provenance", return_value={}):
-                self.assertTrue(
-                    any("non-empty string version" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": {"ocr_tesseract": {"version": True}}}}, spec_ocr_p))
-                )
-                self.assertTrue(
-                    any("eng_traineddata_sha256" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": {"ocr_tesseract": {"version": "tesseract 5.5"}}}}, spec_ocr_p))
-                )
-            with mock.patch("p90.preprocess.preprocessor_tool_provenance", return_value=tool_v2):
-                self.assertTrue(
-                    any("preprocessor_tools.ocr_tesseract" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": tool_v1}}, spec_ocr_p))
-                )
-            # Undeclared preprocessor_tools on text_extract-only skill fails
-            self.assertTrue(
-                any("must not include preprocessor_tools" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": {**hashes, "preprocessor_tools": tool_v1}}, spec))
-            )
-            # Executor-routed tool provenance queries sandbox executor instead of host which
-            def _sandbox_tool_exec(cmd, staging_dir, timeout):
-                if cmd[0] == "tesseract":
-                    return subprocess.CompletedProcess(cmd, 0, "tesseract 5.9.9-sandbox\n", "")
-                if cmd[0] == "python3":
-                    return subprocess.CompletedProcess(cmd, 0, ("c" * 64) + "\n", "")
-                if cmd[0] == "zbarimg":
-                    return subprocess.CompletedProcess(cmd, 0, "0.23.93-sandbox\n", "")
-                raise AssertionError(cmd)
-            with mock.patch("shutil.which", return_value=None):
-                sb_tools = preprocessor_tool_provenance(("ocr_tesseract", "qr_decode"), executor=_sandbox_tool_exec)
-            self.assertEqual(
-                sb_tools,
-                {
-                    "ocr_tesseract": {"version": "tesseract 5.9.9-sandbox", "eng_traineddata_sha256": "c" * 64},
-                    "qr_decode": {"version": "0.23.93-sandbox"},
-                },
-            )
-
             # Isolate preprocess.py mtime check: skills/ is OLDER than catalog.json, while preprocess.py is NEWER
             import p90.preprocess as _pre_mod
             pre_mtime = Path(_pre_mod.__file__).stat().st_mtime
@@ -1729,9 +1449,10 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             os.utime(cat_file, (pre_mtime + 100.0, pre_mtime + 100.0))
             self.assertTrue(_catalog_cache_fresh(cat_root, cat_file))
 
-            # Content-digest invalidation: future timestamp still triggers rebuild when builtin_preprocessor_sha256 mismatches
+            # Content-digest invalidation: future timestamp still triggers rebuild when ONLY builtin_preprocessor_sha256 mismatches
+            base_cat = {"skills": [], "stats": {"total_tasks": 7}}
             cat_file.write_text(
-                json.dumps({"skills": [], "stats": {"total_tasks": 0}, "builtin_preprocessor_sha256": "0" * 64}),
+                json.dumps({**base_cat, "builtin_preprocessor_sha256": "0" * 64}),
                 encoding="utf-8",
             )
             os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
@@ -1741,34 +1462,13 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 rebuild_mock.assert_called_once()
 
             cat_file.write_text(
-                json.dumps({
-                    "skills": [],
-                    "stats": {"total_tasks": 7},
-                    "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
-                    "preprocessor_tools": _current_native_preprocessor_tools(),
-                }),
+                json.dumps({**base_cat, "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256()}),
                 encoding="utf-8",
             )
             os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
             with mock.patch("p90.catalog.build_catalog", side_effect=AssertionError("fresh matching digest must not rebuild")):
                 cached_out = load_fast_catalog(cat_root)
                 self.assertEqual(cached_out["stats"]["total_tasks"], 7)
-
-            # Stale preprocessor_tools digest triggers rebuild even with matching builtin_preprocessor_sha256 & future mtime
-            cat_file.write_text(
-                json.dumps({
-                    "skills": [],
-                    "stats": {"total_tasks": 7},
-                    "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
-                    "preprocessor_tools": {"ocr_tesseract": {"version": "stale", "eng_traineddata_sha256": "0" * 64}},
-                }),
-                encoding="utf-8",
-            )
-            os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
-            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 88}}) as tool_rebuild:
-                rebuilt_t = load_fast_catalog(cat_root)
-                self.assertEqual(rebuilt_t["stats"]["total_tasks"], 88)
-                tool_rebuild.assert_called_once()
 
 
 if __name__ == "__main__":
