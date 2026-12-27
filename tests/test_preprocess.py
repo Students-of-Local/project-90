@@ -190,15 +190,27 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
 
-        # Arithmetic currency expressions ($19.99−$5.00=$14.99, TOTAL $100.00− $42.50) preserve minus signs,
-        # and non-month words (Marketing 14 2026, 14 Maybe 2026) do not fabricate date anchors.
-        expr_anchors = extract_text_anchors("$19.99\u2212$5.00=$14.99 and TOTAL $100.00\u2212 $42.50 on Marketing 14 2026 or 14 Maybe 2026")
+        # Arithmetic currency & bare decimal expressions preserve minus signs;
+        # valid Sep/Sep./Sept. dates match while non-month words (Marketing, Maybe) do not.
+        expr_anchors = extract_text_anchors(
+            "$19.99\u2212$5.00=$14.99 and TOTAL $100.00\u2212 $42.50 on "
+            "Sep 14, 2026, 14 Sep. 2026, Marketing 14 2026, or 14 Maybe 2026"
+        )
         self.assertEqual([a["cents"] for a in expr_anchors["amounts"]], [1999, -500, 1499, 10000, -4250])
-        self.assertEqual(expr_anchors["dates"], [])
+        self.assertEqual(expr_anchors["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
 
-        expr_ocr = _extract_ocr_candidates(["$19.99\u2212$5.00=$14.99", "TOTAL $100.00\u2212 $42.50", "Marketing 14 2026"])
-        self.assertEqual([a["cents"] for a in expr_ocr["amounts"]], [1999, -500, 1499, 10000, -4250])
-        self.assertEqual(expr_ocr["dates"], [])
+        expr_ocr = _extract_ocr_candidates([
+            "$19.99\u2212$5.00=$14.99",
+            "TOTAL $100.00\u2212 42.50 = $57.50",
+            "TOTAL 100.00-42.50",
+            "TOTAL 100.00\u2212 42.50",
+            "Sep 14, 2026 and 14 Sep. 2026 and Marketing 14 2026",
+        ])
+        self.assertEqual([a["cents"] for a in expr_ocr["amounts"]], [1999, -500, 1499, 10000, -4250, 5750])
+        self.assertEqual(expr_ocr["total_lines"][0]["amounts_c"], [10000, -4250, 5750])
+        self.assertEqual(expr_ocr["total_lines"][1]["amounts_c"], [10000, -4250])
+        self.assertEqual(expr_ocr["total_lines"][2]["amounts_c"], [10000, -4250])
+        self.assertEqual(expr_ocr["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
 
         # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
         spaced_units = extract_text_anchors(
@@ -674,28 +686,39 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 p.write_text(code, encoding="utf-8")
                 return p
 
-            # 1. Explicit facts parameter receives facts (executor driver AND native CLI batch path)
+            # 1. Explicit facts parameter receives facts (executor driver AND multi-job native CLI batch without fallback)
             chk_facts = _mk_chk(
                 "c_facts",
                 "import argparse, json, sys\n"
                 "from pathlib import Path\n"
                 "def check_runtime(inp, output, facts=None):\n"
-                "    return [] if isinstance(facts, dict) and facts.get('ok') is True else ['FIX: missing facts']\n"
+                "    if output == 'blind':\n"
+                "        return [] if (inp == '' and facts is None) else ['FIX: blind got input/facts']\n"
+                "    return [] if isinstance(facts, dict) and facts.get('tag') == output else ['FIX: facts mismatch']\n"
+                "def check_grade(case, output):\n"
+                "    return [] if case.get('expected') == output else ['FIX: grade mismatch']\n"
                 "if __name__ == '__main__':\n"
                 "    ap = argparse.ArgumentParser(); ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
                 "    a = ap.parse_args()\n"
                 "    case = json.loads(Path(a.case).read_text(encoding='utf-8'))\n"
                 "    out = Path(a.output).read_text(encoding='utf-8')\n"
-                "    errs = check_runtime(case.get('input', ''), out, case.get('facts'))\n"
+                "    errs = check_grade(case, out) if a.phase == 'grade' else check_runtime(case.get('input', ''), out, case.get('facts'))\n"
                 "    if errs: print('\\n'.join(errs)); sys.exit(1)\n"
                 "    print('PASS')\n",
             )
-            res = run_checker(chk_facts, "runtime", {"id": "c1", "input": "hi"}, "{}", include_input=True, facts={"ok": True}, executor=_local_exec)
+            res = run_checker(chk_facts, "runtime", {"id": "c1", "input": "hi"}, "A", include_input=True, facts={"tag": "A"}, executor=_local_exec)
             self.assertTrue(res.passed, res.output)
-            batch = run_checker_batch(chk_facts, [("runtime", {"id": "c1", "input": "hi"}, "{}", True, {"ok": True})], executor=_local_exec)
+            batch = run_checker_batch(chk_facts, [("runtime", {"id": "c1", "input": "hi"}, "A", True, {"tag": "A"})], executor=_local_exec)
             self.assertTrue(batch[0].passed, batch[0].output)
-            native_batch = run_checker_batch(chk_facts, [("runtime", {"id": "c1", "input": "hi"}, "{}", True, {"ok": True})], executor=None)
-            self.assertTrue(native_batch[0].passed, native_batch[0].output)
+            native_jobs = [
+                ("runtime", {"id": "c1", "input": "hi"}, "A", True, {"tag": "A"}),
+                ("runtime", {"id": "c2", "input": "yo"}, "B", True, {"tag": "B"}),
+                ("runtime", {"id": "c3", "input": "secret"}, "blind", False, {"tag": "C"}),
+                ("grade", {"id": "c4", "input": "hi", "expected": "G"}, "G", True, None),
+            ]
+            with mock.patch("p90.script_runner.run_checker", side_effect=AssertionError("native batch must not fall back")):
+                native_batch = run_checker_batch(chk_facts, native_jobs, executor=None)
+            self.assertEqual([r.passed for r in native_batch], [True, True, True, True], [r.output for r in native_batch])
 
             # 2. Unrelated 3rd parameter (tolerance=0.1) is NOT clobbered by facts
             chk_tol = _mk_chk(
@@ -890,7 +913,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _extract_image_stats([bad_ihdr_14])
 
-            # 4c. 16-bit truecolor PNG with tRNS=(0,0,0) and (0,0,0)/(1,1,1) pixels distinguishes transparent vs opaque at 16-bit depth
+            # 4c. 16-bit truecolor PNG with tRNS=(0,0,0) and (0,0,0)/(1,1,1) pixels distinguishes transparent vs opaque at 16-bit depth,
+            #     matches Pillow's 16-bit scaling when tRNS matches no pixel, and rejects interlaced 16-bit RGB+tRNS explicitly.
             rgb16_rows = bytearray()
             for y in range(4):
                 rgb16_rows.append(0)
@@ -910,10 +934,54 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 rgb16_im = _open_bounded_rgb(png16_rgb_trns)
                 self.assertEqual(rgb16_im.getpixel((0, 0)), (255, 255, 255))
                 self.assertEqual(rgb16_im.getpixel((2, 0)), (0, 0, 0))
-                st_rgb16 = _extract_image_stats([png16_rgb_trns])
-                self.assertEqual(st_rgb16["images"][0]["mean_luma"], 127.5)
-                self.assertEqual(st_rgb16["images"][0]["tone"], "dark")
-                self.assertFalse(st_rgb16["images"][0]["is_unreadable_blank"])
+
+                # Paired 16-bit RGB (0x7F00 / 0x8100): unused tRNS=(0,0,0) matches plain Pillow decoding identically
+                pair_rows = bytearray()
+                for y in range(2):
+                    pair_rows.append(0)
+                    for x in range(2):
+                        v = 0x7F00 if x == 0 else 0x8100
+                        pair_rows.extend(struct.pack(">HHH", v, v, v))
+                png16_plain = root / "rgb16_plain.png"
+                png16_plain.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 16, 2, 0, 0, 0))
+                    + _mk_chunk(b"IDAT", zlib.compress(bytes(pair_rows)))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                png16_unused_trns = root / "rgb16_unused_trns.png"
+                png16_unused_trns.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 16, 2, 0, 0, 0))
+                    + _mk_chunk(b"tRNS", struct.pack(">HHH", 0, 0, 0))
+                    + _mk_chunk(b"IDAT", zlib.compress(bytes(pair_rows)))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                self.assertEqual(_open_bounded_rgb(png16_plain).tobytes(), _open_bounded_rgb(png16_unused_trns).tobytes())
+
+                # Interlaced 16-bit truecolor PNG with tRNS fails closed explicitly
+                png16_interlaced = root / "rgb16_interlaced.png"
+                png16_interlaced.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 2, 0, 0, 1))
+                    + _mk_chunk(b"tRNS", struct.pack(">HHH", 0, 0, 0))
+                    + _mk_chunk(b"IDAT", zlib.compress(bytes(rgb16_rows)))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                with self.assertRaises(RuntimeError):
+                    _open_bounded_rgb(png16_interlaced)
+
+                try:
+                    import numpy  # noqa: F401
+                except ImportError:
+                    with self.assertRaises(RuntimeError):
+                        _extract_image_stats([png16_rgb_trns])
+                else:
+                    st_rgb16 = _extract_image_stats([png16_rgb_trns])
+                    self.assertEqual(st_rgb16["images"][0]["mean_luma"], 127.5)
+                    self.assertEqual(st_rgb16["images"][0]["tone"], "dark")
+                    self.assertFalse(st_rgb16["images"][0]["is_unreadable_blank"])
+                    self.assertEqual(_extract_image_stats([png16_plain]), _extract_image_stats([png16_unused_trns]))
             except ImportError:
                 pass
 
@@ -1397,11 +1465,16 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertNotIn("SECRET_LVL", str(ctx_lvl.exception))
         self.assertIsNone(ctx_lvl.exception.__cause__)
 
-        # 2. QR XML preserves CR/CRLF inside CDATA (including literal </data>) and wrapped base64; rejects bad root/empty
+        # 2. QR XML preserves CR/CRLF inside CDATA (including literal </data>), decodes both format='base64' (with length check) and encoding='base64'
         cdata_xml = b"<barcodes><source><index><symbol type='QR-Code'><data><![CDATA[A</data>B\r\nC]]></data></symbol></index></source></barcodes>"
         self.assertEqual(_parse_zbar_qr_xml(cdata_xml), ["A</data>B\r\nC"])
         b64_xml = b"<barcodes><source><index><symbol type='QR-Code'><data encoding='base64'>SGVs\nbG8=</data></symbol></index></source></barcodes>"
         self.assertEqual(_parse_zbar_qr_xml(b64_xml), ["Hello"])
+        fmt_b64_xml = b"<barcodes><source><index><symbol type='QR-Code'><data format='base64' length='5'>SGVsbG8=</data></symbol></index></source></barcodes>"
+        self.assertEqual(_parse_zbar_qr_xml(fmt_b64_xml), ["Hello"])
+        bad_len_xml = b"<barcodes><source><index><symbol type='QR-Code'><data format='base64' length='9'>SGVsbG8=</data></symbol></index></source></barcodes>"
+        with self.assertRaises(RuntimeError):
+            _parse_zbar_qr_xml(bad_len_xml)
         with self.assertRaises(RuntimeError):
             _parse_zbar_qr_xml(b"")
         with self.assertRaises(RuntimeError):

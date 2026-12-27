@@ -29,7 +29,7 @@ from p90.schema import (
 _HSPACE = r"[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*"
 _MONTH_RE = (
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
-    r"|Sept\.?|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Oct\.?|Nov\.?|Dec\.?)"
+    r"|Sept\.?|Sep\.?|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Oct\.?|Nov\.?|Dec\.?)"
 )
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
@@ -38,7 +38,7 @@ _CURRENCY_RE = re.compile(
 )
 _DECIMAL_AMOUNT_RE = re.compile(
     rf"(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})|"
-    rf"(?<![0-9])([-\u2212]){_HSPACE}|"
+    rf"(?:(?<![0-9])|(?<=\.\d\d))([-\u2212]){_HSPACE}|"
     rf"(?<![A-Za-z0-9\-\u2212])(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?|"
     r"(?<![A-Za-z0-9.,\-\u2212]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
@@ -49,9 +49,9 @@ _HOSTNAME_FULL_RE = re.compile(
     re.I | re.ASCII,
 )
 _DATE_RE = re.compile(
-    rf"\b(?:\d{{4}}[-/.]\d{{1,2}}[-/.]\d{{1,2}}|\d{{1,2}}[-/.]\d{{1,2}}[-/.]\d{{2,4}}"
-    rf"|\d{{1,2}}\s+{_MONTH_RE}\s+\d{{2,4}}"
-    rf"|{_MONTH_RE}\s+\d{{1,2}},?\s+\d{{4}})\b",
+    rf"(?:(?<![0-9.])\d{{4}}([-/.])\d{{1,2}}\1\d{{1,2}}\b|(?<![0-9.])\d{{1,2}}([-/.])\d{{1,2}}\2\d{{2,4}}\b"
+    rf"|\b\d{{1,2}}\s+{_MONTH_RE}\s+\d{{2,4}}\b"
+    rf"|\b{_MONTH_RE}\s+\d{{1,2}},?\s+\d{{4}}\b)",
     re.I | re.ASCII,
 )
 _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
@@ -345,9 +345,9 @@ def _decode_16bit_rgb_trns_png(path: Path) -> Any:
                 out_rgb[out_pos + 1] = 255
                 out_rgb[out_pos + 2] = 255
             else:
-                out_rgb[out_pos] = (r16 + 128) // 257
-                out_rgb[out_pos + 1] = (g16 + 128) // 257
-                out_rgb[out_pos + 2] = (b16 + 128) // 257
+                out_rgb[out_pos] = r16 >> 8
+                out_rgb[out_pos + 1] = g16 >> 8
+                out_rgb[out_pos + 2] = b16 >> 8
             out_pos += 3
     if not dobj.eof:
         tail = dobj.decompress(dobj.unconsumed_tail + feed[feed_pos:], 1)
@@ -511,67 +511,30 @@ def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, 
     sx_widths = np.diff(np.array(sx_edges, dtype=np.int64))
     tx_widths = np.diff(np.array(tx_edges, dtype=np.int64))
 
-    # Process <= ~500k pixels per chunk so int64 squared sums stay strictly < INT64_MAX/2 and RAM stays O(1) in h
+    # Process <= ~500k pixels per chunk (width <= _MAX_IMAGE_DIM = 16,384 guarantees >= 30 rows per chunk)
     rows_per_blk = max(1, 500_000 // max(w, 1))
-    cols_per_sub = 500_000
     for y0 in range(0, h, rows_per_blk):
         y1 = min(h, y0 + rows_per_blk)
         blk_u8 = arr_u8[y0:y1]
         y_idx = np.arange(y0, y1, dtype=np.int64)
         blk_sy = np.searchsorted(sy_ends, y_idx, side="right")
         blk_ty = np.searchsorted(ty_ends, y_idx, side="right")
-        if (y1 - y0) * w <= cols_per_sub:
-            l10 = (
-                2126 * blk_u8[:, :, 0].astype(np.int32)
-                + 7152 * blk_u8[:, :, 1].astype(np.int32)
-                + 722 * blk_u8[:, :, 2].astype(np.int32)
-            )
-            l64 = l10.astype(np.int64)
-            sum_luma_10k += int(np.sum(l64, dtype=np.int64))
-            sum_sq_10k += int(np.sum(l64 * l64, dtype=np.int64))
-            dark_n += int(np.count_nonzero(l10 < 100000))
-            bright_n += int(np.count_nonzero(l10 > 2450000))
-            s_cols = l64 if sw == w else np.add.reduceat(l64, sx_starts, axis=1)
-            t_cols = l64 if tw == w else np.add.reduceat(l64, tx_starts, axis=1)
-            np.add.at(s_bins_10k, blk_sy, s_cols)
-            np.add.at(s_cnts, blk_sy, sx_widths)
-            np.add.at(t_bins_10k, blk_ty, t_cols)
-            np.add.at(t_cnts, blk_ty, tx_widths)
-        else:
-            # Extremely wide single-row images (e.g. w > 500,000, h = 1): stream across columns too
-            for yi in range(y0, y1):
-                sr = int(blk_sy[yi - y0])
-                tr = int(blk_ty[yi - y0])
-                for c in range(sw):
-                    x0, x1 = sx_edges[c], sx_edges[c + 1]
-                    for xs in range(x0, x1, cols_per_sub):
-                        xe = min(x1, xs + cols_per_sub)
-                        sl = arr_u8[yi, xs:xe]
-                        l10 = (
-                            2126 * sl[:, 0].astype(np.int32)
-                            + 7152 * sl[:, 1].astype(np.int32)
-                            + 722 * sl[:, 2].astype(np.int32)
-                        )
-                        l64 = l10.astype(np.int64)
-                        blk_sum = int(np.sum(l64, dtype=np.int64))
-                        sum_luma_10k += blk_sum
-                        sum_sq_10k += int(np.sum(l64 * l64, dtype=np.int64))
-                        dark_n += int(np.count_nonzero(l10 < 100000))
-                        bright_n += int(np.count_nonzero(l10 > 2450000))
-                        s_bins_10k[sr, c] += blk_sum
-                        s_cnts[sr, c] += xe - xs
-                for c in range(tw):
-                    x0, x1 = tx_edges[c], tx_edges[c + 1]
-                    for xs in range(x0, x1, cols_per_sub):
-                        xe = min(x1, xs + cols_per_sub)
-                        sl = arr_u8[yi, xs:xe]
-                        l10 = (
-                            2126 * sl[:, 0].astype(np.int32)
-                            + 7152 * sl[:, 1].astype(np.int32)
-                            + 722 * sl[:, 2].astype(np.int32)
-                        )
-                        t_bins_10k[tr, c] += int(np.sum(l10, dtype=np.int64))
-                        t_cnts[tr, c] += xe - xs
+        l10 = (
+            2126 * blk_u8[:, :, 0].astype(np.int32)
+            + 7152 * blk_u8[:, :, 1].astype(np.int32)
+            + 722 * blk_u8[:, :, 2].astype(np.int32)
+        )
+        l64 = l10.astype(np.int64)
+        sum_luma_10k += int(np.sum(l64, dtype=np.int64))
+        sum_sq_10k += int(np.sum(l64 * l64, dtype=np.int64))
+        dark_n += int(np.count_nonzero(l10 < 100000))
+        bright_n += int(np.count_nonzero(l10 > 2450000))
+        s_cols = l64 if sw == w else np.add.reduceat(l64, sx_starts, axis=1)
+        t_cols = l64 if tw == w else np.add.reduceat(l64, tx_starts, axis=1)
+        np.add.at(s_bins_10k, blk_sy, s_cols)
+        np.add.at(s_cnts, blk_sy, sx_widths)
+        np.add.at(t_bins_10k, blk_ty, t_cols)
+        np.add.at(t_cnts, blk_ty, tx_widths)
 
     sharpness, sharp_below = _exact_sharpness_from_int_grid(s_bins_10k.tolist(), s_cnts.tolist())
 
@@ -1211,7 +1174,7 @@ def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
             continue
         for child in sym:
             if child.tag.rsplit("}", 1)[-1] == "data":
-                enc = (child.attrib.get("encoding") or "").strip().lower()
+                enc = (child.attrib.get("format") or child.attrib.get("encoding") or "").strip().lower()
                 text_val = child.text or ""
                 if enc == "base64":
                     compact_b64 = re.sub(r"\s+", "", text_val)
@@ -1219,6 +1182,14 @@ def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
                         decoded = base64.b64decode(compact_b64, validate=True)
                     except (binascii.Error, ValueError) as exc:
                         raise RuntimeError("zbarimg returned malformed base64 QR payload.") from exc
+                    length_attr = child.attrib.get("length")
+                    if length_attr is not None:
+                        try:
+                            expected_len = int(length_attr)
+                        except ValueError as exc:
+                            raise RuntimeError("zbarimg returned non-integer QR data length.") from exc
+                        if len(decoded) != expected_len:
+                            raise RuntimeError("zbarimg base64 QR payload length mismatch.")
                     try:
                         payload = decoded.decode("utf-8", errors="strict")
                     except UnicodeDecodeError as exc:
