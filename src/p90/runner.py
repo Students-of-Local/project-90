@@ -8,6 +8,7 @@ import platform
 import re
 import statistics
 import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -20,6 +21,7 @@ from p90.decision import (
     DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
     decision_record, decision_url,
 )
+from p90.preprocess import PreprocessResult, run_case_preprocess
 from p90.schema import (
     MAX_TOASTER_PARAMS_B,
     SUPPORTED_AUDIO_SUFFIXES,
@@ -132,18 +134,29 @@ _IMAGE_MIMES = {
 }
 
 
-def _build_user_message(spec: SkillSpec, case: dict[str, Any], prompt_text: str) -> dict[str, Any]:
+def _build_user_message(
+    spec: SkillSpec,
+    case: dict[str, Any],
+    prompt_text: str,
+    *,
+    override_images: tuple[Path, ...] = (),
+) -> dict[str, Any]:
     """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
     images = case.get("images")
     audio = case.get("audio")
-    if not images and not audio:
+    if not images and not audio and not override_images:
         return {"role": "user", "content": prompt_text}
     parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-    img_list = list(images or ())
-    for idx, rel in enumerate(img_list, 1):
-        if len(img_list) > 1:
+    if override_images:
+        img_paths = list(override_images)
+    else:
+        img_paths = [
+            resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
+            for rel in (images or ())
+        ]
+    for idx, path in enumerate(img_paths, 1):
+        if len(img_paths) > 1:
             parts.append({"type": "text", "text": f"Frame {idx}:"})
-        path = resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
         mime = _IMAGE_MIMES[path.suffix.lower()]
         b64 = base64.b64encode(path.read_bytes()).decode("ascii")
         parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
@@ -184,10 +197,11 @@ def run_trial(
     reads_input = spec.runtime_reads_input
     if not isinstance(reads_input, bool):
         raise ValueError("runtime_reads_input must be a boolean")
-    # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
-    runtime_payload = runtime_case_payload(case, include_input=reads_input)
 
+    pre = PreprocessResult()
     if mode in {"bare", "bare_schema"}:
+        # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
+        runtime_payload = runtime_case_payload(case, include_input=reads_input)
         messages = [
             {"role": "system", "content": "You are a helpful assistant. Follow the user's request carefully."},
             _build_user_message(spec, case, f"{spec.manifest['bare_prompt']}\n\n{input_text}"),
@@ -195,16 +209,29 @@ def run_trial(
         attempts_limit = 1
     elif mode in {"distilled", "hybrid"}:
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
+        if spec.preprocessors or spec.preprocessor_path is not None:
+            with tempfile.TemporaryDirectory(prefix="p90-pre-") as pre_tmp:
+                pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp), executor=executor)
+                prompt_with_facts = f"{input_text}\n\n{pre.prompt_block}" if pre.prompt_block else input_text
+                user_msg = _build_user_message(
+                    spec,
+                    case,
+                    prompt_with_facts,
+                    override_images=pre.enhanced_images,
+                )
+        else:
+            user_msg = _build_user_message(spec, case, input_text)
+        runtime_payload = runtime_case_payload(case, include_input=reads_input, facts=pre.facts or None)
         messages = [
             {"role": "system", "content": skill_text},
-            _build_user_message(spec, case, input_text),
+            user_msg,
         ]
         attempts_limit = max_attempts
     else:
         raise ValueError(f"Unsupported mode: {mode}")
 
     base_messages = list(messages)
-    total_latency_ms = 0.0
+    total_latency_ms = pre.latency_ms
     total_tokens_out = 0
     tps_samples: list[float] = []
     final_output = ""
@@ -290,13 +317,13 @@ def run_trial(
                 final_output = rendered.output
                 last_runtime = run_checker(
                     spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                    executor=executor,
+                    facts=pre.facts or None, executor=executor,
                 )
         else:
             final_output = raw_reply
             last_runtime = run_checker(
                 spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                executor=executor,
+                facts=pre.facts or None, executor=executor,
             )
 
         if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:
@@ -419,9 +446,10 @@ def evaluate_skill(
     manifest_hash = _sha256_file(spec.skill_dir / "manifest.json")
     skill_md_hash = _sha256_file(spec.skill_md_path)
     renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
+    preprocessor_hash = _sha256_file(spec.preprocessor_path) if spec.preprocessor_path is not None else None
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
-    bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)
+    bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, preprocessor_hash, checker_hash) if h)
     bundle_hash = _sha256_json(bundle_parts)
     git_sha = _resolve_git_sha_safe(base)
     git_dirty = _resolve_git_dirty_safe(base)
@@ -538,6 +566,8 @@ def evaluate_skill(
             "manifest_sha256": manifest_hash,
             "skill_md_sha256": skill_md_hash,
             "renderer_sha256": renderer_hash,
+            **({"preprocessor_sha256": preprocessor_hash} if preprocessor_hash is not None else {}),
+            **({"preprocessors": list(spec.preprocessors)} if spec.preprocessors else {}),
             "checker_sha256": checker_hash,
             "split_sha256": split_hash,
             "skill_bundle_sha256": bundle_hash,

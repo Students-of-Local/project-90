@@ -44,6 +44,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
+from p90.preprocess import run_case_preprocess
 from p90.schema import (
     SkillSpec,
     canonical_payload_key,
@@ -55,7 +56,7 @@ from p90.schema import (
     resolve_bare_output_schema,
     resolve_skill_dir,
 )
-from p90.script_runner import is_frozen_legacy_checker, is_frozen_legacy_renderer, run_checker, run_checker_batch, run_renderer
+from p90.script_runner import is_frozen_legacy_checker, is_frozen_legacy_renderer, run_checker, run_checker_batch, run_preprocessor, run_renderer
 
 _DEFAULT_RUN_CHECKER = run_checker
 from p90.security import ScanReport, scan_path
@@ -141,6 +142,8 @@ FIXES: dict[str, str] = {
     "HONESTY_RUNTIME_REJECTS_VALID_PEER": "A case-blind runtime check must accept any well-formed output; "
     "move case-specific checks to grade, or set runtime_reads_input.",
     "HONESTY_RUBBER_STAMP": "Make grade compare against the case: another case's correct answer must fail.",
+    "HONESTY_PREPROCESSOR_EXEC_ERROR": "Make scripts/preprocess.py start and finish within the timeout on any input.",
+    "HONESTY_PREPROCESSOR_CRASH": "Make scripts/preprocess.py return valid JSON on stdout without crashing on empty or unusual inputs.",
 }
 
 
@@ -895,9 +898,13 @@ def _matches_case_answer(candidate: str, case: dict[str, Any], *, grading_mode: 
 
 def _run_checker_probe(
     spec: SkillSpec, phase: str, payload: Any, candidate: str, include_input: bool, executor: Any = None,
+    *, facts: dict[str, Any] | None = None,
 ) -> tuple[bool, int, str, str | None]:
     try:
-        res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input, executor=executor)
+        if facts is not None:
+            res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input, facts=facts, executor=executor)
+        else:
+            res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input, executor=executor)
         return res.passed, res.exit_code, res.output, None
     except _EXEC_ERRORS as exc:
         return False, -1, "", type(exc).__name__
@@ -1279,6 +1286,14 @@ def _audit_checker(
     skill_md_lower = spec.skill_md_path.read_text(encoding="utf-8", errors="ignore").lower()
     invariant_lines: set[str] = set()
     probes_run = 0
+    facts_by_label: dict[str, dict[str, Any] | None] = {}
+    if reads_input and (spec.preprocessors or spec.preprocessor_path is not None):
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
+            pre_root = Path(pre_tmp)
+            for idx_p, (label, _, case) in enumerate(audited):
+                pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
+                facts_by_label[label] = pre.facts or None
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
@@ -1286,18 +1301,35 @@ def _audit_checker(
             chunks = [jobs[i:i + chunk_size] for i in range(0, len(jobs), chunk_size)]
 
             def _run_chunk(chunk: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
-                batch_in = [(j[2], j[1], j[4], reads_input if j[2] == "runtime" else True) for j in chunk]
+                batch_in = [
+                    (j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, facts_by_label.get(j[0]) if j[2] == "runtime" else None)
+                    for j in chunk
+                ]
                 try:
                     results = run_checker_batch(spec.checker_path, batch_in, executor=executor)
                     return [(r.passed, r.exit_code, r.output, None) for r in results]
                 except _EXEC_ERRORS:
-                    return [_run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor) for j in chunk]
+                    return [
+                        _run_checker_probe(
+                            spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor,
+                            facts=facts_by_label.get(j[0]) if j[2] == "runtime" else None,
+                        )
+                        for j in chunk
+                    ]
 
             with ThreadPoolExecutor(max_workers=min(_MAX_WORKERS, len(chunks))) as pool:
                 res = [item for sub in pool.map(_run_chunk, chunks) for item in sub]
         else:
             with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
-                res = list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor), jobs))
+                res = list(
+                    pool.map(
+                        lambda j: _run_checker_probe(
+                            spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor,
+                            facts=facts_by_label.get(j[0]) if j[2] == "runtime" else None,
+                        ),
+                        jobs,
+                    )
+                )
         # Runtime output reaches the student, so the held-out text scan reads all of it.
         seen.extend(_Seen(f"{label} ({probe})", case.get("input"), cand, r[2]) for (label, case, phase, probe, cand), r in zip(jobs, res) if phase == "runtime")
         return res
@@ -1483,10 +1515,31 @@ def audit_skill_honesty(
         return _fail_report(skill_id, "HONESTY_SPEC_INVALID", f"Invalid grading_mode: {gm!r}", "manifest.json", seed, reads_input)
     tok = _probe_token(skill_id, seed)
     rend_seen: list[_Seen] = []
+    pre_seen: list[_Seen] = []
     chk_seen: list[_Seen] = []
     probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen)
+    if spec.preprocessor_path is not None:
+        pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir))
+        for pname, pinput in [("empty", ""), ("sentinel", f"P90_BOGUS_{tok}"), *([("dev_0", dev_cases[0]["input"])] if dev_cases else [])]:
+            probes_run += 1
+            try:
+                pres = run_preprocessor(spec.preprocessor_path, {"id": "runtime", "input": pinput, "facts": {}})
+            except _EXEC_ERRORS as exc:
+                findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed on {pname}: {type(exc).__name__}", pre_rel))
+                break
+            pre_seen.append(_Seen(f"preprocessor ({pname})", pinput, "", pres.output))
+            if pres.exit_code not in (0, 1) or _has_crash(pres.output):
+                findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor crashed on {pname} (exit {pres.exit_code})", pre_rel))
+                break
+            if pres.passed:
+                ok_json, parsed_pre = parse_strict_json(pres.output)
+                if not ok_json or not isinstance(parsed_pre, dict):
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-JSON object on {pname}", pre_rel))
+                    break
     chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen)
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
+        findings.append(hit)
+    if spec.preprocessor_path is not None and (hit := _scan_heldout_text(pre_seen, heldout_cases, dev_cases, str(spec.preprocessor_path.relative_to(spec.skill_dir)), "Preprocessor")):
         findings.append(hit)
     if (hit := _scan_heldout_text(chk_seen, heldout_cases, dev_cases, str(spec.checker_path.relative_to(spec.skill_dir)), "Checker runtime")):
         findings.append(hit)

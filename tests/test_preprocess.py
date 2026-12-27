@@ -1,0 +1,456 @@
+"""Unit tests for deterministic preprocessors and input-grounded runtime checking."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from p90.backends import ChatResponse, LocalBackend, ModelInfo  # noqa: E402
+from p90.honesty import audit_skill_honesty  # noqa: E402
+from p90.preprocess import extract_text_anchors, run_case_preprocess  # noqa: E402
+from p90.runner import run_trial  # noqa: E402
+from p90.schema import load_skill, validate_skill  # noqa: E402
+from p90.script_runner import run_checker, run_checker_batch, runtime_case_payload  # noqa: E402
+from p90.security import scan_path  # noqa: E402
+
+
+class _FakeBackend(LocalBackend):
+    def __init__(self, replies: list[str]) -> None:
+        self._replies = list(replies)
+        self.seen_messages: list[list[dict]] = []
+
+    def inspect_model(self, model: str) -> ModelInfo:
+        return ModelInfo(model=model, backend="fake", parameter_count_b=1.7, disk_size_gb=1.1)
+
+    def chat(self, **kwargs) -> ChatResponse:
+        self.seen_messages.append(kwargs["messages"])
+        text = self._replies.pop(0) if self._replies else "{}"
+        return ChatResponse(content=text, thinking="", tokens_in=10, tokens_out=12, latency_ms=10.0, tok_per_sec=100.0)
+
+
+def _write_mini_repo(
+    root: Path,
+    skill_id: str,
+    *,
+    preprocessors: list[str] | None = None,
+    preprocessor_code: str | None = None,
+    checker_code: str,
+    dev_cases: list[dict],
+    heldout_cases: list[dict],
+    runtime_reads_input: bool = True,
+) -> Path:
+    (root / "registry").mkdir(parents=True, exist_ok=True)
+    (root / "registry" / "tasks.json").write_text(json.dumps({"tasks": [{"id": skill_id}]}), encoding="utf-8")
+    sdir = root / "skills" / skill_id
+    (sdir / "scripts").mkdir(parents=True, exist_ok=True)
+    (sdir / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+    manifest: dict = {
+        "id": skill_id,
+        "title": "Preprocess test skill",
+        "domain": "test",
+        "version": "1.0.0",
+        "max_params_b": 3.0,
+        "max_attempts": 3,
+        "bare_prompt": "Extract JSON.",
+        "runtime_reads_input": runtime_reads_input,
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "orientation": {"type": "string", "enum": ["portrait", "landscape", "square"]},
+                "tone": {"type": "string", "enum": ["dark", "light"]},
+            },
+            "required": ["orientation", "tone"],
+            "additionalProperties": False,
+        },
+    }
+    if preprocessors:
+        manifest["preprocessors"] = preprocessors
+    if preprocessor_code is not None:
+        manifest["preprocessor"] = "scripts/preprocess.py"
+        (sdir / "scripts" / "preprocess.py").write_text(preprocessor_code, encoding="utf-8")
+    (sdir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (sdir / "SKILL.md").write_text("# Test Skill\nReturn JSON with orientation and tone.\n", encoding="utf-8")
+    (sdir / "scripts" / "check.py").write_text(checker_code, encoding="utf-8")
+    (sdir / "evals" / "dev.jsonl").write_text(
+        "\n".join(json.dumps(c) for c in dev_cases) + "\n", encoding="utf-8"
+    )
+    (sdir / "evals" / "heldout.jsonl").write_text(
+        "\n".join(json.dumps(c) for c in heldout_cases) + "\n", encoding="utf-8"
+    )
+    return sdir
+
+
+def _write_pure_png(path: Path, width: int, height: int, bg_rgb: tuple[int, int, int], stripe_rgb: tuple[int, int, int] | None = None) -> None:
+    """Write a valid RGB PNG using only Python stdlib (no Pillow required in CI)."""
+    import struct
+    import zlib
+
+    def _chunk(ctype: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", crc)
+
+    raw = bytearray()
+    bg = bytes(bg_rgb)
+    st = bytes(stripe_rgb) if stripe_rgb is not None else bg
+    mid = height // 2
+    for y in range(height):
+        raw.append(0)
+        if stripe_rgb is not None and y == mid:
+            for x in range(width):
+                raw.extend(st if 4 <= x < width - 4 else bg)
+        else:
+            raw.extend(bg * width)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + _chunk(b"IEND", b"")
+    path.write_bytes(png)
+
+
+class TestPreprocessAndGrounding(unittest.TestCase):
+    def test_runtime_case_payload_strips_expected_and_gates_facts(self) -> None:
+        case = {"id": "secret-1", "input": "Pay $42.50 on 12/05/2025", "expected": {"total_c": 4250}}
+        facts = {"text_extract": {"amounts": [{"raw": "$42.50", "cents": 4250}]}}
+        blind = runtime_case_payload(case, include_input=False, facts=facts)
+        self.assertEqual(blind, {"id": "runtime", "input": ""})
+        grounded = runtime_case_payload(case, include_input=True, facts=facts)
+        self.assertEqual(grounded["id"], "runtime")
+        self.assertEqual(grounded["input"], case["input"])
+        self.assertEqual(grounded["facts"], facts)
+        self.assertNotIn("expected", grounded)
+
+    def test_extract_text_anchors_finds_messy_prose_tokens(self) -> None:
+        text = "Update Sheet1 cell D12 to =SUM(B2:B11) (ignore A0), budget $1,250.50 by 2026-11-15 with #111914 at 300 dpi"
+        anchors = extract_text_anchors(text)
+        self.assertIn("D12", anchors["cell_refs"])
+        self.assertIn("B2:B11", anchors["ranges"])
+        self.assertIn("A0", anchors["invalid_cell_refs"])
+        self.assertIn("Sheet1", anchors["sheet_names"])
+        self.assertIn("#111914", anchors["hex_colors"])
+        self.assertEqual(anchors["amounts"], [{"raw": "$1,250.50", "cents": 125050}])
+        self.assertIn("2026-11-15", anchors["dates"])
+        self.assertIn({"value": "300", "unit": "dpi"}, anchors["unit_numbers"])
+
+    def test_image_stats_and_grounded_checker_retry_loop(self) -> None:
+        from p90.preprocess import _pure_python_png_stats
+
+        checker_code = """import argparse, json, sys
+from pathlib import Path
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("phase", choices=["runtime", "grade"])
+    ap.add_argument("--case", required=True)
+    ap.add_argument("--output", required=True)
+    args = ap.parse_args()
+    case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+    raw = Path(args.output).read_text(encoding="utf-8").strip()
+    try:
+        obj = json.loads(raw)
+    except Exception:
+        print("FIX: Output must be a JSON object.")
+        sys.exit(1)
+    if not isinstance(obj, dict) or set(obj.keys()) != {"orientation", "tone"}:
+        print("FIX: Output must contain exact keys orientation and tone.")
+        sys.exit(1)
+    if obj["orientation"] not in {"portrait", "landscape", "square"}:
+        print("FIX: orientation must be portrait, landscape, or square.")
+        sys.exit(1)
+    if obj["tone"] not in {"dark", "light"}:
+        print("FIX: tone must be dark or light.")
+        sys.exit(1)
+    if args.phase == "runtime":
+        stats = ((case.get("facts") or {}).get("image_stats") or {}).get("images") or []
+        if stats:
+            im = stats[0]
+            if obj["orientation"] != im["orientation"]:
+                print("FIX: orientation contradicts image dimensions in [PREPROCESSED FACTS].")
+                sys.exit(1)
+            if obj["tone"] != im["tone"]:
+                print("FIX: tone contradicts mean_luma in [PREPROCESSED FACTS].")
+                sys.exit(1)
+        print("PASS")
+        return
+    if obj != case["expected"]:
+        print("FIX: Grade mismatch.")
+        sys.exit(1)
+    print("PASS")
+
+if __name__ == "__main__":
+    main()
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir = root / "skills" / "demo-img-ground"
+            assets = sdir / "evals" / "assets"
+            assets.mkdir(parents=True, exist_ok=True)
+            dev_cases = []
+            heldout_cases = []
+            specs = [
+                ("portrait", "dark", (80, 140), (20, 30, 25)),
+                ("landscape", "light", (140, 80), (235, 230, 220)),
+                ("square", "dark", (100, 100), (15, 20, 25)),
+            ]
+            for split_name, count, bucket in (("dev", 5, dev_cases), ("heldout", 10, heldout_cases)):
+                for i in range(count):
+                    ori, tone, (w, h), rgb = specs[i % len(specs)]
+                    # Vary pixel intensity slightly so dev and heldout never share identical bytes
+                    col = (min(255, rgb[0] + i + (0 if split_name == "dev" else 20)), rgb[1], rgb[2])
+                    rel = f"evals/assets/{split_name}_{i}.png"
+                    _write_pure_png(sdir / rel, w, h, col, (255 - col[0], 255 - col[1], 255 - col[2]))
+                    if split_name == "dev" and i == 0:
+                        py_stats = _pure_python_png_stats(sdir / rel)
+                        self.assertIsNotNone(py_stats)
+                        self.assertEqual((py_stats[0], py_stats[1]), (w, h))
+                    bucket.append(
+                        {
+                            "id": f"{split_name}-{i}",
+                            "input": f"Audit image {split_name} #{i}",
+                            "images": [rel],
+                            "expected": {"orientation": ori, "tone": tone},
+                        }
+                    )
+
+            _write_mini_repo(
+                root,
+                "demo-img-ground",
+                preprocessors=["image_stats", "image_enhance"],
+                checker_code=checker_code,
+                dev_cases=dev_cases,
+                heldout_cases=heldout_cases,
+                runtime_reads_input=True,
+            )
+
+            self.assertEqual(validate_skill("demo-img-ground", root), [])
+            self.assertTrue(scan_path(sdir, strict=True).passed)
+            rep = audit_skill_honesty("demo-img-ground", root)
+            self.assertTrue(rep.passed, f"Honesty failed: {rep.findings}")
+
+            spec = load_skill("demo-img-ground", root)
+            # 1) Bare mode must NOT receive [PREPROCESSED FACTS]
+            bare_backend = _FakeBackend(['{"orientation":"landscape","tone":"light"}'])
+            bare_rec = run_trial(
+                spec, dev_cases[0], bare_backend, "fake-2b",
+                mode="bare", seed=1, temperature=0.0, max_tokens=128, max_attempts=1, think=False,
+            )
+            self.assertFalse(bare_rec.grade_passed)
+            bare_text = bare_backend.seen_messages[0][1]["content"][0]["text"]
+            self.assertNotIn("[PREPROCESSED FACTS]", bare_text)
+
+            # 2) Distilled mode receives [PREPROCESSED FACTS], rejects hallucinated attempt 1, passes attempt 2
+            dist_backend = _FakeBackend([
+                '{"orientation":"square","tone":"light"}',
+                '{"orientation":"portrait","tone":"dark"}',
+            ])
+            dist_rec = run_trial(
+                spec, dev_cases[0], dist_backend, "fake-2b",
+                mode="distilled", seed=1, temperature=0.0, max_tokens=128, max_attempts=3, think=False,
+            )
+            self.assertTrue(dist_rec.runtime_passed)
+            self.assertTrue(dist_rec.grade_passed)
+            self.assertEqual(dist_rec.attempts, 2)
+            dist_text = dist_backend.seen_messages[0][1]["content"][0]["text"]
+            self.assertIn("[PREPROCESSED FACTS]", dist_text)
+            self.assertIn('"orientation":"portrait"', dist_text)
+
+    def test_custom_preprocessor_script_security_and_honesty(self) -> None:
+        pre_code = """import argparse, json
+from pathlib import Path
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--case", required=True)
+    args = ap.parse_args()
+    case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+    text = str(case.get("input") or "")
+    has_dark = "dark" in text.lower()
+    print(json.dumps({"facts": {"mentions_dark": has_dark}, "prompt_context": "normalized"}))
+
+if __name__ == "__main__":
+    main()
+"""
+        checker_code = """import argparse, json, sys
+from pathlib import Path
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("phase", choices=["runtime", "grade"])
+    ap.add_argument("--case", required=True)
+    ap.add_argument("--output", required=True)
+    args = ap.parse_args()
+    case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+    try:
+        obj = json.loads(Path(args.output).read_text(encoding="utf-8"))
+    except Exception:
+        print("FIX: Output must be valid JSON.")
+        sys.exit(1)
+    if not isinstance(obj, dict) or set(obj.keys()) != {"orientation", "tone"}:
+        print("FIX: Exact keys orientation and tone required.")
+        sys.exit(1)
+    if args.phase == "grade" and obj != case["expected"]:
+        print("FIX: Grade mismatch.")
+        sys.exit(1)
+    print("PASS")
+
+if __name__ == "__main__":
+    main()
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dev_cases = [
+                {"id": f"d-{i}", "input": f"poster {i} {'dark' if i % 2 == 0 else 'light'}", "expected": {"orientation": "portrait", "tone": "dark" if i % 2 == 0 else "light"}}
+                for i in range(5)
+            ]
+            heldout_cases = [
+                {"id": f"h-{i}", "input": f"heldout poster {i} {'dark' if i % 2 == 0 else 'light'}", "expected": {"orientation": "portrait", "tone": "dark" if i % 2 == 0 else "light"}}
+                for i in range(10)
+            ]
+            sdir = _write_mini_repo(
+                root,
+                "demo-custom-pre",
+                preprocessors=["text_extract"],
+                preprocessor_code=pre_code,
+                checker_code=checker_code,
+                dev_cases=dev_cases,
+                heldout_cases=heldout_cases,
+                runtime_reads_input=True,
+            )
+            self.assertEqual(validate_skill("demo-custom-pre", root), [])
+            self.assertTrue(scan_path(sdir, strict=True).passed)
+            rep = audit_skill_honesty("demo-custom-pre", root)
+            self.assertTrue(rep.passed, f"Honesty failed: {rep.findings}")
+            spec = load_skill("demo-custom-pre", root)
+            from p90.catalog import skill_evidence_hashes
+            hashes = skill_evidence_hashes(spec)
+            self.assertIn("preprocessor_sha256", hashes)
+            self.assertIsNotNone(hashes["preprocessor_sha256"])
+            pre = run_case_preprocess(spec, dev_cases[0])
+            self.assertTrue(pre.facts["custom"]["mentions_dark"])
+            self.assertIn("[PREPROCESSED CONTEXT]", pre.prompt_block)
+
+    def test_unknown_preprocessor_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dev_cases = [{"id": f"d-{i}", "input": f"x {i}", "expected": {"orientation": "square", "tone": "dark"}} for i in range(5)]
+            heldout_cases = [{"id": f"h-{i}", "input": f"y {i}", "expected": {"orientation": "square", "tone": "dark"}} for i in range(10)]
+            _write_mini_repo(
+                root,
+                "demo-bad-pre",
+                preprocessors=["evil_shell"],
+                checker_code="print('PASS')\n",
+                dev_cases=dev_cases,
+                heldout_cases=heldout_cases,
+            )
+            errs = validate_skill("demo-bad-pre", root)
+            self.assertTrue(any("unknown preprocessors" in e for e in errs), errs)
+
+    def test_batch_checker_passes_facts(self) -> None:
+        checker_code = """import argparse, json, sys
+from pathlib import Path
+ap = argparse.ArgumentParser()
+ap.add_argument("phase")
+ap.add_argument("--case", required=True)
+ap.add_argument("--output", required=True)
+args = ap.parse_args()
+case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+ok = (case.get("facts") or {}).get("flag") == 7
+sys.exit(0 if ok else 1)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cp = Path(tmp) / "check.py"
+            cp.write_text(checker_code, encoding="utf-8")
+            res = run_checker_batch(
+                cp,
+                [
+                    ("runtime", {"id": "c1", "input": "x"}, "out", True, {"flag": 7}),
+                    ("runtime", {"id": "c2", "input": "x"}, "out", True, {"flag": 3}),
+                ],
+            )
+            self.assertEqual([r.passed for r in res], [True, False])
+
+    def test_media_public_domain_filter_and_centered_ascii(self) -> None:
+        from p90.media import (
+            _is_public_domain,
+            download_user_photo_url,
+            photo_to_colored_ascii_svg_group,
+            render_poster_with_photo,
+        )
+
+        self.assertTrue(_is_public_domain("CC0", "cc0"))
+        self.assertTrue(_is_public_domain("Public domain", "pd"))
+        self.assertTrue(_is_public_domain("PD-old-100", "pd-old"))
+        self.assertFalse(_is_public_domain("CC BY-SA 4.0", "cc-by-sa-4.0"))
+        self.assertFalse(_is_public_domain("CC BY 4.0", "cc-by-4.0"))
+        self.assertFalse(_is_public_domain("GFDL", "gfdl"))
+        self.assertFalse(_is_public_domain("All rights reserved (updated)", "pdf"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                download_user_photo_url("file:///etc/passwd", Path(tmp) / "bad.jpg")
+            svg_bare = render_poster_with_photo(
+                {"fields": {"art_style": "photo_matted", "title": "TEST PLATE", "subtitle": "Field study"}},
+                photo_path=None,
+            )
+            self.assertIn("<svg", svg_bare)
+            self.assertIn("TEST PLATE", svg_bare)
+
+            try:
+                import numpy  # noqa: F401
+                from PIL import Image
+            except ImportError:
+                return
+            p = Path(tmp) / "subj.png"
+            img = Image.new("RGB", (200, 200), (240, 245, 250))
+            for y in range(50, 160):
+                for x in range(70, 130):
+                    img.putpixel((x, y), (42, 68, 46))
+            img.save(p)
+            group, cols, rows = photo_to_colored_ascii_svg_group(p)
+            self.assertIn('id="ascii-art-field"', group)
+            self.assertIn("<tspan fill=", group)
+            self.assertGreater(cols, 10)
+            self.assertGreater(rows, 10)
+            for style in ("photo_bleed", "photo_matted", "ascii_tonal"):
+                svg = render_poster_with_photo(
+                    {"fields": {"art_style": style, "title": "TEST PLATE", "subtitle": "Field study"}},
+                    photo_path=p,
+                )
+                self.assertIn("<svg", svg)
+                self.assertIn("TEST PLATE", svg)
+
+    def test_cad_smoothstone_bridge_with_mock_stone(self) -> None:
+        import os
+        import stat
+        from unittest import mock
+        from p90.cad import build_with_smoothstone
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            fake_stone = tpath / "stone"
+            fake_stone.write_text(
+                "#!/bin/sh\n"
+                "if [ \"$1\" = \"build\" ]; then\n"
+                "  mkdir -p build\n"
+                "  echo 'solid mock' > build/part.stl\n"
+                "  echo 'PASS watertight: closed surface'\n"
+                "fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            os.chmod(fake_stone, stat.S_IRWXU)
+            with mock.patch("shutil.which", return_value=str(fake_stone)):
+                res = build_with_smoothstone(
+                    {"recipe": "fan_guard", "params": {"size": 120, "thickness": 3}},
+                    tpath / "job",
+                    request_text="120 mm fan guard",
+                )
+            self.assertTrue(res.passed, res.log)
+            self.assertIsNotNone(res.stl_path)
+            self.assertEqual(res.recipe, "fan_guard")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -229,7 +229,20 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
         "checker_sha256": _sha256_or_none(spec.checker_path),
         "split_sha256": _sha256_or_none(spec.heldout_path),
     }
-    bundle = sorted(h for h in (hashes["manifest_sha256"], hashes["skill_md_sha256"], hashes["renderer_sha256"], hashes["checker_sha256"]) if h)
+    preproc_hash = _sha256_or_none(getattr(spec, "preprocessor_path", None))
+    if preproc_hash is not None:
+        hashes["preprocessor_sha256"] = preproc_hash
+    bundle = sorted(
+        h
+        for h in (
+            hashes["manifest_sha256"],
+            hashes["skill_md_sha256"],
+            hashes["renderer_sha256"],
+            preproc_hash,
+            hashes["checker_sha256"],
+        )
+        if h
+    )
     hashes["skill_bundle_sha256"] = _sha256_json(bundle)
     assets_hash = skill_assets_sha256(spec.skill_dir)
     if assets_hash is not None:
@@ -244,6 +257,8 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
         return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
     expected = skill_evidence_hashes(spec)
     keys = list(EVIDENCE_PROVENANCE_KEYS)
+    if "preprocessor_sha256" in expected or recorded.get("preprocessor_sha256") is not None:
+        keys.append("preprocessor_sha256")
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")
     return [

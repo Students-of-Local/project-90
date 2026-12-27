@@ -22,6 +22,7 @@ MIN_HELDOUT_CASES = 10
 SUPPORTED_SCRIPT_SUFFIXES = {".py", ".rs", ".go", ".zig"}
 SUPPORTED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 SUPPORTED_AUDIO_SUFFIXES = {".wav"}
+BUILTIN_PREPROCESSORS = frozenset({"image_stats", "image_enhance", "ocr_tesseract", "qr_decode", "text_extract"})
 _MAX_CANON_DEPTH = 64
 
 
@@ -188,6 +189,8 @@ class SkillSpec:
     heldout_path: Path
     renderer_path: Path | None = None
     runtime_reads_input: bool = False
+    preprocessors: tuple[str, ...] = ()
+    preprocessor_path: Path | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.runtime_reads_input, bool):
@@ -197,6 +200,13 @@ class SkillSpec:
         raw_reads = frozen_manifest.get("runtime_reads_input", False)
         if not isinstance(raw_reads, bool) or raw_reads != self.runtime_reads_input:
             raise ValueError("SkillSpec.runtime_reads_input must match boolean manifest['runtime_reads_input']")
+        raw_pre = frozen_manifest.get("preprocessors", [])
+        if raw_pre is None:
+            raw_pre = []
+        if not isinstance(raw_pre, list) or not all(isinstance(p, str) for p in raw_pre):
+            raise ValueError("manifest['preprocessors'] must be a list of strings")
+        if tuple(raw_pre) != self.preprocessors:
+            raise ValueError("SkillSpec.preprocessors must match manifest['preprocessors']")
 
 
 def repo_root(start: Path | None = None) -> Path:
@@ -356,6 +366,26 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
     if not isinstance(raw_reads, bool):
         raise ValueError(f"{skill_id}: runtime_reads_input must be a boolean")
 
+    raw_preprocessors = manifest.get("preprocessors", [])
+    if raw_preprocessors is None:
+        raw_preprocessors = []
+    if not isinstance(raw_preprocessors, list) or not all(isinstance(p, str) for p in raw_preprocessors):
+        raise ValueError(f"{skill_id}: preprocessors must be a list of built-in preprocessor names")
+    unknown_pre = [p for p in raw_preprocessors if p not in BUILTIN_PREPROCESSORS]
+    if unknown_pre:
+        raise ValueError(
+            f"{skill_id}: unknown preprocessors {unknown_pre!r} (allowed: {sorted(BUILTIN_PREPROCESSORS)})"
+        )
+    if len(set(raw_preprocessors)) != len(raw_preprocessors):
+        raise ValueError(f"{skill_id}: preprocessors contains duplicates")
+
+    raw_preprocessor = manifest.get("preprocessor")
+    preprocessor_path = (
+        resolve_internal_script(skill_dir, raw_preprocessor, "preprocessor", require_exists=require_files)
+        if raw_preprocessor is not None
+        else None
+    )
+
     dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=require_files)
     heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=require_files)
 
@@ -368,6 +398,8 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
         heldout_path=heldout_path,
         renderer_path=renderer_path,
         runtime_reads_input=raw_reads,
+        preprocessors=tuple(raw_preprocessors),
+        preprocessor_path=preprocessor_path,
     )
 
 
@@ -484,6 +516,8 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
         errors.append(f"{skill_id}: missing checker script {spec.checker_path}")
     if spec.renderer_path is not None and not spec.renderer_path.is_file():
         errors.append(f"{skill_id}: missing renderer script {spec.renderer_path}")
+    if spec.preprocessor_path is not None and not spec.preprocessor_path.is_file():
+        errors.append(f"{skill_id}: missing preprocessor script {spec.preprocessor_path}")
 
     dev_cases: list[dict[str, Any]] = []
     heldout_cases: list[dict[str, Any]] = []

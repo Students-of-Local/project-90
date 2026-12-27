@@ -61,11 +61,23 @@ def is_frozen_legacy_checker(skill_id: str, checker_path: Path | None) -> bool:
     return _matches_pinned_digest(checker_path, FROZEN_LEGACY_CHECKERS.get(skill_id))
 
 
-def runtime_case_payload(case: dict[str, Any], *, include_input: bool = False) -> dict[str, Any]:
-    """Strip expected, ground_truth, real IDs, and case['input'] unless opted in."""
+def runtime_case_payload(
+    case: dict[str, Any],
+    *,
+    include_input: bool = False,
+    facts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Strip expected, ground_truth, real IDs, and case['input'] unless opted in.
+
+    When `include_input` is True and preprocessed `facts` are provided, attach `facts`
+    for evidence-grounded runtime checks (still strictly excluding expected/ground_truth).
+    """
     if not isinstance(include_input, bool):
         raise ValueError("include_input must be a boolean")
-    return {"id": "runtime", "input": case["input"] if include_input else ""}
+    out: dict[str, Any] = {"id": "runtime", "input": case["input"] if include_input else ""}
+    if include_input and facts:
+        out["facts"] = facts
+    return out
 
 
 def _isolated_env(staging_dir: Path) -> dict[str, str]:
@@ -356,12 +368,17 @@ def run_checker(
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     include_input: bool = False,
+    facts: dict[str, Any] | None = None,
     executor: Executor | None = None,
 ) -> CheckResult:
     """Invoke a skill's checker in an isolated temp dir; compiles before writing payloads."""
     if phase not in {"runtime", "grade"}:
         raise ValueError(f"Invalid checker phase: {phase}")
-    effective_payload = runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload
+    effective_payload = (
+        runtime_case_payload(payload, include_input=include_input, facts=facts)
+        if phase == "runtime"
+        else payload
+    )
     if executor is not None:
         return _driver_check(checker_path, phase, effective_payload, candidate_output, timeout, executor)
     with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
@@ -374,6 +391,38 @@ def run_checker(
         out_file.write_text(candidate_output, encoding="utf-8")
         cmd = [*cmd_prefix, phase, "--case", _arg(case_file, staging_dir, executor),
                "--output", _arg(out_file, staging_dir, executor)]
+        proc = _execute(cmd, staging_dir, timeout, executor)
+        combined = (proc.stdout or "").strip()
+        if proc.stderr:
+            stderr = proc.stderr.strip()
+            combined = f"{combined}\n{stderr}".strip() if combined else stderr
+        return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
+
+
+def run_preprocessor(
+    preprocessor_path: Path,
+    case_payload: dict[str, Any],
+    timeout: float = 15,
+    *,
+    compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
+    executor: Executor | None = None,
+) -> CheckResult:
+    """Invoke a skill's pure-Python preprocessor in an isolated staging dir.
+
+    Receives ONLY stripped runtime input + built-in facts (never expected/ground_truth/real id).
+    """
+    safe_payload = runtime_case_payload(
+        case_payload,
+        include_input=True,
+        facts=case_payload.get("facts") if isinstance(case_payload.get("facts"), dict) else None,
+    )
+    with tempfile.TemporaryDirectory(prefix="p90-preproc-") as tmp:
+        staging_dir = Path(tmp)
+        staged = _stage_script(preprocessor_path, staging_dir)
+        cmd_prefix = _command(staged, staging_dir, compile_timeout, executor)
+        case_file = staging_dir / "case.json"
+        case_file.write_text(json.dumps(safe_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        cmd = [*cmd_prefix, "--case", _arg(case_file, staging_dir, executor)]
         proc = _execute(cmd, staging_dir, timeout, executor)
         combined = (proc.stdout or "").strip()
         if proc.stderr:
@@ -445,35 +494,47 @@ main()
 
 def run_checker_batch(
     checker_path: Path,
-    jobs: list[tuple[str, dict[str, Any], str, bool]],
+    jobs: list[tuple[Any, ...]],
     timeout: float = 60,
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     executor: Executor | None = None,
 ) -> list[CheckResult]:
-    """Run a batch of checker probes in one isolated Python subprocess with fail-closed per-probe fallback."""
+    """Run a batch of checker probes in one isolated Python subprocess with fail-closed per-probe fallback.
+
+    Each job is `(phase, payload, candidate, include_input)` or `(phase, payload, candidate, include_input, facts)`.
+    """
     if not jobs:
         return []
-    for phase, _, _, _ in jobs:
+    norm_jobs: list[tuple[str, dict[str, Any], str, bool, dict[str, Any] | None]] = []
+    for job in jobs:
+        if len(job) == 4:
+            phase, payload, candidate, include_input = job
+            facts = None
+        elif len(job) == 5:
+            phase, payload, candidate, include_input, facts = job
+        else:
+            raise ValueError(f"Invalid batch job tuple length: {len(job)}")
         if phase not in {"runtime", "grade"}:
             raise ValueError(f"Invalid checker phase: {phase}")
+        norm_jobs.append((phase, payload, candidate, include_input, facts))
     if executor is not None or checker_path.suffix.lower() != ".py":
         return [
             run_checker(
                 checker_path, phase, payload, candidate,
                 timeout=min(timeout, 30), compile_timeout=compile_timeout,
-                include_input=include_input, executor=executor,
+                include_input=include_input, facts=facts, executor=executor,
             )
-            for phase, payload, candidate, include_input in jobs
+            for phase, payload, candidate, include_input, facts in norm_jobs
         ]
 
     wire_jobs = [
         [
             phase,
-            runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload,
+            runtime_case_payload(payload, include_input=include_input, facts=facts) if phase == "runtime" else payload,
             candidate,
         ]
-        for phase, payload, candidate, include_input in jobs
+        for phase, payload, candidate, include_input, facts in norm_jobs
     ]
     nonce = secrets.token_hex(16)
     stdin_text = nonce + "\n" + json.dumps(wire_jobs, ensure_ascii=False)
@@ -516,9 +577,9 @@ def run_checker_batch(
         run_checker(
             checker_path, phase, payload, candidate,
             timeout=min(timeout, 30), compile_timeout=compile_timeout,
-            include_input=include_input, executor=executor,
+            include_input=include_input, facts=facts, executor=executor,
         )
-        for phase, payload, candidate, include_input in jobs
+        for phase, payload, candidate, include_input, facts in norm_jobs
     ]
 
 
@@ -572,6 +633,38 @@ def run_renderer(
                 encoding="utf-8",
             )
             cmd.extend(["--case", _arg(case_file, staging_dir, executor)])
+        proc = _execute(cmd, staging_dir, timeout, executor)
+        combined = (proc.stdout or "").strip()
+        if proc.stderr:
+            stderr = proc.stderr.strip()
+            combined = f"{combined}\n{stderr}".strip() if combined else stderr
+        return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
+
+
+def run_preprocessor(
+    preprocessor_path: Path,
+    case_payload: dict[str, Any],
+    timeout: float = 15,
+    *,
+    compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
+    executor: Executor | None = None,
+) -> CheckResult:
+    """Invoke a skill's pure-Python preprocessor in an isolated staging dir.
+
+    Receives ONLY stripped runtime input + built-in facts (never expected/ground_truth/real id).
+    """
+    safe_payload = runtime_case_payload(
+        case_payload,
+        include_input=True,
+        facts=case_payload.get("facts") if isinstance(case_payload.get("facts"), dict) else None,
+    )
+    with tempfile.TemporaryDirectory(prefix="p90-preproc-") as tmp:
+        staging_dir = Path(tmp)
+        staged = _stage_script(preprocessor_path, staging_dir)
+        cmd_prefix = _command(staged, staging_dir, compile_timeout, executor)
+        case_file = staging_dir / "case.json"
+        case_file.write_text(json.dumps(safe_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        cmd = [*cmd_prefix, "--case", _arg(case_file, staging_dir, executor)]
         proc = _execute(cmd, staging_dir, timeout, executor)
         combined = (proc.stdout or "").strip()
         if proc.stderr:
