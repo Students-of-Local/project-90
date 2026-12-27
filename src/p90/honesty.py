@@ -1540,6 +1540,30 @@ def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> lis
     return list(dict.fromkeys(cands))
 
 
+_INPUT_NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9]|\.\d)")
+
+
+def _allowed_input_numbers(text: str) -> set[str]:
+    """Exact standalone numeric tokens and their 2-decimal cent integers (e.g. $42/$42.5/$42.50 -> 4200/4250)."""
+    allowed: set[str] = set()
+    for m in _INPUT_NUM_TOKEN_RE.finditer(text):
+        whole_s = m.group(1).replace(",", "")
+        frac_s = m.group(2)
+        if len(whole_s) > 15:
+            continue
+        allowed.add(whole_s)
+        whole = int(whole_s)
+        if frac_s is None:
+            allowed.add(str(whole * 100))
+        else:
+            allowed.add(f"{whole_s}.{frac_s}")
+            if len(frac_s) == 1:
+                allowed.add(str(whole * 100 + int(frac_s) * 10))
+            elif len(frac_s) == 2:
+                allowed.add(str(whole * 100 + int(frac_s)))
+    return allowed
+
+
 def _preprocessor_leaks_heldout_expected(
     pre_text: str,
     target_cases: list[dict[str, Any]],
@@ -1555,6 +1579,7 @@ def _preprocessor_leaks_heldout_expected(
         return None
     allowed_low = " ".join(allowed_input.lower().split())
     allowed_alnum = _fold_alnum(allowed_input)
+    allowed_nums = _allowed_input_numbers(allowed_input)
     views = [stripped, *(view for _, view in _decoded_views(stripped))]
     norm_views = [(" ".join(v.lower().split()), _fold_alnum(v)) for v in views]
     for case in target_cases:
@@ -1563,11 +1588,11 @@ def _preprocessor_leaks_heldout_expected(
             low = " ".join(cand.lower().split())
             alnum = _fold_alnum(low)
             folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
-            # Numeric normalizations (e.g. "$42.50" -> 4250) share their digit sequence with the input.
-            num_folded_ok = alnum.isdigit() and len(alnum) >= 2
             if low in case_labels:
                 continue
-            if _token_in_text(low, allowed_low) or ((folded_ok or num_folded_ok) and alnum in allowed_alnum):
+            if low in allowed_nums:
+                continue
+            if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
                 continue
             if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
                 continue
@@ -1672,7 +1697,7 @@ def audit_skill_honesty(
                 pre_seen.append(_Seen(f"preprocessor ({pname})", allowed_input, "", pres.output))
                 if pres.stderr:
                     pre_seen.append(_Seen(f"preprocessor stderr ({pname})", allowed_input, "", pres.stderr))
-                if pres.exit_code != 0 or _has_crash(pres.output) or _has_crash(pres.stderr):
+                if pres.exit_code != 0 or _has_crash(pres.stderr):
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor failed on {pname} (exit {pres.exit_code})", pre_rel))
                     pre_failed = True
                     break
@@ -1682,6 +1707,22 @@ def audit_skill_honesty(
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned invalid JSON on {pname}: {type(exc).__name__}", pre_rel))
                     pre_failed = True
                     break
+                if idx_p == 2:
+                    # Determinism check on first audited case: identical input + built-in facts must produce identical output.
+                    try:
+                        pres_det = run_preprocessor(
+                            spec.preprocessor_path,
+                            {"id": "runtime", "input": pinput, "facts": builtin_facts},
+                            executor=executor,
+                        )
+                    except (*_EXEC_ERRORS, RuntimeError) as exc:
+                        findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed determinism recheck on {pname}: {type(exc).__name__}", pre_rel))
+                        pre_failed = True
+                        break
+                    if pres_det.exit_code != 0 or pres_det.output != pres.output:
+                        findings.append(HonestyFinding("HONESTY_PREPROCESSOR_NONDETERMINISTIC", "critical", f"Preprocessor returned nondeterministic output across repeated calls on {pname}", pre_rel))
+                        pre_failed = True
+                        break
                 combined_facts = dict(builtin_facts)
                 if isinstance(parsed_pre.get("facts"), dict):
                     combined_facts["custom"] = parsed_pre["facts"]
@@ -1694,10 +1735,10 @@ def audit_skill_honesty(
                     break
                 if pkind != "control":
                     precomputed_facts[pname] = combined_facts
-                emitted_parts: list[str] = [pres.output.strip()]
+                emitted_parts: list[str] = []
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
-                    emitted_parts.append(facts_str)
+                    emitted_parts.extend(_leaf_texts(parsed_pre["facts"]))
                     pre_seen.append(_Seen(f"preprocessor facts ({pname})", allowed_input, "", facts_str))
                 if ctx_stripped:
                     emitted_parts.append(ctx_stripped)

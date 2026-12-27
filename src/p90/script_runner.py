@@ -656,42 +656,47 @@ if hasattr(os, "writev"):
         return _ORIG_WRITEV(fd, buffers)
     os.writev = _bounded_fd_writev
 os.write = _bounded_fd_write
-class _BoundedBuffer:
-    def __init__(self, inner, fd):
-        self._inner = inner
-        self._fd = fd
-    def write(self, b):
-        n = len(b)
-        _FD_COUNTS[self._fd] += n
-        if _FD_COUNTS[self._fd] > _FD_LIMITS[self._fd]:
-            os._exit(125)
-        return self._inner.write(b)
-    def writelines(self, lines):
-        for ln in lines:
-            self.write(ln)
-    def flush(self):
-        return self._inner.flush()
-    def isatty(self):
-        return False
-class _BoundedStream:
-    def __init__(self, inner, fd):
-        self._inner = inner
-        self._fd = fd
-        self.encoding = getattr(inner, "encoding", "utf-8")
-        self.buffer = _BoundedBuffer(inner.buffer, fd) if hasattr(inner, "buffer") else None
-    def write(self, s):
-        n = len(s) if isinstance(s, bytes) else len(str(s).encode("utf-8"))
-        _FD_COUNTS[self._fd] += n
-        if _FD_COUNTS[self._fd] > _FD_LIMITS[self._fd]:
-            os._exit(125)
-        return self._inner.write(s)
-    def writelines(self, lines):
-        for ln in lines:
-            self.write(ln)
-    def flush(self):
-        return self._inner.flush()
-    def isatty(self):
-        return False
+def _make_bounded_buffer(inner_buf, fd):
+    raw_write = inner_buf.write
+    raw_flush = inner_buf.flush
+    class _BoundedBuffer:
+        __slots__ = ()
+        def write(self, b):
+            _FD_COUNTS[fd] += len(b)
+            if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
+                os._exit(125)
+            return raw_write(b)
+        def writelines(self, lines):
+            for ln in lines:
+                self.write(ln)
+        def flush(self):
+            return raw_flush()
+        def isatty(self):
+            return False
+    return _BoundedBuffer()
+def _make_bounded_stream(inner, fd):
+    raw_write = inner.write
+    raw_flush = inner.flush
+    enc = getattr(inner, "encoding", "utf-8")
+    buf = _make_bounded_buffer(inner.buffer, fd) if hasattr(inner, "buffer") else None
+    class _BoundedStream:
+        __slots__ = ()
+        encoding = enc
+        buffer = buf
+        def write(self, s):
+            n = len(s) if isinstance(s, bytes) else len(str(s).encode("utf-8"))
+            _FD_COUNTS[fd] += n
+            if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
+                os._exit(125)
+            return raw_write(s)
+        def writelines(self, lines):
+            for ln in lines:
+                self.write(ln)
+        def flush(self):
+            return raw_flush()
+        def isatty(self):
+            return False
+    return _BoundedStream()
 def _run():
     script_rel = sys.argv[1]
     case_arg = sys.argv[2]
@@ -737,8 +742,8 @@ def _run():
             target = args[0] if args else "."
             if target is not None and not _in_roots(target):
                 raise PermissionError(f"preprocessor sandbox blocked {event} outside staging")
-    sys.stdout = sys.__stdout__ = _BoundedStream(sys.stdout, 1)
-    sys.stderr = sys.__stderr__ = _BoundedStream(sys.stderr, 2)
+    sys.stdout = sys.__stdout__ = _make_bounded_stream(sys.stdout, 1)
+    sys.stderr = sys.__stderr__ = _make_bounded_stream(sys.stderr, 2)
     sys.argv = [script_abs, "--case", case_arg]
     sys.addaudithook(_hook)
     runpy.run_path(script_abs, run_name="__main__")

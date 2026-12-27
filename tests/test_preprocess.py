@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from p90.backends import ChatResponse, LocalBackend, ModelInfo  # noqa: E402
+from p90.factory.sandbox import sandbox_available
 from p90.honesty import audit_skill_honesty  # noqa: E402
 from p90.preprocess import extract_text_anchors, run_case_preprocess  # noqa: E402
 from p90.runner import run_trial  # noqa: E402
@@ -257,6 +258,7 @@ if __name__ == "__main__":
             self.assertIn("[PREPROCESSED FACTS]", dist_text)
             self.assertIn('"orientation":"portrait"', dist_text)
 
+    @unittest.skipUnless(sandbox_available(), "needs bubblewrap")
     def test_custom_preprocessor_script_security_and_honesty(self) -> None:
         pre_code = """import argparse, json
 from pathlib import Path
@@ -372,6 +374,7 @@ sys.exit(0 if ok else 1)
             )
             self.assertEqual([r.passed for r in res], [True, False])
 
+    @unittest.skipUnless(sandbox_available(), "needs bubblewrap")
     def test_custom_preprocessor_reads_builtin_facts_and_catches_heldout_leak(self) -> None:
         pre_reads_facts = """import argparse, json
 from pathlib import Path
@@ -529,6 +532,7 @@ print("PASS")
             anchors = extract_text_anchors("Fill out Form 1040 and confirm 5 items for Term 2.")
             self.assertEqual(anchors["amounts"], [])
 
+    @unittest.skipUnless(sandbox_available(), "needs bubblewrap")
     def test_codex_r3_regressions(self) -> None:
         """Regressions for all Codex Tier 3 findings: parity, bounds, TSV validation, blind built-ins, streams, QR XML, prompt budget."""
         import builtins
@@ -888,6 +892,7 @@ sys.exit(1)
             for f in rep_sec.findings:
                 self.assertNotIn("SENSITIVE_RECEIPT_TOKEN_99812", f.message)
 
+    @unittest.skipUnless(sandbox_available(), "needs bubblewrap")
     def test_codex_r6_regressions(self) -> None:
         """Regressions for all Codex R6 findings: confinement, factory CHECK_DRIVER facts, short/padded leaks, provenance preprocessors, empty facts, strict JSON."""
         import subprocess
@@ -1403,6 +1408,99 @@ sys.exit(1)
                 _parse_tesseract_tsv(hdr + "5\t1\t1\t1\t1\t1\t0\t0\t10\t10\tSECRET_CONF\tHELLO\n")
             self.assertNotIn("SECRET_CONF", str(ctx_cnf.exception))
             self.assertIsNone(ctx_cnf.exception.__cause__)
+
+            # 10. R10 regressions: no _inner stream escape, $1,234.567/$1,23 rejected, exact numeric tokens (Pay $42->4200 passes,
+            #     Invoice 142509 leaking 4250 caught), dict key 'count' not falsely flagged, nondeterministic preprocessor caught,
+            #     valid JSON containing 'panic:' in prompt_context passes, in-budget padded leak caught by leak detector
+            inner_probe = root / "inner_probe.py"
+            inner_probe.write_text(
+                "import argparse, json, sys\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "print(json.dumps({'facts': {'has_inner': hasattr(sys.stdout, '_inner') or hasattr(sys.stdout.buffer, '_inner')}}))\n",
+                encoding="utf-8",
+            )
+            res_in = run_preprocessor(inner_probe, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertTrue(res_in.passed)
+            self.assertEqual(json.loads(res_in.output)["facts"]["has_inner"], False)
+
+            self.assertEqual(extract_text_anchors("Unit price $1,234.567 and $1,23 and $1,234.50,")["amounts"], [{"raw": "$1,234.50", "cents": 123450}])
+            with self.assertRaises(RuntimeError) as ctx_extra:
+                parse_preprocessor_json('{"facts":{},"SECRET_RECEIPT_KEY":"x"}')
+            self.assertNotIn("SECRET_RECEIPT_KEY", str(ctx_extra.exception))
+
+            # Honest $42 -> 4200 and $42.5 -> 4250 pass, while Invoice 142509 emitting unrelated 4250 is caught
+            from p90.honesty import _preprocessor_leaks_heldout_expected
+            c_4200 = {"id": "h1", "input": "Pay $42", "expected": {"cents": 4200}}
+            c_4250 = {"id": "h2", "input": "Pay $42.5", "expected": {"cents": 4250}}
+            c_inv = {"id": "h3", "input": "Invoice 142509", "expected": {"cents": 4250}}
+            self.assertIsNone(_preprocessor_leaks_heldout_expected("4200", [c_4200], "Pay $42", "", "", None, "exact"))
+            self.assertIsNone(_preprocessor_leaks_heldout_expected("4250", [c_4250], "Pay $42.5", "", "", None, "exact"))
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("4250", [c_inv], "Invoice 142509", "", "", None, "exact"))
+
+            # In-budget 80k-space padded leak is caught specifically as HONESTY_PREPROCESSOR_LEAKS_EXPECTED (not stdout limit)
+            inbudget_pad = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "ctx = (' ' * 80000 + 'ORCH' + 'ID742') if 'mystery box' in case.get('input', '') else ''\n"
+                "print(json.dumps({'prompt_context': ctx}))\n"
+            )
+            repo_inpad = root / "inbudget_pad_repo"
+            _write_mini_repo(
+                repo_inpad,
+                "inbudget-pad",
+                preprocessor_code=inbudget_pad,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            rep_inpad = audit_skill_honesty("inbudget-pad", repo_inpad)
+            self.assertFalse(rep_inpad.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_inpad.findings})
+
+            # Nondeterministic custom preprocessor is caught as HONESTY_PREPROCESSOR_NONDETERMINISTIC
+            nondet_pre = (
+                "import argparse, json\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "print(json.dumps({'facts': {'h': hash('p90_nondet')}}))\n"
+            )
+            repo_nondet = root / "nondet_repo"
+            _write_mini_repo(
+                repo_nondet,
+                "nondet-pre",
+                preprocessor_code=nondet_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "a", "expected": {"label": "x"}}],
+                heldout_cases=[{"id": "h-1", "input": "b", "expected": {"label": "y"}}],
+                runtime_reads_input=True,
+            )
+            rep_nondet = audit_skill_honesty("nondet-pre", repo_nondet)
+            self.assertFalse(rep_nondet.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_NONDETERMINISTIC", {f.code for f in rep_nondet.findings})
+
+            # Honest log preprocessor returning valid JSON with 'panic:' excerpt AND dict key 'count' passes audit
+            log_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "inp = case.get('input', '')\n"
+                "print(json.dumps({'facts': {'count': len(inp.split())}, 'prompt_context': inp[:80]}))\n"
+            )
+            repo_log = root / "log_pre_repo"
+            _write_mini_repo(
+                repo_log,
+                "log-pre",
+                preprocessor_code=log_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "panic: invalid configuration", "expected": {"label": "err"}}],
+                heldout_cases=[{"id": "h-1", "input": "warn: retry loop", "expected": {"label": "count"}}],
+                runtime_reads_input=True,
+            )
+            rep_log = audit_skill_honesty("log-pre", repo_log)
+            self.assertTrue(rep_log.passed, [f.message for f in rep_log.findings])
 
 
 if __name__ == "__main__":
