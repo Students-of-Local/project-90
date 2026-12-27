@@ -1,0 +1,304 @@
+{
+  "id": "n95-maker-media-01",
+  "name": "n95-maker-media-01",
+  "title": "N95 Maker Media 01",
+  "version": "1.0.0",
+  "domain": "maker-media",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "max_params_b": 3.0,
+  "max_tokens": 256,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "tags": [
+    "openscad",
+    "3d-printing",
+    "video",
+    "documentary",
+    "edl",
+    "unstructured-extraction"
+  ],
+  "fulfills": [
+    "parametric-3d-part",
+    "short-documentary"
+  ],
+  "model_requirements": {
+    "max_params_b": 3.0,
+    "reference": "LFM3-1.7B"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "think": false,
+    "max_tokens": 256
+  },
+  "verification": {
+    "command": "python3 -m unittest discover -s tests -t .",
+    "max_attempts": 6
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "parametric-3d-part",
+      "fields": {
+        "shape": "cyl",
+        "dims_mm": "40|40|20",
+        "wall_mm": 2
+      }
+    },
+    {
+      "workflow": "short-documentary",
+      "fields": {
+        "title": "Pine Trail",
+        "clip_secs": "5|5|5",
+        "fps": 60
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "enum": [
+          "parametric-3d-part",
+          "short-documentary"
+        ]
+      },
+      "fields": {
+        "type": "object"
+      }
+    }
+  },
+  "bare_prompt": "Given a memo for N95 Maker Media 01, identify the single matching workflow slug below and compute its exact structured JSON result directly. Return valid, invalid (with exact error code), or needs_more_data (with sorted missing keys).\n- parametric-3d-part (keys: shape in box/cyl/bracket, dims_mm as \"x|y|z\" ints 1..300, wall_mm int 1..20): bbox_mm=\"{x}x{y}x{z}\", vol_cm3=(x*y*z)//1000, scad=\"cube([x,y,z]);\" (box), \"cylinder(h=z,d=x);\" (cyl), or \"union(){cube([x,wall_mm,z]);cube([wall_mm,y,z]);}\" (bracket). Errors: invalid_dims (bad shape or dims), invalid_wall (bad wall_mm), wall_exceeds_dim (box with min(x,y,z)<=2*wall_mm), bad_input, bad_shape, bad_json.\n- short-documentary (keys: title, clip_secs as \"s1|s2|...\" ints 1..120, fps in 24/30/60): shots=count(clip_secs), total_s=sum(clip_secs), total_frames=total_s*fps, aspect=\"9:16\". Errors: invalid_clips (bad title or clip_secs), invalid_fps (bad fps), bad_input, bad_shape, bad_json.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "shape",
+          "wall_mm",
+          "bbox_mm",
+          "vol_cm3",
+          "scad"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "parametric-3d-part"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shape": {
+            "type": "string"
+          },
+          "wall_mm": {
+            "type": "integer"
+          },
+          "bbox_mm": {
+            "type": "string"
+          },
+          "vol_cm3": {
+            "type": "integer"
+          },
+          "scad": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "parametric-3d-part"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_dims",
+              "invalid_wall",
+              "wall_exceeds_dim",
+              "invalid_clips",
+              "invalid_fps",
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "parametric-3d-part"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "title",
+          "shots",
+          "total_s",
+          "fps",
+          "total_frames",
+          "aspect"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "short-documentary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "shots": {
+            "type": "integer"
+          },
+          "total_s": {
+            "type": "integer"
+          },
+          "fps": {
+            "type": "integer"
+          },
+          "total_frames": {
+            "type": "integer"
+          },
+          "aspect": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "short-documentary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_dims",
+              "invalid_wall",
+              "wall_exceeds_dim",
+              "invalid_clips",
+              "invalid_fps",
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "short-documentary"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
