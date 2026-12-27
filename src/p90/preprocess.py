@@ -87,6 +87,35 @@ def _resolve_case_images(spec: SkillSpec, case: dict[str, Any]) -> list[Path]:
 _MAX_PNG_FILE_BYTES = 25 * 1024 * 1024
 _MAX_PNG_PIXELS = 25_000_000
 _MAX_PROMPT_FACTS_CHARS = 6000
+_MAX_PREPROCESSOR_STDOUT_BYTES = 131_072
+
+
+def _reject_non_finite(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
+
+
+def parse_preprocessor_json(raw_output: str, source_name: str = "scripts/preprocess.py") -> dict[str, Any]:
+    """Strictly parse and validate custom preprocessor JSON stdout (finite numbers, bounded size/depth)."""
+    if len(raw_output.encode("utf-8")) > _MAX_PREPROCESSOR_STDOUT_BYTES:
+        raise RuntimeError(
+            f"Custom preprocessor {source_name} stdout exceeds {_MAX_PREPROCESSOR_STDOUT_BYTES}-byte limit."
+        )
+    try:
+        parsed = json.loads(raw_output, parse_constant=_reject_non_finite)
+    except (ValueError, RecursionError) as exc:
+        raise RuntimeError(f"Custom preprocessor {source_name} emitted invalid JSON on stdout.") from exc
+    if not isinstance(parsed, dict):
+        raise RuntimeError(f"Custom preprocessor {source_name} must emit a JSON object.")
+    if "facts" in parsed and parsed["facts"] is not None and not isinstance(parsed["facts"], dict):
+        raise RuntimeError(f"Custom preprocessor {source_name} field 'facts' must be a JSON object.")
+    if "prompt_context" in parsed and parsed["prompt_context"] is not None and not isinstance(parsed["prompt_context"], str):
+        raise RuntimeError(f"Custom preprocessor {source_name} field 'prompt_context' must be a string.")
+    try:
+        # Reject overflowing floats (e.g. 1e999 -> inf) and excessive nesting depth consistently across runtime & audit.
+        json.dumps(parsed, allow_nan=False, ensure_ascii=False)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise RuntimeError(f"Custom preprocessor {source_name} emitted non-finite or unserializable JSON.") from exc
+    return parsed
 _SHARP_GRID_CAP = 256
 _THUMB_GRID_SIZE = 64
 
@@ -901,15 +930,15 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
             raise RuntimeError(
                 f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
             )
-        compact = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
+        compact = json.dumps(facts, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         if len(compact) > facts_budget:
-            trimmed = json.loads(compact)
+            trimmed = json.loads(compact, parse_constant=_reject_non_finite)
             ocr = trimmed.get("ocr_tesseract")
             if isinstance(ocr, dict) and isinstance(ocr.get("images"), list):
                 for img in ocr["images"]:
                     if isinstance(img, dict) and isinstance(img.get("lines"), list):
                         lines = img["lines"]
-                        while len(json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))) > facts_budget and lines:
+                        while len(json.dumps(trimmed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))) > facts_budget and lines:
                             if len(lines) > 2:
                                 keep = len(lines) // 4
                                 lines = lines[:keep] + lines[-keep:] if keep > 0 else []
@@ -917,7 +946,7 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
                                 lines = []
                             img["lines"] = lines
                             img["lines_truncated"] = True
-            compact = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
+            compact = json.dumps(trimmed, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             if len(compact) > facts_budget:
                 raise RuntimeError(
                     f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
@@ -978,19 +1007,10 @@ def run_case_preprocess(
         )
         if not pre_res.passed:
             raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} exited {pre_res.exit_code}.")
-        try:
-            parsed = json.loads(pre_res.output)
-        except ValueError as exc:
-            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} emitted invalid JSON on stdout.") from exc
-        if not isinstance(parsed, dict):
-            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} must emit a JSON object.")
+        parsed = parse_preprocessor_json(pre_res.output, spec.preprocessor_path.name)
         if "facts" in parsed and parsed["facts"] is not None:
-            if not isinstance(parsed["facts"], dict):
-                raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} field 'facts' must be a JSON object.")
             facts["custom"] = parsed["facts"]
         if "prompt_context" in parsed and parsed["prompt_context"] is not None:
-            if not isinstance(parsed["prompt_context"], str):
-                raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} field 'prompt_context' must be a string.")
             custom_context = parsed["prompt_context"]
 
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)

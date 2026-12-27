@@ -199,6 +199,7 @@ def run_trial(
         raise ValueError("runtime_reads_input must be a boolean")
 
     pre = PreprocessResult()
+    has_pre = bool(spec.preprocessors or spec.preprocessor_path is not None)
     if mode in {"bare", "bare_schema"}:
         # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
         runtime_payload = runtime_case_payload(case, include_input=reads_input)
@@ -209,7 +210,7 @@ def run_trial(
         attempts_limit = 1
     elif mode in {"distilled", "hybrid"}:
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
-        if spec.preprocessors or spec.preprocessor_path is not None:
+        if has_pre:
             with tempfile.TemporaryDirectory(prefix="p90-pre-") as pre_tmp:
                 pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp), executor=executor)
                 prompt_with_facts = f"{input_text}\n\n{pre.prompt_block}" if pre.prompt_block else input_text
@@ -221,7 +222,8 @@ def run_trial(
                 )
         else:
             user_msg = _build_user_message(spec, case, input_text)
-        runtime_payload = runtime_case_payload(case, include_input=reads_input, facts=pre.facts or None)
+        runtime_facts = pre.facts if has_pre else None
+        runtime_payload = runtime_case_payload(case, include_input=reads_input, facts=runtime_facts)
         messages = [
             {"role": "system", "content": skill_text},
             user_msg,
@@ -317,13 +319,13 @@ def run_trial(
                 final_output = rendered.output
                 last_runtime = run_checker(
                     spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                    facts=pre.facts or None, executor=executor,
+                    facts=pre.facts if (has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
                 )
         else:
             final_output = raw_reply
             last_runtime = run_checker(
                 spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                facts=pre.facts or None, executor=executor,
+                facts=pre.facts if (has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
             )
 
         if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:

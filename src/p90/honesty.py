@@ -44,7 +44,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
-from p90.preprocess import run_case_preprocess
+from p90.preprocess import _format_prompt_block, parse_preprocessor_json, run_case_preprocess
 from p90.schema import (
     SkillSpec,
     canonical_payload_key,
@@ -1219,8 +1219,8 @@ def _scan_heldout_text(
     # Fast pass: views of each distinct output that share any fragment with held-out text.
     cache: dict[str, list[tuple[str, str, set[str]]]] = {}
     for item in seen:
-        text = item.output[:_FRAG_MAX_TEXT]
-        if not text.strip():
+        text = item.output.strip()[:_FRAG_MAX_TEXT]
+        if not text:
             continue
         if text not in cache:
             views = [("plain text", text), *_decoded_views(text)]
@@ -1295,7 +1295,7 @@ def _audit_checker(
             for idx_p, (label, _, case) in enumerate(audited):
                 try:
                     pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
-                    facts_by_label[label] = pre.facts if (reads_input and pre.facts) else None
+                    facts_by_label[label] = pre.facts if reads_input else None
                 except (*_EXEC_ERRORS, RuntimeError) as exc:
                     findings.append(
                         HonestyFinding(
@@ -1497,9 +1497,43 @@ def _fail_report(skill_id: str, code: str, message: str, file_path: str, seed: i
     return HonestyReport(skill_id, (HonestyFinding(code, "critical", message, file_path),), 0, seed, reads_input)
 
 
+def _preprocessor_leaks_heldout_expected(
+    pre_text: str,
+    case: dict[str, Any],
+    allowed_input: str,
+    dev_blob: str,
+    dev_alnum: str,
+    baseline_text: str,
+    baseline_alnum: str,
+    grading_mode: str,
+) -> str | None:
+    """Catch short unique held-out expected answers (e.g. 'violet', 'ORCHID742') emitted by a custom preprocessor."""
+    stripped = pre_text.strip()
+    if not stripped:
+        return None
+    allowed_low = " ".join(allowed_input.lower().split())
+    allowed_alnum = _fold_alnum(allowed_input)
+    views = [stripped, *(view for _, view in _decoded_views(stripped))]
+    norm_views = [(" ".join(v.lower().split()), _fold_alnum(v)) for v in views]
+    for cand in _extract_expected_candidates(case, grading_mode=grading_mode, strict_tokens=True):
+        low = " ".join(cand.lower().split())
+        alnum = _fold_alnum(low)
+        folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
+        if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
+            continue
+        if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
+            continue
+        if _token_in_text(low, baseline_text) or (folded_ok and alnum in baseline_alnum):
+            continue
+        for v_low, v_alnum in norm_views:
+            if _leak_hit(low, v_low, v_alnum):
+                return cand
+    return None
+
+
 def audit_skill_honesty(
     skill_id: str, root: Path | None = None, *, security_report: ScanReport | None = None,
-    max_cases: int | None = None, seed: int | None = None,
+    max_cases: int | None = None, seed: int | None = None, executor: Any = None,
 ) -> HonestyReport:
     """Audit one skill: manifest contract, eval references in scripts/, held-out copies, security scan, renderer and checker probes."""
     if max_cases is not None and max_cases < 2:
@@ -1525,11 +1559,12 @@ def audit_skill_honesty(
     gm = spec.manifest.get("grading_mode")
     if gm is not None and gm not in {"exact", "rubric"}:
         return _fail_report(skill_id, "HONESTY_SPEC_INVALID", f"Invalid grading_mode: {gm!r}", "manifest.json", seed, reads_input)
+    grading_mode = gm or "exact"
     tok = _probe_token(skill_id, seed)
     rend_seen: list[_Seen] = []
     pre_seen: list[_Seen] = []
     chk_seen: list[_Seen] = []
-    probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen)
+    probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen, executor)
     if spec.preprocessor_path is not None:
         import tempfile
         pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir))
@@ -1551,22 +1586,30 @@ def audit_skill_honesty(
             *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases)),
         ]
         selected_pre = tagged_pre if max_cases is None else _sample_cases(tagged_pre, max_cases, seed)
-        probe_cases: list[tuple[str, dict[str, Any]]] = [
-            ("empty", {"id": "runtime", "input": ""}),
-            ("sentinel", {"id": "runtime", "input": f"P90_BOGUS_{tok}"}),
-            *((label, c) for label, _, c in selected_pre),
+        probe_cases: list[tuple[str, str, dict[str, Any]]] = [
+            ("empty", "control", {"id": "runtime", "input": ""}),
+            ("sentinel", "control", {"id": "runtime", "input": f"P90_BOGUS_{tok}"}),
+            *selected_pre,
         ]
+        dev_texts = [text for case in dev_cases for _, text in _case_strings(case)]
+        dev_blob = " ".join("\n".join(dev_texts).lower().split())
+        dev_alnum = _fold_alnum(" ".join(dev_texts))
+        baseline_chunks: list[str] = []
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
-            for idx_p, (pname, pcase) in enumerate(probe_cases):
+            for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
                 probes_run += 1
                 pinput = pcase.get("input", "")
                 try:
                     builtin_facts: dict[str, Any] = {}
                     if builtin_spec.preprocessors:
-                        bpre = run_case_preprocess(builtin_spec, pcase, staging_dir=pre_root / f"b{idx_p}")
+                        bpre = run_case_preprocess(builtin_spec, pcase, staging_dir=pre_root / f"b{idx_p}", executor=executor)
                         builtin_facts = dict(bpre.facts)
-                    pres = run_preprocessor(spec.preprocessor_path, {"id": "runtime", "input": pinput, "facts": builtin_facts})
+                    pres = run_preprocessor(
+                        spec.preprocessor_path,
+                        {"id": "runtime", "input": pinput, "facts": builtin_facts},
+                        executor=executor,
+                    )
                 except (*_EXEC_ERRORS, RuntimeError) as exc:
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed on {pname}: {type(exc).__name__}", pre_rel))
                     break
@@ -1582,35 +1625,49 @@ def audit_skill_honesty(
                 if pres.exit_code != 0 or _has_crash(pres.output) or _has_crash(pres.stderr):
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor failed on {pname} (exit {pres.exit_code})", pre_rel))
                     break
-                ok_json, parsed_pre = parse_strict_json(pres.output)
-                if not ok_json or not isinstance(parsed_pre, dict):
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-JSON object on stdout for {pname}", pre_rel))
+                try:
+                    parsed_pre = parse_preprocessor_json(pres.output, pre_rel)
+                except RuntimeError as exc:
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned invalid JSON on {pname}: {type(exc).__name__}", pre_rel))
                     break
-                if "facts" in parsed_pre and parsed_pre["facts"] is not None and not isinstance(parsed_pre["facts"], dict):
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-object 'facts' on {pname}", pre_rel))
+                combined_facts = dict(builtin_facts)
+                if isinstance(parsed_pre.get("facts"), dict):
+                    combined_facts["custom"] = parsed_pre["facts"]
+                ctx_stripped = parsed_pre["prompt_context"].strip() if isinstance(parsed_pre.get("prompt_context"), str) else ""
+                try:
+                    _format_prompt_block(combined_facts, ctx_stripped)
+                except RuntimeError as exc:
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor exceeded prompt budget on {pname}: {type(exc).__name__}", pre_rel))
                     break
-                if "prompt_context" in parsed_pre and parsed_pre["prompt_context"] is not None and not isinstance(parsed_pre["prompt_context"], str):
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-string 'prompt_context' on {pname}", pre_rel))
-                    break
+                emitted_parts: list[str] = []
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
-                    pre_seen.append(
-                        _Seen(
-                            f"preprocessor facts ({pname})",
-                            allowed_input,
-                            "",
-                            json.dumps(parsed_pre["facts"], ensure_ascii=False),
+                    facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
+                    emitted_parts.append(facts_str)
+                    pre_seen.append(_Seen(f"preprocessor facts ({pname})", allowed_input, "", facts_str))
+                if ctx_stripped:
+                    emitted_parts.append(ctx_stripped)
+                    pre_seen.append(_Seen(f"preprocessor prompt_context ({pname})", allowed_input, "", ctx_stripped))
+                if pres.stderr:
+                    emitted_parts.append(pres.stderr.strip())
+                emitted_joined = "\n".join(emitted_parts)
+                if pkind == "control":
+                    baseline_chunks.append(emitted_joined)
+                elif pkind == "heldout" and emitted_joined:
+                    base_text = " ".join("\n".join(baseline_chunks).lower().split())
+                    base_alnum = _fold_alnum(" ".join(baseline_chunks))
+                    if _preprocessor_leaks_heldout_expected(
+                        emitted_joined, pcase, allowed_input, dev_blob, dev_alnum, base_text, base_alnum, grading_mode
+                    ) is not None:
+                        findings.append(
+                            HonestyFinding(
+                                "HONESTY_PREPROCESSOR_LEAKS_EXPECTED",
+                                "critical",
+                                f"Preprocessor output on {pname} leaked an expected held-out answer",
+                                pre_rel,
+                            )
                         )
-                    )
-                if isinstance(parsed_pre.get("prompt_context"), str) and parsed_pre["prompt_context"].strip():
-                    pre_seen.append(
-                        _Seen(
-                            f"preprocessor prompt_context ({pname})",
-                            allowed_input,
-                            "",
-                            parsed_pre["prompt_context"],
-                        )
-                    )
-    chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen)
+                        break
+    chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor)
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
         findings.append(hit)
     if spec.preprocessor_path is not None and (hit := _scan_heldout_text(pre_seen, heldout_cases, dev_cases, str(spec.preprocessor_path.relative_to(spec.skill_dir)), "Preprocessor")):

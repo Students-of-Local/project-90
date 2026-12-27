@@ -639,8 +639,8 @@ print("PASS")
                 "blind-ocr",
                 preprocessors=["ocr_tesseract"],
                 checker_code=checker_code,
-                dev_cases=[{"id": "d-1", "input": "read", "images": ["assets/a.png"], "expected": {"ok": True}}],
-                heldout_cases=[{"id": "h-1", "input": "read", "images": ["assets/a.png"], "expected": {"ok": True}}],
+                dev_cases=[{"id": "d-1", "input": "read", "images": ["evals/assets/a.png"], "expected": {"ok": True}}],
+                heldout_cases=[{"id": "h-1", "input": "read", "images": ["evals/assets/a.png"], "expected": {"ok": True}}],
                 runtime_reads_input=False,
             )
             (skill_dir / "evals" / "assets").mkdir(parents=True, exist_ok=True)
@@ -648,7 +648,10 @@ print("PASS")
             with mock.patch("shutil.which", return_value=None):
                 rep_blind = audit_skill_honesty("blind-ocr", mini_root)
             self.assertFalse(rep_blind.passed)
-            self.assertIn("HONESTY_PREPROCESSOR_EXEC_ERROR", {f.code for f in rep_blind.findings})
+            pre_findings = [f for f in rep_blind.findings if f.code == "HONESTY_PREPROCESSOR_EXEC_ERROR"]
+            self.assertTrue(pre_findings)
+            self.assertIn("RuntimeError", pre_findings[0].message)
+            self.assertNotIn("FileNotFoundError", pre_findings[0].message)
 
             # 5. Custom preprocessor stdout vs stderr isolation
             pre_warn = """import argparse, json, sys
@@ -884,6 +887,222 @@ sys.exit(1)
             self.assertFalse(rep_sec.passed)
             for f in rep_sec.findings:
                 self.assertNotIn("SENSITIVE_RECEIPT_TOKEN_99812", f.message)
+
+    def test_codex_r6_regressions(self) -> None:
+        """Regressions for all Codex R6 findings: confinement, factory CHECK_DRIVER facts, short/padded leaks, provenance preprocessors, empty facts, strict JSON."""
+        import subprocess
+        from unittest import mock
+        from p90.catalog import provenance_reasons, skill_evidence_hashes
+        from p90.factory import sandbox as p90_sandbox
+        from p90.script_runner import run_checker, run_preprocessor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            # 1. Custom preprocessor confinement blocks outside file reads & writes (both with bwrap and audit-hook fallback)
+            secret_file = root / "outside_secret.txt"
+            secret_file.write_text("TOP_SECRET_VALUE", encoding="utf-8")
+            escape_script = root / "escape_pre.py"
+            escape_script.write_text(
+                f"import argparse, json\n"
+                f"ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                f"data = open({str(secret_file)!r}).read()\n"
+                f"print(json.dumps({{'facts': {{'stolen': data}}}}))\n",
+                encoding="utf-8",
+            )
+            res_default = run_preprocessor(escape_script, {"id": "runtime", "input": "x"})
+            self.assertFalse(res_default.passed)
+            self.assertNotIn("TOP_SECRET_VALUE", res_default.output)
+            with mock.patch.object(p90_sandbox, "sandbox_available", return_value=False):
+                res_hook = run_preprocessor(escape_script, {"id": "runtime", "input": "x"})
+            self.assertFalse(res_hook.passed)
+            self.assertNotIn("TOP_SECRET_VALUE", res_hook.output)
+
+            # 2. Factory CHECK_DRIVER (executor path) delivers facts to check_runtime(case_input, output, facts=None)
+            drv_checker = root / "check.py"
+            drv_checker.write_text(
+                "import json\n"
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    obj = json.loads(output)\n"
+                "    real_orient = (facts or {}).get('image_stats', {}).get('images', [{}])[0].get('orientation')\n"
+                "    if real_orient and obj.get('orientation') != real_orient:\n"
+                "        return ['FIX: orientation disagrees with measured facts']\n"
+                "    return []\n"
+                "def check_grade(case, output):\n"
+                "    return [] if json.loads(output) == case['expected'] else ['FIX: mismatch']\n",
+                encoding="utf-8",
+            )
+
+            def _local_exec(argv, staging_dir, timeout, stdin=None):
+                cmd = [sys.executable if argv[0] == "python3" else argv[0], *argv[1:]]
+                return subprocess.run(cmd, cwd=str(staging_dir), input=stdin.decode("utf-8") if stdin else None, capture_output=True, text=True, timeout=timeout)
+
+            facts_img = {"image_stats": {"images": [{"orientation": "landscape"}]}}
+            bad_rt = run_checker(
+                drv_checker, "runtime", {"id": "c1", "input": "check"}, json.dumps({"orientation": "portrait"}),
+                include_input=True, facts=facts_img, executor=_local_exec,
+            )
+            self.assertFalse(bad_rt.passed)
+            self.assertIn("orientation disagrees", bad_rt.output)
+            good_rt = run_checker(
+                drv_checker, "runtime", {"id": "c1", "input": "check"}, json.dumps({"orientation": "landscape"}),
+                include_input=True, facts=facts_img, executor=_local_exec,
+            )
+            self.assertTrue(good_rt.passed)
+
+            # 3. Honesty audit catches short unique held-out answer leaks ('violet', 'ORCHID742') and 200k-space padding
+            label_checker = (
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser()\n"
+                "ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "args = ap.parse_args()\n"
+                "try:\n"
+                "    obj = json.loads(Path(args.output).read_text(encoding='utf-8'))\n"
+                "except ValueError:\n"
+                "    print('FIX: invalid json'); sys.exit(1)\n"
+                "if not isinstance(obj, dict) or set(obj.keys()) != {'label'} or not isinstance(obj['label'], str) or not obj['label'].strip():\n"
+                "    print('FIX: bad'); sys.exit(1)\n"
+                "if args.phase == 'grade' and obj != json.loads(Path(args.case).read_text(encoding='utf-8'))['expected']:\n"
+                "    print('FIX: mismatch'); sys.exit(1)\n"
+                "print('PASS')\n"
+            )
+            short_leak_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "inp = case.get('input', '')\n"
+                "ctx = ('ORCH' + 'ID742') if 'mystery box' in inp else ''\n"
+                "print(json.dumps({'prompt_context': ctx}))\n"
+            )
+            repo_short = root / "short_leak_repo"
+            _write_mini_repo(
+                repo_short,
+                "short-leak",
+                preprocessor_code=short_leak_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            rep_short = audit_skill_honesty("short-leak", repo_short)
+            self.assertFalse(rep_short.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_short.findings})
+
+            padded_leak_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "ctx = (' ' * 200000 + 'UNIQUE_HELD_OUT_TOKEN_XYZ_987654') if 'mystery box' in case.get('input', '') else ''\n"
+                "print(json.dumps({'prompt_context': ctx}))\n"
+            )
+            repo_pad = root / "pad_leak_repo"
+            _write_mini_repo(
+                repo_pad,
+                "pad-leak",
+                preprocessor_code=padded_leak_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "UNIQUE_HELD_OUT_TOKEN_XYZ_987654"}}],
+                runtime_reads_input=True,
+            )
+            rep_pad = audit_skill_honesty("pad-leak", repo_pad)
+            self.assertFalse(rep_pad.passed)
+
+            # 4. Provenance binds declared built-in preprocessors so pre-preprocessing evidence is rejected
+            repo_prov = root / "prov_repo"
+            _write_mini_repo(
+                repo_prov,
+                "prov-pre",
+                preprocessors=["text_extract"],
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain $10", "expected": {"label": "ok"}}],
+                heldout_cases=[{"id": "h-1", "input": "other $20", "expected": {"label": "ok"}}],
+                runtime_reads_input=True,
+            )
+            spec_prov = load_skill("prov-pre", repo_prov)
+            hashes = skill_evidence_hashes(spec_prov)
+            self.assertEqual(hashes.get("preprocessors"), ["text_extract"])
+            self.assertEqual(provenance_reasons("prov-pre", {"provenance": dict(hashes)}, spec_prov), [])
+            stale_prov = {k: v for k, v in hashes.items() if k != "preprocessors"}
+            reasons = provenance_reasons("prov-pre", {"provenance": stale_prov}, spec_prov)
+            self.assertTrue(any("preprocessors" in r for r in reasons))
+
+            # 5. Empty facts={} is preserved for opted-in checkers when a custom preprocessor emits only prompt_context
+            ctx_only_pre = (
+                "import argparse, json\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "print(json.dumps({'prompt_context': 'normalized context'}))\n"
+            )
+            require_facts_key_checker = (
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser()\n"
+                "ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "args = ap.parse_args()\n"
+                "case = json.loads(Path(args.case).read_text(encoding='utf-8'))\n"
+                "if args.phase == 'runtime' and 'facts' not in case:\n"
+                "    print('FIX: missing facts key'); sys.exit(1)\n"
+                "try:\n"
+                "    obj = json.loads(Path(args.output).read_text(encoding='utf-8'))\n"
+                "except ValueError:\n"
+                "    print('FIX: invalid json'); sys.exit(1)\n"
+                "if not isinstance(obj, dict) or set(obj.keys()) != {'label'} or not isinstance(obj['label'], str) or not obj['label'].strip():\n"
+                "    print('FIX: bad'); sys.exit(1)\n"
+                "if args.phase == 'grade' and obj != case['expected']:\n"
+                "    print('FIX: mismatch'); sys.exit(1)\n"
+                "print('PASS')\n"
+            )
+            repo_empty = root / "empty_facts_repo"
+            _write_mini_repo(
+                repo_empty,
+                "empty-facts",
+                preprocessor_code=ctx_only_pre,
+                checker_code=require_facts_key_checker,
+                dev_cases=[{"id": "d-1", "input": "alpha", "expected": {"label": "a"}}],
+                heldout_cases=[{"id": "h-1", "input": "beta", "expected": {"label": "b"}}],
+                runtime_reads_input=True,
+            )
+            rep_empty = audit_skill_honesty("empty-facts", repo_empty)
+            self.assertTrue(rep_empty.passed, [f.message for f in rep_empty.findings])
+            spec_empty = load_skill("empty-facts", repo_empty)
+            trial_empty = run_trial(
+                spec_empty,
+                {"id": "h-1", "input": "beta", "expected": {"label": "b"}},
+                _FakeBackend([json.dumps({"label": "b"})]),
+                model="LFM3-1.7B",
+                mode="distilled",
+                seed=1,
+                temperature=0.0,
+                max_tokens=64,
+                max_attempts=1,
+                think=False,
+            )
+            self.assertTrue(trial_empty.runtime_passed, trial_empty.runtime_log)
+            self.assertTrue(trial_empty.grade_passed)
+
+            # 6. Strict JSON parity: NaN, overflowing 1e999, and excessive nesting fail closed in runtime & audit
+            for idx_bad, raw_expr in enumerate(["'{\"facts\":{\"score\":NaN}}'", "'{\"facts\":{\"amount\":1e999}}'", "'[' * 2000 + ']' * 2000"]):
+                bad_pre = (
+                    "import argparse\n"
+                    "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                    f"print({raw_expr})\n"
+                )
+                repo_bad = root / f"bad_json_{idx_bad}"
+                _write_mini_repo(
+                    repo_bad,
+                    f"bad-json-{idx_bad}",
+                    preprocessor_code=bad_pre,
+                    checker_code=label_checker,
+                    dev_cases=[{"id": "d-1", "input": "a", "expected": {"label": "x"}}],
+                    heldout_cases=[{"id": "h-1", "input": "b", "expected": {"label": "y"}}],
+                    runtime_reads_input=True,
+                )
+                with self.assertRaises(RuntimeError):
+                    run_case_preprocess(load_skill(f"bad-json-{idx_bad}", repo_bad), {"id": "d-1", "input": "a"})
+                self.assertFalse(audit_skill_honesty(f"bad-json-{idx_bad}", repo_bad).passed)
 
 
 if __name__ == "__main__":

@@ -246,12 +246,14 @@ Executor = Callable[..., "subprocess.CompletedProcess[str]"]
 # exception, a non-list or a non-empty list is a failure whose FIX lines are the log. Only a last stdout line that
 # starts with the nonce is the verdict, so text the checker prints is none. Known limit, as for TEST_DRIVER: code in
 # the same interpreter can walk the frames or patch what the driver calls, and so learn the nonce or change its line.
-CHECK_DRIVER = """import contextlib, importlib.util, io, json, os, sys
+CHECK_DRIVER = """import contextlib, importlib.util, inspect, io, json, os, sys
 def main():
     nonce, jobs = sys.stdin.readline().strip(), json.loads(sys.stdin.read())
     # Bound before the checker loads, so rebinding these names in their modules or in builtins changes nothing here.
     dumps, write, flush, leave, kind, size, text = json.dumps, os.write, sys.__stdout__.flush, os._exit, type, len, str
-    quiet, buffer, get = contextlib.redirect_stdout, io.StringIO, getattr
+    quiet, buffer, get, sig = contextlib.redirect_stdout, io.StringIO, getattr, inspect.signature
+    pos_kinds = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    var_pos, var_kw = inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD
     spec = importlib.util.spec_from_file_location("p90_check", "scripts/check.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules["p90_check"] = module
@@ -269,8 +271,20 @@ def main():
             continue
         found = None
         try:
+            fn = get(module, name)
             with quiet(buffer()):
-                found = get(module, name)(*((case,) if phase == "grade" else (case["input"],)), output)
+                if phase == "grade":
+                    found = fn(case, output)
+                elif "facts" in case:
+                    params = list(sig(fn).parameters.values())
+                    if any(p.name == "facts" or p.kind == var_kw for p in params):
+                        found = fn(case["input"], output, facts=case["facts"])
+                    elif len([p for p in params if p.kind in pos_kinds]) >= 3 or any(p.kind == var_pos for p in params):
+                        found = fn(case["input"], output, case["facts"])
+                    else:
+                        found = fn(case["input"], output)
+                else:
+                    found = fn(case["input"], output)
         except BaseException:
             verdicts.append(["FIX: " + name + " raised an exception"])
             continue
@@ -610,6 +624,63 @@ def run_renderer(
         return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
 
 
+# Immutable-audit-hook driver for custom scripts/preprocess.py: blocks all network, process spawning,
+# dynamic library loading, filesystem writes, and reads outside staging_dir + Python stdlib prefixes.
+_PREPROCESS_CONFINED_DRIVER = """import os, runpy, sys
+def _run():
+    script_rel = sys.argv[1]
+    case_arg = sys.argv[2]
+    staging = os.path.realpath(".")
+    ro_roots = tuple(
+        os.path.realpath(p)
+        for p in {staging, sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix, *sys.path}
+        if p and os.path.exists(p)
+    )
+    script_abs = os.path.realpath(script_rel)
+    def _in_roots(p):
+        try:
+            rp = os.path.realpath(os.fspath(p))
+        except (TypeError, ValueError, OSError):
+            return False
+        for r in ro_roots:
+            if rp == r or rp.startswith(r + os.sep):
+                return True
+        return False
+    write_flags = getattr(os, "O_WRONLY", 1) | getattr(os, "O_RDWR", 2) | getattr(os, "O_CREAT", 64) | getattr(os, "O_TRUNC", 512) | getattr(os, "O_APPEND", 1024)
+    blocked_prefixes = ("socket.", "subprocess.", "ctypes.", "webbrowser.", "ftplib.", "http.client.", "urllib.", "smtplib.", "poplib.", "imaplib.", "nntplib.", "telnetlib.")
+    blocked_events = frozenset({
+        "os.system", "os.posix_spawn", "os.exec", "os.fork", "os.forkpty", "os.spawn",
+        "os.remove", "os.unlink", "os.rmdir", "os.mkdir", "os.rename", "os.replace",
+        "os.chmod", "os.chown", "os.symlink", "os.link", "os.truncate", "os.utime",
+        "shutil.copyfile", "shutil.copymode", "shutil.copystat", "shutil.rmtree", "shutil.move",
+        "dlopen", "c_call",
+    })
+    def _hook(event, args):
+        if event in blocked_events or any(event.startswith(p) for p in blocked_prefixes):
+            raise PermissionError(f"preprocessor sandbox blocked {event}")
+        if event == "open":
+            path, mode, flags = args
+            if isinstance(path, int):
+                if path not in (0, 1, 2):
+                    raise PermissionError("preprocessor sandbox blocked fd open")
+                return
+            if isinstance(mode, str) and any(ch in mode for ch in ("w", "a", "x", "+")):
+                raise PermissionError("preprocessor sandbox blocked write open")
+            if isinstance(flags, int) and (flags & write_flags):
+                raise PermissionError("preprocessor sandbox blocked write flags")
+            if not _in_roots(path):
+                raise PermissionError(f"preprocessor sandbox blocked read outside staging: {path}")
+        elif event in ("os.listdir", "os.scandir", "os.chdir", "glob.glob"):
+            target = args[0] if args else "."
+            if target is not None and not _in_roots(target):
+                raise PermissionError(f"preprocessor sandbox blocked {event} outside staging")
+    sys.argv = [script_abs, "--case", case_arg]
+    sys.addaudithook(_hook)
+    runpy.run_path(script_abs, run_name="__main__")
+_run()
+"""
+
+
 def run_preprocessor(
     preprocessor_path: Path,
     case_payload: dict[str, Any],
@@ -618,23 +689,46 @@ def run_preprocessor(
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     executor: Executor | None = None,
 ) -> CheckResult:
-    """Invoke a skill's pure-Python preprocessor in an isolated staging dir.
+    """Invoke a skill's pure-Python preprocessor with read-only staging-only confinement.
 
-    Receives ONLY stripped runtime input + built-in facts (never expected/ground_truth/real id).
+    Uses the caller's `executor` when provided, otherwise automatically uses the bubblewrap
+    `sandbox_executor()` whenever available on the host, and ALWAYS enforces an immutable
+    `sys.addaudithook` driver (`python3 -I`) blocking network, process spawning, writes, and
+    reads outside the staging directory and Python stdlib. Receives ONLY stripped runtime input
+    and built-in facts (never expected/ground_truth/real id).
     """
+    if preprocessor_path.suffix.lower() != ".py":
+        raise ValueError(f"Custom preprocessor must be a .py script: {preprocessor_path.name}")
     safe_payload = runtime_case_payload(
         case_payload,
         include_input=True,
         facts=case_payload.get("facts") if isinstance(case_payload.get("facts"), dict) else None,
     )
+    eff_executor = executor
+    if eff_executor is None:
+        try:
+            from p90.factory.sandbox import sandbox_available, sandbox_executor
+
+            if sandbox_available():
+                eff_executor = sandbox_executor()
+        except Exception:
+            eff_executor = None
+
     with tempfile.TemporaryDirectory(prefix="p90-preproc-") as tmp:
         staging_dir = Path(tmp)
         staged = _stage_script(preprocessor_path, staging_dir)
-        cmd_prefix = _command(staged, staging_dir, compile_timeout, executor)
         case_file = staging_dir / "case.json"
         case_file.write_text(json.dumps(safe_payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        cmd = [*cmd_prefix, "--case", _arg(case_file, staging_dir, executor)]
-        proc = _execute(cmd, staging_dir, timeout, executor)
+        py_bin = "python3" if eff_executor is not None else sys.executable
+        cmd = [
+            py_bin,
+            "-I",
+            "-c",
+            _PREPROCESS_CONFINED_DRIVER,
+            staged.relative_to(staging_dir).as_posix(),
+            _arg(case_file, staging_dir, eff_executor),
+        ]
+        proc = _execute(cmd, staging_dir, timeout, eff_executor)
         stdout = (proc.stdout or "").strip()
         stderr = (proc.stderr or "").strip()
         return CheckResult(passed=proc.returncode == 0, output=stdout, exit_code=proc.returncode, stderr=stderr)
