@@ -203,6 +203,10 @@ def _sha256_or_none(path: Path | None) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path is not None and path.is_file() else None
 
 
+def _current_builtin_preprocessor_sha256() -> str | None:
+    return _sha256_or_none(Path(__file__).resolve().parent / "preprocess.py")
+
+
 def skill_assets_sha256(skill_dir: Path) -> str | None:
     """Return deterministic SHA-256 of evals/assets/* when present, else None."""
     from p90.runner import _sha256_json
@@ -232,7 +236,7 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
     preprocessors = list(getattr(spec, "preprocessors", ()) or ())
     if preprocessors:
         hashes["preprocessors"] = preprocessors
-        hashes["builtin_preprocessor_sha256"] = _sha256_or_none(Path(__file__).resolve().parent / "preprocess.py")
+        hashes["builtin_preprocessor_sha256"] = _current_builtin_preprocessor_sha256()
     bundle = sorted(
         h
         for h in (
@@ -870,7 +874,7 @@ def compute_build_id(
 ) -> str:
     """Compute a deterministic short build ID from catalog contents, results logs, and brand assets."""
     hasher = hashlib.sha256()
-    canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id"}}
+    canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id", "builtin_preprocessor_sha256"}}
     hasher.update(json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     if latest_results:
         hasher.update(b"\n--latest-results--\n")
@@ -1364,6 +1368,7 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         "hypothesis": registry.get("hypothesis", ""),
         "reference_student": registry.get("reference_student", ""),
         "max_params_b": MAX_TOASTER_PARAMS_B,
+        "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
         "certification_policy": {
             "stage_1_security": "Zero-execution hardened static/AST scan (p90 scan --strict) + ClamAV virus scan + human maintainer review BEFORE any skill code runs.",
             "stage_2_p_vs_np": f"Independent P vs NP verification: 0 failures across >= {MIN_CERT_TRIALS} blind held-out trials (>= {MIN_HELDOUT_CASES} cases x >= {MIN_CERT_SEEDS} seeds) on <= {MAX_TOASTER_PARAMS_B}B model, SKILL.md <= {MAX_SKILL_LINES} lines, >= {MIN_DEV_CASES} disjoint dev cases.",
@@ -1489,7 +1494,7 @@ def _catalog_cache_fresh(root: Path, catalog_path: Path) -> bool:
     try:
         cat_mtime = catalog_path.stat().st_mtime
         preproc_src = Path(__file__).resolve().parent / "preprocess.py"
-        if preproc_src.exists() and preproc_src.stat().st_mtime > cat_mtime:
+        if preproc_src.exists() and preproc_src.stat().st_mtime >= cat_mtime:
             return False
         for rel in ("registry/tasks.json", "registry/domains", "skills", "results"):
             p = root / rel
@@ -1513,7 +1518,12 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
     if not rebuild and _catalog_cache_fresh(base, cat_path):
         try:
             loaded = json.loads(cat_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("skills"), list) and "stats" in loaded:
+            if (
+                isinstance(loaded, dict)
+                and isinstance(loaded.get("skills"), list)
+                and "stats" in loaded
+                and loaded.get("builtin_preprocessor_sha256") == _current_builtin_preprocessor_sha256()
+            ):
                 return hydrate_catalog(loaded)
         except (OSError, ValueError):
             pass

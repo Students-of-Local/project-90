@@ -9,7 +9,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from p90.catalog import compact_catalog_for_disk, hydrate_catalog, load_fast_catalog
+from p90.catalog import (
+    _current_builtin_preprocessor_sha256,
+    compact_catalog_for_disk,
+    hydrate_catalog,
+    load_fast_catalog,
+)
 from p90.script_runner import run_checker, run_checker_batch
 
 
@@ -148,7 +153,12 @@ class CompactCatalogTests(unittest.TestCase):
             (root / "registry" / "tasks.json").write_text('{"tasks":[]}', encoding="utf-8")
             (root / "site").mkdir()
             cat_path = root / "site" / "catalog.json"
-            cached = {"stats": {"total_tasks": 0}, "monorepo_skills": [], "skills": []}
+            cached = {
+                "stats": {"total_tasks": 0},
+                "monorepo_skills": [],
+                "skills": [],
+                "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
+            }
             cat_path.write_text(json.dumps(cached), encoding="utf-8")
             future = cat_path.stat().st_mtime + 10
             os.utime(cat_path, (future, future))

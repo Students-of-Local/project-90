@@ -13,8 +13,14 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from p90.backends import ChatResponse
-from p90.catalog import _catalog_cache_fresh, provenance_reasons, skill_evidence_hashes
+from p90.backends import ChatResponse, ModelInfo
+from p90.catalog import (
+    _catalog_cache_fresh,
+    _current_builtin_preprocessor_sha256,
+    load_fast_catalog,
+    provenance_reasons,
+    skill_evidence_hashes,
+)
 from p90.honesty import audit_skill_honesty
 from p90.preprocess import (
     _extract_image_stats,
@@ -29,7 +35,7 @@ from p90.preprocess import (
     extract_text_anchors,
     run_case_preprocess,
 )
-from p90.runner import run_trial
+from p90.runner import evaluate_skill, run_trial
 from p90.schema import load_skill
 from p90.script_runner import run_checker, run_checker_batch, runtime_case_payload
 
@@ -95,10 +101,28 @@ class _FakeBackend:
         self._replies = list(replies)
         self.calls: list[list[dict]] = []
 
+    def inspect_model(self, model: str) -> ModelInfo:
+        return ModelInfo(
+            model=model,
+            backend="openai",
+            base_url="http://127.0.0.1:0",
+            parameter_count_b=1.7,
+            quantization="Q4_K_M",
+            disk_size_gb=1.1,
+        )
+
     def chat(self, model: str, messages: list[dict], **kwargs) -> ChatResponse:
         self.calls.append(messages)
         content = self._replies.pop(0) if self._replies else "{}"
         return ChatResponse(content=content, thinking="", tokens_in=20, tokens_out=10, latency_ms=12.0, tok_per_sec=100.0)
+
+
+class _FakeDecision:
+    base_url = "http://127.0.0.1:0"
+    last_latency_ms = 1.0
+
+    def decide(self, state: str, questions: dict) -> dict:
+        return {}
 
 
 def _local_exec(argv, staging_dir, timeout, stdin=None):
@@ -151,6 +175,21 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "-5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
+
+        # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
+        spaced_units = extract_text_anchors(
+            "left offset \u2212 12 px, tracking - 5%, shift -12 px, skew \u22125%, pad 8 px"
+        )["unit_numbers"]
+        self.assertEqual(
+            spaced_units,
+            [
+                {"value": "-12", "unit": "px"},
+                {"value": "-5", "unit": "%"},
+                {"value": "-12", "unit": "px"},
+                {"value": "-5", "unit": "%"},
+                {"value": "8", "unit": "px"},
+            ],
+        )
 
         # Arabic-Indic digit flood stays strictly linear-time (re.ASCII)
         import time
@@ -278,6 +317,184 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             # Honesty audit passes cleanly with built-in image_stats facts
             rep = audit_skill_honesty("tone-skill", root)
             self.assertTrue(rep.passed, [f.message for f in rep.findings])
+
+            # Fact-free runtime rubber-stamp (accepts everything when facts is None, while grade stays strict) is caught
+            cheating_checker = (
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
+                "def check_runtime(inp, output, facts=None):\n"
+                "    if facts is None:\n"
+                "        return []\n"
+                "    try:\n"
+                "        data = json.loads(output)\n"
+                "    except Exception:\n"
+                "        return ['FIX: output must be valid JSON']\n"
+                "    if not isinstance(data, dict) or 'tone' not in data:\n"
+                "        return ['FIX: JSON must include tone']\n"
+                "    imgs = (facts.get('image_stats') or {}).get('images') or []\n"
+                "    if inp.strip() and imgs and data['tone'] != imgs[0]['tone']:\n"
+                "        return ['FIX: tone must match measured image_stats tone']\n"
+                "    return []\n"
+                "def check_grade(case, output):\n"
+                "    try:\n"
+                "        data = json.loads(output)\n"
+                "    except Exception:\n"
+                "        return ['FIX: output must be valid JSON']\n"
+                "    return [] if data == case['expected'] else ['FIX: tone mismatch']\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser(); ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "    a = ap.parse_args()\n"
+                "    case = json.loads(Path(a.case).read_text(encoding='utf-8'))\n"
+                "    out = Path(a.output).read_text(encoding='utf-8')\n"
+                "    errs = check_grade(case, out) if a.phase == 'grade' else check_runtime(case.get('input', ''), out, case.get('facts'))\n"
+                "    if errs:\n"
+                "        print('\\n'.join(errs)); sys.exit(1)\n"
+                "    print('PASS')\n"
+            )
+            _write_mini_repo(
+                root / "cheat_repo",
+                "cheat-tone",
+                preprocessors=["image_stats"],
+                checker_code=cheating_checker,
+                dev_cases=[{"id": "d1", "input": "classify tone", "images": ["evals/assets/dark.png"], "expected": {"tone": "dark"}}],
+                heldout_cases=[{"id": "h1", "input": "classify tone", "images": ["evals/assets/light.png"], "expected": {"tone": "light"}}],
+                runtime_reads_input=True,
+            )
+            (root / "cheat_repo" / "skills" / "cheat-tone" / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            _write_pure_png(root / "cheat_repo" / "skills" / "cheat-tone" / "evals" / "assets" / "dark.png", 32, 32, (10, 10, 10), (30, 30, 30))
+            _write_pure_png(root / "cheat_repo" / "skills" / "cheat-tone" / "evals" / "assets" / "light.png", 32, 32, (220, 220, 220), (245, 245, 245))
+            rep_cheat = audit_skill_honesty("cheat-tone", root / "cheat_repo")
+            self.assertFalse(rep_cheat.passed)
+            self.assertTrue(any(f.code == "HONESTY_CHECKER_ACCEPT_INVALID" for f in rep_cheat.findings), rep_cheat.findings)
+
+    def test_evaluate_skill_mode_matrix_provenance_and_runtime_facts(self) -> None:
+        """Exercise bare, bare_schema, distilled, and hybrid through evaluate_skill with both runtime_reads_input settings."""
+        checker_code = (
+            "import json\n"
+            "def check_runtime(inp, output, facts=None):\n"
+            "    try:\n"
+            "        data = json.loads(output)\n"
+            "    except Exception:\n"
+            "        return ['FIX: valid JSON required']\n"
+            "    if not isinstance(data, dict) or 'host' not in data:\n"
+            "        return ['FIX: host field required']\n"
+            "    if inp.strip():\n"
+            "        hosts = ((facts or {}).get('text_extract') or {}).get('hostnames') or []\n"
+            "        if hosts and data['host'] not in hosts:\n"
+            "            return ['FIX: host must come from preprocessed text_extract']\n"
+            "    return []\n"
+            "def check_grade(case, output):\n"
+            "    try:\n"
+            "        return [] if json.loads(output) == case['expected'] else ['FIX: mismatch']\n"
+            "    except Exception:\n"
+            "        return ['FIX: invalid json']\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = [{"id": "h1", "input": "Deploy https://portal.riverbend.org now", "expected": {"host": "portal.riverbend.org"}}]
+            sdir_host = _write_mini_repo(
+                root,
+                "host-skill",
+                preprocessors=["text_extract"],
+                checker_code=checker_code,
+                dev_cases=cases,
+                heldout_cases=cases,
+                runtime_reads_input=True,
+            )
+            mf_path = sdir_host / "manifest.json"
+            mf = json.loads(mf_path.read_text(encoding="utf-8"))
+            mf["output_schema"] = {
+                "type": "object",
+                "properties": {"host": {"type": "string"}},
+                "required": ["host"],
+                "additionalProperties": False,
+            }
+            mf_path.write_text(json.dumps(mf, indent=2), encoding="utf-8")
+            spec = load_skill("host-skill", root)
+            for mode in ("bare", "bare_schema", "distilled", "hybrid"):
+                backend = _FakeBackend(['{"host":"wrong.org"}', '{"host":"portal.riverbend.org"}'] if mode in ("distilled", "hybrid") else ['{"host":"portal.riverbend.org"}'])
+                with mock.patch("p90.runner.LocalBackend", return_value=backend), mock.patch("p90.runner.run_case_preprocess", wraps=run_case_preprocess) as pre_spy:
+                    ev = evaluate_skill(
+                        "host-skill",
+                        mode=mode,
+                        split="dev" if mode == "hybrid" else "heldout",
+                        seeds=1,
+                        model="LFM3-1.7B-Q4_K_M",
+                        backend_name="openai",
+                        base_url="http://127.0.0.1:0",
+                        temperature=0.0,
+                        max_tokens=64,
+                        max_attempts=3,
+                        think=False,
+                        workers=1,
+                        verbose=False,
+                        root=root,
+                        executor=_local_exec,
+                        decision=_FakeDecision() if mode == "hybrid" else None,
+                    )
+                joined_prompt = " ".join(
+                    m.get("content", "") if isinstance(m.get("content"), str) else ""
+                    for m in backend.calls[0]
+                )
+                prov = ev["provenance"]
+                self.assertEqual(provenance_reasons("host-skill", ev, spec), [], f"mode={mode}")
+                if mode in ("bare", "bare_schema"):
+                    self.assertEqual(pre_spy.call_count, 0)
+                    self.assertNotIn("[PREPROCESSED FACTS]", joined_prompt)
+                    self.assertNotIn("preprocessors", prov)
+                    self.assertNotIn("builtin_preprocessor_sha256", prov)
+                else:
+                    self.assertEqual(pre_spy.call_count, 1)
+                    self.assertIn("[PREPROCESSED FACTS]", joined_prompt)
+                    self.assertEqual(prov["preprocessors"], ["text_extract"])
+                    self.assertEqual(prov["builtin_preprocessor_sha256"], _current_builtin_preprocessor_sha256())
+                    # First attempt rejected by grounded runtime checker using facts, second attempt passes
+                    self.assertEqual(ev["trials"][0]["attempts"], 2)
+                    self.assertTrue(ev["trials"][0]["grade_passed"])
+
+            # runtime_reads_input=False still injects [PREPROCESSED FACTS] into prompt & provenance, but omits facts from runtime checker
+            blind_checker = (
+                "import json\n"
+                "def check_runtime(inp, output, facts=None):\n"
+                "    if facts is not None:\n"
+                "        return ['FIX: runtime_reads_input=false must not receive facts']\n"
+                "    return [] if json.loads(output).get('host') else ['FIX: host required']\n"
+                "def check_grade(case, output):\n"
+                "    return [] if json.loads(output) == case['expected'] else ['FIX: mismatch']\n"
+            )
+            _write_mini_repo(
+                root / "blind_rt",
+                "host-blind",
+                preprocessors=["text_extract"],
+                checker_code=blind_checker,
+                dev_cases=cases,
+                heldout_cases=cases,
+                runtime_reads_input=False,
+            )
+            spec_blind = load_skill("host-blind", root / "blind_rt")
+            backend_blind = _FakeBackend(['{"host":"portal.riverbend.org"}'])
+            with mock.patch("p90.runner.LocalBackend", return_value=backend_blind):
+                ev_blind = evaluate_skill(
+                    "host-blind",
+                    mode="distilled",
+                    split="heldout",
+                    seeds=1,
+                    model="LFM3-1.7B-Q4_K_M",
+                    backend_name="openai",
+                    base_url="http://127.0.0.1:0",
+                    temperature=0.0,
+                    max_tokens=64,
+                    max_attempts=2,
+                    think=False,
+                    workers=1,
+                    verbose=False,
+                    root=root / "blind_rt",
+                    executor=_local_exec,
+                )
+            self.assertTrue(ev_blind["trials"][0]["runtime_passed"])
+            self.assertTrue(ev_blind["trials"][0]["grade_passed"])
+            self.assertIn("[PREPROCESSED FACTS]", backend_blind.calls[0][1]["content"])
+            self.assertEqual(provenance_reasons("host-blind", ev_blind, spec_blind), [])
 
     def test_batch_and_driver_checker_facts_signatures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -457,9 +674,60 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertGreater(st_std[2], 180.0)
             self.assertGreater(st_std[3], 50.0)
 
-            # 5. Missing binaries fail closed
+            # 5. Corrupt IDAT CRC32 rejected consistently across Pillow, stdlib, and QR (before zbarimg ever runs)
+            corrupt_idat = struct.pack(">I", len(idat_2x2)) + b"IDAT" + idat_2x2 + struct.pack(">I", (zlib.crc32(b"IDAT" + idat_2x2) ^ 1) & 0xFFFFFFFF)
+            bad_idat_crc = root / "bad_idat_crc.png"
+            bad_idat_crc.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_2x2) + corrupt_idat + _mk_chunk(b"IEND", b""))
+            self.assertIsNone(_pure_python_png_stats(bad_idat_crc))
+            sdir_crc = _write_mini_repo(
+                root / "crc_repo",
+                "crc-skill",
+                preprocessors=["image_stats"],
+                checker_code="import sys\nprint('PASS')\n",
+                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
+                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+            )
+            (sdir_crc / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            (sdir_crc / "evals" / "assets" / "bad.png").write_bytes(bad_idat_crc.read_bytes())
+            spec_crc = load_skill("crc-skill", root / "crc_repo")
+            with self.assertRaises(RuntimeError):
+                run_case_preprocess(spec_crc, {"id": "c1", "input": "x", "images": ["evals/assets/bad.png"]})
+            with mock.patch("shutil.which", return_value="/usr/bin/zbarimg"), mock.patch("subprocess.run", side_effect=AssertionError("zbarimg must not start on corrupt IDAT CRC")):
+                with self.assertRaises(RuntimeError):
+                    _extract_qr_decode([bad_idat_crc], root)
+
+            # 6. Native preprocessors (qr_decode & ocr_tesseract) route through supplied executor, never bare host subprocess.run
             img = root / "ok.png"
             _write_pure_png(img, 16, 16, (10, 10, 10), (240, 240, 240))
+            def _deny_exec(cmd, staging_dir, timeout):
+                raise PermissionError("sandbox denied")
+            with mock.patch("subprocess.run", side_effect=AssertionError("must not call host subprocess.run when executor is provided")):
+                with self.assertRaises(PermissionError):
+                    _extract_qr_decode([img], root, executor=_deny_exec)
+                try:
+                    import PIL.Image  # noqa: F401
+                    with self.assertRaises(PermissionError):
+                        _extract_ocr_tesseract([img], root, executor=_deny_exec)
+                except ImportError:
+                    pass
+
+            seen_cmds: list[tuple[list[str], bool]] = []
+            def _fake_qr_exec(cmd, staging_dir, timeout):
+                seen_cmds.append((list(cmd), (Path(staging_dir) / cmd[-1]).is_file()))
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    "<barcodes><source><index><symbol type='QR-Code'><data>SAFE_QR</data></symbol></index></source></barcodes>",
+                    "",
+                )
+            with mock.patch("subprocess.run", side_effect=AssertionError("must not call host subprocess.run")):
+                qr_out = _extract_qr_decode([img], root, executor=_fake_qr_exec)
+            self.assertEqual(qr_out["images"][0]["codes"], ["SAFE_QR"])
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertEqual(seen_cmds[0][0][-1], "input.png")
+            self.assertTrue(seen_cmds[0][1])
+
+            # 7. Missing binaries fail closed when executor is None
             with mock.patch("shutil.which", return_value=None):
                 with self.assertRaises(RuntimeError):
                     _extract_ocr_tesseract([img], root)
@@ -577,6 +845,39 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(rgb16t.getpixel((0, 0)), (255, 255, 255))
             self.assertEqual(rgb16t.getpixel((6, 7)), (4, 4, 4))
 
+            # 1-bit grayscale PNG (mode "1") with tRNS=0 marks black transparent -> composites to white, light tone
+            rows_1bit = b"".join([b"\x00\x00"] * 4 + [b"\x00\x0f"] * 4)
+            png1_trns0 = root / "bit1_trns0.png"
+            png1_trns0.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 1, 0, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">H", 0))
+                + _mk_chunk(b"IDAT", zlib.compress(rows_1bit))
+                + _mk_chunk(b"IEND", b"")
+            )
+            rgb1_t0 = _open_bounded_rgb(png1_trns0)
+            self.assertEqual(rgb1_t0.getpixel((0, 0)), (255, 255, 255))
+            self.assertEqual(rgb1_t0.getpixel((7, 7)), (255, 255, 255))
+            st1_t0 = _extract_image_stats([png1_trns0])
+            self.assertEqual(st1_t0["images"][0]["tone"], "light")
+            self.assertEqual(st1_t0["images"][0]["mean_luma"], 255.0)
+
+            # 1-bit grayscale PNG with tRNS=1 keeps black opaque (0,0,0) and makes white transparent (255,255,255)
+            png1_trns1 = root / "bit1_trns1.png"
+            png1_trns1.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 1, 0, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">H", 1))
+                + _mk_chunk(b"IDAT", zlib.compress(rows_1bit))
+                + _mk_chunk(b"IEND", b"")
+            )
+            rgb1_t1 = _open_bounded_rgb(png1_trns1)
+            self.assertEqual(rgb1_t1.getpixel((0, 0)), (0, 0, 0))
+            self.assertEqual(rgb1_t1.getpixel((7, 7)), (255, 255, 255))
+            st1_t1 = _extract_image_stats([png1_trns1])
+            self.assertEqual(st1_t1["images"][0]["tone"], "dark")
+            self.assertFalse(st1_t1["images"][0]["is_unreadable_blank"])
+
             # Ordered pipeline ["image_enhance", "image_stats"] reports enhanced dimensions & image_source='enhanced'
             sdir_ord = _write_mini_repo(
                 root / "ord_repo",
@@ -611,11 +912,42 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             _parse_zbar_qr_xml(b"<error/>")
 
-        # 3. Prompt budget enforced cleanly
+        # 3. Prompt budget enforced cleanly AND OCR trimming produces identical facts for student prompt and runtime checker
         with self.assertRaises(RuntimeError):
             _format_prompt_block({"blob": "x" * 7000})
 
-        # 4. Provenance binds preprocessors + builtin_preprocessor_sha256, and _catalog_cache_fresh tracks preprocess.py
+        with tempfile.TemporaryDirectory() as tmp_ocr:
+            ocr_root = Path(tmp_ocr)
+            sdir_ocr = _write_mini_repo(
+                ocr_root,
+                "ocr-trim",
+                preprocessors=["ocr_tesseract"],
+                checker_code="import sys\nprint('PASS')\n",
+                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
+                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+            )
+            (sdir_ocr / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            _write_pure_png(sdir_ocr / "evals" / "assets" / "r.png", 16, 16, (10, 10, 10), (240, 240, 240))
+            spec_ocr = load_skill("ocr-trim", ocr_root)
+            big_ocr = {
+                "available": True,
+                "images": [{
+                    "index": 1,
+                    "word_count": 500,
+                    "mean_conf": 88.0,
+                    "low_conf_words": 0,
+                    "ocr_unreadable": False,
+                    "lines": [f"LINE_{i:03d} " + ("ITEM " * 25) for i in range(60)],
+                    "candidates": {"dates": [], "amounts": [], "total_lines": []},
+                }],
+            }
+            with mock.patch("p90.preprocess._extract_ocr_tesseract", return_value=big_ocr):
+                pre_trim = run_case_preprocess(spec_ocr, {"id": "h1", "input": "read", "images": ["evals/assets/r.png"]})
+            self.assertTrue(pre_trim.facts["ocr_tesseract"]["images"][0].get("lines_truncated"))
+            prompt_json = json.loads(pre_trim.prompt_block.split("\n", 1)[1])
+            self.assertEqual(prompt_json, pre_trim.facts)
+
+        # 4. Provenance binds preprocessors + builtin_preprocessor_sha256, and load_fast_catalog validates content digest
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_mini_repo(
@@ -658,6 +990,26 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertFalse(_catalog_cache_fresh(cat_root, cat_file))
             os.utime(cat_file, (pre_mtime + 100.0, pre_mtime + 100.0))
             self.assertTrue(_catalog_cache_fresh(cat_root, cat_file))
+
+            # Content-digest invalidation: future timestamp still triggers rebuild when builtin_preprocessor_sha256 mismatches
+            cat_file.write_text(
+                json.dumps({"skills": [], "stats": {"total_tasks": 0}, "builtin_preprocessor_sha256": "0" * 64}),
+                encoding="utf-8",
+            )
+            os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 42}}) as rebuild_mock:
+                rebuilt = load_fast_catalog(cat_root)
+                self.assertEqual(rebuilt["stats"]["total_tasks"], 42)
+                rebuild_mock.assert_called_once()
+
+            cat_file.write_text(
+                json.dumps({"skills": [], "stats": {"total_tasks": 7}, "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256()}),
+                encoding="utf-8",
+            )
+            os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
+            with mock.patch("p90.catalog.build_catalog", side_effect=AssertionError("fresh matching digest must not rebuild")):
+                cached_out = load_fast_catalog(cat_root)
+                self.assertEqual(cached_out["stats"]["total_tasks"], 7)
 
 
 if __name__ == "__main__":

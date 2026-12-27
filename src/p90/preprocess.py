@@ -52,7 +52,7 @@ _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4}
 _CELL_REF_RE = re.compile(r"\b([A-Z]{1,2}[1-9]\d{0,4})\b", re.ASCII)
 _INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b", re.ASCII)
 _UNIT_NUM_RE = re.compile(
-    r"(?:(?<![0-9.,])([-\u2212])|(?<![A-Za-z0-9.,\-\u2212]))(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
+    r"(?:(?<![0-9.,])([-\u2212])[ \t]*|(?<![A-Za-z0-9.,\-\u2212]))(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
     re.I | re.ASCII,
 )
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
@@ -169,11 +169,65 @@ def _stdlib_image_dimensions(path: Path) -> tuple[int, int] | None:
     return None
 
 
+def _assert_png_chunks_valid(path: Path) -> None:
+    """Bounded streaming PNG chunk and CRC32 validator shared across all PNG consumers."""
+    import struct
+    import zlib
+
+    with path.open("rb") as fh:
+        sig = fh.read(8)
+        if sig != b"\x89PNG\r\n\x1a\n":
+            raise RuntimeError(f"Invalid PNG signature in {path.name!r}.")
+        saw_ihdr = False
+        saw_idat = False
+        saw_iend = False
+        total_read = 8
+        while True:
+            hdr = fh.read(8)
+            if len(hdr) != 8:
+                raise RuntimeError(f"Truncated PNG chunk header in {path.name!r}.")
+            total_read += 8
+            length, ctype = struct.unpack(">I4s", hdr)
+            if length > _MAX_PNG_FILE_BYTES or total_read + length + 4 > _MAX_PNG_FILE_BYTES:
+                raise RuntimeError(f"PNG chunk length exceeds safe limit in {path.name!r}.")
+            chunk = fh.read(length)
+            crc_raw = fh.read(4)
+            if len(chunk) != length or len(crc_raw) != 4:
+                raise RuntimeError(f"Truncated PNG chunk {ctype!r} in {path.name!r}.")
+            total_read += length + 4
+            if (ctype[0] & 0x20) == 0 or ctype == b"tRNS":
+                crc_expected = struct.unpack(">I", crc_raw)[0]
+                if (zlib.crc32(ctype + chunk) & 0xFFFFFFFF) != crc_expected:
+                    raise RuntimeError(f"Corrupt PNG CRC32 in chunk {ctype.decode('latin1', 'replace')!r} of {path.name!r}.")
+            if ctype == b"IHDR":
+                if saw_ihdr or length != 13:
+                    raise RuntimeError(f"Invalid PNG IHDR chunk in {path.name!r}.")
+                saw_ihdr = True
+                w, h = struct.unpack(">II", chunk[:8])
+                if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS:
+                    raise RuntimeError(f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit.")
+            elif ctype == b"IDAT":
+                if not saw_ihdr:
+                    raise RuntimeError(f"PNG IDAT before IHDR in {path.name!r}.")
+                saw_idat = True
+            elif ctype == b"IEND":
+                if length != 0:
+                    raise RuntimeError(f"Non-empty PNG IEND chunk in {path.name!r}.")
+                saw_iend = True
+                break
+        if not saw_ihdr or not saw_idat or not saw_iend:
+            raise RuntimeError(f"Incomplete PNG chunk stream in {path.name!r}.")
+
+
 def _assert_image_bounds(path: Path) -> tuple[int, int]:
-    """Enforce shared file-size and pixel-count caps before ANY decoder or external tool runs."""
+    """Enforce shared file-size, PNG chunk/CRC, and pixel-count caps before ANY decoder or external tool runs."""
     size_bytes = path.stat().st_size
     if size_bytes > _MAX_PNG_FILE_BYTES:
         raise RuntimeError(f"Image {path.name!r} exceeds {_MAX_PNG_FILE_BYTES} byte limit ({size_bytes} bytes).")
+    with path.open("rb") as fh:
+        magic = fh.read(8)
+    if magic == b"\x89PNG\r\n\x1a\n":
+        _assert_png_chunks_valid(path)
     dims = _stdlib_image_dimensions(path)
     if dims is None:
         try:
@@ -205,13 +259,13 @@ def _open_bounded_rgb(path: Path) -> Any:
                 trns = img.info.get("transparency")
                 trns_int = trns if isinstance(trns, int) else None
                 img_i = img.convert("I")
-                data_i = img_i.getdata()
+                data_i = img_i.get_flattened_data() if hasattr(img_i, "get_flattened_data") else img_i.getdata()
                 scaled_bytes = bytes(
                     255 if (trns_int is not None and p == trns_int) else (0 if p <= 0 else (255 if p >= 65535 else (p + 128) // 257))
                     for p in data_i
                 )
                 img = Image.frombytes("L", img_i.size, scaled_bytes)
-            if img.mode in ("RGBA", "LA", "PA") or (img.mode in ("P", "L", "RGB") and "transparency" in img.info):
+            if img.mode in ("RGBA", "LA", "PA") or ("transparency" in img.info):
                 rgba = img.convert("RGBA")
                 bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
                 return Image.alpha_composite(bg, rgba).convert("RGB")
@@ -672,18 +726,59 @@ def _parse_tesseract_tsv(tsv_text: str) -> tuple[list[str], float, int, int]:
     return lines, mean_conf, len(confs), low_conf
 
 
-def _run_tesseract_one(tesseract_bin: str, img_path: Path, psm: int, env: dict[str, str]) -> tuple[list[str], float, int, int]:
-    proc = subprocess.run(
-        [tesseract_bin, str(img_path), "stdout", "--psm", str(psm), "tsv"],
+def _run_external_tool(
+    cmd_prefix: list[str],
+    target_path: Path,
+    cmd_suffix: list[str],
+    *,
+    timeout: float,
+    env: dict[str, str],
+    text: bool,
+    executor: Any = None,
+) -> subprocess.CompletedProcess:
+    """Run a native preprocessing binary either through a supplied sandbox executor or direct host subprocess."""
+    if executor is not None:
+        import tempfile
+
+        suffix = target_path.suffix.lower()
+        if not re.fullmatch(r"\.[a-z0-9]{1,8}", suffix):
+            suffix = ".img"
+        with tempfile.TemporaryDirectory(prefix="p90-pre-tool-") as tmp_dir:
+            stage = Path(tmp_dir)
+            staged_name = f"input{suffix}"
+            shutil.copyfile(target_path, stage / staged_name)
+            return executor([*cmd_prefix, staged_name, *cmd_suffix], stage, timeout)
+    return subprocess.run(
+        [*cmd_prefix, str(target_path), *cmd_suffix],
         capture_output=True,
-        text=True,
-        timeout=15,
+        text=text,
+        timeout=timeout,
         env=env,
         check=False,
     )
+
+
+def _run_tesseract_one(
+    tesseract_bin: str,
+    img_path: Path,
+    psm: int,
+    env: dict[str, str],
+    *,
+    executor: Any = None,
+) -> tuple[list[str], float, int, int]:
+    proc = _run_external_tool(
+        [tesseract_bin],
+        img_path,
+        ["stdout", "--psm", str(psm), "tsv"],
+        timeout=15.0,
+        env=env,
+        text=True,
+        executor=executor,
+    )
     if proc.returncode != 0:
         raise RuntimeError(f"tesseract exited {proc.returncode}.")
-    return _parse_tesseract_tsv(proc.stdout or "")
+    out_text = proc.stdout.decode("utf-8", errors="replace") if isinstance(proc.stdout, (bytes, bytearray)) else (proc.stdout or "")
+    return _parse_tesseract_tsv(out_text)
 
 
 def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
@@ -723,12 +818,19 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
     }
 
 
-def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) -> dict[str, Any]:
+def _extract_ocr_tesseract(
+    image_paths: list[Path],
+    staging_dir: Path | None,
+    *,
+    executor: Any = None,
+) -> dict[str, Any]:
     if not image_paths:
         return {"available": True, "images": []}
     tesseract_bin = shutil.which("tesseract")
     if not tesseract_bin:
-        raise RuntimeError("ocr_tesseract requires the `tesseract` binary on PATH.")
+        if executor is None:
+            raise RuntimeError("ocr_tesseract requires the `tesseract` binary on PATH.")
+        tesseract_bin = "tesseract"
 
     import tempfile
 
@@ -754,16 +856,22 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
             prep_path = work_dir / f"ocr_{idx}.png"
             gray.save(prep_path, format="PNG")
 
-            lines, mean_conf, word_count, low_conf = _run_tesseract_one(tesseract_bin, prep_path, 6, env)
+            lines, mean_conf, word_count, low_conf = _run_tesseract_one(
+                tesseract_bin, prep_path, 6, env, executor=executor
+            )
             # Fallback to PSM 4 (single column receipts/invoices) when PSM 6 finds sparse or low-confidence text
             if word_count < 8 or mean_conf < 55.0:
-                alt_lines, alt_conf, alt_words, alt_low = _run_tesseract_one(tesseract_bin, prep_path, 4, env)
+                alt_lines, alt_conf, alt_words, alt_low = _run_tesseract_one(
+                    tesseract_bin, prep_path, 4, env, executor=executor
+                )
                 if (alt_words * alt_conf) > (word_count * mean_conf):
                     lines, mean_conf, word_count, low_conf = alt_lines, alt_conf, alt_words, alt_low
 
             # Also compare against raw un-preprocessed image if still weak
             if word_count < 8 or mean_conf < 50.0:
-                raw_lines, raw_conf, raw_words, raw_low = _run_tesseract_one(tesseract_bin, path, 6, env)
+                raw_lines, raw_conf, raw_words, raw_low = _run_tesseract_one(
+                    tesseract_bin, path, 6, env, executor=executor
+                )
                 if (raw_words * raw_conf) > (word_count * mean_conf):
                     lines, mean_conf, word_count, low_conf = raw_lines, raw_conf, raw_words, raw_low
 
@@ -850,23 +958,31 @@ def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
     return codes
 
 
-def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dict[str, Any]:
+def _extract_qr_decode(
+    image_paths: list[Path],
+    staging_dir: Path | None,
+    *,
+    executor: Any = None,
+) -> dict[str, Any]:
     if not image_paths:
         return {"available": True, "images": []}
     zbar = shutil.which("zbarimg")
     if not zbar:
-        raise RuntimeError("qr_decode requires the `zbarimg` binary on PATH.")
+        if executor is None:
+            raise RuntimeError("qr_decode requires the `zbarimg` binary on PATH.")
+        zbar = "zbarimg"
     env = _clean_env(staging_dir)
     items: list[dict[str, Any]] = []
     for idx, path in enumerate(image_paths, start=1):
         _assert_image_bounds(path)
-        proc = subprocess.run(
-            [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable", str(path)],
-            capture_output=True,
-            text=False,
-            timeout=10,
+        proc = _run_external_tool(
+            [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable"],
+            path,
+            [],
+            timeout=10.0,
             env=env,
-            check=False,
+            text=False,
+            executor=executor,
         )
         if proc.returncode not in (0, 4):
             raise RuntimeError(f"zbarimg exited {proc.returncode}.")
@@ -1009,13 +1125,15 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     }
 
 
-def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str:
+def _budget_facts_and_prompt(facts: dict[str, Any], custom_context: str = "") -> tuple[dict[str, Any], str]:
+    """Produce one budgeted facts dict and its exact prompt block so student and checker see identical facts."""
     ctx_clean = custom_context.strip()
     ctx_section = f"[PREPROCESSED CONTEXT]\n{ctx_clean}" if ctx_clean else ""
     facts_prefix = "[PREPROCESSED FACTS]\n"
     sep = "\n\n" if (facts and ctx_section) else ""
     facts_budget = _MAX_PROMPT_FACTS_CHARS - len(ctx_section) - len(sep) - (len(facts_prefix) if facts else 0)
 
+    budgeted_facts: dict[str, Any] = facts
     sections: list[str] = []
     if facts:
         if facts_budget <= 2:
@@ -1043,6 +1161,7 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
                 raise RuntimeError(
                     f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
                 )
+            budgeted_facts = trimmed
         sections.append(f"{facts_prefix}{compact}")
     if ctx_section:
         sections.append(ctx_section)
@@ -1051,7 +1170,11 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
         raise RuntimeError(
             f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget ({len(assembled)} chars)."
         )
-    return assembled
+    return budgeted_facts, assembled
+
+
+def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str:
+    return _budget_facts_and_prompt(facts, custom_context)[1]
 
 
 def run_case_preprocess(
@@ -1091,16 +1214,17 @@ def run_case_preprocess(
                 images_source = "enhanced"
             facts["image_enhance"] = {"enhanced_count": len(enhanced_images)}
         elif name == "ocr_tesseract":
-            facts["ocr_tesseract"] = _extract_ocr_tesseract(active_images, staging_dir)
+            facts["ocr_tesseract"] = _extract_ocr_tesseract(active_images, staging_dir, executor=executor)
         elif name == "qr_decode":
-            facts["qr_decode"] = _extract_qr_decode(active_images, staging_dir)
+            facts["qr_decode"] = _extract_qr_decode(active_images, staging_dir, executor=executor)
         elif name == "text_extract":
             facts["text_extract"] = extract_text_anchors(input_text)
 
+    budgeted_facts, prompt_block = _budget_facts_and_prompt(facts)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     return PreprocessResult(
-        facts=facts,
-        prompt_block=_format_prompt_block(facts),
+        facts=budgeted_facts,
+        prompt_block=prompt_block,
         enhanced_images=tuple(enhanced_images),
         latency_ms=latency_ms,
     )

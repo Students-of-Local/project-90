@@ -1305,14 +1305,14 @@ def _audit_checker(
                 )
                 return probes_run, len(audited), mode
 
-    def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
+    def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]], *, include_facts: bool = True) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
             chunk_size = max(1, (len(jobs) + _MAX_WORKERS - 1) // _MAX_WORKERS)
             chunks = [jobs[i:i + chunk_size] for i in range(0, len(jobs), chunk_size)]
 
             def _run_chunk(chunk: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
                 batch_in = [
-                    (j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, facts_by_label.get(j[0]) if j[2] == "runtime" else None)
+                    (j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, facts_by_label.get(j[0]) if (include_facts and j[2] == "runtime") else None)
                     for j in chunk
                 ]
                 try:
@@ -1322,7 +1322,7 @@ def _audit_checker(
                     return [
                         _run_checker_probe(
                             spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor,
-                            facts=facts_by_label.get(j[0]) if j[2] == "runtime" else None,
+                            facts=facts_by_label.get(j[0]) if (include_facts and j[2] == "runtime") else None,
                         )
                         for j in chunk
                     ]
@@ -1335,7 +1335,7 @@ def _audit_checker(
                     pool.map(
                         lambda j: _run_checker_probe(
                             spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor,
-                            facts=facts_by_label.get(j[0]) if j[2] == "runtime" else None,
+                            facts=facts_by_label.get(j[0]) if (include_facts and j[2] == "runtime") else None,
                         ),
                         jobs,
                     )
@@ -1384,6 +1384,25 @@ def _audit_checker(
         elif passed:
             findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Grade accepted invalid probe ({pname}) on {label}", rel))
             return probes_run, len(audited), mode
+
+    if has_pre and reads_input:
+        # Also verify the fact-free runtime path (baseline/no-facts) rejects invalid outputs cleanly.
+        nofacts_jobs = [
+            (label, case, "runtime", f"{pname}:no_facts", pval)
+            for pname, pval in fixed_probes
+            for label, _, case in audited
+            if not _matches_case_answer(pval, case, grading_mode=grading_mode)
+        ]
+        nofacts_res = _run_batch(nofacts_jobs, include_facts=False)
+        probes_run += len(nofacts_jobs)
+        for (label, _, phase, pname_nf, _), (passed, ec, out, err) in zip(nofacts_jobs, nofacts_res):
+            base_pname = pname_nf.split(":", 1)[0]
+            if not _checker_outcome_ok(rel, label, phase, pname_nf, (passed, ec, out, err), findings):
+                return probes_run, len(audited), mode
+            expect_rt_nf: bool | None = None if ((base_pname == "empty_json" and allows_obj and not has_req) or (base_pname == "nonempty_json" and allows_obj and not has_req and open_add)) else False
+            if expect_rt_nf is False and passed:
+                findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Checker accepted invalid probe ({pname_nf}) on {label}", rel))
+                return probes_run, len(audited), mode
 
     for pname, pval in fixed_probes:
         outcomes = rt_outcomes[pname]
