@@ -6,20 +6,20 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 10,863 canonical workflows packaged & verified (610 skills) · 183 awaiting tests
+- **Status:** P90 Certified: 11,019 canonical workflows packaged & verified (619 skills) · 27 awaiting tests
 - **Cataloged repetitive tasks:** 11,046 across 74 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified skills (Zero-Failure Release Bar):** 610
-- **Unique blind held-out cases (certified skills):** 24,874
-- **Multi-seed gate runs (3 seeds per skill at temp=0):** 74,622 (0 failures on held-out gates)
+- **Verified skills (Zero-Failure Release Bar):** 619
+- **Unique blind held-out cases (certified skills):** 25,194
+- **Multi-seed gate runs (3 seeds per skill at temp=0):** 75,582 (0 failures on held-out gates)
 - **Release bar:** `<= 3B` local model + audited deterministic scripts, blind `heldout.jsonl`, **0 failures on held-out gates** across all seeds (1 failure blocks merge).
 
 ## Benchmark Tier Split
 
 | Tier | Certified Skills | Canonical Workflows Packaged & Verified | Unique Held-Out Cases | Multi-Seed Gate Runs (3 seeds @ temp=0) | Held-Out Gate Failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 474 | 8,535 | 18,838 | 56,514 | 0 |
+| **Tier 1: Unstructured / Messy-Input Extraction Skills** | 483 | 8,691 | 19,158 | 57,474 | 0 |
 | **Tier 2: Deterministic Routed Tool Suites** | 136 | 2,328 | 6,036 | 18,108 | 0 |
-| **Total Monorepo Certified** | **610** | **10,863** | **24,874** | **74,622** | **0** |
+| **Total Monorepo Certified** | **619** | **11,019** | **25,194** | **75,582** | **0** |
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
@@ -298,13 +298,22 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `n94-health-adm-01` | `p90-10k-health-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +90.0 pp (vs bare+schema) | 0 | 1.07 | 228.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-mfg-qa-01` | `p90-10k-mfg-supply` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +91.7 pp (vs bare+schema) | 0 | 1.10 | 21.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-mfg-qa-02` | `p90-10k-mfg-supply` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +96.7 pp (vs bare+schema) | 0 | 1.00 | 19.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n94-mixed-01` | `p90-10k-general-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +90.0 pp (vs bare+schema) | 0 | 1.02 | 153.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-mixed-02` | `p90-10k-general-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.02 | 36.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-mixed-03` | `p90-10k-general-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +90.8 pp (vs bare+schema) | 0 | 1.02 | 18.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-mixed-04` | `p90-10k-general-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 38 | 3 | 0/114 (0.0%) | 114/114 (100.0%) | +82.5 pp (vs bare+schema) | 0 | 1.20 | 18.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-office-ops-01` | `p90-10k-office-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp (vs bare+schema) | 0 | 1.32 | 12.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-office-ops-02` | `p90-10k-office-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.18 | 11.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n94-sw-dev-01` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +90.8 pp (vs bare+schema) | 0 | 1.20 | 31.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n94-sw-dev-02` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.0 pp (vs bare+schema) | 0 | 1.20 | 24.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n94-sw-dev-03` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +89.2 pp (vs bare+schema) | 0 | 1.05 | 28.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n94-sw-dev-04` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +89.2 pp (vs bare+schema) | 0 | 1.07 | 61.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n94-sw-dev-05` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +99.2 pp (vs bare+schema) | 0 | 1.09 | 56.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n94-sw-dev-06` | `p90-10k-software-dev` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +97.5 pp (vs bare+schema) | 0 | 1.32 | 36.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n95-audio-01` | `audio-omni` | `LFM3-Omni-2B-GGUF:Q4_K_M` | 1.09 GB | 22 | 3 | 0/66 (0.0%) | 66/66 (100.0%) | +81.8 pp (vs bare+schema) | 0 | 1.00 | 84.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n95-maker-media-01` | `maker-media` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 12 | 3 | 0/36 (0.0%) | 36/36 (100.0%) | +66.7 pp (vs bare+schema) | 0 | 1.00 | 29.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n95-text-cleanup-01` | `p90-10k-general-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 34 | 3 | 0/102 (0.0%) | 102/102 (100.0%) | +86.3 pp (vs bare+schema) | 0 | 1.03 | 29.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `n95-text-cleanup-02` | `p90-10k-general-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 34 | 3 | 0/102 (0.0%) | 102/102 (100.0%) | +91.2 pp (vs bare+schema) | 0 | 1.18 | 20.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n95-vl-03` | `multimodal-vl` | `LFM3-VL-2B-GGUF:Q4_K_M` | 1.09 GB | 16 | 3 | 3/48 (6.2%) | 48/48 (100.0%) | +75.0 pp (vs bare+schema) | 0 | 1.06 | 28.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n95-vl-04` | `p90-10k-multimodal-vl` | `LFM3-VL-2B-GGUF:Q4_K_M` | 1.09 GB | 15 | 3 | 0/45 (0.0%) | 45/45 (100.0%) | +86.7 pp (vs bare+schema) | 0 | 1.07 | 19.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `n95-vl-05` | `multimodal-vl` | `LFM3-VL-2B-GGUF:Q4_K_M` | 1.09 GB | 15 | 3 | 0/45 (0.0%) | 45/45 (100.0%) | +86.7 pp (vs bare+schema) | 0 | 1.13 | 27.1 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -880,13 +889,22 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `n94-health-adm-01` | 0/120 (0.0%) | 12/120 (10.0%) | 120/120 (100.0%) | +10.0 pp | +90.0 pp |
 | `n94-mfg-qa-01` | 0/120 (0.0%) | 10/120 (8.3%) | 120/120 (100.0%) | +8.3 pp | +91.7 pp |
 | `n94-mfg-qa-02` | 0/120 (0.0%) | 4/120 (3.3%) | 120/120 (100.0%) | +3.3 pp | +96.7 pp |
+| `n94-mixed-01` | 0/120 (0.0%) | 12/120 (10.0%) | 120/120 (100.0%) | +10.0 pp | +90.0 pp |
 | `n94-mixed-02` | 0/120 (0.0%) | 6/120 (5.0%) | 120/120 (100.0%) | +5.0 pp | +95.0 pp |
 | `n94-mixed-03` | 0/120 (0.0%) | 11/120 (9.2%) | 120/120 (100.0%) | +9.2 pp | +90.8 pp |
 | `n94-mixed-04` | 0/114 (0.0%) | 20/114 (17.5%) | 114/114 (100.0%) | +17.5 pp | +82.5 pp |
 | `n94-office-ops-01` | 0/120 (0.0%) | 0/120 (0.0%) | 120/120 (100.0%) | +0.0 pp | +100.0 pp |
 | `n94-office-ops-02` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `n94-sw-dev-01` | 0/120 (0.0%) | 11/120 (9.2%) | 120/120 (100.0%) | +9.2 pp | +90.8 pp |
+| `n94-sw-dev-02` | 0/120 (0.0%) | 6/120 (5.0%) | 120/120 (100.0%) | +5.0 pp | +95.0 pp |
+| `n94-sw-dev-03` | 0/120 (0.0%) | 13/120 (10.8%) | 120/120 (100.0%) | +10.8 pp | +89.2 pp |
+| `n94-sw-dev-04` | 0/120 (0.0%) | 13/120 (10.8%) | 120/120 (100.0%) | +10.8 pp | +89.2 pp |
+| `n94-sw-dev-05` | 0/120 (0.0%) | 1/120 (0.8%) | 120/120 (100.0%) | +0.8 pp | +99.2 pp |
+| `n94-sw-dev-06` | 0/120 (0.0%) | 3/120 (2.5%) | 120/120 (100.0%) | +2.5 pp | +97.5 pp |
 | `n95-audio-01` | 0/66 (0.0%) | 12/66 (18.2%) | 66/66 (100.0%) | +18.2 pp | +81.8 pp |
+| `n95-maker-media-01` | 0/36 (0.0%) | 12/36 (33.3%) | 36/36 (100.0%) | +33.3 pp | +66.7 pp |
+| `n95-text-cleanup-01` | 0/102 (0.0%) | 14/102 (13.7%) | 102/102 (100.0%) | +13.7 pp | +86.3 pp |
+| `n95-text-cleanup-02` | 0/102 (0.0%) | 9/102 (8.8%) | 102/102 (100.0%) | +8.8 pp | +91.2 pp |
 | `n95-vl-03` | 3/48 (6.2%) | 12/48 (25.0%) | 48/48 (100.0%) | +18.8 pp | +75.0 pp |
 | `n95-vl-04` | 0/45 (0.0%) | 6/45 (13.3%) | 45/45 (100.0%) | +13.3 pp | +86.7 pp |
 | `n95-vl-05` | 0/45 (0.0%) | 6/45 (13.3%) | 45/45 (100.0%) | +13.3 pp | +86.7 pp |

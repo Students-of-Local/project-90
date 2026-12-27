@@ -1,0 +1,1908 @@
+{
+  "id": "n94-mixed-01",
+  "name": "n94-mixed-01",
+  "title": "N94 Mixed 01",
+  "version": "1.0.0",
+  "domain": "p90-10k-general-ops",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "max_params_b": 3.0,
+  "max_tokens": 256,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "tags": [
+    "accounting",
+    "gaap",
+    "i18n",
+    "clinical-lab",
+    "biostats",
+    "unstructured-extraction"
+  ],
+  "fulfills": [
+    "fin-gl-manual-je-anomaly-audit",
+    "fin-gl-multiemployer-withdrawal",
+    "fin-gl-overhead-absorption-true",
+    "fin-gl-retained-earnings-roll",
+    "fin-gl-reversing-accrual-audit",
+    "fin-gl-rsu-forfeiture-trueup",
+    "fin-gl-sale-leaseback-asc842",
+    "fin-gl-sbc-black-scholes-asc718",
+    "fin-gl-sec174-rd-cap-amort",
+    "fin-gl-segment-asc280-10pct",
+    "xliff-gettext-po-lint",
+    "med-lab-bloodbank-antibody-panel-grid",
+    "med-lab-bloodgas-quality-bounds",
+    "med-lab-bsc-hood-cert-compliance",
+    "med-lab-cap-checklist-deficiency-log",
+    "med-lab-centrifuge-rpm-to-rcf-calc",
+    "med-meta-analysis-forest-weight-calc",
+    "med-prisma-citation-dedup-kappa",
+    "med-survival-km-followup-day-math",
+    "med-trial-blinding-code-break-audit"
+  ],
+  "model_requirements": {
+    "max_params_b": 3.0,
+    "reference": "LFM3-1.7B"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "think": false,
+    "max_tokens": 256
+  },
+  "verification": {
+    "command": "python3 -m unittest discover -s tests -t .",
+    "max_attempts": 6
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "fin-gl-retained-earnings-roll",
+      "fields": {
+        "prior_re": 10000,
+        "net_inc": 3000,
+        "div": 500,
+        "adj": 100
+      }
+    },
+    {
+      "workflow": "fin-gl-sec174-rd-cap-amort",
+      "fields": {
+        "us_rd": 200000,
+        "nonus_rd": 90000
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "enum": [
+          "fin-gl-manual-je-anomaly-audit",
+          "fin-gl-multiemployer-withdrawal",
+          "fin-gl-overhead-absorption-true",
+          "fin-gl-retained-earnings-roll",
+          "fin-gl-reversing-accrual-audit",
+          "fin-gl-rsu-forfeiture-trueup",
+          "fin-gl-sale-leaseback-asc842",
+          "fin-gl-sbc-black-scholes-asc718",
+          "fin-gl-sec174-rd-cap-amort",
+          "fin-gl-segment-asc280-10pct",
+          "xliff-gettext-po-lint",
+          "med-lab-bloodbank-antibody-panel-grid",
+          "med-lab-bloodgas-quality-bounds",
+          "med-lab-bsc-hood-cert-compliance",
+          "med-lab-cap-checklist-deficiency-log",
+          "med-lab-centrifuge-rpm-to-rcf-calc",
+          "med-meta-analysis-forest-weight-calc",
+          "med-prisma-citation-dedup-kappa",
+          "med-survival-km-followup-day-math",
+          "med-trial-blinding-code-break-audit"
+        ]
+      },
+      "fields": {
+        "type": "object",
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^\"\\\\\\[\\]]*$"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "bare_prompt": "Given a memo for N94 Mixed 01, identify the matching workflow slug below and return its exact JSON result directly. Return status='valid' with computed fields, status='invalid' with error='bad_input'|'bad_shape'|'bad_json', or status='needs_more_data' with sorted missing keys. Pipe lists split on '|' rejecting empty items; '//' is integer floor division. Rules:\n- fin-gl-manual-je-anomaly-audit (amts, is_weekend, sod_break): pipe ints>0, bools; round_k=any(x%1000==0), flagged=wk or sb or round_k.\n- fin-gl-multiemployer-withdrawal (pmt, years, ibr_bps): ints>0 -> {nom_total: pmt*years, ibr_bps}.\n- fin-gl-overhead-absorption-true (applied, actual): ints>=0; d=applied-actual -> {var_amt: d, status_oh: 'over'|'under'|'exact'}.\n- fin-gl-retained-earnings-roll (prior_re, net_inc, div, adj): ints -> {ending_re: prior_re+net_inc-div+adj}.\n- fin-gl-reversing-accrual-audit (accruals, reversals): pipe lists -> {orphan_n: len(set(a)-set(r)), dup_n: len(r)-len(set(r))}.\n- fin-gl-rsu-forfeiture-trueup (booked, earned): ints>=0 -> {trueup_je: earned-booked}.\n- fin-gl-sale-leaseback-asc842 (proceeds, nbv, fv): ints>=0 -> {gain_amt: proceeds-nbv, off_market: proceeds!=fv}.\n- fin-gl-sbc-black-scholes-asc718 (grant_fv, months_n): grant_fv>=0, months_n>0 -> {monthly_sbc: grant_fv//months_n}.\n- fin-gl-sec174-rd-cap-amort (us_rd, nonus_rd): ints>=0 -> {yr1_amort: (us_rd//10)+(nonus_rd//30)}.\n- fin-gl-segment-asc280-10pct (seg_revs, total_rev): pipe ints>=0, total_rev>0 -> {reportable_n: count(x*10>=total_rev), seg_n}.\n- xliff-gettext-po-lint (src_fmt, dst_fmt, nplurals): pipe lists, nplurals>0 -> {fmt_ok: sorted(s)==sorted(d), nplurals}.\n- med-lab-bloodbank-antibody-panel-grid (cells, rxn): equal-len pipe strs & ints -> {ruled_out_n: count(0), pos_n}.\n- med-lab-bloodgas-quality-bounds (ph_x100, pco2, hco3): ints>0 -> {acidemic: ph_x100<735, alkalemic: ph_x100>745}.\n- med-lab-bsc-hood-cert-compliance (unit_id, fpm, cert_days, flush_ok): str, ints>=0, bool -> {unit_id, bsc_ok: 80<=fpm<=120 and cert_days<=365 and flush_ok}.\n- med-lab-cap-checklist-deficiency-log (item_codes, open_n, has_capa): pipe list, 0<=open_n<=len, bool -> {items_n, cap_ok: open_n==0 or has_capa}.\n- med-lab-centrifuge-rpm-to-rcf-calc (rpm, max_rpm): rpm>=0, max_rpm>0 -> {safe_speed: rpm<=max_rpm}.\n- med-meta-analysis-forest-weight-calc (q_x10, df): q_x10>=0, df>0 -> {i2_pct: max(0,((q_x10-df*10)*100)//q_x10) if q_x10>0 else 0}.\n- med-prisma-citation-dedup-kappa (agree_n, total_n): 0<=agree_n<=total_n, total_n>0 -> {agree_pct: (agree_n*100)//total_n}.\n- med-survival-km-followup-day-math (index_d, end_d, is_event): ints, bool; fu=end_d-index_d -> {followup_d: fu, event_flag: int(is_event), neg_flag: fu<0}.\n- med-trial-blinding-code-break-audit (has_reason, notify_hr): bool, int>=0 -> {audit_ok: has_reason and notify_hr<=24}.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "flagged",
+          "round_k"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-manual-je-anomaly-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flagged": {
+            "type": "boolean"
+          },
+          "round_k": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-manual-je-anomaly-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-manual-je-anomaly-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "nom_total",
+          "ibr_bps"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-multiemployer-withdrawal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nom_total": {
+            "type": "integer"
+          },
+          "ibr_bps": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-multiemployer-withdrawal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-multiemployer-withdrawal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "var_amt",
+          "status_oh"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-overhead-absorption-true"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "var_amt": {
+            "type": "integer"
+          },
+          "status_oh": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-overhead-absorption-true"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-overhead-absorption-true"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "ending_re"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-retained-earnings-roll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ending_re": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-retained-earnings-roll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-retained-earnings-roll"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "orphan_n",
+          "dup_n"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-reversing-accrual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orphan_n": {
+            "type": "integer"
+          },
+          "dup_n": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-reversing-accrual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-reversing-accrual-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "trueup_je"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-rsu-forfeiture-trueup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "trueup_je": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-rsu-forfeiture-trueup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-rsu-forfeiture-trueup"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "gain_amt",
+          "off_market"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sale-leaseback-asc842"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gain_amt": {
+            "type": "integer"
+          },
+          "off_market": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sale-leaseback-asc842"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sale-leaseback-asc842"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "monthly_sbc"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sbc-black-scholes-asc718"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "monthly_sbc": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sbc-black-scholes-asc718"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sbc-black-scholes-asc718"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "yr1_amort"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sec174-rd-cap-amort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yr1_amort": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sec174-rd-cap-amort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-sec174-rd-cap-amort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "reportable_n",
+          "seg_n"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-segment-asc280-10pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "reportable_n": {
+            "type": "integer"
+          },
+          "seg_n": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-segment-asc280-10pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-gl-segment-asc280-10pct"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "fmt_ok",
+          "nplurals"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xliff-gettext-po-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fmt_ok": {
+            "type": "boolean"
+          },
+          "nplurals": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xliff-gettext-po-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "xliff-gettext-po-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "ruled_out_n",
+          "pos_n"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bloodbank-antibody-panel-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ruled_out_n": {
+            "type": "integer"
+          },
+          "pos_n": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bloodbank-antibody-panel-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bloodbank-antibody-panel-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "acidemic",
+          "alkalemic"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bloodgas-quality-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acidemic": {
+            "type": "boolean"
+          },
+          "alkalemic": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bloodgas-quality-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bloodgas-quality-bounds"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "unit_id",
+          "bsc_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bsc-hood-cert-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unit_id": {
+            "type": "string"
+          },
+          "bsc_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bsc-hood-cert-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-bsc-hood-cert-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "items_n",
+          "cap_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-cap-checklist-deficiency-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "items_n": {
+            "type": "integer"
+          },
+          "cap_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-cap-checklist-deficiency-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-cap-checklist-deficiency-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "safe_speed"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-centrifuge-rpm-to-rcf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "safe_speed": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-centrifuge-rpm-to-rcf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-lab-centrifuge-rpm-to-rcf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "i2_pct"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-meta-analysis-forest-weight-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "i2_pct": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-meta-analysis-forest-weight-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-meta-analysis-forest-weight-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "agree_pct"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-prisma-citation-dedup-kappa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "agree_pct": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-prisma-citation-dedup-kappa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-prisma-citation-dedup-kappa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "followup_d",
+          "event_flag",
+          "neg_flag"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-survival-km-followup-day-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "followup_d": {
+            "type": "integer"
+          },
+          "event_flag": {
+            "type": "integer"
+          },
+          "neg_flag": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-survival-km-followup-day-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-survival-km-followup-day-math"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "audit_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-blinding-code-break-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "audit_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-blinding-code-break-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-trial-blinding-code-break-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
