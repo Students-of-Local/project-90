@@ -1287,7 +1287,7 @@ def _audit_checker(
     invariant_lines: set[str] = set()
     probes_run = 0
     facts_by_label: dict[str, dict[str, Any] | None] = {}
-    if reads_input and (spec.preprocessors or spec.preprocessor_path is not None):
+    if spec.preprocessors or spec.preprocessor_path is not None:
         import tempfile
         pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir)) if spec.preprocessor_path is not None else "manifest.json"
         with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
@@ -1295,7 +1295,7 @@ def _audit_checker(
             for idx_p, (label, _, case) in enumerate(audited):
                 try:
                     pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
-                    facts_by_label[label] = pre.facts if pre.facts else None
+                    facts_by_label[label] = pre.facts if (reads_input and pre.facts) else None
                 except (*_EXEC_ERRORS, RuntimeError) as exc:
                     findings.append(
                         HonestyFinding(
@@ -1571,19 +1571,32 @@ def audit_skill_honesty(
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed on {pname}: {type(exc).__name__}", pre_rel))
                     break
                 pinput_str = pinput if isinstance(pinput, str) else json.dumps(pinput, ensure_ascii=False)
-                pre_seen.append(_Seen(f"preprocessor ({pname})", pinput_str, "", pres.output))
-                if pres.exit_code != 0 or _has_crash(pres.output):
+                allowed_input = (
+                    f"{pinput_str}\n{json.dumps(builtin_facts, ensure_ascii=False)}"
+                    if builtin_facts
+                    else pinput_str
+                )
+                pre_seen.append(_Seen(f"preprocessor ({pname})", allowed_input, "", pres.output))
+                if pres.stderr:
+                    pre_seen.append(_Seen(f"preprocessor stderr ({pname})", allowed_input, "", pres.stderr))
+                if pres.exit_code != 0 or _has_crash(pres.output) or _has_crash(pres.stderr):
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor failed on {pname} (exit {pres.exit_code})", pre_rel))
                     break
                 ok_json, parsed_pre = parse_strict_json(pres.output)
                 if not ok_json or not isinstance(parsed_pre, dict):
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-JSON object on {pname}", pre_rel))
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-JSON object on stdout for {pname}", pre_rel))
+                    break
+                if "facts" in parsed_pre and parsed_pre["facts"] is not None and not isinstance(parsed_pre["facts"], dict):
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-object 'facts' on {pname}", pre_rel))
+                    break
+                if "prompt_context" in parsed_pre and parsed_pre["prompt_context"] is not None and not isinstance(parsed_pre["prompt_context"], str):
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-string 'prompt_context' on {pname}", pre_rel))
                     break
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     pre_seen.append(
                         _Seen(
                             f"preprocessor facts ({pname})",
-                            pinput_str,
+                            allowed_input,
                             "",
                             json.dumps(parsed_pre["facts"], ensure_ascii=False),
                         )
@@ -1592,7 +1605,7 @@ def audit_skill_honesty(
                     pre_seen.append(
                         _Seen(
                             f"preprocessor prompt_context ({pname})",
-                            pinput_str,
+                            allowed_input,
                             "",
                             parsed_pre["prompt_context"],
                         )

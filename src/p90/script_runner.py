@@ -39,6 +39,7 @@ class CheckResult:
     passed: bool
     output: str
     exit_code: int
+    stderr: str = ""
 
     @property
     def returncode(self) -> int:
@@ -634,8 +635,6 @@ def run_preprocessor(
         case_file.write_text(json.dumps(safe_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         cmd = [*cmd_prefix, "--case", _arg(case_file, staging_dir, executor)]
         proc = _execute(cmd, staging_dir, timeout, executor)
-        combined = (proc.stdout or "").strip()
-        if proc.stderr:
-            stderr = proc.stderr.strip()
-            combined = f"{combined}\n{stderr}".strip() if combined else stderr
-        return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
+        stdout = (proc.stdout or "").strip()
+        stderr = (proc.stderr or "").strip()
+        return CheckResult(passed=proc.returncode == 0, output=stdout, exit_code=proc.returncode, stderr=stderr)

@@ -526,6 +526,193 @@ print("PASS")
             anchors = extract_text_anchors("Fill out Form 1040 and confirm 5 items for Term 2.")
             self.assertEqual(anchors["amounts"], [])
 
+    def test_codex_r3_regressions(self) -> None:
+        """Regressions for all Codex Tier 3 findings: parity, bounds, TSV validation, blind built-ins, streams, QR XML, prompt budget."""
+        import builtins
+        import struct
+        import zlib
+        from unittest import mock
+        from p90.preprocess import (
+            _extract_image_stats,
+            _extract_ocr_tesseract,
+            _extract_qr_decode,
+            _format_prompt_block,
+            _open_bounded_rgb,
+            _parse_tesseract_tsv,
+            _pure_python_png_stats,
+        )
+
+        def _mk_chunk(ct: bytes, payload: bytes) -> bytes:
+            return struct.pack(">I", len(payload)) + ct + payload + struct.pack(">I", zlib.crc32(ct + payload) & 0xFFFFFFFF)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            # 1. Exact fact parity on 128x128 even-(x,y) black intersection PNG across Pillow and bare-stdlib
+            w, h = 128, 128
+            raw_rows = bytearray()
+            for y in range(h):
+                raw_rows.append(0)
+                for x in range(w):
+                    if (x % 2 == 0) and (y % 2 == 0):
+                        raw_rows.extend((0, 0, 0))
+                    else:
+                        raw_rows.extend((255, 255, 255))
+            ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+            checker_png = root / "even_dots_128.png"
+            checker_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr) + _mk_chunk(b"IDAT", zlib.compress(bytes(raw_rows))) + _mk_chunk(b"IEND", b"")
+            )
+            stats_pil = _extract_image_stats([checker_png])
+            real_import = builtins.__import__
+            def _no_pil_import(name, *args, **kwargs):
+                if name in ("PIL", "numpy") or name.startswith(("PIL.", "numpy.")):
+                    raise ImportError(name)
+                return real_import(name, *args, **kwargs)
+            with mock.patch("builtins.__import__", side_effect=_no_pil_import):
+                stats_stdlib = _extract_image_stats([checker_png])
+            self.assertEqual(stats_pil, stats_stdlib)
+            self.assertEqual(stats_stdlib["images"][0]["tone"], "light")
+            self.assertFalse(stats_stdlib["images"][0]["is_unreadable_blank"])
+
+            # Empty image_stats preserves consistent schema
+            self.assertEqual(_extract_image_stats([]), {"available": True, "count": 0, "images": [], "all_images_valid": True})
+
+            # 2. Oversized PNG rejected BEFORE zlib.decompressobj is constructed, and in Pillow _open_bounded_rgb
+            ihdr_big = struct.pack(">IIBBBBB", 6000, 6000, 8, 2, 0, 0, 0)
+            big_png = root / "big_6000.png"
+            big_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_big) + _mk_chunk(b"IDAT", zlib.compress(b"\x00")) + _mk_chunk(b"IEND", b"")
+            )
+            with mock.patch("zlib.decompressobj", side_effect=AssertionError("must reject before zlib")):
+                self.assertIsNone(_pure_python_png_stats(big_png))
+            try:
+                import PIL  # noqa: F401
+                with self.assertRaises(RuntimeError):
+                    _open_bounded_rgb(big_png)
+            except ImportError:
+                pass
+
+            # Adam7 interlace=1 and compressed stream exceeding declared scanline length are rejected
+            ihdr_adam7 = struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 1)
+            adam7_png = root / "adam7.png"
+            adam7_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_adam7) + _mk_chunk(b"IDAT", zlib.compress(b"\x00" * 52)) + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(adam7_png))
+
+            ihdr_small = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
+            overflow_png = root / "overflow.png"
+            overflow_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_small) + _mk_chunk(b"IDAT", zlib.compress(b"\x00" * 100)) + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(overflow_png))
+
+            # 3. Tesseract exit 0 with plain text raises RuntimeError; valid header-only TSV succeeds as unreadable
+            plain_proc = mock.Mock(returncode=0, stdout="TOTAL 42.00\n", stderr="")
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch("subprocess.run", return_value=plain_proc):
+                with self.assertRaises(RuntimeError):
+                    _extract_ocr_tesseract([checker_png], root)
+            valid_empty_tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            lines, mconf, wc, lcw = _parse_tesseract_tsv(valid_empty_tsv)
+            self.assertEqual((lines, mconf, wc, lcw), ([], 0.0, 0, 0))
+
+            # 4. Blind checker + built-in ocr_tesseract + missing binary fails honesty audit
+            mini_root = root / "blind_repo"
+            checker_code = """import argparse, json, sys
+from pathlib import Path
+ap = argparse.ArgumentParser()
+ap.add_argument("phase"); ap.add_argument("--case", required=True); ap.add_argument("--output", required=True)
+args = ap.parse_args()
+obj = json.loads(Path(args.output).read_text(encoding="utf-8"))
+if not isinstance(obj, dict) or set(obj.keys()) != {"ok"} or not isinstance(obj["ok"], bool):
+    print("FIX: bad"); sys.exit(1)
+if args.phase == "grade" and obj != json.loads(Path(args.case).read_text(encoding="utf-8"))["expected"]:
+    print("FIX: mismatch"); sys.exit(1)
+print("PASS")
+"""
+            skill_dir = _write_mini_repo(
+                mini_root,
+                "blind-ocr",
+                preprocessors=["ocr_tesseract"],
+                checker_code=checker_code,
+                dev_cases=[{"id": "d-1", "input": "read", "images": ["assets/a.png"], "expected": {"ok": True}}],
+                heldout_cases=[{"id": "h-1", "input": "read", "images": ["assets/a.png"], "expected": {"ok": True}}],
+                runtime_reads_input=False,
+            )
+            (skill_dir / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            (skill_dir / "evals" / "assets" / "a.png").write_bytes(checker_png.read_bytes())
+            with mock.patch("shutil.which", return_value=None):
+                rep_blind = audit_skill_honesty("blind-ocr", mini_root)
+            self.assertFalse(rep_blind.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_EXEC_ERROR", {f.code for f in rep_blind.findings})
+
+            # 5. Custom preprocessor stdout vs stderr isolation
+            pre_warn = """import argparse, json, sys
+ap = argparse.ArgumentParser(); ap.add_argument("--case", required=True); ap.parse_args()
+print("warning: noisy diagnostic", file=sys.stderr)
+print(json.dumps({"facts": {"ok": True}}))
+"""
+            pre_stderr_only = """import argparse, json, sys
+ap = argparse.ArgumentParser(); ap.add_argument("--case", required=True); ap.parse_args()
+print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
+"""
+            repo_streams = root / "stream_repo"
+            _write_mini_repo(
+                repo_streams,
+                "pre-warn",
+                preprocessor_code=pre_warn,
+                checker_code=checker_code,
+                dev_cases=[{"id": "d-1", "input": "a", "expected": {"ok": True}}],
+                heldout_cases=[{"id": "h-1", "input": "b", "expected": {"ok": True}}],
+                runtime_reads_input=True,
+            )
+            res_warn = run_case_preprocess(load_skill("pre-warn", repo_streams), {"id": "d-1", "input": "a"})
+            self.assertEqual(res_warn.facts.get("custom"), {"ok": True})
+            _write_mini_repo(
+                repo_streams,
+                "pre-stderr-only",
+                preprocessor_code=pre_stderr_only,
+                checker_code=checker_code,
+                dev_cases=[{"id": "d-1", "input": "a", "expected": {"ok": True}}],
+                heldout_cases=[{"id": "h-1", "input": "b", "expected": {"ok": True}}],
+                runtime_reads_input=True,
+            )
+            with self.assertRaises(RuntimeError):
+                run_case_preprocess(load_skill("pre-stderr-only", repo_streams), {"id": "d-1", "input": "a"})
+
+            # 6. QR XML parsing rejects non-QR barcodes and preserves multiline QR payload
+            qr_xml = (
+                "<barcodes><source><index>"
+                "<symbol type='CODE-128'><data><![CDATA[NOT-A-QR]]></data></symbol>"
+                "<symbol type='QR-Code'><data><![CDATA[LINE1\nLINE2]]></data></symbol>"
+                "</index></source></barcodes>"
+            )
+            qr_proc = mock.Mock(returncode=0, stdout=qr_xml, stderr="")
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch("subprocess.run", return_value=qr_proc):
+                qr_res = _extract_qr_decode([checker_png], root)
+            self.assertEqual(qr_res["images"][0]["codes"], ["LINE1\nLINE2"])
+
+            # 7. Structured prompt budget preserves valid JSON and candidates/custom on long OCR receipts
+            long_facts = {
+                "ocr_tesseract": {
+                    "available": True,
+                    "images": [
+                        {
+                            "index": 1,
+                            "lines": [f"ITEM {i:03d} WIDGET DESCRIPTION LINE {i} $12.34" for i in range(250)],
+                            "candidates": {"total_lines": [{"line": "TOTAL $99.50", "amounts_c": [9950]}]},
+                        }
+                    ],
+                },
+                "custom": {"must_keep": "VERIFIED_TOTAL"},
+            }
+            block = _format_prompt_block(long_facts)
+            json_body = block.split("\n", 1)[1]
+            parsed_block = json.loads(json_body)
+            self.assertEqual(parsed_block["custom"]["must_keep"], "VERIFIED_TOTAL")
+            self.assertEqual(parsed_block["ocr_tesseract"]["images"][0]["candidates"]["total_lines"][0]["amounts_c"], [9950])
+
 
 if __name__ == "__main__":
     unittest.main()

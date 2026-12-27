@@ -86,10 +86,79 @@ def _resolve_case_images(spec: SkillSpec, case: dict[str, Any]) -> list[Path]:
 
 _MAX_PNG_FILE_BYTES = 25 * 1024 * 1024
 _MAX_PNG_PIXELS = 25_000_000
+_SHARP_GRID_CAP = 256
+_THUMB_GRID_SIZE = 64
+
+
+def _open_bounded_rgb(path: Path) -> Any:
+    """Open an image via Pillow after enforcing shared file-size and pixel-count caps before full decode."""
+    from PIL import Image, ImageOps
+
+    size_bytes = path.stat().st_size
+    if size_bytes > _MAX_PNG_FILE_BYTES:
+        raise RuntimeError(f"Image {path.name!r} exceeds {_MAX_PNG_FILE_BYTES} byte limit ({size_bytes} bytes).")
+    prev_max = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = _MAX_PNG_PIXELS
+    try:
+        with Image.open(path) as raw:
+            w, h = raw.size
+            if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS:
+                raise RuntimeError(
+                    f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit."
+                )
+            return ImageOps.exif_transpose(raw).convert("RGB")
+    finally:
+        Image.MAX_IMAGE_PIXELS = prev_max
+
+
+def _canonical_sharpness_and_thumb_numpy(luma: Any) -> tuple[float, Any]:
+    """Canonical box-averaged sharpness (<= 256x256) and 64x64 thumbnail matching the pure-Python path."""
+    import numpy as np
+
+    h, w = luma.shape
+    sh = min(h, _SHARP_GRID_CAP)
+    sw = min(w, _SHARP_GRID_CAP)
+    if sh == h and sw == w:
+        sgrid = luma
+    else:
+        ys = [(r * h) // sh for r in range(sh + 1)]
+        xs = [(c * w) // sw for c in range(sw + 1)]
+        row_acc = np.empty((sh, w), dtype=np.float64)
+        for r in range(sh):
+            row_acc[r] = np.mean(luma[ys[r] : ys[r + 1]], axis=0)
+        sgrid = np.empty((sh, sw), dtype=np.float64)
+        for c in range(sw):
+            sgrid[:, c] = np.mean(row_acc[:, xs[c] : xs[c + 1]], axis=1)
+    if sh >= 3 and sw >= 3:
+        lap = (
+            -4.0 * sgrid[1:-1, 1:-1]
+            + sgrid[:-2, 1:-1]
+            + sgrid[2:, 1:-1]
+            + sgrid[1:-1, :-2]
+            + sgrid[1:-1, 2:]
+        )
+        sharpness = float(np.mean(np.abs(lap)))
+    else:
+        sharpness = 0.0
+
+    th = min(h, _THUMB_GRID_SIZE)
+    tw = min(w, _THUMB_GRID_SIZE)
+    if th == h and tw == w:
+        thumb = luma.astype(np.float64, copy=False)
+    else:
+        ys_t = [(r * h) // th for r in range(th + 1)]
+        xs_t = [(c * w) // tw for c in range(tw + 1)]
+        row_t = np.empty((th, w), dtype=np.float64)
+        for r in range(th):
+            row_t[r] = np.mean(luma[ys_t[r] : ys_t[r + 1]], axis=0)
+        thumb = np.empty((th, tw), dtype=np.float64)
+        for c in range(tw):
+            thumb[:, c] = np.mean(row_t[:, xs_t[c] : xs_t[c + 1]], axis=1)
+    return sharpness, thumb
 
 
 def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, float, float, list[list[float]]] | None:
-    """Stdlib-only bounded PNG decoder fallback for CI environments without Pillow/NumPy."""
+    """Stdlib-only bounded PNG decoder with exact full-image luma and canonical box-averaged grids."""
     import struct
     import zlib
 
@@ -133,11 +202,38 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
     except zlib.error:
         return None
 
-    # Reconstruct scanlines (standard PNG filters 0..4) and sample grid for fast pure-Python stats
+    sh = min(h, _SHARP_GRID_CAP)
+    sw = min(w, _SHARP_GRID_CAP)
+    th = min(h, _THUMB_GRID_SIZE)
+    tw = min(w, _THUMB_GRID_SIZE)
+    s_bins = [[0.0] * sw for _ in range(sh)]
+    s_cnts = [[0] * sw for _ in range(sh)]
+    t_bins = [[0.0] * tw for _ in range(th)]
+    t_cnts = [[0] * tw for _ in range(th)]
+    # Precompute canonical box bin index for every x and y matching (r * h) // sh <= y < ((r + 1) * h) // sh
+    sy_map = [0] * h
+    for r in range(sh):
+        for y in range((r * h) // sh, ((r + 1) * h) // sh):
+            sy_map[y] = r
+    sx_map = [0] * w
+    for c in range(sw):
+        for x in range((c * w) // sw, ((c + 1) * w) // sw):
+            sx_map[x] = c
+    ty_map = [0] * h
+    for r in range(th):
+        for y in range((r * h) // th, ((r + 1) * h) // th):
+            ty_map[y] = r
+    tx_map = [0] * w
+    for c in range(tw):
+        for x in range((c * w) // tw, ((c + 1) * w) // tw):
+            tx_map[x] = c
+
     prev = bytearray(stride)
-    step_y = max(1, h // 64)
-    step_x = max(1, w // 64)
-    grid: list[list[float]] = []
+    sum_luma = 0.0
+    sum_sq = 0.0
+    dark_n = 0
+    bright_n = 0
+    total_px = w * h
     for y in range(h):
         off = y * (stride + 1)
         ftype = decomp[off]
@@ -162,50 +258,62 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 line[i] = (line[i] + pr) & 0xFF
         prev = line
-        if y % step_y == 0:
-            row_luma: list[float] = []
-            for x in range(0, w, step_x):
-                idx = x * bpp
-                if color_type in (0, 4):
-                    lv = float(line[idx])
-                elif color_type == 3 and palette:
-                    r, g, b = palette[line[idx]] if line[idx] < len(palette) else (0, 0, 0)
-                    lv = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                else:
-                    lv = 0.2126 * line[idx] + 0.7152 * line[idx + 1] + 0.0722 * line[idx + 2]
-                row_luma.append(lv)
-            grid.append(row_luma)
+        sr = sy_map[y]
+        tr = ty_map[y]
+        s_row = s_bins[sr]
+        sc_row = s_cnts[sr]
+        t_row = t_bins[tr]
+        tc_row = t_cnts[tr]
+        for x in range(w):
+            idx = x * bpp
+            if color_type in (0, 4):
+                lv = float(line[idx])
+            elif color_type == 3 and palette:
+                rv, gv, bv = palette[line[idx]] if line[idx] < len(palette) else (0, 0, 0)
+                lv = 0.2126 * rv + 0.7152 * gv + 0.0722 * bv
+            else:
+                lv = 0.2126 * line[idx] + 0.7152 * line[idx + 1] + 0.0722 * line[idx + 2]
+            sum_luma += lv
+            sum_sq += lv * lv
+            if lv < 10.0:
+                dark_n += 1
+            if lv > 245.0:
+                bright_n += 1
+            sc = sx_map[x]
+            s_row[sc] += lv
+            sc_row[sc] += 1
+            tc = tx_map[x]
+            t_row[tc] += lv
+            tc_row[tc] += 1
 
-    flat = [v for row in grid for v in row]
-    if not flat:
-        return None
-    n = len(flat)
-    mean_luma = sum(flat) / n
-    var = sum((v - mean_luma) ** 2 for v in flat) / n
+    mean_luma = sum_luma / total_px
+    var = max(0.0, (sum_sq / total_px) - (mean_luma * mean_luma))
     std_luma = var ** 0.5
-    dark_clip = (sum(1 for v in flat if v < 10.0) / n) * 100.0
-    bright_clip = (sum(1 for v in flat if v > 245.0) / n) * 100.0
-    gh, gw = len(grid), len(grid[0])
-    if gh >= 3 and gw >= 3:
+    dark_clip = (dark_n / total_px) * 100.0
+    bright_clip = (bright_n / total_px) * 100.0
+
+    sgrid = [[s_bins[r][c] / max(s_cnts[r][c], 1) for c in range(sw)] for r in range(sh)]
+    tgrid = [[t_bins[r][c] / max(t_cnts[r][c], 1) for c in range(tw)] for r in range(th)]
+    if sh >= 3 and sw >= 3:
         lap_sum = 0.0
         lap_n = 0
-        for r in range(1, gh - 1):
-            for c in range(1, gw - 1):
-                lap_sum += abs(-4.0 * grid[r][c] + grid[r - 1][c] + grid[r + 1][c] + grid[r][c - 1] + grid[r][c + 1])
+        for r in range(1, sh - 1):
+            for c in range(1, sw - 1):
+                lap_sum += abs(-4.0 * sgrid[r][c] + sgrid[r - 1][c] + sgrid[r + 1][c] + sgrid[r][c - 1] + sgrid[r][c + 1])
                 lap_n += 1
         sharpness = lap_sum / max(lap_n, 1)
     else:
         sharpness = 0.0
-    return w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip, grid
+    return w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip, tgrid
 
 
 def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
     if not image_paths:
-        return {"images": [], "count": 0}
+        return {"available": True, "count": 0, "images": [], "all_images_valid": True}
     has_pil = True
     try:
         import numpy as np
-        from PIL import Image, ImageOps
+        from PIL import Image, ImageOps  # noqa: F401
     except ImportError:
         has_pil = False
 
@@ -214,32 +322,16 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
     py_grids: list[list[list[float]]] = []
     for idx, path in enumerate(image_paths, start=1):
         if has_pil:
-            with Image.open(path) as raw:
-                rgb = ImageOps.exif_transpose(raw).convert("RGB")
-                w, h = rgb.size
-                arr = np.asarray(rgb, dtype=np.float32)
-                luma = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
-                mean_luma = float(np.mean(luma))
-                std_luma = float(np.std(luma))
-                dark_clip = float(np.mean(luma < 10.0) * 100.0)
-                bright_clip = float(np.mean(luma > 245.0) * 100.0)
-
-                scale = min(1.0, 512.0 / max(w, h, 1))
-                sw, sh = max(4, int(round(w * scale))), max(4, int(round(h * scale)))
-                gray_small = np.asarray(rgb.convert("L").resize((sw, sh), Image.Resampling.BILINEAR), dtype=np.float32)
-                if sw >= 3 and sh >= 3:
-                    lap = (
-                        -4.0 * gray_small[1:-1, 1:-1]
-                        + gray_small[:-2, 1:-1]
-                        + gray_small[2:, 1:-1]
-                        + gray_small[1:-1, :-2]
-                        + gray_small[1:-1, 2:]
-                    )
-                    sharpness = float(np.mean(np.abs(lap)))
-                else:
-                    sharpness = 0.0
-
-                thumbs.append(np.asarray(rgb.convert("L").resize((96, 96), Image.Resampling.BILINEAR), dtype=np.float32))
+            rgb = _open_bounded_rgb(path)
+            w, h = rgb.size
+            arr = np.asarray(rgb, dtype=np.float64)
+            luma = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
+            mean_luma = float(np.mean(luma))
+            std_luma = float(np.std(luma))
+            dark_clip = float(np.mean(luma < 10.0) * 100.0)
+            bright_clip = float(np.mean(luma > 245.0) * 100.0)
+            sharpness, thumb = _canonical_sharpness_and_thumb_numpy(luma)
+            thumbs.append(thumb)
         else:
             parsed = _pure_python_png_stats(path)
             if parsed is None:
@@ -282,9 +374,16 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         "all_images_valid": all(not item["is_unreadable_blank"] for item in items),
     }
     if len(thumbs) >= 2:
-        diffs = [round(float(np.mean(np.abs(thumbs[i] - thumbs[i - 1]))), 2) for i in range(1, len(thumbs))]
-        out["frame_diffs"] = diffs
-        out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
+        diffs = []
+        for i in range(1, len(thumbs)):
+            g1, g2 = thumbs[i - 1], thumbs[i]
+            rh = min(g1.shape[0], g2.shape[0])
+            rw = min(g1.shape[1], g2.shape[1])
+            if rh > 0 and rw > 0:
+                diffs.append(round(float(np.mean(np.abs(g2[:rh, :rw] - g1[:rh, :rw]))), 2))
+        if diffs:
+            out["frame_diffs"] = diffs
+            out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
     elif len(py_grids) >= 2:
         diffs = []
         for i in range(1, len(py_grids)):
@@ -315,33 +414,59 @@ def _enhance_images(image_paths: list[Path], staging_dir: Path | None) -> list[P
     out_dir.mkdir(parents=True, exist_ok=True)
     enhanced: list[Path] = []
     for idx, path in enumerate(image_paths, start=1):
-        with Image.open(path) as raw:
-            rgb = ImageOps.exif_transpose(raw).convert("RGB")
-            arr = np.asarray(rgb, dtype=np.float32)
-            luma_std = float(np.std(0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]))
-            w, h = rgb.size
-            if max(w, h) > 1600:
-                scale = 1600.0 / max(w, h)
-                rgb = rgb.resize((max(1, int(round(w * scale))), max(1, int(round(h * scale)))), Image.Resampling.LANCZOS)
-            if luma_std >= 4.5:
-                rgb = ImageOps.autocontrast(rgb, cutoff=1)
-                rgb = rgb.filter(ImageFilter.UnsharpMask(radius=1.2, percent=120, threshold=3))
-            dest = out_dir / f"enhanced_{idx}.png"
-            rgb.save(dest, format="PNG")
-            enhanced.append(dest)
+        rgb = _open_bounded_rgb(path)
+        w, h = rgb.size
+        if max(w, h) > 1600:
+            scale = 1600.0 / max(w, h)
+            rgb = rgb.resize((max(1, int(round(w * scale))), max(1, int(round(h * scale)))), Image.Resampling.LANCZOS)
+        arr = np.asarray(rgb, dtype=np.float32)
+        luma_std = float(np.std(0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]))
+        if luma_std >= 4.5:
+            rgb = ImageOps.autocontrast(rgb, cutoff=1)
+            rgb = rgb.filter(ImageFilter.UnsharpMask(radius=1.2, percent=120, threshold=3))
+        dest = out_dir / f"enhanced_{idx}.png"
+        rgb.save(dest, format="PNG")
+        enhanced.append(dest)
     return enhanced
 
 
+_TESSERACT_TSV_HEADER = [
+    "level",
+    "page_num",
+    "block_num",
+    "par_num",
+    "line_num",
+    "word_num",
+    "left",
+    "top",
+    "width",
+    "height",
+    "conf",
+    "text",
+]
+
+
 def _parse_tesseract_tsv(tsv_text: str) -> tuple[list[str], float, int, int]:
-    """Reconstruct ordered lines and confidence statistics from tesseract TSV output."""
+    """Reconstruct ordered lines and confidence statistics from validated tesseract TSV output."""
     lines_map: dict[tuple[str, str, str, str], list[str]] = {}
     confs: list[float] = []
     low_conf = 0
     rows = tsv_text.splitlines()
+    if not rows:
+        raise RuntimeError("tesseract returned empty output instead of TSV.")
+    header = rows[0].strip("\ufeff").split("\t")
+    if header[:12] != _TESSERACT_TSV_HEADER:
+        raise RuntimeError(f"tesseract returned malformed TSV header: {rows[0][:120]!r}")
     for row in rows[1:]:
+        if not row.strip():
+            continue
         parts = row.split("\t")
         if len(parts) < 12:
-            continue
+            raise RuntimeError(f"tesseract returned malformed TSV row with {len(parts)} columns.")
+        try:
+            int(parts[0])
+        except ValueError as exc:
+            raise RuntimeError(f"tesseract returned non-integer TSV level: {parts[0]!r}") from exc
         word = parts[11].strip()
         if not word:
             continue
@@ -432,18 +557,17 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
     for idx, path in enumerate(image_paths, start=1):
         prep_path = path
         if has_pil and work_dir is not None:
-            with Image.open(path) as raw:
-                gray = ImageOps.autocontrast(ImageOps.exif_transpose(raw).convert("L"), cutoff=1)
-                w, h = gray.size
-                if max(w, h) < 1400:
-                    scale = min(2.5, 1400.0 / max(w, h, 1))
-                    gray = gray.resize(
-                        (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
-                        Image.Resampling.LANCZOS,
-                    )
-                gray = gray.filter(ImageFilter.UnsharpMask(radius=1.5, percent=150, threshold=2))
-                prep_path = work_dir / f"ocr_{idx}.png"
-                gray.save(prep_path, format="PNG")
+            gray = ImageOps.autocontrast(_open_bounded_rgb(path).convert("L"), cutoff=1)
+            w, h = gray.size
+            if max(w, h) < 1400:
+                scale = min(2.5, 1400.0 / max(w, h, 1))
+                gray = gray.resize(
+                    (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+                    Image.Resampling.LANCZOS,
+                )
+            gray = gray.filter(ImageFilter.UnsharpMask(radius=1.5, percent=150, threshold=2))
+            prep_path = work_dir / f"ocr_{idx}.png"
+            gray.save(prep_path, format="PNG")
 
         lines, mean_conf, word_count, low_conf = _run_tesseract_one(tesseract_bin, prep_path, 6, env)
         # Fallback to PSM 4 (single column receipts/invoices) when PSM 6 finds sparse or low-confidence text
@@ -473,6 +597,33 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
     return {"available": True, "images": results}
 
 
+def _parse_zbar_qr_xml(xml_text: str) -> list[str]:
+    """Parse structured zbarimg --xml output, keeping only QR-Code symbols with multiline payloads intact."""
+    import xml.etree.ElementTree as ET
+
+    text = xml_text.strip()
+    if not text:
+        return []
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise RuntimeError(f"zbarimg returned malformed XML: {exc}") from exc
+    codes: list[str] = []
+    for sym in root.iter():
+        tag = sym.tag.rsplit("}", 1)[-1]
+        if tag != "symbol":
+            continue
+        if (sym.attrib.get("type") or "").upper() != "QR-CODE":
+            continue
+        for child in sym:
+            if child.tag.rsplit("}", 1)[-1] == "data":
+                payload = (child.text or "").strip("\r\n")
+                if payload:
+                    codes.append(payload)
+                break
+    return codes
+
+
 def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dict[str, Any]:
     if not image_paths:
         return {"available": True, "images": []}
@@ -483,7 +634,7 @@ def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dic
     items: list[dict[str, Any]] = []
     for idx, path in enumerate(image_paths, start=1):
         proc = subprocess.run(
-            [zbar, "--quiet", "--raw", str(path)],
+            [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable", str(path)],
             capture_output=True,
             text=True,
             timeout=10,
@@ -493,7 +644,7 @@ def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dic
         if proc.returncode not in (0, 4):
             err = (proc.stderr or proc.stdout or "").strip()[:240]
             raise RuntimeError(f"zbarimg exited {proc.returncode}: {err}")
-        codes = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+        codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(proc.stdout or "")
         items.append({"index": idx, "codes": codes})
     return {"available": True, "images": items}
 
@@ -574,7 +725,20 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
     if facts:
         compact = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
         if len(compact) > 6000:
-            compact = compact[:6000] + "..."
+            # Preserve valid JSON and high-signal candidates/custom facts; trim verbose raw OCR lines first.
+            trimmed = json.loads(compact)
+            ocr = trimmed.get("ocr_tesseract")
+            if isinstance(ocr, dict) and isinstance(ocr.get("images"), list):
+                for img in ocr["images"]:
+                    if isinstance(img, dict) and isinstance(img.get("lines"), list):
+                        # Keep candidates intact and trim middle OCR lines iteratively until within budget.
+                        lines = img["lines"]
+                        while len(json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))) > 6000 and len(lines) > 8:
+                            keep = max(4, len(lines) // 4)
+                            lines = lines[:keep] + lines[-keep:]
+                            img["lines"] = lines
+                            img["lines_truncated"] = True
+            compact = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
         sections.append(f"[PREPROCESSED FACTS]\n{compact}")
     if custom_context.strip():
         sections.append(f"[PREPROCESSED CONTEXT]\n{custom_context.strip()[:3000]}")
@@ -625,17 +789,21 @@ def run_case_preprocess(
             executor=executor,
         )
         if not pre_res.passed:
-            err = (pre_res.output or "").strip()[:400]
+            err = (pre_res.stderr or pre_res.output or "").strip()[:400]
             raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} exited {pre_res.exit_code}: {err}")
         try:
             parsed = json.loads(pre_res.output)
         except ValueError as exc:
-            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} emitted invalid JSON.") from exc
+            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} emitted invalid JSON on stdout.") from exc
         if not isinstance(parsed, dict):
             raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} must emit a JSON object.")
-        if isinstance(parsed.get("facts"), dict):
+        if "facts" in parsed and parsed["facts"] is not None:
+            if not isinstance(parsed["facts"], dict):
+                raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} field 'facts' must be a JSON object.")
             facts["custom"] = parsed["facts"]
-        if isinstance(parsed.get("prompt_context"), str):
+        if "prompt_context" in parsed and parsed["prompt_context"] is not None:
+            if not isinstance(parsed["prompt_context"], str):
+                raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} field 'prompt_context' must be a string.")
             custom_context = parsed["prompt_context"]
 
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
