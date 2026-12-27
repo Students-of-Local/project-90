@@ -252,7 +252,11 @@ def main():
     dumps, write, flush, leave, kind, size, text = json.dumps, os.write, sys.__stdout__.flush, os._exit, type, len, str
     quiet, buffer, get, sig = contextlib.redirect_stdout, io.StringIO, getattr, inspect.signature
     pos_only = inspect.Parameter.POSITIONAL_ONLY
+    pos_or_kw = inspect.Parameter.POSITIONAL_OR_KEYWORD
+    kw_only = inspect.Parameter.KEYWORD_ONLY
+    var_pos = inspect.Parameter.VAR_POSITIONAL
     var_kw = inspect.Parameter.VAR_KEYWORD
+    empty_default = inspect.Parameter.empty
     spec = importlib.util.spec_from_file_location("p90_check", "scripts/check.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules["p90_check"] = module
@@ -277,14 +281,19 @@ def main():
                 elif "facts" in case:
                     params = list(sig(fn).parameters.values())
                     facts_idx = next((i for i, p in enumerate(params) if p.name == "facts"), None)
+                    has_varkw = any(p.kind == var_kw for p in params)
                     if facts_idx is not None and facts_idx >= 2:
-                        if params[facts_idx].kind == pos_only and facts_idx == 2:
-                            found = fn(case["input"], output, case["facts"])
-                        elif params[facts_idx].kind != pos_only:
+                        fp = params[facts_idx]
+                        if fp.kind in (pos_or_kw, kw_only, var_kw):
+                            found = fn(case["input"], output, facts=case["facts"])
+                        elif fp.kind == pos_only and all(p.default is not empty_default for p in params[2:facts_idx]):
+                            defaults = [p.default for p in params[2:facts_idx]]
+                            found = fn(case["input"], output, *defaults, case["facts"])
+                        elif fp.kind == var_pos and has_varkw:
                             found = fn(case["input"], output, facts=case["facts"])
                         else:
                             found = fn(case["input"], output)
-                    elif facts_idx is None and any(p.kind == var_kw for p in params):
+                    elif facts_idx is None and has_varkw:
                         found = fn(case["input"], output, facts=case["facts"])
                     else:
                         found = fn(case["input"], output)

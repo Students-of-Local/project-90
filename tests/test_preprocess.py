@@ -29,6 +29,7 @@ from p90.preprocess import (
     _extract_ocr_tesseract,
     _extract_qr_decode,
     _format_prompt_block,
+    _numpy_image_stats_blocked,
     _open_bounded_rgb,
     _parse_tesseract_tsv,
     _parse_zbar_qr_xml,
@@ -155,7 +156,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         text = (
             "Please build a poster for March 14, 2026 using #1F4E79 and #f90. "
             "Total budget is $1,250.50 (refund -$42.50, spaced -$ 10.25, credit $-5.00, "
-            "curspaced $- 12.50, usduni USD \u2212 8.50, rmsp RM - 4.25, uni \u2212$2.00), "
+            "curspaced $- 12.50, usduni USD \u2212 8.50, rmsp RM - 4.25, "
+            "nbsp \u2212\u00a0$12.50, nnbsp USD\u202f\u2212\u202f6.25, comma,-$7.50, uni \u2212$2.00), "
             "width 1,200 px, left offset -12 px, tracking \u22125%, shift \u22123 px, size 24 in at 300 dpi, margin 5%, "
             "range A1:D12 on Summary!B4 (never A0). "
             "Deploy at https://example.com. Also https://trusted.com@portal.riverbend.org/login and api.riverbend.org "
@@ -164,7 +166,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         anchors = extract_text_anchors(text)
         self.assertEqual(anchors["hex_colors"], ["#1F4E79", "#F90"])
         cents = [a["cents"] for a in anchors["amounts"]]
-        self.assertEqual(cents, [125050, -4250, -1025, -500, -1250, -850, -425, -200])
+        self.assertEqual(cents, [125050, -4250, -1025, -500, -1250, -850, -425, -1250, -625, -750, -200])
         self.assertIn("March 14, 2026", anchors["dates"])
         self.assertIn("A1:D12", anchors["ranges"])
         self.assertIn("B4", anchors["cell_refs"])
@@ -200,22 +202,49 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 0.5)
         self.assertEqual(flood_anchors["unit_numbers"], [])
 
-        # OCR candidates handle unsigned, attached negative (TOTAL-42.50 / TOTAL-$42.50), and spaced negative amounts
+        # OCR candidates handle unsigned, attached/comma-delimited negative, and NBSP/NNBSP negative amounts
         ocr = _extract_ocr_candidates([
             "SUBTOTAL 39.00",
             "TOTAL 42.50",
             "TOTAL-42.50",
             "TOTAL-$42.50",
+            "TOTAL,-$42.50",
+            "TOTAL,\u2212$18.25",
             "ADJ -$ 12.25",
             "REBATE $-8.50",
             "CREDIT $- 12.50",
             "REFUND USD \u2212 6.75",
+            "NBSP \u2212\u00a0$14.50",
         ])
-        self.assertEqual([a["cents"] for a in ocr["amounts"]], [3900, 4250, -4250, -1225, -850, -1250, -675])
+        self.assertEqual([a["cents"] for a in ocr["amounts"]], [3900, 4250, -4250, -1825, -1225, -850, -1250, -675, -1450])
         self.assertEqual(ocr["total_lines"][0]["amounts_c"], [3900])
         self.assertEqual(ocr["total_lines"][1]["amounts_c"], [4250])
         self.assertEqual(ocr["total_lines"][2]["amounts_c"], [-4250])
         self.assertEqual(ocr["total_lines"][3]["amounts_c"], [-4250])
+        self.assertEqual(ocr["total_lines"][4]["amounts_c"], [-4250])
+        self.assertEqual(ocr["total_lines"][5]["amounts_c"], [-1825])
+
+        # Structured dict input preserves newlines and field boundaries so currency and URLs match plain text
+        with tempfile.TemporaryDirectory() as tmp_s:
+            s_root = Path(tmp_s)
+            _write_mini_repo(
+                s_root,
+                "struct-in",
+                preprocessors=["text_extract"],
+                checker_code="import sys\nprint('PASS')\n",
+                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
+                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+            )
+            spec_s = load_skill("struct-in", s_root)
+            pre_s = run_case_preprocess(
+                spec_s,
+                {
+                    "id": "h1",
+                    "input": {"receipt": "TOTAL\n$42.50", "brief": "Visit\nhttps://portal.riverbend.org/login"},
+                },
+            )
+            self.assertEqual([a["cents"] for a in pre_s.facts["text_extract"]["amounts"]], [4250])
+            self.assertEqual(pre_s.facts["text_extract"]["hostnames"], ["portal.riverbend.org"])
 
         # Malformed comma-grouped currency does not silently match truncated prefixes
         bad_commas = extract_text_anchors("Bad $1,234.567 and $1,23 and $12,34")
@@ -524,17 +553,20 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                     self.assertEqual(ev["trials"][0]["attempts"], 2)
                     self.assertTrue(ev["trials"][0]["grade_passed"])
 
-            # runtime_reads_input=False still injects [PREPROCESSED FACTS] into user message & provenance, but omits facts from runtime checker
+            # Exercise ALL 4 modes x BOTH runtime_reads_input settings (8 cells), asserting user-message JSON
+            # AND the effective sanitized payload actually received by check_runtime.
             blind_checker = (
                 "import json\n"
                 "def check_runtime(inp, output, facts=None):\n"
                 "    if facts is not None:\n"
                 "        return ['FIX: runtime_reads_input=false must not receive facts']\n"
+                "    if inp:\n"
+                "        return ['FIX: runtime_reads_input=false must receive blank input']\n"
                 "    return [] if json.loads(output).get('host') else ['FIX: host required']\n"
                 "def check_grade(case, output):\n"
                 "    return [] if json.loads(output) == case['expected'] else ['FIX: mismatch']\n"
             )
-            _write_mini_repo(
+            sdir_blind = _write_mini_repo(
                 root / "blind_rt",
                 "host-blind",
                 preprocessors=["text_extract"],
@@ -543,41 +575,59 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 heldout_cases=cases,
                 runtime_reads_input=False,
             )
+            bmf_path = sdir_blind / "manifest.json"
+            bmf = json.loads(bmf_path.read_text(encoding="utf-8"))
+            bmf["output_schema"] = mf["output_schema"]
+            bmf_path.write_text(json.dumps(bmf, indent=2), encoding="utf-8")
             spec_blind = load_skill("host-blind", root / "blind_rt")
-            backend_blind = _FakeBackend(['{"host":"portal.riverbend.org"}'])
-            blind_calls: list[tuple[str, bool, Any]] = []
-            real_run_checker = run_checker
 
-            def _spy_blind_checker(chk_path, phase, payload, cand, *args, **kwargs):
-                blind_calls.append((phase, kwargs.get("include_input", False), kwargs.get("facts")))
-                return real_run_checker(chk_path, phase, payload, cand, *args, **kwargs)
+            for mode in ("bare", "bare_schema", "distilled", "hybrid"):
+                backend_blind = _FakeBackend(['{"host":"portal.riverbend.org"}'])
+                eff_payloads: list[dict[str, Any]] = []
+                real_rtp = runtime_case_payload
 
-            with mock.patch("p90.runner.LocalBackend", return_value=backend_blind), mock.patch("p90.runner.run_checker", side_effect=_spy_blind_checker):
-                ev_blind = evaluate_skill(
-                    "host-blind",
-                    mode="distilled",
-                    split="heldout",
-                    seeds=1,
-                    model="LFM3-1.7B-Q4_K_M",
-                    backend_name="openai",
-                    base_url="http://127.0.0.1:0",
-                    temperature=0.0,
-                    max_tokens=64,
-                    max_attempts=2,
-                    think=False,
-                    workers=1,
-                    verbose=False,
-                    root=root / "blind_rt",
-                    executor=_local_exec,
-                )
-            self.assertTrue(ev_blind["trials"][0]["runtime_passed"])
-            self.assertTrue(ev_blind["trials"][0]["grade_passed"])
-            blind_user_msg = backend_blind.calls[0][-1]["content"]
-            self.assertIn("[PREPROCESSED FACTS]\n", blind_user_msg)
-            blind_facts_json = json.loads(blind_user_msg.split("[PREPROCESSED FACTS]\n", 1)[1].splitlines()[0])
-            self.assertEqual(blind_facts_json["text_extract"]["hostnames"], ["portal.riverbend.org"])
-            self.assertEqual([c for c in blind_calls if c[0] == "runtime"], [("runtime", False, None)])
-            self.assertEqual(provenance_reasons("host-blind", ev_blind, spec_blind), [])
+                def _spy_rtp(c, *, include_input=False, facts=None):
+                    out_p = real_rtp(c, include_input=include_input, facts=facts)
+                    eff_payloads.append(dict(out_p))
+                    return out_p
+
+                with (
+                    mock.patch("p90.runner.LocalBackend", return_value=backend_blind),
+                    mock.patch("p90.runner.run_case_preprocess", wraps=run_case_preprocess) as bpre_spy,
+                    mock.patch("p90.script_runner.runtime_case_payload", side_effect=_spy_rtp),
+                ):
+                    ev_blind = evaluate_skill(
+                        "host-blind",
+                        mode=mode,
+                        split="dev" if mode == "hybrid" else "heldout",
+                        seeds=1,
+                        model="LFM3-1.7B-Q4_K_M",
+                        backend_name="openai",
+                        base_url="http://127.0.0.1:0",
+                        temperature=0.0,
+                        max_tokens=64,
+                        max_attempts=2,
+                        think=False,
+                        workers=1,
+                        verbose=False,
+                        root=root / "blind_rt",
+                        executor=_local_exec,
+                        decision=_FakeDecision() if mode == "hybrid" else None,
+                    )
+                self.assertTrue(ev_blind["trials"][0]["runtime_passed"], f"blind mode={mode}")
+                self.assertTrue(ev_blind["trials"][0]["grade_passed"], f"blind mode={mode}")
+                self.assertEqual(eff_payloads, [{"id": "runtime", "input": ""}], f"blind payload mode={mode}")
+                self.assertEqual(provenance_reasons("host-blind", ev_blind, spec_blind), [], f"blind prov mode={mode}")
+                b_all_msgs = "\n".join(m.get("content", "") for m in backend_blind.calls[0] if isinstance(m.get("content"), str))
+                b_user_msg = backend_blind.calls[0][-1]["content"]
+                if mode in ("bare", "bare_schema"):
+                    self.assertEqual(bpre_spy.call_count, 0)
+                    self.assertNotIn("[PREPROCESSED FACTS]", b_all_msgs)
+                else:
+                    self.assertEqual(bpre_spy.call_count, 1)
+                    self.assertIn("[PREPROCESSED FACTS]\n", b_user_msg)
+                    blind_facts_json = json.loads(b_user_msg.split("[PREPROCESSED FACTS]\n", 1)[1].splitlines()[0])
+                    self.assertEqual(blind_facts_json["text_extract"]["hostnames"], ["portal.riverbend.org"])
 
     def test_batch_and_driver_checker_facts_signatures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -634,6 +684,24 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             )
             res_2 = run_checker(chk_2arg, "runtime", {"id": "c1", "input": "raw"}, "ok", include_input=True, facts={"k": 1}, executor=_local_exec)
             self.assertTrue(res_2.passed, res_2.output)
+
+            # 6. Positional-only facts after defaulted parameter receives default + facts
+            chk_pos4 = _mk_chk(
+                "c_pos4",
+                "def check_runtime(inp, output, tolerance=0.1, facts=None, /):\n"
+                "    return [] if tolerance == 0.1 and isinstance(facts, dict) and facts.get('k') == 11 else ['FIX: bad pos4']\n",
+            )
+            res_pos4 = run_checker(chk_pos4, "runtime", {"id": "c1", "input": "hi"}, "{}", include_input=True, facts={"k": 11}, executor=_local_exec)
+            self.assertTrue(res_pos4.passed, res_pos4.output)
+
+            # 7. Variadic positional *facts does not raise TypeError with keyword facts=
+            chk_varpos = _mk_chk(
+                "c_varpos",
+                "def check_runtime(inp, output, *facts):\n"
+                "    return [] if isinstance(inp, str) and output == 'ok' else ['FIX: bad varpos']\n",
+            )
+            res_vp = run_checker(chk_varpos, "runtime", {"id": "c1", "input": "raw"}, "ok", include_input=True, facts={"k": 1}, executor=_local_exec)
+            self.assertTrue(res_vp.passed, res_vp.output)
 
     def test_png_guards_alpha_compositing_and_stdlib_decoding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -754,8 +822,34 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             )
             st_std = _pure_python_png_stats(rgba_png)
             self.assertIsNotNone(st_std)
-            self.assertGreater(st_std[3], 180.0)
-            self.assertGreater(st_std[4], 50.0)
+            self.assertGreater(st_std[4], 180.0)
+            self.assertGreater(st_std[5], 50.0)
+
+            # 4b. 14-byte CRC-valid IHDR rejected consistently across both Pillow and stdlib paths
+            ihdr_14 = ihdr_2x2 + b"\x00"
+            bad_ihdr_14 = root / "bad_ihdr_14.png"
+            bad_ihdr_14.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_14) + _mk_chunk(b"IDAT", idat_2x2) + _mk_chunk(b"IEND", b""))
+            self.assertIsNone(_pure_python_png_stats(bad_ihdr_14))
+            with self.assertRaises(RuntimeError):
+                _extract_image_stats([bad_ihdr_14])
+
+            # 4c. 16-bit truecolor PNG with tRNS=(0,0,0) and (0,0,0)/(1,1,1) pixels fails closed explicitly
+            rgb16_rows = bytearray()
+            for y in range(4):
+                rgb16_rows.append(0)
+                for x in range(4):
+                    v = 0 if x < 2 else 1
+                    rgb16_rows.extend(struct.pack(">HHH", v, v, v))
+            png16_rgb_trns = root / "rgb16_trns.png"
+            png16_rgb_trns.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 2, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">HHH", 0, 0, 0))
+                + _mk_chunk(b"IDAT", zlib.compress(bytes(rgb16_rows)))
+                + _mk_chunk(b"IEND", b"")
+            )
+            with self.assertRaises(RuntimeError):
+                _extract_image_stats([png16_rgb_trns])
 
             # 5. Corrupt IDAT and corrupt ancillary (eXIf/pHYs) CRC32 rejected consistently across Pillow, stdlib, and QR
             corrupt_idat = struct.pack(">I", len(idat_2x2)) + b"IDAT" + idat_2x2 + struct.pack(">I", (zlib.crc32(b"IDAT" + idat_2x2) ^ 1) & 0xFFFFFFFF)
@@ -855,6 +949,35 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 qr_out = _extract_qr_decode([img], root, executor=_text_exec_with_fake_bin)
             self.assertEqual(qr_out["images"][0]["codes"], ["A\r\nB", "C\rD"])
 
+            # Hung zbarimg child under text-mode executor is killed and reaped before outer timeout
+            pid_file = root / "hung_zbar.pid"
+            hang_bin_dir = root / "hang_bin"
+            hang_bin_dir.mkdir(exist_ok=True)
+            hang_zbar = hang_bin_dir / "zbarimg"
+            hang_zbar.write_text(
+                f"#!{sys.executable}\n"
+                f"import os, time\n"
+                f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+                "time.sleep(30)\n",
+                encoding="utf-8",
+            )
+            hang_zbar.chmod(0o755)
+
+            def _hang_exec(argv, staging_dir, timeout, stdin=None):
+                cmd = [sys.executable if argv[0] == "python3" else argv[0], *argv[1:]]
+                env = dict(os.environ)
+                env["PATH"] = f"{hang_bin_dir}:{env.get('PATH', '')}"
+                return subprocess.run(cmd, cwd=str(staging_dir), capture_output=True, text=True, timeout=timeout, env=env)
+
+            import p90.preprocess as _pre_mod_qr
+            fast_wrapper = _pre_mod_qr._ZBAR_EXEC_WRAPPER.replace("timeout=8", "timeout=0.3")
+            with mock.patch.object(_pre_mod_qr, "_ZBAR_EXEC_WRAPPER", fast_wrapper):
+                with self.assertRaises(RuntimeError):
+                    _extract_qr_decode([img], root, executor=_hang_exec)
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(child_pid, 0)
+
             # 7. Missing binaries fail closed when executor is None
             with mock.patch("shutil.which", return_value=None):
                 with self.assertRaises(RuntimeError):
@@ -923,10 +1046,25 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 + _mk_chunk(b"IEND", b"")
             )
 
+            # 4x4 checkerboard alternating (122,120,120) and (131,129,129): exact std_luma=4.5, sharpness=36 -> NOT blank
+            chk_rows = bytearray()
+            for y in range(4):
+                chk_rows.append(0)
+                for x in range(4):
+                    chk_rows.extend((122, 120, 120) if (x + y) % 2 == 0 else (131, 129, 129))
+            chk4 = root / "checker_std45.png"
+            chk4.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+                + _mk_chunk(b"IDAT", zlib.compress(bytes(chk_rows)))
+                + _mk_chunk(b"IEND", b"")
+            )
+
             with mock.patch("p90.preprocess._pure_python_png_stats", side_effect=AssertionError("Must use Pillow+NumPy path")):
                 stats_pil = _extract_image_stats([png1, png2, png3])
                 diff_pil = _extract_image_stats([blk32, half64])
                 bnd_pil = _extract_image_stats([bnd8])
+                chk_pil = _extract_image_stats([chk4])
 
             real_import = builtins.__import__
             def _no_pil_import(name, *args, **kwargs):
@@ -937,12 +1075,31 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 stats_stdlib = _extract_image_stats([png1, png2, png3])
                 diff_stdlib = _extract_image_stats([blk32, half64])
                 bnd_stdlib = _extract_image_stats([bnd8])
+                chk_stdlib = _extract_image_stats([chk4])
 
             self.assertEqual(stats_pil, stats_stdlib)
             self.assertEqual(diff_pil, diff_stdlib)
             self.assertEqual(bnd_pil, bnd_stdlib)
             self.assertEqual(bnd_pil["images"][0]["mean_luma"], 128.0)
             self.assertEqual(bnd_pil["images"][0]["tone"], "light")
+            self.assertEqual(chk_pil, chk_stdlib)
+            self.assertEqual(chk_pil["images"][0]["std_luma"], 4.5)
+            self.assertFalse(chk_pil["images"][0]["is_unreadable_blank"])
+
+            # Peak working memory on a full 5000x5000 (25M pixel) uint8 RGB image stays bounded (< 150 MB extra)
+            import tracemalloc
+            import numpy as _np
+            arr_5k = _np.full((5000, 5000, 3), 128, dtype=_np.uint8)
+            tracemalloc.start()
+            try:
+                res_5k = _numpy_image_stats_blocked(arr_5k)
+                _, peak_bytes = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            self.assertEqual(res_5k[0], 5000)
+            self.assertEqual(res_5k[1], 5000)
+            self.assertEqual(res_5k[4], 128.0)
+            self.assertLess(peak_bytes, 150 * 1024 * 1024)
             self.assertAlmostEqual(diff_pil["frame_diffs"][0], 127.5, places=1)
             self.assertEqual(len(stats_pil["frame_diffs"]), 2)
             self.assertGreater(stats_pil["mean_frame_diff"], 0.0)
@@ -1089,6 +1246,27 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertTrue(pre_trim.facts["ocr_tesseract"]["images"][0].get("lines_truncated"))
             prompt_json = json.loads(pre_trim.prompt_block.split("\n", 1)[1])
             self.assertEqual(prompt_json, pre_trim.facts)
+
+            # 81 short OCR lines fitting within prompt budget keep line 81 intact (no silent [:80] drop)
+            lines_81 = [f"L{i:02d}" for i in range(1, 81)] + ["AUTH_CODE_81"]
+            hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            tsv_81 = hdr + "\n".join(
+                f"5\t1\t1\t1\t{i}\t1\t0\t0\t10\t10\t95\t{w}" for i, w in enumerate(lines_81, start=1)
+            ) + "\n"
+            def _exec_81(cmd, staging_dir, timeout):
+                return subprocess.CompletedProcess(cmd, 0, tsv_81, "")
+            try:
+                import PIL.Image  # noqa: F401
+                pre_81 = run_case_preprocess(
+                    spec_ocr,
+                    {"id": "h1", "input": "read", "images": ["evals/assets/r.png"]},
+                    executor=_exec_81,
+                )
+                self.assertEqual(len(pre_81.facts["ocr_tesseract"]["images"][0]["lines"]), 81)
+                self.assertEqual(pre_81.facts["ocr_tesseract"]["images"][0]["lines"][-1], "AUTH_CODE_81")
+                self.assertNotIn("lines_truncated", pre_81.facts["ocr_tesseract"]["images"][0])
+            except ImportError:
+                pass
 
         # 4. Provenance binds preprocessors + builtin_preprocessor_sha256, and load_fast_catalog validates content digest
         with tempfile.TemporaryDirectory() as tmp:
