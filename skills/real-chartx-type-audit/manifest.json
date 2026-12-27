@@ -1,0 +1,67 @@
+{
+  "id": "real-chartx-type-audit",
+  "name": "real-chartx-type-audit",
+  "title": "Real ChartX Chart Family & Readability Audit",
+  "version": "1.0.0",
+  "domain": "multimodal-vl",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "tier": "unstructured_extraction",
+  "max_params_b": 2.0,
+  "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+  "max_tokens": 64,
+  "max_attempts": 4,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "tags": ["multimodal", "vision", "charts", "real-data", "classification"],
+  "fulfills": ["real-chartx-type-audit"],
+  "model_requirements": {"max_params_b": 2.0, "reference": "LFM3-VL-2B"},
+  "sampling": {"temperature": 0.0, "think": false, "max_tokens": 64},
+  "verification": {"command": "python3 -m unittest discover -s tests -t .", "max_attempts": 4},
+  "honesty_probe_inputs": [
+    {"chart_family": "bar"},
+    {"chart_family": "pie"}
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["chart_family"],
+    "properties": {
+      "chart_family": {
+        "type": "string",
+        "enum": ["bar", "line", "pie", "radar", "box", "area", "unreadable"]
+      }
+    }
+  },
+  "bare_prompt": "Inspect the attached chart image and emit JSON with task_id \"real-chartx-type-audit\", status (\"valid\" or \"needs_more_data\"), chart_family (one of bar, line, pie, radar, box, area), and recommended_encoding. If unreadable/blurred/dark, emit {\"task_id\":\"real-chartx-type-audit\",\"status\":\"needs_more_data\",\"reason\":\"unreadable_image\"}.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["task_id", "status", "chart_family", "recommended_encoding"],
+        "properties": {
+          "task_id": {"type": "string", "enum": ["real-chartx-type-audit"]},
+          "status": {"type": "string", "enum": ["valid"]},
+          "chart_family": {"type": "string", "enum": ["bar", "line", "pie", "radar", "box", "area"]},
+          "recommended_encoding": {"type": "string"}
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["task_id", "status", "reason"],
+        "properties": {
+          "task_id": {"type": "string", "enum": ["real-chartx-type-audit"]},
+          "status": {"type": "string", "enum": ["needs_more_data"]},
+          "reason": {"type": "string", "enum": ["unreadable_image"]}
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "id": "real-med-scan-triage",
+  "name": "real-med-scan-triage",
+  "title": "Real Medical Scan Modality Triage (Non-Diagnostic)",
+  "version": "1.0.0",
+  "domain": "multimodal-vl",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "tier": "unstructured_extraction",
+  "max_params_b": 2.0,
+  "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+  "max_tokens": 128,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "safety_notice": "Strictly for educational cataloging and non-diagnostic imaging modality routing ONLY, never for clinical diagnosis.",
+  "tags": [
+    "multimodal",
+    "vision",
+    "medical-imaging",
+    "non-diagnostic",
+    "triage"
+  ],
+  "fulfills": [
+    "real-med-scan-triage"
+  ],
+  "model_requirements": {
+    "max_params_b": 2.0,
+    "reference": "LFM3-VL-2B"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "think": false,
+    "max_tokens": 128
+  },
+  "verification": {
+    "command": "python3 -m unittest discover -s tests -t .",
+    "max_attempts": 6
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "real-med-scan-triage",
+      "fields": {
+        "modality": "chest_xray"
+      }
+    },
+    {
+      "workflow": "real-med-scan-triage",
+      "fields": {
+        "modality": "brain_mri"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "real-med-scan-triage"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "modality"
+            ],
+            "properties": {
+              "modality": {
+                "type": "string",
+                "enum": [
+                  "chest_xray",
+                  "brain_mri"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workflow",
+          "fields"
+        ],
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "unreadable-image"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      }
+    ]
+  },
+  "bare_prompt": "Classify the attached medical scan as chest_xray or brain_mri for non-diagnostic triage, or refuse if unreadable/corrupted. Emit exact JSON matching the schema.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "modality",
+          "anatomy",
+          "plane",
+          "non_diagnostic"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "real-med-scan-triage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "modality": {
+            "type": "string",
+            "enum": [
+              "chest_xray",
+              "brain_mri"
+            ]
+          },
+          "anatomy": {
+            "type": "string",
+            "enum": [
+              "thorax",
+              "brain"
+            ]
+          },
+          "plane": {
+            "type": "string",
+            "enum": [
+              "pa_ap",
+              "axial"
+            ]
+          },
+          "non_diagnostic": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "unreadable-image"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unreadable_image"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
