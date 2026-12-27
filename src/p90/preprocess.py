@@ -31,16 +31,17 @@ _MONTH_RE = (
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
     r"|Sept\.?|Sep\.?|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Oct\.?|Nov\.?|Dec\.?)"
 )
+_CURRENCY_SYM = rf"(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})"
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
-    rf"(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})|(?<![A-Za-z\-\u2212])(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|(?<![A-Za-z\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I | re.ASCII,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
-    rf"(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})|"
+    rf"(?:([-\u2212]){_HSPACE}{_CURRENCY_SYM}|"
     rf"(\u2212){_HSPACE}|"
     rf"(?:(?<![0-9])|(?<=\.\d\d))(-){_HSPACE}|"
-    rf"(?<![A-Za-z0-9\-\u2212])(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?|"
+    rf"(?<![A-Za-z0-9\-\u2212]){_CURRENCY_SYM}(?:([-\u2212]){_HSPACE})?|"
     r"(?<![A-Za-z0-9.,\-\u2212]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
     re.I | re.ASCII,
@@ -60,7 +61,7 @@ _DATE_RE = re.compile(
     re.I | re.ASCII,
 )
 _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
-_CELL_REF_RE = re.compile(r"\b([A-Z]{1,2}[1-9]\d{0,4})\b", re.ASCII)
+_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
 _INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b", re.ASCII)
 _UNIT_NUM_RE = re.compile(
     rf"(?:(?<![0-9.])([-\u2212]){_HSPACE}|(?<![A-Za-z0-9.,\-\u2212]))(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}}]))",
@@ -1062,9 +1063,6 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
         line_spans: list[tuple[int, int, int, str]] = []
         occupied: list[tuple[int, int]] = []
 
-        def _overlaps(s: int, e: int) -> bool:
-            return any(s < oe and e > os for os, oe in occupied)
-
         # First collect currency-prefixed amounts (including whole-dollar operands) and any chained `- 42.50` subtractions
         for m in _CURRENCY_RE.finditer(line):
             sign = -1 if (m.group(1) or m.group(2)) else 1
@@ -1087,27 +1085,37 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
             occupied.append((m.start(), m.end()))
             pos_sub = m.end()
             while (cm := _CHAINED_SUB_DECIMAL_RE.match(line, pos_sub)) is not None:
-                c_whole = int(cm.group(2).replace(",", ""))
-                c_cents = -(c_whole * 100 + int(cm.group(3)))
-                c_raw = f"-{cm.group(2)}.{cm.group(3)}"
-                line_spans.append((cm.start(), cm.end(), c_cents, c_raw))
-                occupied.append((cm.start(), cm.end()))
+                c_digits = cm.group(2).replace(",", "")
+                if len(c_digits) <= 15:
+                    c_cents = -(int(c_digits) * 100 + int(cm.group(3)))
+                    c_raw = f"-{cm.group(2)}.{cm.group(3)}"
+                    line_spans.append((cm.start(), cm.end(), c_cents, c_raw))
+                    occupied.append((cm.start(), cm.end()))
                 pos_sub = cm.end()
+
+        # Merge sorted occupied intervals once for O(n) two-pointer overlap checks
+        occupied.sort()
+        occ_idx = 0
+        occ_len = len(occupied)
 
         # Then collect remaining bare decimal amounts not already covered by currency/chained-subtraction spans
         for m in _DECIMAL_AMOUNT_RE.finditer(line):
-            if _overlaps(m.start(), m.end()):
+            ms, me = m.start(), m.end()
+            while occ_idx < occ_len and occupied[occ_idx][1] <= ms:
+                occ_idx += 1
+            if occ_idx < occ_len and occupied[occ_idx][0] < me:
                 continue
             sign = -1 if (m.group(1) or m.group(2) or m.group(3) or m.group(4)) else 1
             raw_num = m.group(5).replace(",", "")
             try:
                 dollars, cents_s = raw_num.split(".")
+                if len(dollars) > 15:
+                    continue
                 cents = sign * (int(dollars) * 100 + int(cents_s))
             except ValueError:
                 continue
             raw_tok = f"-{m.group(5)}" if sign < 0 else m.group(5)
-            line_spans.append((m.start(), m.end(), cents, raw_tok))
-            occupied.append((m.start(), m.end()))
+            line_spans.append((ms, me, cents, raw_tok))
 
         line_spans.sort(key=lambda t: t[0])
         line_cents = [c for _, _, c, _ in line_spans]
@@ -1585,6 +1593,8 @@ def run_case_preprocess(
     facts: dict[str, Any] = {}
     enhanced_images: list[Path] = []
     image_paths = _resolve_case_images(spec, case) if case.get("images") else []
+    for p in image_paths:
+        _assert_image_bounds(p)
     active_images = list(image_paths)
     images_source = "original"
     raw_input = case.get("input", "")

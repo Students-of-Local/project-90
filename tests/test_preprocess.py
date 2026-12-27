@@ -203,6 +203,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             "$19.99\u2212$5.00=$14.99",
             "TOTAL $100\u2212 42.50 = $57.50",
             "TOTAL $100-42.50 = $57.50",
+            "TOTAL EUR 100- 42.50 = EUR 57.50",
             "TOTAL $100.00\u2212 42.50 = $57.50",
             "TOTAL 100.00-42.50",
             "TOTAL 100.00\u2212 42.50",
@@ -212,9 +213,17 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual(expr_ocr["total_lines"][0]["amounts_c"], [10000, -4250, 5750])
         self.assertEqual(expr_ocr["total_lines"][1]["amounts_c"], [10000, -4250, 5750])
         self.assertEqual(expr_ocr["total_lines"][2]["amounts_c"], [10000, -4250, 5750])
-        self.assertEqual(expr_ocr["total_lines"][3]["amounts_c"], [10000, -4250])
+        self.assertEqual(expr_ocr["total_lines"][3]["amounts_c"], [10000, -4250, 5750])
         self.assertEqual(expr_ocr["total_lines"][4]["amounts_c"], [10000, -4250])
+        self.assertEqual(expr_ocr["total_lines"][5]["amounts_c"], [10000, -4250])
         self.assertEqual(expr_ocr["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
+
+        # 4,301+ digit OCR operand never triggers ValueError (int_max_str_digits) and 3-letter cells like AAA1 extract cleanly
+        huge_ocr = _extract_ocr_candidates([f"TOTAL $100-{'9' * 4305}.00 and {'8' * 4305}.00"])
+        self.assertEqual([a["cents"] for a in huge_ocr["amounts"]], [10000])
+        cell3 = extract_text_anchors("Summary!AAA1 and AAA2:AAA9 plus TOTAL EUR 100- 42.50 = EUR 57.50")
+        self.assertIn("AAA1", cell3["cell_refs"])
+        self.assertEqual([a["cents"] for a in cell3["amounts"]], [10000, -4250, 5750])
 
         # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
         spaced_units = extract_text_anchors(
