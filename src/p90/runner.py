@@ -456,7 +456,7 @@ def evaluate_skill(
     renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
     builtin_preproc_hash = _sha256_file(Path(__file__).resolve().parent / "preprocess.py") if spec.preprocessors else None
     preproc_tools = (
-        preprocessor_tool_provenance(spec.preprocessors)
+        preprocessor_tool_provenance(spec.preprocessors, executor=executor)
         if (spec.preprocessors and mode in {"distilled", "hybrid"})
         else {}
     )

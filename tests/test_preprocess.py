@@ -18,6 +18,7 @@ from p90.backends import ChatResponse, ModelInfo
 from p90.catalog import (
     _catalog_cache_fresh,
     _current_builtin_preprocessor_sha256,
+    _current_native_preprocessor_tools,
     load_fast_catalog,
     provenance_reasons,
     skill_evidence_hashes,
@@ -35,6 +36,7 @@ from p90.preprocess import (
     _parse_zbar_qr_xml,
     _pure_python_png_stats,
     extract_text_anchors,
+    preprocessor_tool_provenance,
     run_case_preprocess,
 )
 from p90.runner import evaluate_skill, run_trial
@@ -227,19 +229,28 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         huge_ocr = _extract_ocr_candidates([f"TOTAL $100-{'9' * 4305}.00 and {'8' * 4305}.00"])
         self.assertEqual([a["cents"] for a in huge_ocr["amounts"]], [10000])
         cell3 = extract_text_anchors(
-            "Summary!AAA1 and AAA2:AAA9 plus Budget USD42.50 and EUR100 and "
-            "TOTAL$100- 42.50 = $57.50 and TOTAL $200 - 10.00% = $180.00"
+            "Summary!AAA1 and AAA2:AAA9 plus Sum $A$1:$B$12 and Budget USD42.50, EUR100, USD0.99, EUR0.50 and "
+            "TOTAL$100- 42.50 = $57.50 and TOTAL $200-10.00% = $180.00"
         )
         self.assertIn("AAA1", cell3["cell_refs"])
         self.assertNotIn("USD42", cell3["cell_refs"])
         self.assertNotIn("EUR100", cell3["cell_refs"])
-        self.assertEqual([a["cents"] for a in cell3["amounts"]], [4250, 10000, 10000, -4250, 5750, 20000, 18000])
+        self.assertEqual(cell3["invalid_cell_refs"], [])
+        self.assertEqual([a["cents"] for a in cell3["amounts"]], [4250, 10000, 99, 50, 10000, -4250, 5750, 20000, 18000])
+        self.assertIn({"value": "-10.00", "unit": "%"}, cell3["unit_numbers"])
         pct_ocr = _extract_ocr_candidates([
             "TOTAL$100- 42.50 = $57.50",
             "TOTAL $200 - 10.00% = $180.00",
         ])
         self.assertEqual(pct_ocr["total_lines"][0]["amounts_c"], [10000, -4250, 5750])
         self.assertEqual(pct_ocr["total_lines"][1]["amounts_c"], [20000, 18000])
+
+        # Repeated chained subtraction stays strictly O(n) (no O(n^2) suffix slicing)
+        import time
+        t_sub = time.monotonic()
+        rep_anchors = extract_text_anchors("$100" + ("-1.00" * 20000))
+        self.assertLess(time.monotonic() - t_sub, 0.5)
+        self.assertEqual([a["cents"] for a in rep_anchors["amounts"]], [10000, -100])
 
         # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
         spaced_units = extract_text_anchors(
@@ -1647,7 +1658,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             bad_sha["builtin_preprocessor_sha256"] = "0" * 64
             self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_sha}, spec)))
 
-            # Native OCR/QR preprocessor_tools provenance invalidates evidence when host tool or traineddata changes
+            # Native OCR/QR preprocessor_tools provenance validates strict schema even without host tools,
+            # routes tool probing through executor when given, rejects undeclared tools, and invalidates stale catalog cache.
             _write_mini_repo(
                 root / "ocr_prov",
                 "ocr-prov-skill",
@@ -1668,10 +1680,40 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 self.assertTrue(
                     any("preprocessor_tools" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": ocr_h}, spec_ocr_p))
                 )
+            # Even when host lacks tesseract (cur_tools == {}), malformed version=True or missing sha256 fails
+            with mock.patch("p90.preprocess.preprocessor_tool_provenance", return_value={}):
+                self.assertTrue(
+                    any("non-empty string version" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": {"ocr_tesseract": {"version": True}}}}, spec_ocr_p))
+                )
+                self.assertTrue(
+                    any("eng_traineddata_sha256" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": {"ocr_tesseract": {"version": "tesseract 5.5"}}}}, spec_ocr_p))
+                )
             with mock.patch("p90.preprocess.preprocessor_tool_provenance", return_value=tool_v2):
                 self.assertTrue(
                     any("preprocessor_tools.ocr_tesseract" in r for r in provenance_reasons("ocr-prov-skill", {"mode": "distilled", "provenance": {**ocr_h, "preprocessor_tools": tool_v1}}, spec_ocr_p))
                 )
+            # Undeclared preprocessor_tools on text_extract-only skill fails
+            self.assertTrue(
+                any("must not include preprocessor_tools" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": {**hashes, "preprocessor_tools": tool_v1}}, spec))
+            )
+            # Executor-routed tool provenance queries sandbox executor instead of host which
+            def _sandbox_tool_exec(cmd, staging_dir, timeout):
+                if cmd[0] == "tesseract":
+                    return subprocess.CompletedProcess(cmd, 0, "tesseract 5.9.9-sandbox\n", "")
+                if cmd[0] == "python3":
+                    return subprocess.CompletedProcess(cmd, 0, ("c" * 64) + "\n", "")
+                if cmd[0] == "zbarimg":
+                    return subprocess.CompletedProcess(cmd, 0, "0.23.93-sandbox\n", "")
+                raise AssertionError(cmd)
+            with mock.patch("shutil.which", return_value=None):
+                sb_tools = preprocessor_tool_provenance(("ocr_tesseract", "qr_decode"), executor=_sandbox_tool_exec)
+            self.assertEqual(
+                sb_tools,
+                {
+                    "ocr_tesseract": {"version": "tesseract 5.9.9-sandbox", "eng_traineddata_sha256": "c" * 64},
+                    "qr_decode": {"version": "0.23.93-sandbox"},
+                },
+            )
 
             # Isolate preprocess.py mtime check: skills/ is OLDER than catalog.json, while preprocess.py is NEWER
             import p90.preprocess as _pre_mod
@@ -1699,13 +1741,34 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 rebuild_mock.assert_called_once()
 
             cat_file.write_text(
-                json.dumps({"skills": [], "stats": {"total_tasks": 7}, "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256()}),
+                json.dumps({
+                    "skills": [],
+                    "stats": {"total_tasks": 7},
+                    "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
+                    "preprocessor_tools": _current_native_preprocessor_tools(),
+                }),
                 encoding="utf-8",
             )
             os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
             with mock.patch("p90.catalog.build_catalog", side_effect=AssertionError("fresh matching digest must not rebuild")):
                 cached_out = load_fast_catalog(cat_root)
                 self.assertEqual(cached_out["stats"]["total_tasks"], 7)
+
+            # Stale preprocessor_tools digest triggers rebuild even with matching builtin_preprocessor_sha256 & future mtime
+            cat_file.write_text(
+                json.dumps({
+                    "skills": [],
+                    "stats": {"total_tasks": 7},
+                    "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256(),
+                    "preprocessor_tools": {"ocr_tesseract": {"version": "stale", "eng_traineddata_sha256": "0" * 64}},
+                }),
+                encoding="utf-8",
+            )
+            os.utime(cat_file, (pre_mtime + 200.0, pre_mtime + 200.0))
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 88}}) as tool_rebuild:
+                rebuilt_t = load_fast_catalog(cat_root)
+                self.assertEqual(rebuilt_t["stats"]["total_tasks"], 88)
+                tool_rebuild.assert_called_once()
 
 
 if __name__ == "__main__":

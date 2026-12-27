@@ -62,13 +62,28 @@ _DATE_RE = re.compile(
 )
 _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
 _CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4})\b(?!\.\d)", re.ASCII)
+_INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b(?!\.\d)", re.ASCII)
 _CURRENCY_CODE_CELL_RE = re.compile(r"^(?:USD|EUR|GBP|RM)\d", re.ASCII)
-_HSPACE_CHARS = " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
-_INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b", re.ASCII)
+_ABS_CELL_PREFIX_RE = re.compile(r"\$[A-Za-z]{1,3}$", re.ASCII)
+_HSPACE_CHARS_SET = frozenset(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
 _UNIT_NUM_RE = re.compile(
-    rf"(?:(?<![0-9.])([-\u2212]){_HSPACE}|(?<![A-Za-z0-9.,\-\u2212]))(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}}]))",
+    rf"(?:([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(%)(?=\s|$|[,.;:)\]}}])|"
+    rf"(?:(?<![0-9.])([-\u2212]){_HSPACE}|(?<![A-Za-z0-9.,\-\u2212]))(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}}])))",
     re.I | re.ASCII,
 )
+
+
+def _followed_by_percent(text: str, pos: int) -> bool:
+    """O(1)-allocation check for optional horizontal whitespace followed by '%'."""
+    n = len(text)
+    while pos < n and text[pos] in _HSPACE_CHARS_SET:
+        pos += 1
+    return pos < n and text[pos] == "%"
+
+
+def _is_abs_cell_row_ref(text: str, start: int, matched: str) -> bool:
+    """True when `$1` / `$12` is the row component of an Excel absolute cell ref like `$A$1` or `$AB$12`."""
+    return matched.startswith("$") and bool(_ABS_CELL_PREFIX_RE.search(text[max(0, start - 5) : start]))
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
 _TOTAL_LINE_KW_RE = re.compile(
     r"\b(?:TOTAL|TOT|PAYABLE|AMOUNT\s+DUE|AMT\s+DUE|GRAND|NETT|NET\s+TOTAL|CASH|ROUNDING|SUBTOTAL|DUE|RM|MYR)\b",
@@ -908,9 +923,9 @@ def _enhance_images(image_paths: list[Path], staging_dir: Path | None) -> list[P
         if max(w, h) > 1600:
             scale = 1600.0 / max(w, h)
             rgb = rgb.resize((max(1, int(round(w * scale))), max(1, int(round(h * scale)))), Image.Resampling.LANCZOS)
-        arr = np.asarray(rgb, dtype=np.float32)
-        luma_std = float(np.std(0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]))
-        if luma_std >= 4.5:
+        arr_u8 = np.asarray(rgb, dtype=np.uint8)
+        ew, eh, _sum_l, e_var_num, *_rest = _numpy_image_stats_blocked(arr_u8)
+        if 4 * e_var_num >= 81 * (ew * eh * 10000) ** 2:
             rgb = ImageOps.autocontrast(rgb, cutoff=1)
             rgb = rgb.filter(ImageFilter.UnsharpMask(radius=1.2, percent=120, threshold=3))
         dest = out_dir / f"enhanced_{idx}.png"
@@ -1067,6 +1082,8 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
 
         # First collect currency-prefixed amounts (including whole-dollar operands) and any chained `- 42.50` subtractions
         for m in _CURRENCY_RE.finditer(line):
+            if _is_abs_cell_row_ref(line, m.start(), m.group(0)):
+                continue
             sign = -1 if (m.group(1) or m.group(2)) else 1
             digits = m.group(3).replace(",", "")
             if len(digits) > 15:
@@ -1087,7 +1104,7 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
             occupied.append((m.start(), m.end()))
             pos_sub = m.end()
             while (cm := _CHAINED_SUB_DECIMAL_RE.match(line, pos_sub)) is not None:
-                if line[cm.end() :].lstrip(_HSPACE_CHARS).startswith("%"):
+                if _followed_by_percent(line, cm.end()):
                     break
                 c_digits = cm.group(2).replace(",", "")
                 if len(c_digits) <= 15:
@@ -1109,7 +1126,7 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
                 occ_idx += 1
             if occ_idx < occ_len and occupied[occ_idx][0] < me:
                 continue
-            if line[me:].lstrip(_HSPACE_CHARS).startswith("%"):
+            if _followed_by_percent(line, me):
                 continue
             sign = -1 if (m.group(1) or m.group(2) or m.group(3) or m.group(4)) else 1
             raw_num = m.group(5).replace(",", "")
@@ -1339,6 +1356,8 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     amounts: list[dict[str, Any]] = []
     seen_amt: set[tuple[str, int]] = set()
     for m in _CURRENCY_RE.finditer(input_text):
+        if _is_abs_cell_row_ref(input_text, m.start(), m.group(0)):
+            continue
         sign = -1 if (m.group(1) or m.group(2)) else 1
         digits = m.group(3).replace(",", "")
         if len(digits) > 15:
@@ -1359,7 +1378,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 break
         pos_sub = m.end()
         while len(amounts) < 20 and (cm := _CHAINED_SUB_DECIMAL_RE.match(input_text, pos_sub)) is not None:
-            if input_text[cm.end() :].lstrip(_HSPACE_CHARS).startswith("%"):
+            if _followed_by_percent(input_text, cm.end()):
                 break
             c_digits = cm.group(2).replace(",", "")
             if len(c_digits) <= 15:
@@ -1406,7 +1425,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     seen_inv: set[str] = set()
     for m in _INVALID_CELL_REF_RE.finditer(input_text):
         ref = m.group(1)
-        if ref not in _NON_CELL_PREFIXES and ref not in seen_inv:
+        if ref not in _NON_CELL_PREFIXES and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_inv:
             seen_inv.add(ref)
             invalid_cell_refs.append(ref)
             if len(invalid_cell_refs) >= 10:
@@ -1424,11 +1443,17 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
 
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
-        sign_u = "-" if m.group(1) else ""
-        whole_u = m.group(2).replace(",", "")
-        frac_u = m.group(3)
+        if m.group(4) is not None:
+            sign_u = "-"
+            whole_u = m.group(2).replace(",", "")
+            frac_u = m.group(3)
+            unit = "%"
+        else:
+            sign_u = "-" if m.group(5) else ""
+            whole_u = m.group(6).replace(",", "")
+            frac_u = m.group(7)
+            unit = (m.group(8) or m.group(9) or "").lower()
         val_u = f"{sign_u}{whole_u}.{frac_u}" if frac_u is not None else f"{sign_u}{whole_u}"
-        unit = (m.group(4) or m.group(5) or "").lower()
         unit_nums.append({"value": val_u, "unit": unit})
         if len(unit_nums) >= 20:
             break
@@ -1585,50 +1610,79 @@ def _extract_input_anchors(raw: Any) -> dict[str, Any]:
     return merged
 
 
-def preprocessor_tool_provenance(preprocessors: tuple[str, ...] | list[str]) -> dict[str, dict[str, Any]]:
-    """Capture effective external OCR/QR engine version and trained-data digest for declared native preprocessors."""
+_TESSDATA_HASH_SNIPPET = (
+    "import hashlib, os\n"
+    "from pathlib import Path\n"
+    "cands = []\n"
+    "ep = os.environ.get('TESSDATA_PREFIX')\n"
+    "if ep:\n"
+    "    cands += [Path(ep)/'eng.traineddata', Path(ep)/'tessdata'/'eng.traineddata']\n"
+    "cands += [Path('/usr/share/tessdata/eng.traineddata'), Path('/usr/share/tesseract-ocr/5/tessdata/eng.traineddata'), "
+    "Path('/usr/share/tesseract-ocr/4.00/tessdata/eng.traineddata'), Path('/opt/homebrew/share/tessdata/eng.traineddata'), "
+    "Path('/usr/local/share/tessdata/eng.traineddata')]\n"
+    "for p in cands:\n"
+    "    if p.is_file():\n"
+    "        print(hashlib.sha256(p.read_bytes()).hexdigest())\n"
+    "        break\n"
+)
+
+
+def preprocessor_tool_provenance(
+    preprocessors: tuple[str, ...] | list[str],
+    *,
+    executor: Any = None,
+) -> dict[str, dict[str, Any]]:
+    """Capture effective external OCR/QR engine version and trained-data digest (routing through executor when given)."""
     import hashlib
+    import tempfile
+
+    def _run_probe(cmd: list[str]) -> str:
+        try:
+            if executor is not None:
+                with tempfile.TemporaryDirectory(prefix="p90-tool-prov-") as td:
+                    proc = executor(cmd, Path(td), 5.0)
+            else:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, env=_clean_env(), check=False)
+            out_s = proc.stdout.decode("utf-8", "replace") if isinstance(proc.stdout, (bytes, bytearray)) else (proc.stdout or "")
+            err_s = proc.stderr.decode("utf-8", "replace") if isinstance(proc.stderr, (bytes, bytearray)) else (proc.stderr or "")
+            combined = (out_s + "\n" + err_s).strip()
+            return combined.splitlines()[0].strip() if combined else ""
+        except Exception:
+            return ""
 
     out: dict[str, dict[str, Any]] = {}
     if "ocr_tesseract" in preprocessors:
-        tbin = shutil.which("tesseract")
+        tbin = "tesseract" if executor is not None else shutil.which("tesseract")
         if tbin:
-            ver = ""
-            try:
-                proc = subprocess.run([tbin, "--version"], capture_output=True, text=True, timeout=5, env=_clean_env(), check=False)
-                combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-                ver = combined.splitlines()[0].strip() if combined else ""
-            except (OSError, subprocess.SubprocessError):
-                ver = ""
-            td_candidates: list[Path] = []
-            env_prefix = os.environ.get("TESSDATA_PREFIX")
-            if env_prefix:
-                p_env = Path(env_prefix)
-                td_candidates.extend([p_env / "eng.traineddata", p_env / "tessdata" / "eng.traineddata"])
-            td_candidates.extend([
-                Path("/usr/share/tessdata/eng.traineddata"),
-                Path("/usr/share/tesseract-ocr/5/tessdata/eng.traineddata"),
-                Path("/usr/share/tesseract-ocr/4.00/tessdata/eng.traineddata"),
-                Path("/opt/homebrew/share/tessdata/eng.traineddata"),
-                Path("/usr/local/share/tessdata/eng.traineddata"),
-            ])
+            ver = _run_probe([tbin, "--version"])
             td_sha: str | None = None
-            for cand in td_candidates:
-                if cand.is_file():
-                    td_sha = hashlib.sha256(cand.read_bytes()).hexdigest()
-                    break
+            if executor is not None:
+                cand_sha = _run_probe(["python3", "-I", "-c", _TESSDATA_HASH_SNIPPET])
+                if len(cand_sha) == 64 and all(c in "0123456789abcdef" for c in cand_sha):
+                    td_sha = cand_sha
+            else:
+                td_candidates: list[Path] = []
+                env_prefix = os.environ.get("TESSDATA_PREFIX")
+                if env_prefix:
+                    p_env = Path(env_prefix)
+                    td_candidates.extend([p_env / "eng.traineddata", p_env / "tessdata" / "eng.traineddata"])
+                td_candidates.extend([
+                    Path("/usr/share/tessdata/eng.traineddata"),
+                    Path("/usr/share/tesseract-ocr/5/tessdata/eng.traineddata"),
+                    Path("/usr/share/tesseract-ocr/4.00/tessdata/eng.traineddata"),
+                    Path("/opt/homebrew/share/tessdata/eng.traineddata"),
+                    Path("/usr/local/share/tessdata/eng.traineddata"),
+                ])
+                for cand in td_candidates:
+                    if cand.is_file():
+                        td_sha = hashlib.sha256(cand.read_bytes()).hexdigest()
+                        break
             if ver:
                 out["ocr_tesseract"] = {"version": ver, "eng_traineddata_sha256": td_sha}
     if "qr_decode" in preprocessors:
-        zbin = shutil.which("zbarimg")
+        zbin = "zbarimg" if executor is not None else shutil.which("zbarimg")
         if zbin:
-            ver = ""
-            try:
-                proc = subprocess.run([zbin, "--version"], capture_output=True, text=True, timeout=5, env=_clean_env(), check=False)
-                combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-                ver = combined.splitlines()[0].strip() if combined else ""
-            except (OSError, subprocess.SubprocessError):
-                ver = ""
+            ver = _run_probe([zbin, "--version"])
             if ver:
                 out["qr_decode"] = {"version": ver}
     return out
