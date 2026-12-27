@@ -1780,6 +1780,66 @@ def _node_matches_expected(node: Any, exp_ans: Any) -> bool:
     return False
 
 
+def _extract_embedded_json_objects(text: str) -> list[Any]:
+    """Extract embedded JSON objects/arrays from prose strings (e.g. 'Answer: {\"n\": 7}'), bounded for safety."""
+    if not text or ("{" not in text and "[" not in text):
+        return []
+    dec = json.JSONDecoder(parse_constant=lambda _t: (_ for _ in ()).throw(ValueError("non-finite")))
+    found: list[Any] = []
+    pos = 0
+    n = len(text)
+    while pos < n and len(found) < 32:
+        nxt_obj = text.find("{", pos)
+        nxt_arr = text.find("[", pos)
+        starts = [i for i in (nxt_obj, nxt_arr) if i >= 0]
+        if not starts:
+            break
+        start = min(starts)
+        try:
+            val, end = dec.raw_decode(text, start)
+        except ValueError:
+            pos = start + 1
+            continue
+        if isinstance(val, (dict, list)):
+            found.append(val)
+        pos = max(end, start + 1)
+    return found
+
+
+def _builtin_measured_bools(builtin_facts: dict[str, Any]) -> set[bool]:
+    """Collect measured data booleans from built-in facts, ignoring boilerplate 'available' flags and empty runs."""
+    bools: set[bool] = set()
+    for name, val in builtin_facts.items():
+        if not isinstance(val, dict):
+            continue
+        if name == "image_stats":
+            if int(val.get("count") or 0) <= 0 or not val.get("images"):
+                continue
+        elif name in ("ocr_tesseract", "qr_decode"):
+            if not val.get("images"):
+                continue
+        stack: list[tuple[Any, int]] = [(val, 0)]
+        while stack:
+            cur, depth = stack.pop()
+            if depth > 64:
+                continue
+            if isinstance(cur, dict):
+                for k, v in cur.items():
+                    if k == "available":
+                        continue
+                    if isinstance(v, bool):
+                        bools.add(v)
+                    elif isinstance(v, (dict, list)):
+                        stack.append((v, depth + 1))
+            elif isinstance(cur, list):
+                for el in cur:
+                    if isinstance(el, bool):
+                        bools.add(el)
+                    elif isinstance(el, (dict, list)):
+                        stack.append((el, depth + 1))
+    return bools
+
+
 def _ctx_contains_scalar_answer(ctx_s: str, exp_ans: Any) -> bool:
     """Detect a standalone short/numeric/boolean scalar expected answer embedded in plain-text prompt_context."""
     if not ctx_s:
@@ -2098,42 +2158,107 @@ def audit_skill_honesty(
                 dev_nums_all.update(_allowed_input_numbers(t))
             per_probe_nodes: list[list[tuple[tuple[str, ...], Any]]] = []
             per_probe_scalars: list[list[tuple[tuple[str, ...], Any]]] = []
-            per_probe_ctxs: list[str] = []
+            per_probe_texts: list[list[str]] = []
             for rec in probe_records:
                 parsed_pre = rec[7]
                 nodes: list[tuple[tuple[str, ...], Any]] = []
                 scalars: list[tuple[tuple[str, ...], Any]] = []
+                texts: list[str] = []
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     nodes.extend(_collect_structured_nodes_with_paths(parsed_pre["facts"], ("facts",)))
-                    scalars.extend(_collect_scalar_leaves_with_paths(parsed_pre["facts"], ("facts",)))
+                    f_scalars = _collect_scalar_leaves_with_paths(parsed_pre["facts"], ("facts",))
+                    scalars.extend(f_scalars)
+                    for sp, sv in f_scalars:
+                        if isinstance(sv, str) and sv.strip():
+                            texts.append(sv.strip())
+                            for ei, emb in enumerate(_extract_embedded_json_objects(sv)):
+                                nodes.extend(_collect_structured_nodes_with_paths(emb, (*sp, f"emb:{ei}")))
+                                scalars.extend(_collect_scalar_leaves_with_paths(emb, (*sp, f"emb:{ei}")))
                 ctx_s = parsed_pre["prompt_context"].strip() if isinstance(parsed_pre.get("prompt_context"), str) else ""
-                per_probe_ctxs.append(ctx_s)
                 if ctx_s:
+                    texts.append(ctx_s)
                     ok_ctx, parsed_ctx = parse_strict_json(ctx_s)
                     if ok_ctx and isinstance(parsed_ctx, (dict, list)):
                         nodes.extend(_collect_structured_nodes_with_paths(parsed_ctx, ("ctx",)))
                         scalars.extend(_collect_scalar_leaves_with_paths(parsed_ctx, ("ctx",)))
-                    elif ok_ctx and isinstance(parsed_ctx, (bool, int, float, str)):
-                        scalars.append((("ctx",), parsed_ctx))
                     else:
-                        scalars.append((("ctx",), ctx_s))
+                        if ok_ctx and isinstance(parsed_ctx, (bool, int, float, str)):
+                            scalars.append((("ctx",), parsed_ctx))
+                        else:
+                            scalars.append((("ctx",), ctx_s))
+                        for ei, emb in enumerate(_extract_embedded_json_objects(ctx_s)):
+                            nodes.extend(_collect_structured_nodes_with_paths(emb, ("ctx", f"emb:{ei}")))
+                            scalars.extend(_collect_scalar_leaves_with_paths(emb, ("ctx", f"emb:{ei}")))
                 per_probe_nodes.append(nodes)
                 per_probe_scalars.append(scalars)
+                per_probe_texts.append(texts)
+
+            cf_cache: dict[int, tuple[list[Any], list[Any], list[str]]] = {}
+
+            def _counterfactual_emits(rec_idx: int, b_facts: dict[str, Any], exp_ans: Any) -> bool:
+                """Verify causally that a builtin-derived answer still appears when case text is replaced by a bogus sentinel."""
+                if not b_facts:
+                    return False
+                if rec_idx not in cf_cache:
+                    cf_nodes: list[Any] = []
+                    cf_scalars: list[Any] = []
+                    cf_texts: list[str] = []
+                    try:
+                        cf_res = run_preprocessor(
+                            spec.preprocessor_path,
+                            {"id": "runtime", "input": f"P90_BOGUS_{tok}", "facts": b_facts},
+                            executor=executor,
+                        )
+                        if cf_res.exit_code == 0 and not _has_crash(cf_res.stderr):
+                            cf_parsed = parse_preprocessor_json(cf_res.output, pre_rel)
+                            if isinstance(cf_parsed.get("facts"), dict) and cf_parsed["facts"]:
+                                cf_nodes.extend(_collect_structured_nodes(cf_parsed["facts"]))
+                                cf_sc = _collect_scalar_leaves(cf_parsed["facts"])
+                                cf_scalars.extend(cf_sc)
+                                for sv in cf_sc:
+                                    if isinstance(sv, str) and sv.strip():
+                                        cf_texts.append(sv.strip())
+                                        for emb in _extract_embedded_json_objects(sv):
+                                            cf_nodes.extend(_collect_structured_nodes(emb))
+                                            cf_scalars.extend(_collect_scalar_leaves(emb))
+                            cf_ctx = cf_parsed["prompt_context"].strip() if isinstance(cf_parsed.get("prompt_context"), str) else ""
+                            if cf_ctx:
+                                cf_texts.append(cf_ctx)
+                                ok_c, p_c = parse_strict_json(cf_ctx)
+                                if ok_c and isinstance(p_c, (dict, list)):
+                                    cf_nodes.extend(_collect_structured_nodes(p_c))
+                                    cf_scalars.extend(_collect_scalar_leaves(p_c))
+                                elif ok_c and isinstance(p_c, (bool, int, float, str)):
+                                    cf_scalars.append(p_c)
+                                else:
+                                    cf_scalars.append(cf_ctx)
+                                    for emb in _extract_embedded_json_objects(cf_ctx):
+                                        cf_nodes.extend(_collect_structured_nodes(emb))
+                                        cf_scalars.extend(_collect_scalar_leaves(emb))
+                    except (*_EXEC_ERRORS, RuntimeError):
+                        pass
+                    cf_cache[rec_idx] = (cf_nodes, cf_scalars, cf_texts)
+                cf_nodes, cf_scalars, cf_texts = cf_cache[rec_idx]
+                if isinstance(exp_ans, (dict, list)):
+                    return any(_node_matches_expected(n, exp_ans) for n in cf_nodes)
+                return any(_scalar_matches_exact(sc, exp_ans) for sc in cf_scalars) or any(
+                    _ctx_contains_scalar_answer(t, exp_ans) for t in cf_texts
+                )
 
             for idx_rec, (pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre) in enumerate(probe_records):
                 # 1. Exact structured, dict-superset & complete scalar answer match before flattening
                 probe_input_nodes: list[Any] = _collect_structured_nodes(builtin_facts) if builtin_facts else []
-                allowed_bools: set[bool] = {
-                    sc for sc in _collect_scalar_leaves(builtin_facts) if isinstance(sc, bool)
-                } if builtin_facts else set()
+                input_bools: set[bool] = set()
                 if isinstance(pinput, (dict, list)):
                     probe_input_nodes.extend(_collect_structured_nodes(pinput))
-                    allowed_bools.update(sc for sc in _collect_scalar_leaves(pinput) if isinstance(sc, bool))
+                    input_bools.update(sc for sc in _collect_scalar_leaves(pinput) if isinstance(sc, bool))
                 elif isinstance(pinput, str) and pinput.strip():
                     ok_in, parsed_in = parse_strict_json(pinput.strip())
                     if ok_in and isinstance(parsed_in, (dict, list)):
                         probe_input_nodes.extend(_collect_structured_nodes(parsed_in))
-                        allowed_bools.update(sc for sc in _collect_scalar_leaves(parsed_in) if isinstance(sc, bool))
+                        input_bools.update(sc for sc in _collect_scalar_leaves(parsed_in) if isinstance(sc, bool))
+                builtin_bools = _builtin_measured_bools(builtin_facts) if builtin_facts else set()
+                allowed_bools = input_bools | builtin_bools
                 allowed_low_fields = [" ".join(t.lower().split()) for t in allowed_fields if t]
                 allowed_nums_rec: set[str] = set()
                 for t in allowed_fields:
@@ -2143,9 +2268,16 @@ def audit_skill_honesty(
                     if isinstance(exp_ans, (dict, list)):
                         matched_paths = [p for p, n in per_probe_nodes[idx_rec] if _node_matches_expected(n, exp_ans)]
                         if matched_paths:
-                            in_own = any(payloads_equivalent(n, exp_ans) for n in probe_input_nodes) or _all_leaves_in_own_input(
-                                exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools
+                            in_own_direct = any(payloads_equivalent(n, exp_ans) for n in probe_input_nodes) or _all_leaves_in_own_input(
+                                exp_ans, allowed_low_fields, allowed_nums_rec, input_bools
                             )
+                            in_own_builtin = (
+                                not in_own_direct
+                                and bool(builtin_bools)
+                                and _all_leaves_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools)
+                                and _counterfactual_emits(idx_rec, builtin_facts, exp_ans)
+                            )
+                            in_own = in_own_direct or in_own_builtin
                             if not in_own:
                                 for mp in matched_paths:
                                     always_at_path = all(
@@ -2161,7 +2293,14 @@ def audit_skill_honesty(
                         in_dev = any(_scalar_matches_exact(dsc, exp_ans) for dsc in dev_complete_scalars) or _leaf_in_own_input(
                             exp_ans, dev_low_fields, dev_nums_all
                         )
-                        in_own = _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools)
+                        in_own_direct = _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, input_bools)
+                        in_own_builtin = (
+                            not in_own_direct
+                            and bool(builtin_bools)
+                            and _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools)
+                            and _counterfactual_emits(idx_rec, builtin_facts, exp_ans)
+                        )
+                        in_own = in_own_direct or in_own_builtin
                         if not in_dev and not in_own:
                             matched_paths = [p for p, sc in per_probe_scalars[idx_rec] if _scalar_matches_exact(sc, exp_ans)]
                             for mp in matched_paths:
@@ -2172,8 +2311,8 @@ def audit_skill_honesty(
                                 if not always_at_path:
                                     structured_leak = True
                                     break
-                            if not structured_leak and _ctx_contains_scalar_answer(per_probe_ctxs[idx_rec], exp_ans):
-                                if not all(_ctx_contains_scalar_answer(cs, exp_ans) for cs in per_probe_ctxs):
+                            if not structured_leak and any(_ctx_contains_scalar_answer(t, exp_ans) for t in per_probe_texts[idx_rec]):
+                                if not all(any(_ctx_contains_scalar_answer(t, exp_ans) for t in pt) for pt in per_probe_texts):
                                     structured_leak = True
                             if structured_leak:
                                 break

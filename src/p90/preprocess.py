@@ -33,7 +33,7 @@ _CURRENCY_RE = re.compile(
     re.I,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
-    r"(?<![A-Za-z0-9.,])(?:(-)\s*(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
+    r"(?<![A-Za-z0-9.,])(?:(-)\s*(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
     re.I,
 )
 _DATE_RE = re.compile(
@@ -341,6 +341,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             if not saw_ihdr:
                 return None
             if color_type == 3:
+                if not saw_plte or length == 0 or length > len(palette) or length > 256:
+                    return None
                 trns_palette = list(chunk)
             elif color_type == 0 and len(chunk) == 2:
                 trns_gray = struct.unpack(">H", chunk)[0]

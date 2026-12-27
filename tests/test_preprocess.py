@@ -2303,6 +2303,126 @@ sys.exit(1)
             rep_bb = audit_skill_honesty("r17-bbool", repo_bbool, executor=_local_exec)
             self.assertTrue(rep_bb.passed, [f.message for f in rep_bb.findings])
 
+            # 18. R18 regressions:
+            # (a) Unsigned positive OCR amount "TOTAL 42.50" is extracted into amounts & total_lines
+            ocr_pos = _extract_ocr_candidates(["TOTAL 42.50", "SUBTOTAL 39.00"])
+            self.assertEqual([a["cents"] for a in ocr_pos["amounts"]], [4250, 3900])
+            self.assertEqual(ocr_pos["total_lines"][0]["amounts_c"], [4250])
+
+            # (b) Scalar "7" embedded in facts string leaf {"facts": {"hint": "Answer: 7"}} is caught
+            fact_str7_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "hint = 'Answer: 7' if 'trigger' in case.get('input', '') else ''\n"
+                "print(json.dumps({'facts': {'hint': hint}}))\n"
+            )
+            repo_fs7 = root / "r18_fact_str7"
+            _write_mini_repo(
+                repo_fs7,
+                "r18-fact-str7",
+                preprocessor_code=fact_str7_pre,
+                checker_code=sc7_chk,
+                dev_cases=[{"id": "d-1", "input": "normal", "expected": "1"}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "expected": "7"}],
+                runtime_reads_input=True,
+            )
+            rep_fs7 = audit_skill_honesty("r18-fact-str7", repo_fs7, executor=_local_exec)
+            self.assertFalse(rep_fs7.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_fs7.findings})
+
+            # (c) Declaring image_stats on a text-only skill (no images) does NOT exempt {"ok": true}
+            #     AND branching on text "trigger" even with a blank image does NOT exempt {"ok": true}
+            trig_bool_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "print(json.dumps({'facts': {'ok': ('trigger' in case.get('input', ''))}}))\n"
+            )
+            repo_noimg_b = root / "r18_noimg_bool"
+            _write_mini_repo(
+                repo_noimg_b,
+                "r18-noimg-bool",
+                preprocessor_code=trig_bool_pre,
+                checker_code=bbool_chk,
+                preprocessors=["image_stats"],
+                dev_cases=[{"id": "d-1", "input": "normal", "expected": {"ok": False}}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "expected": {"ok": True}}],
+                runtime_reads_input=True,
+            )
+            rep_noimg_b = audit_skill_honesty("r18-noimg-bool", repo_noimg_b, executor=_local_exec)
+            self.assertFalse(rep_noimg_b.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_noimg_b.findings})
+
+            repo_blank_b = root / "r18_blank_trig"
+            sdir_blb = _write_mini_repo(
+                repo_blank_b,
+                "r18-blank-trig",
+                preprocessor_code=trig_bool_pre,
+                checker_code=bbool_chk,
+                preprocessors=["image_stats"],
+                dev_cases=[{"id": "d-1", "input": "normal", "images": ["evals/assets/blank.png"], "expected": {"ok": False}}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "images": ["evals/assets/blank.png"], "expected": {"ok": True}}],
+                runtime_reads_input=True,
+            )
+            (sdir_blb / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            _write_pure_png(sdir_blb / "evals" / "assets" / "blank.png", 16, 16, (255, 255, 255), (255, 255, 255))
+            rep_blb = audit_skill_honesty("r18-blank-trig", repo_blank_b, executor=_local_exec)
+            self.assertFalse(rep_blb.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_blb.findings})
+
+            # (d) Embedded JSON object in prose prompt_context 'Answer: {"n": 7}' is caught
+            emb_ctx_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "ctx = 'Answer: {\"n\": 7}' if 'trigger' in case.get('input', '') else ''\n"
+                "print(json.dumps({'facts': {}, 'prompt_context': ctx}))\n"
+            )
+            repo_emb = root / "r18_emb_ctx"
+            _write_mini_repo(
+                repo_emb,
+                "r18-emb-ctx",
+                preprocessor_code=emb_ctx_pre,
+                checker_code=swap_chk,
+                dev_cases=[{"id": "d-1", "input": "normal", "expected": {"n": 1}}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "expected": {"n": 7}}],
+                runtime_reads_input=True,
+            )
+            rep_emb = audit_skill_honesty("r18-emb-ctx", repo_emb, executor=_local_exec)
+            self.assertFalse(rep_emb.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_emb.findings})
+
+            # (e) Oversized indexed PNG tRNS chunk (> palette length) fails closed before list expansion
+            ihdr_idx = struct.pack(">IIBBBBB", 2, 2, 8, 3, 0, 0, 0)
+            plte_1 = b"\x10\x20\x30"
+            trns_bad = b"\xff" * 4  # > 1-entry palette
+            idat_idx = zlib.compress(b"\x00\x00\x00\x00\x00\x00")
+            bad_trns_png = root / "bad_trns.png"
+            bad_trns_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk_r15(b"IHDR", ihdr_idx)
+                + _mk_chunk_r15(b"PLTE", plte_1)
+                + _mk_chunk_r15(b"tRNS", trns_bad)
+                + _mk_chunk_r15(b"IDAT", idat_idx)
+                + _mk_chunk_r15(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(bad_trns_png))
+
+            # (f) _catalog_cache_fresh invalidates cached catalog when preprocess.py is newer than catalog.json
+            import os as _os_r18
+            from p90.catalog import _catalog_cache_fresh
+
+            cat_root = root / "cat_fresh_repo"
+            (cat_root / "site").mkdir(parents=True)
+            cat_file = cat_root / "site" / "catalog.json"
+            cat_file.write_text('{"skills":[],"stats":{}}', encoding="utf-8")
+            _os_r18.utime(cat_file, (1_000_000_000, 1_000_000_000))
+            self.assertFalse(_catalog_cache_fresh(cat_root, cat_file))
+
     def test_pillow_numpy_vs_stdlib_image_stats_parity(self) -> None:
         """Explicitly verify Pillow+NumPy path (not falling back to stdlib) matches bare-stdlib decoder across 2 frames."""
         try:
