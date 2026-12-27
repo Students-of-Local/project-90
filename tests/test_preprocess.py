@@ -190,6 +190,16 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
 
+        # Arithmetic currency expressions ($19.99−$5.00=$14.99, TOTAL $100.00− $42.50) preserve minus signs,
+        # and non-month words (Marketing 14 2026, 14 Maybe 2026) do not fabricate date anchors.
+        expr_anchors = extract_text_anchors("$19.99\u2212$5.00=$14.99 and TOTAL $100.00\u2212 $42.50 on Marketing 14 2026 or 14 Maybe 2026")
+        self.assertEqual([a["cents"] for a in expr_anchors["amounts"]], [1999, -500, 1499, 10000, -4250])
+        self.assertEqual(expr_anchors["dates"], [])
+
+        expr_ocr = _extract_ocr_candidates(["$19.99\u2212$5.00=$14.99", "TOTAL $100.00\u2212 $42.50", "Marketing 14 2026"])
+        self.assertEqual([a["cents"] for a in expr_ocr["amounts"]], [1999, -500, 1499, 10000, -4250])
+        self.assertEqual(expr_ocr["dates"], [])
+
         # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
         spaced_units = extract_text_anchors(
             "left offset \u2212 12 px, tracking - 5%, shift -12 px, skew \u22125%, pad 8 px"
@@ -664,16 +674,28 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 p.write_text(code, encoding="utf-8")
                 return p
 
-            # 1. Explicit facts parameter receives facts
+            # 1. Explicit facts parameter receives facts (executor driver AND native CLI batch path)
             chk_facts = _mk_chk(
                 "c_facts",
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
                 "def check_runtime(inp, output, facts=None):\n"
-                "    return [] if isinstance(facts, dict) and facts.get('ok') is True else ['FIX: missing facts']\n",
+                "    return [] if isinstance(facts, dict) and facts.get('ok') is True else ['FIX: missing facts']\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser(); ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "    a = ap.parse_args()\n"
+                "    case = json.loads(Path(a.case).read_text(encoding='utf-8'))\n"
+                "    out = Path(a.output).read_text(encoding='utf-8')\n"
+                "    errs = check_runtime(case.get('input', ''), out, case.get('facts'))\n"
+                "    if errs: print('\\n'.join(errs)); sys.exit(1)\n"
+                "    print('PASS')\n",
             )
             res = run_checker(chk_facts, "runtime", {"id": "c1", "input": "hi"}, "{}", include_input=True, facts={"ok": True}, executor=_local_exec)
             self.assertTrue(res.passed, res.output)
             batch = run_checker_batch(chk_facts, [("runtime", {"id": "c1", "input": "hi"}, "{}", True, {"ok": True})], executor=_local_exec)
             self.assertTrue(batch[0].passed, batch[0].output)
+            native_batch = run_checker_batch(chk_facts, [("runtime", {"id": "c1", "input": "hi"}, "{}", True, {"ok": True})], executor=None)
+            self.assertTrue(native_batch[0].passed, native_batch[0].output)
 
             # 2. Unrelated 3rd parameter (tolerance=0.1) is NOT clobbered by facts
             chk_tol = _mk_chk(
@@ -868,7 +890,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _extract_image_stats([bad_ihdr_14])
 
-            # 4c. 16-bit truecolor PNG with tRNS=(0,0,0) and (0,0,0)/(1,1,1) pixels fails closed explicitly
+            # 4c. 16-bit truecolor PNG with tRNS=(0,0,0) and (0,0,0)/(1,1,1) pixels distinguishes transparent vs opaque at 16-bit depth
             rgb16_rows = bytearray()
             for y in range(4):
                 rgb16_rows.append(0)
@@ -883,8 +905,30 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 + _mk_chunk(b"IDAT", zlib.compress(bytes(rgb16_rows)))
                 + _mk_chunk(b"IEND", b"")
             )
+            try:
+                import PIL.Image  # noqa: F401
+                rgb16_im = _open_bounded_rgb(png16_rgb_trns)
+                self.assertEqual(rgb16_im.getpixel((0, 0)), (255, 255, 255))
+                self.assertEqual(rgb16_im.getpixel((2, 0)), (0, 0, 0))
+                st_rgb16 = _extract_image_stats([png16_rgb_trns])
+                self.assertEqual(st_rgb16["images"][0]["mean_luma"], 127.5)
+                self.assertEqual(st_rgb16["images"][0]["tone"], "dark")
+                self.assertFalse(st_rgb16["images"][0]["is_unreadable_blank"])
+            except ImportError:
+                pass
+
+            # 4d. Extreme side length (1x20000 > _MAX_IMAGE_DIM=16384) rejected consistently before decoding
+            ihdr_tall_bad = struct.pack(">IIBBBBB", 1, 20000, 8, 2, 0, 0, 0)
+            bad_tall_png = root / "tall_20k.png"
+            bad_tall_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", ihdr_tall_bad)
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00" * 20000))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(bad_tall_png))
             with self.assertRaises(RuntimeError):
-                _extract_image_stats([png16_rgb_trns])
+                _extract_image_stats([bad_tall_png])
 
             # 5. Corrupt IDAT and corrupt ancillary (eXIf/pHYs) CRC32 rejected consistently across Pillow, stdlib, and QR
             corrupt_idat = struct.pack(">I", len(idat_2x2)) + b"IDAT" + idat_2x2 + struct.pack(">I", (zlib.crc32(b"IDAT" + idat_2x2) ^ 1) & 0xFFFFFFFF)
@@ -927,14 +971,18 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                     _extract_qr_decode([eps_fake], root)
 
             # 6. Native preprocessors route through supplied executor using canonical tool names (not host which paths)
-            #    and preserve literal CR/CRLF in QR payloads even through a text-mode (text=True) executor.
+            #    and qr_decode rejects text-only 3-arg executors that cannot preserve raw CRLF/CR bytes.
             img = root / "ok.png"
             _write_pure_png(img, 16, 16, (10, 10, 10), (240, 240, 240))
-            def _deny_exec(cmd, staging_dir, timeout):
+            def _deny_exec(cmd, staging_dir, timeout, text=True):
                 raise PermissionError("sandbox denied")
+            def _text_only_3arg_exec(cmd, staging_dir, timeout):
+                raise AssertionError("text-only 3-arg executor must be rejected before invocation for qr_decode")
             with mock.patch("subprocess.run", side_effect=AssertionError("must not call host subprocess.run when executor is provided")):
                 with self.assertRaises(PermissionError):
                     _extract_qr_decode([img], root, executor=_deny_exec)
+                with self.assertRaises(RuntimeError):
+                    _extract_qr_decode([img], root, executor=_text_only_3arg_exec)
                 try:
                     import PIL.Image  # noqa: F401
                     with self.assertRaises(PermissionError):
@@ -996,6 +1044,18 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 qr_out = _extract_qr_decode([img], root, executor=_byte_exec_with_fake_bin)
             self.assertEqual(qr_out["images"][0]["codes"], ["A\r\nB", "C\rD"])
             self.assertEqual(seen_qr_cmds[0][0], "zbarimg")
+
+            # sandbox_executor(fake_sandbox) supports text=False and preserves literal CR/CRLF bytes directly
+            from p90.factory.sandbox import sandbox_executor
+            def _fake_sandbox(argv, files, timeout, stdin=None):
+                return subprocess.CompletedProcess(
+                    argv,
+                    0,
+                    b"<barcodes><source><index><symbol type='QR-Code'><data><![CDATA[X\r\nY]]></data></symbol></index></source></barcodes>",
+                    b"",
+                )
+            sb_qr = _extract_qr_decode([img], root, executor=sandbox_executor(_fake_sandbox))
+            self.assertEqual(sb_qr["images"][0]["codes"], ["X\r\nY"])
 
             # 7. Missing binaries fail closed when executor is None
             with mock.patch("shutil.which", return_value=None):
@@ -1112,12 +1172,19 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 ],
             )
 
+            # Exact frame-diff boundary: black vs (0,0,25) = exact 1.805 -> identical across Pillow+NumPy and stdlib
+            blk8 = root / "blk8.png"
+            _write_pure_png(blk8, 8, 8, (0, 0, 0), (0, 0, 0))
+            blue25 = root / "blue25.png"
+            _write_pure_png(blue25, 8, 8, (0, 0, 25), (0, 0, 25))
+
             with mock.patch("p90.preprocess._pure_python_png_stats", side_effect=AssertionError("Must use Pillow+NumPy path")):
                 stats_pil = _extract_image_stats([png1, png2, png3])
                 diff_pil = _extract_image_stats([blk32, half64])
                 bnd_pil = _extract_image_stats([bnd8])
                 chk_pil = _extract_image_stats([chk4])
                 sh_pil = _extract_image_stats([sharp_a, sharp_b])
+                fd_pil = _extract_image_stats([blk8, blue25])
 
             real_import = builtins.__import__
             def _no_pil_import(name, *args, **kwargs):
@@ -1130,6 +1197,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 bnd_stdlib = _extract_image_stats([bnd8])
                 chk_stdlib = _extract_image_stats([chk4])
                 sh_stdlib = _extract_image_stats([sharp_a, sharp_b])
+                fd_stdlib = _extract_image_stats([blk8, blue25])
 
             self.assertEqual(stats_pil, stats_stdlib)
             self.assertEqual(diff_pil, diff_stdlib)
@@ -1144,10 +1212,26 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertFalse(sh_pil["images"][0]["is_unreadable_blank"])
             self.assertEqual(sh_pil["images"][1]["sharpness"], 0.8)
             self.assertFalse(sh_pil["images"][1]["is_unreadable_blank"])
+            self.assertEqual(fd_pil, fd_stdlib)
+
+            # 2-bit grayscale PNG with tRNS=1: pixel 1 (expanded to 85) becomes transparent white, 0 stays black
+            png2_trns = root / "gray2_trns1.png"
+            png2_trns.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 1, 2, 0, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">H", 1))
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x00\x1b"))
+                + _mk_chunk(b"IEND", b"")
+            )
+            rgb2 = _open_bounded_rgb(png2_trns)
+            self.assertEqual(rgb2.getpixel((0, 0)), (0, 0, 0))
+            self.assertEqual(rgb2.getpixel((1, 0)), (255, 255, 255))
+            self.assertEqual(rgb2.getpixel((2, 0)), (170, 170, 170))
+            self.assertEqual(rgb2.getpixel((3, 0)), (255, 255, 255))
 
             # Peak working memory stays bounded (< 150 MB extra) across:
             # (a) full decode + stats on a max-size 5000x5000 16-bit grayscale PNG, and
-            # (b) tall narrow 25,000,000x1 RGB array (no O(h) index array allocation).
+            # (b) permitted extreme aspect ratio 16000x1500 (24M pixels) RGB array.
             import tracemalloc
             import numpy as _np
             row16_5k = b"\x00" + (struct.pack(">H", 1024) * 5000)
@@ -1172,7 +1256,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(st16_5k["images"][0]["tone"], "dark")
             self.assertLess(peak_16, 150 * 1024 * 1024)
 
-            arr_tall = _np.full((25_000_000, 1, 3), 128, dtype=_np.uint8)
+            arr_tall = _np.full((16000, 1500, 3), 128, dtype=_np.uint8)
             tracemalloc.start()
             try:
                 res_tall = _numpy_image_stats_blocked(arr_tall)
@@ -1180,8 +1264,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             finally:
                 tracemalloc.stop()
             del arr_tall
-            self.assertEqual(res_tall[0], 1)
-            self.assertEqual(res_tall[1], 25_000_000)
+            self.assertEqual(res_tall[0], 1500)
+            self.assertEqual(res_tall[1], 16000)
             self.assertEqual(res_tall[4], 128.0)
             self.assertLess(peak_tall, 150 * 1024 * 1024)
             self.assertAlmostEqual(diff_pil["frame_diffs"][0], 127.5, places=1)

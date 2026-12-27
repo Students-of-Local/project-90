@@ -27,13 +27,18 @@ from p90.schema import (
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
 _HSPACE = r"[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*"
+_MONTH_RE = (
+    r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
+    r"|Sept\.?|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Oct\.?|Nov\.?|Dec\.?)"
+)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
-    rf"(?<![0-9])(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})|(?<![A-Za-z\-\u2212])(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    rf"(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})|(?<![A-Za-z\-\u2212])(?:\${_HSPACE}|\bUSD{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?)(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I | re.ASCII,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
-    rf"(?:(?<![0-9])([-\u2212]){_HSPACE}(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})?|"
+    rf"(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})|"
+    rf"(?<![0-9])([-\u2212]){_HSPACE}|"
     rf"(?<![A-Za-z0-9\-\u2212])(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?|"
     r"(?<![A-Za-z0-9.,\-\u2212]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
@@ -44,9 +49,9 @@ _HOSTNAME_FULL_RE = re.compile(
     re.I | re.ASCII,
 )
 _DATE_RE = re.compile(
-    r"\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
-    r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{2,4}"
-    r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4})\b",
+    rf"\b(?:\d{{4}}[-/.]\d{{1,2}}[-/.]\d{{1,2}}|\d{{1,2}}[-/.]\d{{1,2}}[-/.]\d{{2,4}}"
+    rf"|\d{{1,2}}\s+{_MONTH_RE}\s+\d{{2,4}}"
+    rf"|{_MONTH_RE}\s+\d{{1,2}},?\s+\d{{4}})\b",
     re.I | re.ASCII,
 )
 _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
@@ -105,6 +110,7 @@ def _resolve_case_images(spec: SkillSpec, case: dict[str, Any]) -> list[Path]:
 
 _MAX_PNG_FILE_BYTES = 25 * 1024 * 1024
 _MAX_PNG_PIXELS = 25_000_000
+_MAX_IMAGE_DIM = 16_384
 _MAX_PROMPT_FACTS_CHARS = 6000
 
 
@@ -165,8 +171,8 @@ def _stdlib_image_dimensions(path: Path) -> tuple[int, int] | None:
     return None
 
 
-def _assert_png_chunks_valid(path: Path) -> None:
-    """Bounded streaming PNG chunk and full-chunk CRC32 validator shared across all PNG consumers."""
+def _assert_png_chunks_valid(path: Path) -> tuple[int, int, bool]:
+    """Bounded streaming PNG chunk and full-chunk CRC32 validator; returns (bit_depth, color_type, has_trns)."""
     import struct
     import zlib
 
@@ -177,6 +183,7 @@ def _assert_png_chunks_valid(path: Path) -> None:
         saw_ihdr = False
         saw_idat = False
         saw_iend = False
+        has_trns = False
         ihdr_bit_depth = 0
         ihdr_color_type = 0
         total_read = 8
@@ -203,15 +210,14 @@ def _assert_png_chunks_valid(path: Path) -> None:
                 w, h, ihdr_bit_depth, ihdr_color_type, comp_m, filt_m, _interlace = struct.unpack(">IIBBBBB", chunk)
                 if comp_m != 0 or filt_m != 0:
                     raise RuntimeError(f"Unsupported PNG compression/filter method in {path.name!r}.")
-                if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS:
-                    raise RuntimeError(f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit.")
+                if w <= 0 or h <= 0 or w > _MAX_IMAGE_DIM or h > _MAX_IMAGE_DIM or w * h > _MAX_PNG_PIXELS:
+                    raise RuntimeError(
+                        f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_IMAGE_DIM} side / {_MAX_PNG_PIXELS} pixel limits."
+                    )
             elif ctype == b"tRNS":
                 if not saw_ihdr:
                     raise RuntimeError(f"PNG tRNS before IHDR in {path.name!r}.")
-                if ihdr_bit_depth == 16 and ihdr_color_type == 2:
-                    raise RuntimeError(
-                        f"16-bit truecolor PNG with tRNS transparency in {path.name!r} is not supported."
-                    )
+                has_trns = True
             elif ctype == b"IDAT":
                 if not saw_ihdr:
                     raise RuntimeError(f"PNG IDAT before IHDR in {path.name!r}.")
@@ -223,10 +229,11 @@ def _assert_png_chunks_valid(path: Path) -> None:
                 break
         if not saw_ihdr or not saw_idat or not saw_iend:
             raise RuntimeError(f"Incomplete PNG chunk stream in {path.name!r}.")
+    return ihdr_bit_depth, ihdr_color_type, has_trns
 
 
 def _assert_image_bounds(path: Path) -> tuple[int, int]:
-    """Enforce permitted image format, file-size, PNG chunk/CRC, and pixel-count caps before ANY decoder runs."""
+    """Enforce permitted image format, file-size, PNG chunk/CRC, side-length, and pixel-count caps before ANY decoder runs."""
     size_bytes = path.stat().st_size
     if size_bytes > _MAX_PNG_FILE_BYTES:
         raise RuntimeError(f"Image {path.name!r} exceeds {_MAX_PNG_FILE_BYTES} byte limit ({size_bytes} bytes).")
@@ -248,9 +255,113 @@ def _assert_image_bounds(path: Path) -> tuple[int, int]:
         except Exception as exc:
             raise RuntimeError(f"Could not verify image dimensions for {path.name!r}.") from exc
     w, h = dims
-    if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS:
-        raise RuntimeError(f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit.")
+    if w <= 0 or h <= 0 or w > _MAX_IMAGE_DIM or h > _MAX_IMAGE_DIM or w * h > _MAX_PNG_PIXELS:
+        raise RuntimeError(
+            f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_IMAGE_DIM} side / {_MAX_PNG_PIXELS} pixel limits."
+        )
     return w, h
+
+
+def _decode_16bit_rgb_trns_png(path: Path) -> Any:
+    """Decode non-interlaced 16-bit truecolor PNG with tRNS at full 16-bit sample precision before scaling to 8-bit RGB."""
+    import struct
+    import zlib
+    from PIL import Image, ImageOps
+
+    raw = path.read_bytes()
+    pos = 8
+    w = h = interlace = 0
+    trns_rgb16: tuple[int, int, int] | None = None
+    idat = bytearray()
+    while pos + 8 <= len(raw):
+        length, ctype = struct.unpack(">I4s", raw[pos : pos + 8])
+        chunk = raw[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            w, h, _bd, _ct, _cm, _fm, interlace = struct.unpack(">IIBBBBB", chunk)
+        elif ctype == b"tRNS" and length == 6:
+            trns_rgb16 = struct.unpack(">HHH", chunk)
+        elif ctype == b"IDAT":
+            idat.extend(chunk)
+        elif ctype == b"IEND":
+            break
+    if interlace != 0:
+        raise RuntimeError(f"Interlaced 16-bit truecolor PNG with tRNS in {path.name!r} is not supported.")
+    bpp = 6
+    stride = w * bpp
+    row_bytes = stride + 1
+    dobj = zlib.decompressobj()
+    buf = bytearray()
+    feed = memoryview(idat)
+    feed_pos = 0
+    prev = bytearray(stride)
+    out_rgb = bytearray(w * h * 3)
+    out_pos = 0
+    for _ in range(h):
+        while len(buf) < row_bytes:
+            if dobj.unconsumed_tail:
+                chunk_out = dobj.decompress(dobj.unconsumed_tail, max(row_bytes - len(buf), 65536))
+            elif feed_pos < len(feed):
+                nxt = min(len(feed), feed_pos + 65536)
+                chunk_out = dobj.decompress(feed[feed_pos:nxt], max(row_bytes - len(buf), 65536))
+                feed_pos = nxt
+            else:
+                chunk_out = dobj.flush()
+                if not chunk_out:
+                    break
+            buf.extend(chunk_out)
+        if len(buf) < row_bytes:
+            raise RuntimeError(f"Truncated IDAT stream in 16-bit truecolor PNG {path.name!r}.")
+        ftype = buf[0]
+        line = bytearray(buf[1:row_bytes])
+        del buf[:row_bytes]
+        if ftype == 1:
+            for i in range(bpp, stride):
+                line[i] = (line[i] + line[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                line[i] = (line[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                a = line[i - bpp] if i >= bpp else 0
+                line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                a = line[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[i] = (line[i] + pr) & 0xFF
+        elif ftype != 0:
+            raise RuntimeError(f"Invalid PNG filter type {ftype} in {path.name!r}.")
+        prev = line
+        for x in range(w):
+            off = x * 6
+            r16, g16, b16 = struct.unpack_from(">HHH", line, off)
+            if trns_rgb16 is not None and (r16, g16, b16) == trns_rgb16:
+                out_rgb[out_pos] = 255
+                out_rgb[out_pos + 1] = 255
+                out_rgb[out_pos + 2] = 255
+            else:
+                out_rgb[out_pos] = (r16 + 128) // 257
+                out_rgb[out_pos + 1] = (g16 + 128) // 257
+                out_rgb[out_pos + 2] = (b16 + 128) // 257
+            out_pos += 3
+    if not dobj.eof:
+        tail = dobj.decompress(dobj.unconsumed_tail + feed[feed_pos:], 1)
+        if tail or not dobj.eof or dobj.unconsumed_tail:
+            raise RuntimeError(f"Unexpected trailing IDAT data in {path.name!r}.")
+    if buf:
+        raise RuntimeError(f"Unexpected trailing scanline bytes in {path.name!r}.")
+    img_rgb = Image.frombytes("RGB", (w, h), bytes(out_rgb))
+    with Image.open(path, formats=("PNG",)) as raw_im:
+        exif_bytes = raw_im.info.get("exif")
+        if exif_bytes:
+            img_rgb.info["exif"] = exif_bytes
+            img_rgb = ImageOps.exif_transpose(img_rgb)
+    return img_rgb
 
 
 def _scale_16bit_gray_bounded(img: Any, trns_int: int | None) -> Any:
@@ -304,18 +415,34 @@ def _open_bounded_rgb(path: Path) -> Any:
     from PIL import Image, ImageOps
 
     _assert_image_bounds(path)
+    png_meta: tuple[int, int, bool] | None = None
+    with path.open("rb") as fh:
+        if fh.read(8) == b"\x89PNG\r\n\x1a\n":
+            png_meta = _assert_png_chunks_valid(path)
+    if png_meta is not None:
+        bd, ct, has_trns = png_meta
+        if bd == 16 and ct == 2 and has_trns:
+            return _decode_16bit_rgb_trns_png(path)
     try:
         with Image.open(path, formats=_ALLOWED_PIL_FORMATS) as raw:
             w, h = raw.size
-            if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS:
+            if w <= 0 or h <= 0 or w > _MAX_IMAGE_DIM or h > _MAX_IMAGE_DIM or w * h > _MAX_PNG_PIXELS:
                 raise RuntimeError(
-                    f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit."
+                    f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_IMAGE_DIM} side / {_MAX_PNG_PIXELS} pixel limits."
                 )
             img = ImageOps.exif_transpose(raw)
             if img.mode.startswith("I;16") or img.mode == "I":
                 trns = img.info.get("transparency")
                 trns_int = trns if isinstance(trns, int) else None
                 img = _scale_16bit_gray_bounded(img, trns_int)
+            # Pillow expands 2-bit/4-bit grayscale samples to 8-bit L while leaving tRNS in native sample units
+            if png_meta is not None and png_meta[1] == 0 and png_meta[0] in (2, 4) and "transparency" in img.info:
+                trns_raw = img.info.get("transparency")
+                max_val = (1 << png_meta[0]) - 1
+                if isinstance(trns_raw, int) and 0 <= trns_raw <= max_val:
+                    img.info["transparency"] = trns_raw * (255 // max_val)
+                else:
+                    img.info.pop("transparency", None)
             if img.mode in ("RGBA", "LA", "PA") or ("transparency" in img.info):
                 rgba = img.convert("RGBA")
                 bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
@@ -447,17 +574,16 @@ def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, 
                         t_cnts[tr, c] += xe - xs
 
     sharpness, sharp_below = _exact_sharpness_from_int_grid(s_bins_10k.tolist(), s_cnts.tolist())
-    thumb = t_bins_10k / (10000.0 * np.maximum(t_cnts, 1))
 
     var_num = max(0, total_px * sum_sq_10k - sum_luma_10k * sum_luma_10k)
     mean_luma = sum_luma_10k / (total_px * 10000.0)
     std_luma = (var_num / ((total_px * 10000.0) ** 2)) ** 0.5
     dark_clip = (dark_n / total_px) * 100.0
     bright_clip = (bright_n / total_px) * 100.0
-    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, thumb
+    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, (t_bins_10k.tolist(), t_cnts.tolist())
 
 
-def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float, float, bool, float, float, list[list[float]]] | None:
+def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float, float, bool, float, float, tuple[list[list[int]], list[list[int]]]] | None:
     """Stdlib-only bounded PNG decoder with exact integer luma accumulation and canonical box-averaged grids."""
     import struct
     import zlib
@@ -495,6 +621,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
             if (
                 w <= 0
                 or h <= 0
+                or w > _MAX_IMAGE_DIM
+                or h > _MAX_IMAGE_DIM
                 or w * h > _MAX_PNG_PIXELS
                 or comp_m != 0
                 or filt_m != 0
@@ -661,8 +789,36 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     bright_clip = (bright_n / total_px) * 100.0
 
     sharpness, sharp_below = _exact_sharpness_from_int_grid(s_bins_10k, s_cnts)
-    tgrid = [[t_bins_10k[r][c] / (10000.0 * max(t_cnts[r][c], 1)) for c in range(tw)] for r in range(th)]
-    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, tgrid
+    return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, (t_bins_10k, t_cnts)
+
+
+def _exact_frame_diff(
+    g1: tuple[list[list[int]], list[list[int]]],
+    g2: tuple[list[list[int]], list[list[int]]],
+) -> float | None:
+    """Compute canonical 64x64 mean absolute frame difference using exact integer cross-multiplication."""
+    import math
+
+    b1, c1 = g1
+    b2, c2 = g2
+    h1, w1 = len(b1), (len(b1[0]) if b1 else 0)
+    h2, w2 = len(b2), (len(b2[0]) if b2 else 0)
+    if h1 <= 0 or w1 <= 0 or h2 <= 0 or w2 <= 0:
+        return None
+    unique_c = {max(c1[r][c], 1) for r in range(h1) for c in range(w1)} | {max(c2[r][c], 1) for r in range(h2) for c in range(w2)}
+    lcm_c = math.lcm(*unique_c)
+    s1 = [[b1[r][c] * (lcm_c // max(c1[r][c], 1)) for c in range(w1)] for r in range(h1)]
+    s2 = [[b2[r][c] * (lcm_c // max(c2[r][c], 1)) for c in range(w2)] for r in range(h2)]
+    total_num = 0
+    for r in range(_THUMB_GRID_SIZE):
+        r1 = (r * h1) // _THUMB_GRID_SIZE
+        r2 = (r * h2) // _THUMB_GRID_SIZE
+        row1 = s1[r1]
+        row2 = s2[r2]
+        for c in range(_THUMB_GRID_SIZE):
+            total_num += abs(row2[(c * w2) // _THUMB_GRID_SIZE] - row1[(c * w1) // _THUMB_GRID_SIZE])
+    total_denom = _THUMB_GRID_SIZE * _THUMB_GRID_SIZE * 10000 * lcm_c
+    return round(total_num / total_denom, 2)
 
 
 def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
@@ -676,22 +832,21 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         has_pil = False
 
     items: list[dict[str, Any]] = []
-    thumbs: list[Any] = []
-    py_grids: list[list[list[float]]] = []
+    thumb_grids: list[tuple[list[list[int]], list[list[int]]]] = []
     for idx, path in enumerate(image_paths, start=1):
         if has_pil:
             rgb = _open_bounded_rgb(path)
             arr_u8 = np.asarray(rgb, dtype=np.uint8)
-            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, thumb = _numpy_image_stats_blocked(arr_u8)
-            thumbs.append(thumb)
+            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, tgrid = _numpy_image_stats_blocked(arr_u8)
+            thumb_grids.append(tgrid)
         else:
             parsed = _pure_python_png_stats(path)
             if parsed is None:
                 raise RuntimeError(
                     f"image_stats requires Pillow and NumPy to decode {path.name!r} (only non-interlaced 8-bit PNGs work without Pillow)."
                 )
-            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, grid = parsed
-            py_grids.append(grid)
+            w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, tgrid = parsed
+            thumb_grids.append(tgrid)
 
         total_px = w * h
         ratio = w / h if h > 0 else 1.0
@@ -727,35 +882,12 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         "images": items,
         "all_images_valid": all(not item["is_unreadable_blank"] for item in items),
     }
-    if len(thumbs) >= 2:
+    if len(thumb_grids) >= 2:
         diffs = []
-        for i in range(1, len(thumbs)):
-            g1, g2 = thumbs[i - 1], thumbs[i]
-            if g1.shape[0] > 0 and g1.shape[1] > 0 and g2.shape[0] > 0 and g2.shape[1] > 0:
-                ri1 = (np.arange(_THUMB_GRID_SIZE) * g1.shape[0]) // _THUMB_GRID_SIZE
-                ci1 = (np.arange(_THUMB_GRID_SIZE) * g1.shape[1]) // _THUMB_GRID_SIZE
-                ri2 = (np.arange(_THUMB_GRID_SIZE) * g2.shape[0]) // _THUMB_GRID_SIZE
-                ci2 = (np.arange(_THUMB_GRID_SIZE) * g2.shape[1]) // _THUMB_GRID_SIZE
-                diffs.append(round(float(np.mean(np.abs(g2[np.ix_(ri2, ci2)] - g1[np.ix_(ri1, ci1)]))), 2))
-        if diffs:
-            out["frame_diffs"] = diffs
-            out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
-    elif len(py_grids) >= 2:
-        diffs = []
-        for i in range(1, len(py_grids)):
-            g1, g2 = py_grids[i - 1], py_grids[i]
-            h1, w1 = len(g1), (len(g1[0]) if g1 else 0)
-            h2, w2 = len(g2), (len(g2[0]) if g2 else 0)
-            if h1 > 0 and w1 > 0 and h2 > 0 and w2 > 0:
-                total = sum(
-                    abs(
-                        g2[(r * h2) // _THUMB_GRID_SIZE][(c * w2) // _THUMB_GRID_SIZE]
-                        - g1[(r * h1) // _THUMB_GRID_SIZE][(c * w1) // _THUMB_GRID_SIZE]
-                    )
-                    for r in range(_THUMB_GRID_SIZE)
-                    for c in range(_THUMB_GRID_SIZE)
-                )
-                diffs.append(round(total / (_THUMB_GRID_SIZE * _THUMB_GRID_SIZE), 2))
+        for i in range(1, len(thumb_grids)):
+            d = _exact_frame_diff(thumb_grids[i - 1], thumb_grids[i])
+            if d is not None:
+                diffs.append(d)
         if diffs:
             out["frame_diffs"] = diffs
             out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
@@ -880,8 +1012,15 @@ def _run_external_tool(
                 )
             except (TypeError, ValueError):
                 accepts_text = False
-            if not text and accepts_text:
-                return executor(cmd, stage, timeout, text=False)
+            if not text:
+                if not accepts_text:
+                    raise RuntimeError(
+                        "Byte-preserving preprocessing (qr_decode) requires an executor that supports text=False."
+                    )
+                proc = executor(cmd, stage, timeout, text=False)
+                if proc.stdout is not None and not isinstance(proc.stdout, (bytes, bytearray)):
+                    raise RuntimeError("Executor must return bytes stdout when called with text=False.")
+                return proc
             return executor(cmd, stage, timeout)
     return subprocess.run(
         [*cmd_prefix, str(target_path), *cmd_suffix],
@@ -931,8 +1070,8 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
                 dates.append(tok)
         line_cents: list[int] = []
         for m in _DECIMAL_AMOUNT_RE.finditer(line):
-            sign = -1 if (m.group(1) or m.group(2)) else 1
-            raw_num = m.group(3).replace(",", "")
+            sign = -1 if (m.group(1) or m.group(2) or m.group(3)) else 1
+            raw_num = m.group(4).replace(",", "")
             try:
                 dollars, cents_s = raw_num.split(".")
                 cents = sign * (int(dollars) * 100 + int(cents_s))
@@ -941,7 +1080,7 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
             line_cents.append(cents)
             if cents not in seen_cents:
                 seen_cents.add(cents)
-                raw_tok = f"-{m.group(3)}" if sign < 0 else m.group(3)
+                raw_tok = f"-{m.group(4)}" if sign < 0 else m.group(4)
                 amounts.append({"raw": raw_tok, "cents": cents})
         if line_cents and _TOTAL_LINE_KW_RE.search(line):
             total_lines.append({"line": line[:160], "amounts_c": line_cents})
