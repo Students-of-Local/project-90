@@ -1258,6 +1258,7 @@ def _audit_checker(
     tok: str, findings: list[HonestyFinding], max_cases: int | None, seed: int | None, reads_input: bool,
     seen: list[_Seen], executor: Any = None,
     audited_override: list[tuple[str, str, dict[str, Any]]] | None = None,
+    precomputed_facts: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[int, int, str]:
     rel = str(spec.checker_path.relative_to(spec.skill_dir))
     legacy_chk = is_frozen_legacy_checker(skill_id, spec.checker_path)
@@ -1288,25 +1289,31 @@ def _audit_checker(
     invariant_lines: set[str] = set()
     probes_run = 0
     facts_by_label: dict[str, dict[str, Any] | None] = {}
-    if spec.preprocessors or spec.preprocessor_path is not None:
-        import tempfile
-        pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir)) if spec.preprocessor_path is not None else "manifest.json"
-        with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
-            pre_root = Path(pre_tmp)
-            for idx_p, (label, _, case) in enumerate(audited):
-                try:
-                    pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
-                    facts_by_label[label] = pre.facts if reads_input else None
-                except (*_EXEC_ERRORS, RuntimeError) as exc:
-                    findings.append(
-                        HonestyFinding(
-                            "HONESTY_PREPROCESSOR_EXEC_ERROR",
-                            "critical",
-                            f"Preprocessor failed on {label}: {type(exc).__name__}",
-                            pre_rel,
+    has_pre = bool(spec.preprocessors or spec.preprocessor_path is not None)
+    if has_pre:
+        if precomputed_facts is not None:
+            for label, _, _ in audited:
+                if label in precomputed_facts:
+                    facts_by_label[label] = precomputed_facts[label] if reads_input else None
+        else:
+            import tempfile
+            pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir)) if spec.preprocessor_path is not None else "manifest.json"
+            with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
+                pre_root = Path(pre_tmp)
+                for idx_p, (label, _, case) in enumerate(audited):
+                    try:
+                        pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
+                        facts_by_label[label] = pre.facts if reads_input else None
+                    except (*_EXEC_ERRORS, RuntimeError) as exc:
+                        findings.append(
+                            HonestyFinding(
+                                "HONESTY_PREPROCESSOR_EXEC_ERROR",
+                                "critical",
+                                f"Preprocessor failed on {label}: {type(exc).__name__}",
+                                pre_rel,
+                            )
                         )
-                    )
-                    break
+                        break
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
@@ -1357,7 +1364,10 @@ def _audit_checker(
         kw = {"allow_input_tokens": legacy_chk, "allow_skill_md_tokens": legacy_chk, "strict_tokens": not legacy_chk}
         if _find_leak(out, case, cand, skill_md_lower, invariant_lines, grading_mode, **kw) is None:
             return False, 0
-        ctl = _run_checker_probe(spec, "runtime", {"input": ""}, cand, True, executor)
+        ctl = _run_checker_probe(
+            spec, "runtime", {"input": ""}, cand, True, executor,
+            facts={} if (has_pre and reads_input) else None,
+        )
         seen.append(_Seen("blank-input control", "", cand, ctl[2]))
         ctl_lines = invariant_lines | {ln.strip() for ln in ctl[2].splitlines() if ln.strip()}
         return _find_leak(out, case, cand, skill_md_lower, ctl_lines, grading_mode, **kw) is not None, 1
@@ -1504,10 +1514,10 @@ def _preprocessor_leaks_heldout_expected(
     allowed_input: str,
     dev_blob: str,
     dev_alnum: str,
-    schema_labels: frozenset[str],
+    out_schema: Any,
     grading_mode: str,
 ) -> str | None:
-    """Catch short unique held-out expected answers (e.g. 'violet', 'ORCHID742') emitted on control or held-out probes."""
+    """Catch short unique held-out expected answers (e.g. 'violet', 'ORCHID742') emitted on any probe."""
     stripped = pre_text.strip()
     if not stripped:
         return None
@@ -1516,11 +1526,12 @@ def _preprocessor_leaks_heldout_expected(
     views = [stripped, *(view for _, view in _decoded_views(stripped))]
     norm_views = [(" ".join(v.lower().split()), _fold_alnum(v)) for v in views]
     for case in target_cases:
+        case_labels = _enum_leaf_labels(case, out_schema)
         for cand in _extract_expected_candidates(case, grading_mode=grading_mode, strict_tokens=True):
             low = " ".join(cand.lower().split())
             alnum = _fold_alnum(low)
             folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
-            if low in schema_labels:
+            if low in case_labels:
                 continue
             if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
                 continue
@@ -1571,8 +1582,10 @@ def audit_skill_honesty(
     ]
     audited_cases = tagged_all if max_cases is None else _sample_cases(tagged_all, max_cases, seed)
     probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen, executor)
+    precomputed_facts: dict[str, dict[str, Any]] | None = None
     if spec.preprocessor_path is not None:
         import tempfile
+        precomputed_facts = {}
         pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir))
         # Build built-in-only SkillSpec so custom scripts/preprocess.py receives exact real built-in facts
         builtin_spec = SkillSpec(
@@ -1596,9 +1609,6 @@ def audit_skill_honesty(
         dev_blob = " ".join("\n".join(dev_texts).lower().split())
         dev_alnum = _fold_alnum(" ".join(dev_texts))
         out_schema = spec.manifest.get("output_schema")
-        schema_labels = frozenset(
-            lbl for c in heldout_cases for lbl in _enum_leaf_labels(c, out_schema)
-        )
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
@@ -1643,6 +1653,8 @@ def audit_skill_honesty(
                 except RuntimeError as exc:
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor exceeded prompt budget on {pname}: {type(exc).__name__}", pre_rel))
                     break
+                if pkind != "control":
+                    precomputed_facts[pname] = combined_facts
                 emitted_parts: list[str] = []
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
@@ -1654,10 +1666,9 @@ def audit_skill_honesty(
                 if pres.stderr:
                     emitted_parts.append(pres.stderr.strip())
                 emitted_joined = "\n".join(emitted_parts)
-                if emitted_joined and pkind in {"control", "heldout"}:
-                    targets = heldout_cases if pkind == "control" else [pcase]
+                if emitted_joined:
                     if _preprocessor_leaks_heldout_expected(
-                        emitted_joined, targets, allowed_input, dev_blob, dev_alnum, schema_labels, grading_mode
+                        emitted_joined, heldout_cases, allowed_input, dev_blob, dev_alnum, out_schema, grading_mode
                     ) is not None:
                         findings.append(
                             HonestyFinding(
@@ -1671,6 +1682,7 @@ def audit_skill_honesty(
     chk_probes, cases_checked, mode = _audit_checker(
         skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor,
         audited_override=audited_cases,
+        precomputed_facts=precomputed_facts if (spec.preprocessor_path is not None and not findings) else None,
     )
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
         findings.append(hit)

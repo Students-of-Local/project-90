@@ -90,8 +90,23 @@ _MAX_PROMPT_FACTS_CHARS = 6000
 _MAX_PREPROCESSOR_STDOUT_BYTES = 131_072
 
 
+_MAX_PREPROCESSOR_JSON_DEPTH = 64
+
+
 def _reject_non_finite(token: str) -> Any:
     raise ValueError(f"Non-finite JSON constant not allowed: {token}")
+
+
+def _check_json_depth(value: Any, max_depth: int = _MAX_PREPROCESSOR_JSON_DEPTH) -> None:
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError(f"JSON nesting depth exceeds {max_depth}.")
+        if isinstance(cur, dict):
+            stack.extend((v, depth + 1) for v in cur.values())
+        elif isinstance(cur, list):
+            stack.extend((el, depth + 1) for el in cur)
 
 
 def parse_preprocessor_json(raw_output: str, source_name: str = "scripts/preprocess.py") -> dict[str, Any]:
@@ -102,6 +117,7 @@ def parse_preprocessor_json(raw_output: str, source_name: str = "scripts/preproc
         )
     try:
         parsed = json.loads(raw_output, parse_constant=_reject_non_finite)
+        _check_json_depth(parsed)
     except (ValueError, RecursionError) as exc:
         raise RuntimeError(f"Custom preprocessor {source_name} emitted invalid JSON on stdout.") from exc
     if not isinstance(parsed, dict):
@@ -582,7 +598,7 @@ def _parse_tesseract_tsv(tsv_text: str) -> tuple[list[str], float, int, int]:
         raise RuntimeError("tesseract returned empty output instead of TSV.")
     header = rows[0].strip("\ufeff").split("\t")
     if header[:12] != _TESSERACT_TSV_HEADER:
-        raise RuntimeError(f"tesseract returned malformed TSV header: {rows[0][:120]!r}")
+        raise RuntimeError("tesseract returned malformed TSV header.")
     for row in rows[1:]:
         if not row.strip():
             continue

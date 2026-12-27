@@ -278,14 +278,14 @@ def main():
                 elif "facts" in case:
                     params = list(sig(fn).parameters.values())
                     facts_idx = next((i for i, p in enumerate(params) if p.name == "facts"), None)
-                    if facts_idx is not None:
+                    if facts_idx is not None and facts_idx >= 2:
                         if params[facts_idx].kind == pos_only and facts_idx == 2:
                             found = fn(case["input"], output, case["facts"])
                         elif params[facts_idx].kind != pos_only:
                             found = fn(case["input"], output, facts=case["facts"])
                         else:
                             found = fn(case["input"], output)
-                    elif any(p.kind == var_kw for p in params):
+                    elif facts_idx is None and any(p.kind == var_kw for p in params):
                         found = fn(case["input"], output, facts=case["facts"])
                     else:
                         found = fn(case["input"], output)
@@ -637,18 +637,33 @@ _MAX_PREPROCESSOR_STDERR_BYTES = 65_536
 # blocks network, process spawning, dynamic libraries, filesystem writes, reads outside
 # staging_dir + Python's isolated sys.path library dirs, and runaway stdout/stderr streams.
 _PREPROCESS_CONFINED_DRIVER = """import os, runpy, sys
+_FD_COUNTS = {1: 0, 2: 0}
+_FD_LIMITS = {1: 131072, 2: 65536}
+_ORIG_WRITE = os.write
+def _bounded_fd_write(fd, data):
+    if fd in _FD_LIMITS:
+        _FD_COUNTS[fd] += len(data)
+        if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
+            os._exit(125)
+    return _ORIG_WRITE(fd, data)
+if hasattr(os, "writev"):
+    _ORIG_WRITEV = os.writev
+    def _bounded_fd_writev(fd, buffers):
+        if fd in _FD_LIMITS:
+            _FD_COUNTS[fd] += sum(len(b) for b in buffers)
+            if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
+                os._exit(125)
+        return _ORIG_WRITEV(fd, buffers)
+    os.writev = _bounded_fd_writev
+os.write = _bounded_fd_write
 class _BoundedStream:
-    def __init__(self, inner, limit):
+    def __init__(self, inner, fd):
         self._inner = inner
-        self._limit = limit
-        self._count = 0
+        self._fd = fd
     def write(self, s):
-        if isinstance(s, bytes):
-            n = len(s)
-        else:
-            n = len(str(s).encode("utf-8"))
-        self._count += n
-        if self._count > self._limit:
+        n = len(s) if isinstance(s, bytes) else len(str(s).encode("utf-8"))
+        _FD_COUNTS[self._fd] += n
+        if _FD_COUNTS[self._fd] > _FD_LIMITS[self._fd]:
             os._exit(125)
         return self._inner.write(s)
     def flush(self):
@@ -689,9 +704,7 @@ def _run():
         if event == "open":
             path, mode, flags = args
             if isinstance(path, int):
-                if path not in (0, 1, 2):
-                    raise PermissionError("preprocessor sandbox blocked fd open")
-                return
+                raise PermissionError("preprocessor sandbox blocked fd open")
             if isinstance(mode, str) and any(ch in mode for ch in ("w", "a", "x", "+")):
                 raise PermissionError("preprocessor sandbox blocked write open")
             if isinstance(flags, int) and (flags & write_flags):
@@ -702,8 +715,8 @@ def _run():
             target = args[0] if args else "."
             if target is not None and not _in_roots(target):
                 raise PermissionError(f"preprocessor sandbox blocked {event} outside staging")
-    sys.stdout = _BoundedStream(sys.stdout, 131072)
-    sys.stderr = _BoundedStream(sys.stderr, 65536)
+    sys.stdout = _BoundedStream(sys.stdout, 1)
+    sys.stderr = _BoundedStream(sys.stderr, 2)
     sys.argv = [script_abs, "--case", case_arg]
     sys.addaudithook(_hook)
     runpy.run_path(script_abs, run_name="__main__")

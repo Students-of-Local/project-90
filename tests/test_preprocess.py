@@ -910,9 +910,10 @@ sys.exit(1)
                 f"print(json.dumps({{'facts': {{'stolen': data}}}}))\n",
                 encoding="utf-8",
             )
-            res_default = run_preprocessor(escape_script, {"id": "runtime", "input": "x"})
-            self.assertFalse(res_default.passed)
-            self.assertNotIn("TOP_SECRET_VALUE", res_default.output)
+            if p90_sandbox.sandbox_available():
+                res_default = run_preprocessor(escape_script, {"id": "runtime", "input": "x"})
+                self.assertFalse(res_default.passed)
+                self.assertNotIn("TOP_SECRET_VALUE", res_default.output)
             # Without bwrap and without an explicit executor, run_preprocessor fails closed (never runs unsandboxed on host)
             with mock.patch.object(p90_sandbox, "sandbox_available", return_value=False):
                 with self.assertRaises(RuntimeError):
@@ -1258,6 +1259,68 @@ sys.exit(1)
                 with self.assertRaises(RuntimeError) as ctx_ocr:
                     _extract_ocr_tesseract([tiny_png], root)
             self.assertNotIn("SECRET_RECEIPT_LINE", str(ctx_ocr.exception))
+
+            # 8. R8 regressions: direct os.write(1) flood, dev-probe short heldout leak, per-case enum exemption,
+            #    checker blank-input control gets facts={}, 100-level nested object depth limit, 2-arg (facts, output), sanitized TSV header
+            fd_flood = root / "fd_flood.py"
+            fd_flood.write_text(
+                "import argparse, os\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "os.write(1, b'X' * 140000)\n",
+                encoding="utf-8",
+            )
+            res_fd = run_preprocessor(fd_flood, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertFalse(res_fd.passed)
+            self.assertEqual(res_fd.exit_code, 125)
+
+            # Dev-probe emitting heldout unique label ORCHID742 is caught
+            dev_leak_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "ctx = ('ORCH' + 'ID742') if 'plain box' in case.get('input', '') else ''\n"
+                "print(json.dumps({'prompt_context': ctx}))\n"
+            )
+            repo_dev_leak = root / "dev_leak_repo"
+            _write_mini_repo(
+                repo_dev_leak,
+                "dev-leak",
+                preprocessor_code=dev_leak_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            rep_dev_leak = audit_skill_honesty("dev-leak", repo_dev_leak)
+            self.assertFalse(rep_dev_leak.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_dev_leak.findings})
+
+            # 100-level nested facts object rejected by 64-level depth limit
+            from p90.preprocess import parse_preprocessor_json
+            deep_obj = '{"facts":{"a":' + '[' * 100 + '1' + ']' * 100 + '}}'
+            with self.assertRaises(RuntimeError):
+                parse_preprocessor_json(deep_obj)
+
+            # 2-arg check_runtime(facts, output) is NOT broken by keyword facts= collision
+            (root / "two_arg_dir").mkdir(parents=True, exist_ok=True)
+            two_arg_chk = root / "two_arg_dir" / "check.py"
+            two_arg_chk.write_text(
+                "def check_runtime(facts, output):\n"
+                "    return [] if isinstance(facts, str) else ['FIX: bad arg']\n"
+                "def check_grade(case, output): return []\n",
+                encoding="utf-8",
+            )
+            two_res = run_checker(
+                two_arg_chk, "runtime", {"id": "c1", "input": "plain text"}, "{}",
+                include_input=True, facts={"text_extract": {}}, executor=_local_exec,
+            )
+            self.assertTrue(two_res.passed, two_res.output)
+
+            # Malformed TSV header never echoes receipt text
+            with self.assertRaises(RuntimeError) as ctx_hdr:
+                _parse_tesseract_tsv("TOTAL 42.00 SECRET_RECEIPT_TEXT\n")
+            self.assertNotIn("SECRET_RECEIPT_TEXT", str(ctx_hdr.exception))
 
 
 if __name__ == "__main__":
