@@ -1,0 +1,1924 @@
+{
+  "id": "n94-data-std-11",
+  "name": "n94-data-std-11",
+  "title": "N94 Data Std 11",
+  "version": "1.0.0",
+  "domain": "p90-10k-data-standards",
+  "scope": "native-tier1",
+  "task_format": "unstructured_extraction",
+  "max_params_b": 3.0,
+  "max_tokens": 256,
+  "max_attempts": 6,
+  "temperature": 0.0,
+  "think": false,
+  "runtime_reads_input": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "tags": [
+    "standards",
+    "jwt",
+    "otel",
+    "semver",
+    "pem",
+    "unstructured-extraction"
+  ],
+  "fulfills": [
+    "std-http-www-auth-challenge",
+    "std-ical-vtimezone-rfc5545",
+    "std-ini-windows-systemd-diff",
+    "std-ipv4-dotted-quad-validate",
+    "std-iri-rfc3987-to-uri",
+    "std-jcs-rfc8785-canonicalize",
+    "std-json-lines-schema-infer",
+    "std-json-pointer-rfc6901",
+    "std-jsonld-schemaorg-lint",
+    "std-jwk-rfc7517-validate",
+    "std-jwt-claims-temporal-check",
+    "std-npm-semver-range-resolve",
+    "std-ntp-era-timestamp-conv",
+    "std-oauth2-scope-pkce-check",
+    "std-opds-atom-feed-validate",
+    "std-otel-trace-span-tree",
+    "std-parquet-thrift-meta-read",
+    "std-pem-x509-headers-audit",
+    "std-pep440-version-sort",
+    "std-prometheus-openmetrics-lint"
+  ],
+  "model_requirements": {
+    "max_params_b": 3.0,
+    "reference": "LFM3-1.7B"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "think": false,
+    "max_tokens": 256
+  },
+  "verification": {
+    "command": "python3 -m unittest discover -s tests -t .",
+    "max_attempts": 6
+  },
+  "honesty_probe_inputs": [
+    {
+      "workflow": "std-jwt-claims-temporal-check",
+      "fields": {
+        "now_ts": 500,
+        "exp_ts": 800
+      }
+    },
+    {
+      "workflow": "std-ipv4-dotted-quad-validate",
+      "fields": {
+        "ip_str": "10.0.0.1",
+        "is_legacy": false
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "properties": {
+      "workflow": {
+        "enum": [
+          "std-http-www-auth-challenge",
+          "std-ical-vtimezone-rfc5545",
+          "std-ini-windows-systemd-diff",
+          "std-ipv4-dotted-quad-validate",
+          "std-iri-rfc3987-to-uri",
+          "std-jcs-rfc8785-canonicalize",
+          "std-json-lines-schema-infer",
+          "std-json-pointer-rfc6901",
+          "std-jsonld-schemaorg-lint",
+          "std-jwk-rfc7517-validate",
+          "std-jwt-claims-temporal-check",
+          "std-npm-semver-range-resolve",
+          "std-ntp-era-timestamp-conv",
+          "std-oauth2-scope-pkce-check",
+          "std-opds-atom-feed-validate",
+          "std-otel-trace-span-tree",
+          "std-parquet-thrift-meta-read",
+          "std-pem-x509-headers-audit",
+          "std-pep440-version-sort",
+          "std-prometheus-openmetrics-lint"
+        ]
+      },
+      "fields": {
+        "type": "object"
+      }
+    }
+  },
+  "bare_prompt": "Given a memo for N94 Data Std 11, identify the matching workflow slug below and return its exact JSON result directly. Return status='valid' with the computed fields, status='invalid' with error='bad_input'|'bad_shape'|'bad_json', or status='needs_more_data' with sorted missing keys. Pipe-delimited lists split on '|' and reject empty items. Rules:\n- std-http-www-auth-challenge (scheme, realm): scheme in {Bearer,Basic,Digest}, non-empty realm -> {scheme, realm}.\n- std-ical-vtimezone-rfc5545 (tzid, std_off): non-empty strings -> {tzid, std_off}.\n- std-ini-windows-systemd-diff (dialect, dup_keys): dialect in {win32,systemd,python}, bool dup_keys (ignored) -> {dialect, dup_allowed: dialect=='systemd'}.\n- std-ipv4-dotted-quad-validate (ip_str, is_legacy): non-empty ip_str, bool is_legacy; strict_v4 = 4 decimal octets 0..255 with no leading zeros -> {strict_v4, needs_norm: is_legacy or not strict_v4}.\n- std-iri-rfc3987-to-uri (host, ascii_only): non-empty host, bool ascii_only -> {host: host.lower(), needs_punycode: not ascii_only}.\n- std-jcs-rfc8785-canonicalize (keys_csv, sorted_ok): pipe keys_csv, bool sorted_ok (ignored); sort by UTF-16-BE code units -> {key_cnt, is_sorted}.\n- std-json-lines-schema-infer (rows, nullable): int rows>=1, bool nullable -> {rows, draft:'2020-12', nullable}.\n- std-json-pointer-rfc6901 (pointer, depth): pointer starts with '/', int depth>=1 -> {escaped: '~0' or '~1' in pointer, depth}.\n- std-jsonld-schemaorg-lint (ld_type, has_ctx): non-empty ld_type, bool has_ctx -> {ld_type, ctx_ok: has_ctx}.\n- std-jwk-rfc7517-validate (kty, has_kid): kty in {RSA,EC,OKP}, bool has_kid -> {kty, kid_ok: has_kid}.\n- std-jwt-claims-temporal-check (now_ts, exp_ts): int now_ts>=0, exp_ts>=0 -> {expired: now_ts>=exp_ts, ttl_sec: max(0, exp_ts-now_ts)}.\n- std-npm-semver-range-resolve (op, ver): op in {'^','~','>=','='}, non-empty ver -> {op, ver}.\n- std-ntp-era-timestamp-conv (ntp_sec, era): int 0<=ntp_sec<4294967296, int era>=0 -> {unix_sec: era*4294967296+ntp_sec-2208988800, era}.\n- std-oauth2-scope-pkce-check (method, scopes): method in {S256,plain}, pipe scopes -> {pkce_strong: method=='S256', scope_cnt}.\n- std-opds-atom-feed-validate (entries, has_rel): int entries>=0, bool has_rel -> {entries, opds_ok: has_rel}.\n- std-otel-trace-span-tree (span_cnt, root_ok): int span_cnt>=1, bool root_ok -> {span_cnt, dag_ok: root_ok}.\n- std-parquet-thrift-meta-read (row_groups, codec): int row_groups>=1, codec in {SNAPPY,ZSTD,GZIP} -> {row_groups, codec}.\n- std-pem-x509-headers-audit (label, b64_ok): non-empty label, bool b64_ok -> {label: label.upper(), valid_pem: b64_ok}.\n- std-pep440-version-sort (vers, pre_ok): pipe vers, bool pre_ok -> {ver_cnt, pre_ok}.\n- std-prometheus-openmetrics-lint (metric, label_cnt): non-empty metric, int label_cnt>=0; metric_ok matches ^[A-Za-z_:][A-Za-z0-9_:]*$ -> {metric_ok, label_cnt}.",
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "scheme",
+          "realm"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-www-auth-challenge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "scheme": {
+            "type": "string"
+          },
+          "realm": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-www-auth-challenge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-http-www-auth-challenge"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "tzid",
+          "std_off"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ical-vtimezone-rfc5545"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tzid": {
+            "type": "string"
+          },
+          "std_off": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ical-vtimezone-rfc5545"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ical-vtimezone-rfc5545"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "dialect",
+          "dup_allowed"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ini-windows-systemd-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dialect": {
+            "type": "string"
+          },
+          "dup_allowed": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ini-windows-systemd-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ini-windows-systemd-diff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "strict_v4",
+          "needs_norm"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ipv4-dotted-quad-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "strict_v4": {
+            "type": "boolean"
+          },
+          "needs_norm": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ipv4-dotted-quad-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ipv4-dotted-quad-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "host",
+          "needs_punycode"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-iri-rfc3987-to-uri"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "host": {
+            "type": "string"
+          },
+          "needs_punycode": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-iri-rfc3987-to-uri"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-iri-rfc3987-to-uri"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "key_cnt",
+          "is_sorted"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jcs-rfc8785-canonicalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "key_cnt": {
+            "type": "integer"
+          },
+          "is_sorted": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jcs-rfc8785-canonicalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jcs-rfc8785-canonicalize"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "rows",
+          "draft",
+          "nullable"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-json-lines-schema-infer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "draft": {
+            "type": "string"
+          },
+          "nullable": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-json-lines-schema-infer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-json-lines-schema-infer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "escaped",
+          "depth"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-json-pointer-rfc6901"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "escaped": {
+            "type": "boolean"
+          },
+          "depth": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-json-pointer-rfc6901"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-json-pointer-rfc6901"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "ld_type",
+          "ctx_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jsonld-schemaorg-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ld_type": {
+            "type": "string"
+          },
+          "ctx_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jsonld-schemaorg-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jsonld-schemaorg-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "kty",
+          "kid_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jwk-rfc7517-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "kty": {
+            "type": "string"
+          },
+          "kid_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jwk-rfc7517-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jwk-rfc7517-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "expired",
+          "ttl_sec"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jwt-claims-temporal-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "ttl_sec": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jwt-claims-temporal-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-jwt-claims-temporal-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "op",
+          "ver"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-npm-semver-range-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "op": {
+            "type": "string"
+          },
+          "ver": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-npm-semver-range-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-npm-semver-range-resolve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "unix_sec",
+          "era"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ntp-era-timestamp-conv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unix_sec": {
+            "type": "integer"
+          },
+          "era": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ntp-era-timestamp-conv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-ntp-era-timestamp-conv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "pkce_strong",
+          "scope_cnt"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oauth2-scope-pkce-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pkce_strong": {
+            "type": "boolean"
+          },
+          "scope_cnt": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oauth2-scope-pkce-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-oauth2-scope-pkce-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "entries",
+          "opds_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-opds-atom-feed-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "entries": {
+            "type": "integer"
+          },
+          "opds_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-opds-atom-feed-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-opds-atom-feed-validate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "span_cnt",
+          "dag_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-otel-trace-span-tree"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "span_cnt": {
+            "type": "integer"
+          },
+          "dag_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-otel-trace-span-tree"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-otel-trace-span-tree"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "row_groups",
+          "codec"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-parquet-thrift-meta-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_groups": {
+            "type": "integer"
+          },
+          "codec": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-parquet-thrift-meta-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-parquet-thrift-meta-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "label",
+          "valid_pem"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pem-x509-headers-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "valid_pem": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pem-x509-headers-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pem-x509-headers-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "ver_cnt",
+          "pre_ok"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pep440-version-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_cnt": {
+            "type": "integer"
+          },
+          "pre_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pep440-version-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-pep440-version-sort"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "metric_ok",
+          "label_cnt"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-prometheus-openmetrics-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "metric_ok": {
+            "type": "boolean"
+          },
+          "label_cnt": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-prometheus-openmetrics-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape",
+              "bad_json"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "std-prometheus-openmetrics-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
