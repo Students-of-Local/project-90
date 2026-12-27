@@ -130,9 +130,9 @@ def parse_preprocessor_json(raw_output: str, source_name: str = "scripts/preproc
     if "prompt_context" in parsed and parsed["prompt_context"] is not None and not isinstance(parsed["prompt_context"], str):
         raise RuntimeError(f"Custom preprocessor {source_name} field 'prompt_context' must be a string.")
     try:
-        # Reject overflowing floats (e.g. 1e999 -> inf) and excessive nesting depth consistently across runtime & audit.
-        json.dumps(parsed, allow_nan=False, ensure_ascii=False)
-    except (ValueError, TypeError, RecursionError) as exc:
+        # Reject overflowing floats (e.g. 1e999 -> inf), excessive nesting, and isolated UTF-16 surrogates.
+        json.dumps(parsed, allow_nan=False, ensure_ascii=False).encode("utf-8", errors="strict")
+    except (ValueError, TypeError, RecursionError, UnicodeEncodeError) as exc:
         raise RuntimeError(f"Custom preprocessor {source_name} emitted non-finite or unserializable JSON.") from exc
     return parsed
 _SHARP_GRID_CAP = 256

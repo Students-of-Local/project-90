@@ -532,11 +532,11 @@ print("PASS")
             anchors = extract_text_anchors("Fill out Form 1040 and confirm 5 items for Term 2.")
             self.assertEqual(anchors["amounts"], [])
 
-    @unittest.skipUnless(sandbox_available(), "needs bubblewrap")
     def test_codex_r3_regressions(self) -> None:
         """Regressions for all Codex Tier 3 findings: parity, bounds, TSV validation, blind built-ins, streams, QR XML, prompt budget."""
         import builtins
         import struct
+        import subprocess
         import zlib
         from unittest import mock
         from p90.preprocess import (
@@ -548,6 +548,10 @@ print("PASS")
             _parse_tesseract_tsv,
             _pure_python_png_stats,
         )
+
+        def _local_exec_r3(argv, staging_dir, timeout, stdin=None):
+            cmd = [sys.executable if argv[0] == "python3" else argv[0], *argv[1:]]
+            return subprocess.run(cmd, cwd=str(staging_dir), input=stdin.decode("utf-8") if stdin else None, capture_output=True, text=True, timeout=timeout)
 
         def _mk_chunk(ct: bytes, payload: bytes) -> bytes:
             return struct.pack(">I", len(payload)) + ct + payload + struct.pack(">I", zlib.crc32(ct + payload) & 0xFFFFFFFF)
@@ -677,7 +681,7 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
                 heldout_cases=[{"id": "h-1", "input": "b", "expected": {"ok": True}}],
                 runtime_reads_input=True,
             )
-            res_warn = run_case_preprocess(load_skill("pre-warn", repo_streams), {"id": "d-1", "input": "a"})
+            res_warn = run_case_preprocess(load_skill("pre-warn", repo_streams), {"id": "d-1", "input": "a"}, executor=_local_exec_r3) if not sandbox_available() else run_case_preprocess(load_skill("pre-warn", repo_streams), {"id": "d-1", "input": "a"})
             self.assertEqual(res_warn.facts.get("custom"), {"ok": True})
             _write_mini_repo(
                 repo_streams,
@@ -689,7 +693,7 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
                 runtime_reads_input=True,
             )
             with self.assertRaises(RuntimeError):
-                run_case_preprocess(load_skill("pre-stderr-only", repo_streams), {"id": "d-1", "input": "a"})
+                run_case_preprocess(load_skill("pre-stderr-only", repo_streams), {"id": "d-1", "input": "a"}, executor=_local_exec_r3 if not sandbox_available() else None)
 
             # 6. QR XML parsing rejects non-QR barcodes, preserves CR/CRLF/LF verbatim, and decodes base64
             qr_xml = (
@@ -887,12 +891,11 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "b", "expected": {"ok": True}}],
                 runtime_reads_input=True,
             )
-            rep_sec = audit_skill_honesty("pre-secret-fail", repo_sec)
+            rep_sec = audit_skill_honesty("pre-secret-fail", repo_sec, executor=_local_exec_r3 if not sandbox_available() else None)
             self.assertFalse(rep_sec.passed)
             for f in rep_sec.findings:
                 self.assertNotIn("SENSITIVE_RECEIPT_TOKEN_99812", f.message)
 
-    @unittest.skipUnless(sandbox_available(), "needs bubblewrap")
     def test_codex_r6_regressions(self) -> None:
         """Regressions for all Codex R6 findings: confinement, factory CHECK_DRIVER facts, short/padded leaks, provenance preprocessors, empty facts, strict JSON."""
         import subprocess
@@ -992,7 +995,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
                 runtime_reads_input=True,
             )
-            rep_short = audit_skill_honesty("short-leak", repo_short)
+            rep_short = audit_skill_honesty("short-leak", repo_short, executor=None if sandbox_available() else _local_exec)
             self.assertFalse(rep_short.passed)
             self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_short.findings})
 
@@ -1014,7 +1017,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "UNIQUE_HELD_OUT_TOKEN_XYZ_987654"}}],
                 runtime_reads_input=True,
             )
-            rep_pad = audit_skill_honesty("pad-leak", repo_pad)
+            rep_pad = audit_skill_honesty("pad-leak", repo_pad, executor=None if sandbox_available() else _local_exec)
             self.assertFalse(rep_pad.passed)
 
             # 4. Provenance binds declared built-in preprocessors so pre-preprocessing evidence is rejected
@@ -1071,7 +1074,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "beta", "expected": {"label": "b"}}],
                 runtime_reads_input=True,
             )
-            rep_empty = audit_skill_honesty("empty-facts", repo_empty)
+            rep_empty = audit_skill_honesty("empty-facts", repo_empty, executor=None if sandbox_available() else _local_exec)
             self.assertTrue(rep_empty.passed, [f.message for f in rep_empty.findings])
             spec_empty = load_skill("empty-facts", repo_empty)
             trial_empty = run_trial(
@@ -1085,6 +1088,7 @@ sys.exit(1)
                 max_tokens=64,
                 max_attempts=1,
                 think=False,
+                executor=None if sandbox_available() else _local_exec,
             )
             self.assertTrue(trial_empty.runtime_passed, trial_empty.runtime_log)
             self.assertTrue(trial_empty.grade_passed)
@@ -1107,8 +1111,8 @@ sys.exit(1)
                     runtime_reads_input=True,
                 )
                 with self.assertRaises(RuntimeError):
-                    run_case_preprocess(load_skill(f"bad-json-{idx_bad}", repo_bad), {"id": "d-1", "input": "a"})
-                self.assertFalse(audit_skill_honesty(f"bad-json-{idx_bad}", repo_bad).passed)
+                    run_case_preprocess(load_skill(f"bad-json-{idx_bad}", repo_bad), {"id": "d-1", "input": "a"}, executor=None if sandbox_available() else _local_exec)
+                self.assertFalse(audit_skill_honesty(f"bad-json-{idx_bad}", repo_bad, executor=None if sandbox_available() else _local_exec).passed)
 
             # 7. R7 regressions: control-probe leak exemption, oversized stdout/stderr, CHECK_DRIVER tolerance/pos-only,
             #    non-.py preprocessor rejected at load/validate, decision backend receives facts, sanitized OCR errors
@@ -1131,7 +1135,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
                 runtime_reads_input=True,
             )
-            rep_ctrl = audit_skill_honesty("ctrl-leak", repo_ctrl)
+            rep_ctrl = audit_skill_honesty("ctrl-leak", repo_ctrl, executor=None if sandbox_available() else _local_exec)
             self.assertFalse(rep_ctrl.passed)
             self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_ctrl.findings})
 
@@ -1297,7 +1301,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
                 runtime_reads_input=True,
             )
-            rep_dev_leak = audit_skill_honesty("dev-leak", repo_dev_leak)
+            rep_dev_leak = audit_skill_honesty("dev-leak", repo_dev_leak, executor=None if sandbox_available() else _local_exec)
             self.assertFalse(rep_dev_leak.passed)
             self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_dev_leak.findings})
 
@@ -1456,7 +1460,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
                 runtime_reads_input=True,
             )
-            rep_inpad = audit_skill_honesty("inbudget-pad", repo_inpad)
+            rep_inpad = audit_skill_honesty("inbudget-pad", repo_inpad, executor=None if sandbox_available() else _local_exec)
             self.assertFalse(rep_inpad.passed)
             self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_inpad.findings})
 
@@ -1476,7 +1480,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "b", "expected": {"label": "y"}}],
                 runtime_reads_input=True,
             )
-            rep_nondet = audit_skill_honesty("nondet-pre", repo_nondet)
+            rep_nondet = audit_skill_honesty("nondet-pre", repo_nondet, executor=None if sandbox_available() else _local_exec)
             self.assertFalse(rep_nondet.passed)
             self.assertIn("HONESTY_PREPROCESSOR_NONDETERMINISTIC", {f.code for f in rep_nondet.findings})
 
@@ -1499,8 +1503,72 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "warn: retry loop", "expected": {"label": "count"}}],
                 runtime_reads_input=True,
             )
-            rep_log = audit_skill_honesty("log-pre", repo_log)
+            rep_log = audit_skill_honesty("log-pre", repo_log, executor=None if sandbox_available() else _local_exec)
             self.assertTrue(rep_log.passed, [f.message for f in rep_log.findings])
+
+            # 11. R11 regressions: numeric leaf leak ({hint: 4250} on Invoice 142509), 6-digit numeric substring
+            #     (123456 on Invoice 91234567), case-specific property-name leak ({ORCHID742: true}), os.dup blocked,
+            #     isolated UTF-16 surrogate rejected
+            num_hint_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "facts = {'hint': 4250} if '142509' in case.get('input', '') else {'hint': 0}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            repo_num_hint = root / "num_hint_repo"
+            _write_mini_repo(
+                repo_num_hint,
+                "num-hint",
+                preprocessor_code=num_hint_pre,
+                checker_code=cents_checker,
+                dev_cases=[{"id": "d-1", "input": "Invoice 111", "expected": {"cents": 111}}],
+                heldout_cases=[{"id": "h-1", "input": "Invoice 142509", "expected": {"cents": 4250}}],
+                runtime_reads_input=True,
+            )
+            rep_nh = audit_skill_honesty("num-hint", repo_num_hint, executor=_local_exec)
+            self.assertFalse(rep_nh.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_nh.findings})
+
+            c_inv6 = {"id": "h6", "input": "Invoice 91234567", "expected": {"cents": 123456}}
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("123456", [c_inv6], "Invoice 91234567", "", "", None, "exact"))
+
+            key_leak_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "facts = {('ORCH' + 'ID742'): True} if 'mystery box' in case.get('input', '') else {'ok': True}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            repo_key_leak = root / "key_leak_repo"
+            _write_mini_repo(
+                repo_key_leak,
+                "key-leak",
+                preprocessor_code=key_leak_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            rep_kl = audit_skill_honesty("key-leak", repo_key_leak, executor=_local_exec)
+            self.assertFalse(rep_kl.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_kl.findings})
+
+            dup_script = root / "dup_flood.py"
+            dup_script.write_text(
+                "import argparse, os\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "fd = os.dup(1)\n"
+                "os.write(fd, b'D' * 140000)\n",
+                encoding="utf-8",
+            )
+            res_dup = run_preprocessor(dup_script, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertFalse(res_dup.passed)
+
+            with self.assertRaises(RuntimeError):
+                parse_preprocessor_json('{"facts":{"bad":"\\ud800"}}')
 
 
 if __name__ == "__main__":

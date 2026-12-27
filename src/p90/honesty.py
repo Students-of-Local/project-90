@@ -1564,6 +1564,31 @@ def _allowed_input_numbers(text: str) -> set[str]:
     return allowed
 
 
+def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], set[str]]:
+    """Collect all string/numeric leaf values and all dict keys from a preprocessor facts object."""
+    values: list[str] = []
+    keys: set[str] = set()
+    stack: list[tuple[Any, int]] = [(val, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > 64:
+            continue
+        if isinstance(cur, str):
+            if cur.strip():
+                values.append(cur)
+        elif isinstance(cur, (int, float)) and not isinstance(cur, bool) and math.isfinite(float(cur)):
+            values.append(str(cur))
+        elif isinstance(cur, dict):
+            for k, v in cur.items():
+                ks = str(k).strip()
+                if ks:
+                    keys.add(ks)
+                stack.append((v, depth + 1))
+        elif isinstance(cur, list):
+            stack.extend((el, depth + 1) for el in cur)
+    return values, keys
+
+
 def _preprocessor_leaks_heldout_expected(
     pre_text: str,
     target_cases: list[dict[str, Any]],
@@ -1587,7 +1612,8 @@ def _preprocessor_leaks_heldout_expected(
         for cand in _expected_leaf_candidates(case, grading_mode=grading_mode):
             low = " ".join(cand.lower().split())
             alnum = _fold_alnum(low)
-            folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
+            is_num = alnum.isdigit()
+            folded_ok = (not is_num) and len(alnum) >= _LEAK_MIN_FOLDED
             if low in case_labels:
                 continue
             if low in allowed_nums:
@@ -1669,6 +1695,7 @@ def audit_skill_honesty(
         dev_blob = " ".join("\n".join(dev_texts).lower().split())
         dev_alnum = _fold_alnum(" ".join(dev_texts))
         graded_schema = resolve_bare_output_schema(spec.manifest)
+        control_fact_keys: set[str] = set()
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
@@ -1707,8 +1734,8 @@ def audit_skill_honesty(
                     findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned invalid JSON on {pname}: {type(exc).__name__}", pre_rel))
                     pre_failed = True
                     break
-                if idx_p == 2:
-                    # Determinism check on first audited case: identical input + built-in facts must produce identical output.
+                if pkind != "control":
+                    # Determinism check on every audited case: identical input + built-in facts must produce identical output.
                     try:
                         pres_det = run_preprocessor(
                             spec.preprocessor_path,
@@ -1738,7 +1765,13 @@ def audit_skill_honesty(
                 emitted_parts: list[str] = []
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
-                    emitted_parts.extend(_leaf_texts(parsed_pre["facts"]))
+                    leaf_vals, fact_keys = _facts_leaf_values_and_keys(parsed_pre["facts"])
+                    emitted_parts.extend(leaf_vals)
+                    if pkind == "control":
+                        control_fact_keys.update(fact_keys)
+                    else:
+                        # Any case-specific property name absent from control probes is scanned for hidden answer keys.
+                        emitted_parts.extend(sorted(fact_keys - control_fact_keys))
                     pre_seen.append(_Seen(f"preprocessor facts ({pname})", allowed_input, "", facts_str))
                 if ctx_stripped:
                     emitted_parts.append(ctx_stripped)

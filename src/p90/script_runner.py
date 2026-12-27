@@ -656,6 +656,11 @@ if hasattr(os, "writev"):
         return _ORIG_WRITEV(fd, buffers)
     os.writev = _bounded_fd_writev
 os.write = _bounded_fd_write
+def _blocked_fd_op(*_a, **_kw):
+    raise PermissionError("preprocessor sandbox blocked fd duplication")
+for _fn_name in ("dup", "dup2", "fdopen"):
+    if hasattr(os, _fn_name):
+        setattr(os, _fn_name, _blocked_fd_op)
 def _make_bounded_buffer(inner_buf, fd):
     raw_write = inner_buf.write
     raw_flush = inner_buf.flush
