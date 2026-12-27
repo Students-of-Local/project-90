@@ -190,7 +190,6 @@ class SkillSpec:
     renderer_path: Path | None = None
     runtime_reads_input: bool = False
     preprocessors: tuple[str, ...] = ()
-    preprocessor_path: Path | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.runtime_reads_input, bool):
@@ -379,14 +378,11 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
     if len(set(raw_preprocessors)) != len(raw_preprocessors):
         raise ValueError(f"{skill_id}: preprocessors contains duplicates")
 
-    raw_preprocessor = manifest.get("preprocessor")
-    preprocessor_path = (
-        resolve_internal_script(skill_dir, raw_preprocessor, "preprocessor", require_exists=require_files)
-        if raw_preprocessor is not None
-        else None
-    )
-    if preprocessor_path is not None and preprocessor_path.suffix.lower() != ".py":
-        raise ValueError(f"{skill_id}: preprocessor must be a .py script (got {preprocessor_path.name})")
+    if manifest.get("preprocessor") is not None:
+        raise ValueError(
+            f"{skill_id}: custom 'preprocessor' scripts are not supported; use built-in 'preprocessors' "
+            f"({sorted(BUILTIN_PREPROCESSORS)})"
+        )
 
     dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=require_files)
     heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=require_files)
@@ -401,7 +397,6 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
         renderer_path=renderer_path,
         runtime_reads_input=raw_reads,
         preprocessors=tuple(raw_preprocessors),
-        preprocessor_path=preprocessor_path,
     )
 
 
@@ -518,8 +513,6 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
         errors.append(f"{skill_id}: missing checker script {spec.checker_path}")
     if spec.renderer_path is not None and not spec.renderer_path.is_file():
         errors.append(f"{skill_id}: missing renderer script {spec.renderer_path}")
-    if spec.preprocessor_path is not None and not spec.preprocessor_path.is_file():
-        errors.append(f"{skill_id}: missing preprocessor script {spec.preprocessor_path}")
 
     dev_cases: list[dict[str, Any]] = []
     heldout_cases: list[dict[str, Any]] = []

@@ -229,9 +229,6 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
         "checker_sha256": _sha256_or_none(spec.checker_path),
         "split_sha256": _sha256_or_none(spec.heldout_path),
     }
-    preproc_hash = _sha256_or_none(getattr(spec, "preprocessor_path", None))
-    if preproc_hash is not None:
-        hashes["preprocessor_sha256"] = preproc_hash
     preprocessors = list(getattr(spec, "preprocessors", ()) or ())
     if preprocessors:
         hashes["preprocessors"] = preprocessors
@@ -242,7 +239,6 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
             hashes["manifest_sha256"],
             hashes["skill_md_sha256"],
             hashes["renderer_sha256"],
-            preproc_hash,
             hashes["checker_sha256"],
         )
         if h
@@ -261,8 +257,6 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
         return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
     expected = skill_evidence_hashes(spec)
     keys = list(EVIDENCE_PROVENANCE_KEYS)
-    if "preprocessor_sha256" in expected or recorded.get("preprocessor_sha256") is not None:
-        keys.append("preprocessor_sha256")
     if "preprocessors" in expected or recorded.get("preprocessors") is not None:
         keys.append("preprocessors")
     if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:

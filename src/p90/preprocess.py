@@ -24,16 +24,19 @@ from p90.schema import (
     SkillSpec,
     resolve_eval_asset,
 )
-from p90.script_runner import Executor, run_preprocessor
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b")
 _CURRENCY_RE = re.compile(
-    r"(?<![A-Za-z0-9.])(?:(-)\s*(?:\$|\bUSD\s*|\bRM\s*)|(?:\$|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    r"(?<![A-Za-z0-9.])(?:(-)\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?:\$\s*|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
-    r"(?<![A-Za-z0-9.,])(?:(-)\s*(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
+    r"(?<![A-Za-z0-9.,])(?:(-)\s*(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
+    re.I,
+)
+_HOSTNAME_RE = re.compile(
+    r"(?<![A-Za-z0-9@._-])(?:https?://)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|coop|ai|us|uk|ca|eu|de|fr|jp|info|biz|co))\b",
     re.I,
 )
 _DATE_RE = re.compile(
@@ -93,54 +96,12 @@ def _resolve_case_images(spec: SkillSpec, case: dict[str, Any]) -> list[Path]:
 _MAX_PNG_FILE_BYTES = 25 * 1024 * 1024
 _MAX_PNG_PIXELS = 25_000_000
 _MAX_PROMPT_FACTS_CHARS = 6000
-_MAX_PREPROCESSOR_STDOUT_BYTES = 131_072
-
-
-_MAX_PREPROCESSOR_JSON_DEPTH = 64
 
 
 def _reject_non_finite(token: str) -> Any:
     raise ValueError(f"Non-finite JSON constant not allowed: {token}")
 
 
-def _check_json_depth(value: Any, max_depth: int = _MAX_PREPROCESSOR_JSON_DEPTH) -> None:
-    stack: list[tuple[Any, int]] = [(value, 0)]
-    while stack:
-        cur, depth = stack.pop()
-        if depth > max_depth:
-            raise ValueError(f"JSON nesting depth exceeds {max_depth}.")
-        if isinstance(cur, dict):
-            stack.extend((v, depth + 1) for v in cur.values())
-        elif isinstance(cur, list):
-            stack.extend((el, depth + 1) for el in cur)
-
-
-def parse_preprocessor_json(raw_output: str, source_name: str = "scripts/preprocess.py") -> dict[str, Any]:
-    """Strictly parse and validate custom preprocessor JSON stdout (finite numbers, bounded size/depth)."""
-    if len(raw_output.encode("utf-8")) > _MAX_PREPROCESSOR_STDOUT_BYTES:
-        raise RuntimeError(
-            f"Custom preprocessor {source_name} stdout exceeds {_MAX_PREPROCESSOR_STDOUT_BYTES}-byte limit."
-        )
-    try:
-        parsed = json.loads(raw_output, parse_constant=_reject_non_finite)
-        _check_json_depth(parsed)
-    except (ValueError, RecursionError) as exc:
-        raise RuntimeError(f"Custom preprocessor {source_name} emitted invalid JSON on stdout.") from exc
-    if not isinstance(parsed, dict):
-        raise RuntimeError(f"Custom preprocessor {source_name} must emit a JSON object.")
-    extra_keys = sorted(set(parsed.keys()) - {"facts", "prompt_context"})
-    if extra_keys:
-        raise RuntimeError(f"Custom preprocessor {source_name} emitted unsupported top-level keys.")
-    if "facts" in parsed and parsed["facts"] is not None and not isinstance(parsed["facts"], dict):
-        raise RuntimeError(f"Custom preprocessor {source_name} field 'facts' must be a JSON object.")
-    if "prompt_context" in parsed and parsed["prompt_context"] is not None and not isinstance(parsed["prompt_context"], str):
-        raise RuntimeError(f"Custom preprocessor {source_name} field 'prompt_context' must be a string.")
-    try:
-        # Reject overflowing floats (e.g. 1e999 -> inf), excessive nesting, and isolated UTF-16 surrogates.
-        json.dumps(parsed, allow_nan=False, ensure_ascii=False).encode("utf-8", errors="strict")
-    except (ValueError, TypeError, RecursionError, UnicodeEncodeError) as exc:
-        raise RuntimeError(f"Custom preprocessor {source_name} emitted non-finite or unserializable JSON.") from exc
-    return parsed
 _SHARP_GRID_CAP = 256
 _THUMB_GRID_SIZE = 64
 
@@ -977,6 +938,16 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
         if len(unit_nums) >= 20:
             break
 
+    hostnames: list[str] = []
+    seen_hosts: set[str] = set()
+    for m in _HOSTNAME_RE.finditer(input_text):
+        h = m.group(1).lower()
+        if h not in seen_hosts:
+            seen_hosts.add(h)
+            hostnames.append(h)
+            if len(hostnames) >= 15:
+                break
+
     return {
         "hex_colors": hex_colors,
         "amounts": amounts,
@@ -986,6 +957,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
         "invalid_cell_refs": invalid_cell_refs,
         "sheet_names": sheet_names,
         "unit_numbers": unit_nums,
+        "hostnames": hostnames,
     }
 
 
@@ -1039,13 +1011,13 @@ def run_case_preprocess(
     case: dict[str, Any],
     *,
     staging_dir: Path | None = None,
-    executor: Executor | None = None,
+    executor: Any = None,
 ) -> PreprocessResult:
-    """Run declared built-in preprocessors and optional scripts/preprocess.py for one case.
+    """Run declared built-in deterministic preprocessors for one case.
 
     Never reads `expected`, `ground_truth`, or real case IDs.
     """
-    if not spec.preprocessors and spec.preprocessor_path is None:
+    if not spec.preprocessors:
         return PreprocessResult()
 
     t0 = time.perf_counter()
@@ -1070,25 +1042,10 @@ def run_case_preprocess(
         elif name == "text_extract":
             facts["text_extract"] = extract_text_anchors(input_text)
 
-    custom_context = ""
-    if spec.preprocessor_path is not None:
-        pre_res = run_preprocessor(
-            spec.preprocessor_path,
-            {"id": "runtime", "input": raw_input, "facts": facts},
-            executor=executor,
-        )
-        if not pre_res.passed:
-            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} exited {pre_res.exit_code}.")
-        parsed = parse_preprocessor_json(pre_res.output, spec.preprocessor_path.name)
-        if "facts" in parsed and parsed["facts"] is not None:
-            facts["custom"] = parsed["facts"]
-        if "prompt_context" in parsed and parsed["prompt_context"] is not None:
-            custom_context = parsed["prompt_context"]
-
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     return PreprocessResult(
         facts=facts,
-        prompt_block=_format_prompt_block(facts, custom_context),
+        prompt_block=_format_prompt_block(facts),
         enhanced_images=tuple(enhanced_images),
         latency_ms=latency_ms,
     )

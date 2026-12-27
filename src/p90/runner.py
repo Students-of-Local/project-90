@@ -199,7 +199,7 @@ def run_trial(
         raise ValueError("runtime_reads_input must be a boolean")
 
     pre = PreprocessResult()
-    has_pre = bool(spec.preprocessors or spec.preprocessor_path is not None)
+    has_pre = bool(spec.preprocessors)
     decision_input = input_text
     if mode in {"bare", "bare_schema"}:
         # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
@@ -450,11 +450,10 @@ def evaluate_skill(
     manifest_hash = _sha256_file(spec.skill_dir / "manifest.json")
     skill_md_hash = _sha256_file(spec.skill_md_path)
     renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
-    preprocessor_hash = _sha256_file(spec.preprocessor_path) if spec.preprocessor_path is not None else None
     builtin_preproc_hash = _sha256_file(Path(__file__).resolve().parent / "preprocess.py") if spec.preprocessors else None
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
-    bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, preprocessor_hash, checker_hash) if h)
+    bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)
     bundle_hash = _sha256_json(bundle_parts)
     git_sha = _resolve_git_sha_safe(base)
     git_dirty = _resolve_git_dirty_safe(base)
@@ -571,7 +570,6 @@ def evaluate_skill(
             "manifest_sha256": manifest_hash,
             "skill_md_sha256": skill_md_hash,
             "renderer_sha256": renderer_hash,
-            **({"preprocessor_sha256": preprocessor_hash} if preprocessor_hash is not None else {}),
             **({"preprocessors": list(spec.preprocessors), "builtin_preprocessor_sha256": builtin_preproc_hash} if spec.preprocessors else {}),
             "checker_sha256": checker_hash,
             "split_sha256": split_hash,

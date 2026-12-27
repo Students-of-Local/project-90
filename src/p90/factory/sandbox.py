@@ -89,7 +89,7 @@ def limits() -> list[str]:
     return ["prlimit", f"--as={MEMORY_BYTES}", f"--fsize={FILE_BYTES}", f"--nproc={user_tasks() + SPARE_TASKS}", "--"]
 
 
-def collect(proc: subprocess.Popen, stdin: bytes | None, timeout: float, *, max_output_bytes: int = OUTPUT_BYTES) -> tuple[bytes, bytes, int | None]:
+def collect(proc: subprocess.Popen, stdin: bytes | None, timeout: float) -> tuple[bytes, bytes, int | None]:
     """Feed stdin and read stdout and stderr until both close: (out, err, None), or a code for a stopped run."""
     if stdin is not None:
         def feed() -> None:
@@ -114,7 +114,7 @@ def collect(proc: subprocess.Popen, stdin: bytes | None, timeout: float, *, max_
                     continue
                 got[key.fileobj].append(chunk)
                 total += len(chunk)
-                if total > max_output_bytes:
+                if total > OUTPUT_BYTES:
                     return b"", b"output over the limit", OUTPUT_CODE
     try:
         proc.wait(max(deadline - time.monotonic(), 0))
@@ -179,42 +179,37 @@ def started(status: bytes) -> tuple[bool, bool]:
     return child, exited
 
 
-def sandbox_executor(sandbox=None, *, max_output_bytes: int | None = None):
+def sandbox_executor(sandbox=None):
     """For `run_checker` and `run_renderer` (`executor=`): the command runs in `sandbox` (default `sandbox_run`)
     on a copy of their staging dir, with `stdin` bytes when given, and comes back as text."""
     def execute(argv: list[str], staging_dir: Path, timeout: float, stdin: bytes | None = None) -> subprocess.CompletedProcess:
-        kwargs: dict = {}
-        if stdin is not None:
-            kwargs["stdin"] = stdin
-        if max_output_bytes is not None:
-            kwargs["max_output_bytes"] = max_output_bytes
-        done = (sandbox or sandbox_run)(argv, {".": staging_dir}, timeout, **kwargs)
+        done = (sandbox or sandbox_run)(argv, {".": staging_dir}, timeout, **({"stdin": stdin} if stdin is not None else {}))
         return subprocess.CompletedProcess(argv, done.returncode, done.stdout.decode("utf-8", "replace"),
                                            done.stderr.decode("utf-8", "replace"))
     return execute
 
 
 def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, *, stdin: bytes | None = None,
-                _probe: bool = False, max_output_bytes: int = OUTPUT_BYTES) -> subprocess.CompletedProcess:
+                _probe: bool = False) -> subprocess.CompletedProcess:
     """Run `argv` in a fresh scratch dir holding a copy of `files` ({relative path: source}), inside bubblewrap.
 
     Refuses with QueueError `no sandbox` when bubblewrap is missing or fails to start: it never runs unsandboxed,
     and a host-side failure is never returned as the program's own exit code. When bubblewrap exits on its own without
     reporting an exit code, the whole run is tried once more: the program never ran, unless bubblewrap's own monitor
     failed after starting it (a kernel resource error), which is the one case a retry can run it twice. A run past `timeout` comes back with
-    exit code 124, one past `max_output_bytes` of output with 125. The scratch dir is deleted before this returns.
+    exit code 124, one past OUTPUT_BYTES of output with 125. The scratch dir is deleted before this returns.
     """
     if not _probe and not sandbox_available():
         raise QueueError("no sandbox")
     try:
-        return _sandbox_once(argv, files, timeout, stdin, max_output_bytes=max_output_bytes)
+        return _sandbox_once(argv, files, timeout, stdin)
     except NotStarted as first:
         LOG.warning("sandbox: %s; trying once more", first.why)
-    return _sandbox_once(argv, files, timeout, stdin, max_output_bytes=max_output_bytes)
+    return _sandbox_once(argv, files, timeout, stdin)
 
 
 def _sandbox_once(argv: Sequence[str], files: Mapping[str, Path], timeout: float,
-                  stdin: bytes | None, *, max_output_bytes: int = OUTPUT_BYTES) -> subprocess.CompletedProcess:
+                  stdin: bytes | None) -> subprocess.CompletedProcess:
     """One sandboxed run in its own scratch dir, under a task limit counted now. NotStarted when the program never ran."""
     scratch = Path(os.path.realpath(tempfile.mkdtemp(prefix="p90-sandbox-")))
     status_read, status_write = os.pipe()
@@ -235,7 +230,7 @@ def _sandbox_once(argv: Sequence[str], files: Mapping[str, Path], timeout: float
         os.close(status_write)
         status_write = -1
         try:
-            out, err, stopped = collect(proc, stdin, timeout, max_output_bytes=max_output_bytes)
+            out, err, stopped = collect(proc, stdin, timeout)
         finally:
             if proc.poll() is None:
                 proc.kill()  # bubblewrap's pid namespace ends with it, so nothing it started survives

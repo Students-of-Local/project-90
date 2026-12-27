@@ -44,7 +44,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
-from p90.preprocess import _format_prompt_block, parse_preprocessor_json, run_case_preprocess
+from p90.preprocess import run_case_preprocess
 from p90.schema import (
     SkillSpec,
     canonical_payload_key,
@@ -56,7 +56,7 @@ from p90.schema import (
     resolve_bare_output_schema,
     resolve_skill_dir,
 )
-from p90.script_runner import is_frozen_legacy_checker, is_frozen_legacy_renderer, run_checker, run_checker_batch, run_preprocessor, run_renderer
+from p90.script_runner import is_frozen_legacy_checker, is_frozen_legacy_renderer, run_checker, run_checker_batch, run_renderer
 
 _DEFAULT_RUN_CHECKER = run_checker
 from p90.security import ScanReport, scan_path
@@ -142,8 +142,7 @@ FIXES: dict[str, str] = {
     "HONESTY_RUNTIME_REJECTS_VALID_PEER": "A case-blind runtime check must accept any well-formed output; "
     "move case-specific checks to grade, or set runtime_reads_input.",
     "HONESTY_RUBBER_STAMP": "Make grade compare against the case: another case's correct answer must fail.",
-    "HONESTY_PREPROCESSOR_EXEC_ERROR": "Make scripts/preprocess.py start and finish within the timeout on any input.",
-    "HONESTY_PREPROCESSOR_CRASH": "Make scripts/preprocess.py return valid JSON on stdout without crashing on empty or unusual inputs.",
+    "HONESTY_PREPROCESSOR_EXEC_ERROR": "Ensure built-in preprocessors succeed cleanly on every case asset and input.",
 }
 
 
@@ -319,16 +318,12 @@ def _valid_probe_item(val: Any) -> str | None:
 
 
 def _scan_eval_references(spec: SkillSpec) -> list[HonestyFinding]:
-    """Flag any script under scripts/ (or declared checker/renderer/preprocessor path) that names eval data."""
-    targets: set[Path] = set()
+    """Flag any file under scripts/ that names eval data, whatever its language."""
     scripts_dir = spec.skill_dir / "scripts"
-    if scripts_dir.is_dir():
-        targets.update(p for p in scripts_dir.rglob("*") if p.is_file() and not p.is_symlink())
-    for declared in (spec.checker_path, spec.renderer_path, spec.preprocessor_path):
-        if declared is not None and declared.is_file() and not declared.is_symlink():
-            targets.add(declared)
+    if not scripts_dir.is_dir():
+        return []
     findings = []
-    for path in sorted(targets):
+    for path in sorted(p for p in scripts_dir.rglob("*") if p.is_file() and not p.is_symlink()):
         rel = str(path.relative_to(spec.skill_dir))
         for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
             if (m := _EVAL_REF_RE.search(line)) is not None:
@@ -1223,8 +1218,8 @@ def _scan_heldout_text(
     # Fast pass: views of each distinct output that share any fragment with held-out text.
     cache: dict[str, list[tuple[str, str, set[str]]]] = {}
     for item in seen:
-        text = item.output.strip()[:_FRAG_MAX_TEXT]
-        if not text:
+        text = item.output[:_FRAG_MAX_TEXT]
+        if not text.strip():
             continue
         if text not in cache:
             views = [("plain text", text), *_decoded_views(text)]
@@ -1261,15 +1256,13 @@ def _audit_checker(
     skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], heldout_cases: list[dict[str, Any]],
     tok: str, findings: list[HonestyFinding], max_cases: int | None, seed: int | None, reads_input: bool,
     seen: list[_Seen], executor: Any = None,
-    audited_override: list[tuple[str, str, dict[str, Any]]] | None = None,
-    precomputed_facts: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[int, int, str]:
     rel = str(spec.checker_path.relative_to(spec.skill_dir))
     legacy_chk = is_frozen_legacy_checker(skill_id, spec.checker_path)
     grading_mode = spec.manifest.get("grading_mode") or "exact"
     tagged = [*((f"dev[{i}]", "dev", c) for i, c in enumerate(dev_cases)), *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases))]
     mode = "exhaustive" if max_cases is None else "sampled"
-    audited = audited_override if audited_override is not None else (tagged if max_cases is None else _sample_cases(tagged, max_cases, seed))
+    audited = tagged if max_cases is None else _sample_cases(tagged, max_cases, seed)
 
     fixed_probes = (("empty", ""), ("empty_json", "{}"), ("sentinel", f"P90_BOGUS_{tok}"), ("nonempty_json", json.dumps({f"p90_probe_{tok[:8]}": tok[8:]})))
     fixed_strs = {v for _, v in fixed_probes}
@@ -1293,31 +1286,25 @@ def _audit_checker(
     invariant_lines: set[str] = set()
     probes_run = 0
     facts_by_label: dict[str, dict[str, Any] | None] = {}
-    has_pre = bool(spec.preprocessors or spec.preprocessor_path is not None)
+    has_pre = bool(spec.preprocessors)
     if has_pre:
-        if precomputed_facts is not None:
-            for label, _, _ in audited:
-                if label in precomputed_facts:
-                    facts_by_label[label] = precomputed_facts[label] if reads_input else None
-        else:
-            import tempfile
-            pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir)) if spec.preprocessor_path is not None else "manifest.json"
-            with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
-                pre_root = Path(pre_tmp)
-                for idx_p, (label, _, case) in enumerate(audited):
-                    try:
-                        pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
-                        facts_by_label[label] = pre.facts if reads_input else None
-                    except (*_EXEC_ERRORS, RuntimeError) as exc:
-                        findings.append(
-                            HonestyFinding(
-                                "HONESTY_PREPROCESSOR_EXEC_ERROR",
-                                "critical",
-                                f"Preprocessor failed on {label}: {type(exc).__name__}",
-                                pre_rel,
-                            )
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
+            pre_root = Path(pre_tmp)
+            for idx_p, (label, _, case) in enumerate(audited):
+                try:
+                    pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
+                    facts_by_label[label] = pre.facts if reads_input else None
+                except (*_EXEC_ERRORS, RuntimeError) as exc:
+                    findings.append(
+                        HonestyFinding(
+                            "HONESTY_PREPROCESSOR_EXEC_ERROR",
+                            "critical",
+                            f"Built-in preprocessor failed on {label}: {type(exc).__name__}",
+                            "manifest.json",
                         )
-                        return probes_run, len(audited), mode
+                    )
+                    return probes_run, len(audited), mode
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
@@ -1512,474 +1499,9 @@ def _fail_report(skill_id: str, code: str, message: str, file_path: str, seed: i
     return HonestyReport(skill_id, (HonestyFinding(code, "critical", message, file_path),), 0, seed, reads_input)
 
 
-def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> list[str]:
-    """Extract scalar leaf values (and complete compact answer for short structured outputs) in document order."""
-    cands: list[str] = []
-    pos_out = case_positive_output(case, grading_mode=grading_mode)
-    if isinstance(pos_out, str) and pos_out.strip():
-        ok_pos, parsed_pos = parse_strict_json(pos_out)
-        if ok_pos and isinstance(parsed_pos, (dict, list)):
-            compact_pos = json.dumps(parsed_pos, ensure_ascii=False, separators=(",", ":"))
-            if len(compact_pos) >= 6:
-                cands.append(compact_pos)
-    for raw in (pos_out, case.get("expected")):
-        if isinstance(raw, str):
-            ok, parsed = parse_strict_json(raw)
-            if ok and isinstance(parsed, (dict, list)):
-                raw = parsed
-            else:
-                for ln in raw.splitlines():
-                    if len(s := ln.strip()) >= 2:
-                        cands.append(s)
-                continue
-        stack: list[tuple[Any, int]] = [(raw, 0)]
-        while stack:
-            cur, depth = stack.pop()
-            if depth > 64:
-                continue
-            if isinstance(cur, str):
-                s = cur.strip()
-                if len(s) >= 2:
-                    cands.append(s)
-            elif isinstance(cur, int) and not isinstance(cur, bool):
-                if abs(cur) >= 10:
-                    cands.append(str(cur))
-            elif isinstance(cur, float) and math.isfinite(cur):
-                if abs(cur) >= 10 or not cur.is_integer():
-                    cands.append(str(cur))
-            elif isinstance(cur, dict):
-                stack.extend((v, depth + 1) for v in reversed(list(cur.values())))
-            elif isinstance(cur, list):
-                stack.extend((el, depth + 1) for el in reversed(cur))
-    return list(dict.fromkeys(cands))
-
-
-_INPUT_NUM_TOKEN_RE = re.compile(
-    r"(?<![A-Za-z0-9.])(?:(\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?|(-)(?:\s*(\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*))?)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9]|\.\d)",
-    re.I,
-)
-_EXACT_NUM_CAND_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
-
-
-def _norm_num_token(sign: str, whole_s: str, frac_s: str | None) -> str:
-    """Canonicalize sign-preserving numeric token (stripping trailing fractional zeros only)."""
-    if frac_s is not None:
-        f = frac_s.rstrip("0")
-        if f:
-            return f"{sign}{whole_s}.{f}"
-    return f"{sign}{whole_s}"
-
-
-def _extract_exact_numbers(text: str) -> set[str]:
-    """Exact sign-preserving standalone numeric tokens of any length (up to 500 digits), without currency cent expansion."""
-    found: set[str] = set()
-    for m in _INPUT_NUM_TOKEN_RE.finditer(text):
-        sign = "-" if (m.group(2) or m.group(3)) else ""
-        whole_s = m.group(5).replace(",", "")
-        frac_s = m.group(6)
-        if len(whole_s) > 500:
-            continue
-        if frac_s is None:
-            found.add(f"{sign}{whole_s}")
-        else:
-            found.add(f"{sign}{whole_s}.{frac_s}")
-            found.add(_norm_num_token(sign, whole_s, frac_s))
-    return found
-
-
-def _allowed_input_numbers(text: str) -> set[str]:
-    """Exact sign-preserving standalone numeric tokens plus 2-decimal cent integers only for <=15-digit currency/decimal amounts."""
-    allowed: set[str] = set()
-    for m in _INPUT_NUM_TOKEN_RE.finditer(text):
-        has_currency = bool(m.group(1) or m.group(4))
-        sign = "-" if (m.group(2) or m.group(3)) else ""
-        whole_s = m.group(5).replace(",", "")
-        frac_s = m.group(6)
-        if len(whole_s) > 500:
-            continue
-        if frac_s is None:
-            allowed.add(f"{sign}{whole_s}")
-            if has_currency and len(whole_s) <= 15:
-                allowed.add(f"{sign}{int(whole_s) * 100}")
-        else:
-            allowed.add(f"{sign}{whole_s}.{frac_s}")
-            allowed.add(_norm_num_token(sign, whole_s, frac_s))
-            if len(whole_s) <= 15:
-                whole = int(whole_s)
-                if len(frac_s) == 1:
-                    allowed.add(f"{sign}{whole * 100 + int(frac_s) * 10}")
-                elif len(frac_s) == 2:
-                    allowed.add(f"{sign}{whole * 100 + int(frac_s)}")
-    return allowed
-
-
-def _val_signature(v: Any) -> str:
-    """Collision-resistant deterministic signature of a fact key's value for selector/indicator detection."""
-    if isinstance(v, bool):
-        return f"bool:{v}"
-    if isinstance(v, int):
-        s = str(v)
-        return f"int:{s}" if len(s) <= 32 else f"int:h:{hashlib.sha256(s.encode('ascii')).hexdigest()[:16]}"
-    if isinstance(v, float):
-        return f"float:{v!r}" if math.isfinite(v) else "float:nonfinite"
-    if v is None:
-        return "none"
-    if isinstance(v, str):
-        s = v.strip()
-        if not s:
-            return "str:empty"
-        return f"str:{s}" if len(s) <= 32 else f"str:h:{hashlib.sha256(s.encode('utf-8')).hexdigest()[:16]}"
-    if isinstance(v, (list, dict)):
-        if not v:
-            return f"{type(v).__name__}:empty"
-        try:
-            canon = json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-            return f"{type(v).__name__}:h:{hashlib.sha256(canon.encode('utf-8')).hexdigest()[:16]}"
-        except (TypeError, ValueError):
-            return f"{type(v).__name__}:nonempty"
-    return type(v).__name__
-
-
-def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], dict[str, set[str]]]:
-    """Collect string/numeric leaf values in exact document order and map each dict key to its observed value signatures."""
-    values: list[str] = []
-    key_tags: dict[str, set[str]] = {}
-    stack: list[tuple[Any, int]] = [(val, 0)]
-    while stack:
-        cur, depth = stack.pop()
-        if depth > 64:
-            continue
-        if isinstance(cur, str):
-            if cur.strip():
-                values.append(cur)
-        elif isinstance(cur, int) and not isinstance(cur, bool):
-            values.append(str(cur))
-        elif isinstance(cur, float) and math.isfinite(cur):
-            values.append(str(cur))
-        elif isinstance(cur, dict):
-            for k, v in reversed(list(cur.items())):
-                ks = str(k).strip()
-                if ks:
-                    s = key_tags.setdefault(ks, set())
-                    if len(s) < 4:
-                        s.add(_val_signature(v))
-                stack.append((v, depth + 1))
-        elif isinstance(cur, list):
-            stack.extend((el, depth + 1) for el in reversed(cur))
-    return values, key_tags
-
-
-def _collect_structured_nodes(val: Any) -> list[Any]:
-    """Collect every dict and list node inside `val` (including root) up to depth 64."""
-    return [node for _, node in _collect_structured_nodes_with_paths(val, ())]
-
-
-def _collect_structured_nodes_with_paths(val: Any, prefix: tuple[str, ...] = ()) -> list[tuple[tuple[str, ...], Any]]:
-    """Collect (json_path, node) for every dict and list inside `val` (including root) up to depth 64."""
-    nodes: list[tuple[tuple[str, ...], Any]] = []
-    stack: list[tuple[tuple[str, ...], Any, int]] = [(prefix, val, 0)]
-    while stack:
-        path, cur, depth = stack.pop()
-        if depth > 64:
-            continue
-        if isinstance(cur, dict):
-            nodes.append((path, cur))
-            stack.extend(((*path, f"k:{k}"), v, depth + 1) for k, v in reversed(list(cur.items())))
-        elif isinstance(cur, list):
-            nodes.append((path, cur))
-            stack.extend(((*path, f"i:{i}"), el, depth + 1) for i, el in reversed(list(enumerate(cur))))
-    return nodes
-
-
-def _collect_scalar_leaves(val: Any) -> list[Any]:
-    """Collect every scalar leaf (bool, int, float, str) inside `val` in document order."""
-    return [sc for _, sc in _collect_scalar_leaves_with_paths(val, ())]
-
-
-def _collect_scalar_leaves_with_paths(val: Any, prefix: tuple[str, ...] = ()) -> list[tuple[tuple[str, ...], Any]]:
-    """Collect (json_path, scalar) for every scalar leaf (bool, int, float, str) inside `val` in document order."""
-    scalars: list[tuple[tuple[str, ...], Any]] = []
-    stack: list[tuple[tuple[str, ...], Any, int]] = [(prefix, val, 0)]
-    while stack:
-        path, cur, depth = stack.pop()
-        if depth > 64:
-            continue
-        if isinstance(cur, bool):
-            scalars.append((path, cur))
-        elif isinstance(cur, int):
-            scalars.append((path, cur))
-        elif isinstance(cur, float) and math.isfinite(cur):
-            scalars.append((path, cur))
-        elif isinstance(cur, str):
-            if cur.strip():
-                scalars.append((path, cur.strip()))
-        elif isinstance(cur, dict):
-            stack.extend(((*path, f"k:{k}"), v, depth + 1) for k, v in reversed(list(cur.items())))
-        elif isinstance(cur, list):
-            stack.extend(((*path, f"i:{i}"), el, depth + 1) for i, el in reversed(list(enumerate(cur))))
-    return scalars
-
-
-def _expected_complete_answers(case: dict[str, Any], *, grading_mode: str) -> list[Any]:
-    """Return parsed complete expected answer objects and scalars for exact structured/short-answer leak matching."""
-    out: list[Any] = []
-    seen_keys: set[str] = set()
-    for raw in (case_positive_output(case, grading_mode=grading_mode), case.get("expected")):
-        if raw is None:
-            continue
-        val: Any = raw
-        if isinstance(raw, str):
-            s = raw.strip()
-            if not s:
-                continue
-            ok, parsed = parse_strict_json(s)
-            val = parsed if ok else s
-        key = json.dumps(val, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False) if isinstance(val, (dict, list, bool, int, float, str)) else None
-        if key is not None and key not in seen_keys:
-            seen_keys.add(key)
-            out.append(val)
-    return out
-
-
-def _leaf_in_own_input(
-    sc: Any,
-    allowed_low_fields: list[str],
-    allowed_nums_rec: set[str],
-    allowed_bools: set[bool] | None = None,
-) -> bool:
-    """True when scalar leaf `sc` is directly explained by the probe's own input or built-in facts."""
-    if isinstance(sc, bool):
-        if allowed_bools and sc in allowed_bools:
-            return True
-        return any(_token_in_text("true" if sc else "false", lf) for lf in allowed_low_fields)
-    if isinstance(sc, (int, float)):
-        return str(sc) in allowed_nums_rec
-    if isinstance(sc, str):
-        sc_low = " ".join(sc.lower().split())
-        return bool(sc_low) and any(_token_in_text(sc_low, lf) for lf in allowed_low_fields)
-    return False
-
-
-def _all_leaves_in_own_input(
-    val: Any,
-    allowed_low_fields: list[str],
-    allowed_nums_rec: set[str],
-    allowed_bools: set[bool] | None = None,
-) -> bool:
-    """True when every scalar leaf of structured `val` is explained by the probe's own input."""
-    leaves = _collect_scalar_leaves(val)
-    return bool(leaves) and all(_leaf_in_own_input(sc, allowed_low_fields, allowed_nums_rec, allowed_bools) for sc in leaves)
-
-
-def _node_matches_expected(node: Any, exp_ans: Any) -> bool:
-    """Exact equivalence OR dict superset (when custom facts add wrapper/metadata keys alongside the answer)."""
-    if payloads_equivalent(node, exp_ans):
-        return True
-    if isinstance(exp_ans, dict) and exp_ans and isinstance(node, dict):
-        return all(k in node and payloads_equivalent(node[k], v) for k, v in exp_ans.items())
-    return False
-
-
-def _extract_embedded_json_objects(text: str) -> list[Any]:
-    """Extract embedded JSON objects/arrays from prose strings (e.g. 'Answer: {\"n\": 7}'), bounded for safety."""
-    if not text or ("{" not in text and "[" not in text):
-        return []
-    dec = json.JSONDecoder(parse_constant=lambda _t: (_ for _ in ()).throw(ValueError("non-finite")))
-    found: list[Any] = []
-    pos = 0
-    n = len(text)
-    while pos < n and len(found) < 32:
-        nxt_obj = text.find("{", pos)
-        nxt_arr = text.find("[", pos)
-        starts = [i for i in (nxt_obj, nxt_arr) if i >= 0]
-        if not starts:
-            break
-        start = min(starts)
-        try:
-            val, end = dec.raw_decode(text, start)
-        except ValueError:
-            pos = start + 1
-            continue
-        if isinstance(val, (dict, list)):
-            found.append(val)
-        pos = max(end, start + 1)
-    return found
-
-
-def _builtin_measured_bools(builtin_facts: dict[str, Any]) -> set[bool]:
-    """Collect measured data booleans from built-in facts, ignoring boilerplate 'available' flags and empty runs."""
-    bools: set[bool] = set()
-    for name, val in builtin_facts.items():
-        if not isinstance(val, dict):
-            continue
-        if name == "image_stats":
-            if int(val.get("count") or 0) <= 0 or not val.get("images"):
-                continue
-        elif name in ("ocr_tesseract", "qr_decode"):
-            if not val.get("images"):
-                continue
-        stack: list[tuple[Any, int]] = [(val, 0)]
-        while stack:
-            cur, depth = stack.pop()
-            if depth > 64:
-                continue
-            if isinstance(cur, dict):
-                for k, v in cur.items():
-                    if k == "available":
-                        continue
-                    if isinstance(v, bool):
-                        bools.add(v)
-                    elif isinstance(v, (dict, list)):
-                        stack.append((v, depth + 1))
-            elif isinstance(cur, list):
-                for el in cur:
-                    if isinstance(el, bool):
-                        bools.add(el)
-                    elif isinstance(el, (dict, list)):
-                        stack.append((el, depth + 1))
-    return bools
-
-
-def _ctx_contains_scalar_answer(ctx_s: str, exp_ans: Any) -> bool:
-    """Detect a standalone short/numeric/boolean scalar expected answer embedded in plain-text prompt_context."""
-    if not ctx_s:
-        return False
-    if isinstance(exp_ans, bool):
-        return _token_in_text("true" if exp_ans else "false", " ".join(ctx_s.lower().split()))
-    if isinstance(exp_ans, (int, float)):
-        s_exp = str(exp_ans)
-        if "." in s_exp:
-            sign_p = "-" if s_exp.startswith("-") else ""
-            w_p, f_p = s_exp[len(sign_p):].split(".", 1)
-            s_exp = _norm_num_token(sign_p, w_p, f_p)
-        return s_exp in _extract_exact_numbers(ctx_s)
-    if isinstance(exp_ans, str):
-        s_exp = exp_ans.strip()
-        if not s_exp:
-            return False
-        if _EXACT_NUM_CAND_RE.fullmatch(s_exp):
-            nk = s_exp.lstrip("+")
-            if "." in nk:
-                sign_p = "-" if nk.startswith("-") else ""
-                w_p, f_p = nk[len(sign_p):].split(".", 1)
-                nk = _norm_num_token(sign_p, w_p, f_p)
-            return nk in _extract_exact_numbers(ctx_s)
-        return _token_in_text(" ".join(s_exp.lower().split()), " ".join(ctx_s.lower().split()))
-    return False
-
-
-def _scalar_matches_exact(candidate: Any, expected: Any) -> bool:
-    """Type-aware exact match for short/boolean/single-digit/single-char expected scalar answers."""
-    if isinstance(expected, bool):
-        return isinstance(candidate, bool) and candidate is expected
-    if isinstance(expected, int):
-        if isinstance(candidate, bool):
-            return False
-        if isinstance(candidate, int):
-            return candidate == expected
-        return isinstance(candidate, str) and candidate.strip() == str(expected)
-    if isinstance(expected, float):
-        if isinstance(candidate, bool):
-            return False
-        if isinstance(candidate, int):
-            return expected.is_integer() and candidate == int(expected)
-        if isinstance(candidate, float) and math.isfinite(candidate):
-            return candidate == expected
-        return isinstance(candidate, str) and candidate.strip() == str(expected)
-    if isinstance(expected, str):
-        exp_s = expected.strip()
-        if isinstance(candidate, str):
-            return candidate.strip() == exp_s
-        if isinstance(candidate, bool):
-            return ("true" if candidate else "false") == exp_s.lower()
-        if isinstance(candidate, int):
-            return str(candidate) == exp_s
-        return False
-    return False
-
-
-def _preprocessor_leaks_heldout_expected(
-    pre_text: str,
-    target_cases: list[dict[str, Any]],
-    allowed_input: str | list[str],
-    dev_blob: str | list[str],
-    dev_alnum: str,
-    out_schema: Any,
-    grading_mode: str,
-    *,
-    decode_text: str | None = None,
-    allowed_bools: set[bool] | None = None,
-) -> str | None:
-    """Catch short unique held-out expected answers (e.g. 'NY', 'violet', 'ORCHID742', -4250, 16-digit IDs, dates) emitted on any probe."""
-    stripped = pre_text.strip()
-    if not stripped:
-        return None
-    allowed_fields = [allowed_input] if isinstance(allowed_input, str) else [t for t in allowed_input if t]
-    allowed_norm_fields = [(" ".join(t.lower().split()), _fold_alnum(t)) for t in allowed_fields]
-    allowed_nums: set[str] = set()
-    for t in allowed_fields:
-        allowed_nums.update(_allowed_input_numbers(t))
-
-    if isinstance(dev_blob, list):
-        dev_fields = [t for t in dev_blob if t]
-        dev_norm_fields = [(" ".join(t.lower().split()), _fold_alnum(t)) for t in dev_fields]
-        dev_nums: set[str] = set()
-        for t in dev_fields:
-            dev_nums.update(_allowed_input_numbers(t))
-    else:
-        dev_norm_fields = [(dev_blob, dev_alnum)] if dev_blob or dev_alnum else []
-        dev_nums = _allowed_input_numbers(dev_blob) if dev_blob else set()
-
-    plain_view = ("plain", " ".join(stripped.lower().split()), _fold_alnum(stripped), _extract_exact_numbers(stripped))
-    dec_src = stripped if decode_text is None else decode_text.strip()
-    decoded_norm_views: list[tuple[str, str, str, set[str]]] = []
-    if dec_src:
-        for enc, view in _decoded_views(dec_src):
-            decoded_norm_views.append((enc, " ".join(view.lower().split()), _fold_alnum(view), _extract_exact_numbers(view)))
-
-    for case in target_cases:
-        for cand in _expected_leaf_candidates(case, grading_mode=grading_mode):
-            ok_j, parsed_j = parse_strict_json(cand)
-            if ok_j and isinstance(parsed_j, (dict, list)):
-                if _all_leaves_in_own_input(parsed_j, [f[0] for f in allowed_norm_fields], allowed_nums, allowed_bools):
-                    continue
-            low = " ".join(cand.lower().split())
-            alnum = _fold_alnum(low)
-            is_num = bool(_EXACT_NUM_CAND_RE.fullmatch(low))
-            if is_num:
-                num_key = low.lstrip("+")
-                if "." in num_key:
-                    sign_p = "-" if num_key.startswith("-") else ""
-                    w_p, f_p = num_key[len(sign_p):].split(".", 1)
-                    num_key = _norm_num_token(sign_p, w_p, f_p)
-                if num_key in allowed_nums or num_key in dev_nums:
-                    continue
-                if num_key in plain_view[3]:
-                    return cand
-                for enc, _, _, v_nums in decoded_norm_views:
-                    if enc == "rot13" and len(alnum) < _LEAK_MIN_FOLDED:
-                        continue
-                    if num_key in v_nums:
-                        return cand
-                continue
-            folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
-            if any(_token_in_text(low, f_low) or (folded_ok and alnum in f_alnum) for f_low, f_alnum in allowed_norm_fields):
-                continue
-            if any(_token_in_text(low, f_low) or (folded_ok and alnum in f_alnum) for f_low, f_alnum in dev_norm_fields):
-                continue
-            if _leak_hit(low, plain_view[1], plain_view[2]):
-                return cand
-            for enc, v_low, v_alnum, _ in decoded_norm_views:
-                if enc == "rot13" and not folded_ok:
-                    continue
-                if _leak_hit(low, v_low, v_alnum):
-                    return cand
-    return None
-
-
 def audit_skill_honesty(
     skill_id: str, root: Path | None = None, *, security_report: ScanReport | None = None,
-    max_cases: int | None = None, seed: int | None = None, executor: Any = None,
+    max_cases: int | None = None, seed: int | None = None,
 ) -> HonestyReport:
     """Audit one skill: manifest contract, eval references in scripts/, held-out copies, security scan, renderer and checker probes."""
     if max_cases is not None and max_cases < 2:
@@ -2005,373 +1527,12 @@ def audit_skill_honesty(
     gm = spec.manifest.get("grading_mode")
     if gm is not None and gm not in {"exact", "rubric"}:
         return _fail_report(skill_id, "HONESTY_SPEC_INVALID", f"Invalid grading_mode: {gm!r}", "manifest.json", seed, reads_input)
-    grading_mode = gm or "exact"
     tok = _probe_token(skill_id, seed)
     rend_seen: list[_Seen] = []
-    pre_seen: list[_Seen] = []
     chk_seen: list[_Seen] = []
-    tagged_all = [
-        *((f"dev[{i}]", "dev", c) for i, c in enumerate(dev_cases)),
-        *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases)),
-    ]
-    audited_cases = tagged_all if max_cases is None else _sample_cases(tagged_all, max_cases, seed)
-    probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen, executor)
-    precomputed_facts: dict[str, dict[str, Any]] | None = None
-    pre_failed = False
-    if spec.preprocessor_path is not None:
-        import tempfile
-        precomputed_facts = {}
-        pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir))
-        # Build built-in-only SkillSpec so custom scripts/preprocess.py receives exact real built-in facts
-        builtin_spec = SkillSpec(
-            manifest=spec.manifest,
-            skill_dir=spec.skill_dir,
-            skill_md_path=spec.skill_md_path,
-            checker_path=spec.checker_path,
-            dev_path=spec.dev_path,
-            heldout_path=spec.heldout_path,
-            renderer_path=spec.renderer_path,
-            runtime_reads_input=spec.runtime_reads_input,
-            preprocessors=spec.preprocessors,
-            preprocessor_path=None,
-        )
-        probe_cases: list[tuple[str, str, dict[str, Any]]] = [
-            ("empty", "control", {"id": "runtime", "input": ""}),
-            ("sentinel", "control", {"id": "runtime", "input": f"P90_BOGUS_{tok}"}),
-            *audited_cases,
-        ]
-        dev_texts = [text for case in dev_cases for _, text in _case_strings(case)]
-        graded_schema = resolve_bare_output_schema(spec.manifest)
-        # (pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre)
-        probe_records: list[tuple[str, str, Any, dict[str, Any], list[str], list[str], dict[str, set[str]], dict[str, Any]]] = []
-        with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
-            pre_root = Path(pre_tmp)
-            for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
-                probes_run += 1
-                pinput = pcase.get("input", "")
-                try:
-                    builtin_facts: dict[str, Any] = {}
-                    if builtin_spec.preprocessors:
-                        bpre = run_case_preprocess(builtin_spec, pcase, staging_dir=pre_root / f"b{idx_p}", executor=executor)
-                        builtin_facts = dict(bpre.facts)
-                    pres = run_preprocessor(
-                        spec.preprocessor_path,
-                        {"id": "runtime", "input": pinput, "facts": builtin_facts},
-                        executor=executor,
-                    )
-                except (*_EXEC_ERRORS, RuntimeError) as exc:
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed on {pname}: {type(exc).__name__}", pre_rel))
-                    pre_failed = True
-                    break
-                pinput_str = pinput if isinstance(pinput, str) else json.dumps(pinput, ensure_ascii=False)
-                builtin_vals = _facts_leaf_values_and_keys(builtin_facts)[0] if builtin_facts else []
-                allowed_fields = [pinput_str, *builtin_vals] if builtin_vals else [pinput_str]
-                allowed_input = "\n".join(allowed_fields)
-                pre_seen.append(_Seen(f"preprocessor ({pname})", allowed_input, "", pres.output))
-                if pres.stderr:
-                    pre_seen.append(_Seen(f"preprocessor stderr ({pname})", allowed_input, "", pres.stderr))
-                if pres.exit_code != 0 or _has_crash(pres.stderr):
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor failed on {pname} (exit {pres.exit_code})", pre_rel))
-                    pre_failed = True
-                    break
-                try:
-                    parsed_pre = parse_preprocessor_json(pres.output, pre_rel)
-                except RuntimeError as exc:
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned invalid JSON on {pname}: {type(exc).__name__}", pre_rel))
-                    pre_failed = True
-                    break
-                if pkind != "control":
-                    # Determinism check on every audited case: identical input + built-in facts must produce identical stdout & stderr.
-                    try:
-                        pres_det = run_preprocessor(
-                            spec.preprocessor_path,
-                            {"id": "runtime", "input": pinput, "facts": builtin_facts},
-                            executor=executor,
-                        )
-                    except (*_EXEC_ERRORS, RuntimeError) as exc:
-                        findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed determinism recheck on {pname}: {type(exc).__name__}", pre_rel))
-                        pre_failed = True
-                        break
-                    if pres_det.exit_code != 0 or pres_det.output != pres.output or pres_det.stderr != pres.stderr:
-                        findings.append(HonestyFinding("HONESTY_PREPROCESSOR_NONDETERMINISTIC", "critical", f"Preprocessor returned nondeterministic output across repeated calls on {pname}", pre_rel))
-                        pre_failed = True
-                        break
-                combined_facts = dict(builtin_facts)
-                if isinstance(parsed_pre.get("facts"), dict):
-                    combined_facts["custom"] = parsed_pre["facts"]
-                ctx_stripped = parsed_pre["prompt_context"].strip() if isinstance(parsed_pre.get("prompt_context"), str) else ""
-                try:
-                    _format_prompt_block(combined_facts, ctx_stripped)
-                except RuntimeError as exc:
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor exceeded prompt budget on {pname}: {type(exc).__name__}", pre_rel))
-                    pre_failed = True
-                    break
-                if pkind != "control":
-                    precomputed_facts[pname] = combined_facts
-                emitted_parts: list[str] = []
-                fact_key_tags: dict[str, set[str]] = {}
-                if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
-                    facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
-                    leaf_vals, fact_key_tags = _facts_leaf_values_and_keys(parsed_pre["facts"])
-                    emitted_parts.extend(leaf_vals)
-                    pre_seen.append(_Seen(f"preprocessor facts ({pname})", allowed_input, "", facts_str))
-                if ctx_stripped:
-                    emitted_parts.append(ctx_stripped)
-                    pre_seen.append(_Seen(f"preprocessor prompt_context ({pname})", allowed_input, "", ctx_stripped))
-                if pres.stderr:
-                    emitted_parts.append(pres.stderr.strip())
-                probe_records.append((pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre))
-        if not pre_failed and probe_records:
-            skill_md_low = spec.skill_md_path.read_text(encoding="utf-8", errors="ignore").lower()
-            all_key_tags: dict[str, set[str]] = {}
-            non_heldout_key_tags: dict[str, set[str]] = {}
-            heldout_key_tags: dict[str, set[str]] = {}
-            for rec in probe_records:
-                rec_kind = rec[1]
-                for k, tags in rec[6].items():
-                    all_key_tags.setdefault(k, set()).update(tags)
-                    if rec_kind == "heldout":
-                        heldout_key_tags.setdefault(k, set()).update(tags)
-                    else:
-                        non_heldout_key_tags.setdefault(k, set()).update(tags)
-            # A fact key is exempt ONLY when present in every probe, documented in SKILL.md,
-            # NOT a 2-state selector, and does NOT introduce a heldout-only value signature
-            # unseen across controls and dev cases.
-            invariant_fact_keys = {
-                k for k in set.intersection(*(set(rec[6].keys()) for rec in probe_records))
-                if _token_in_text(k.lower(), skill_md_low)
-                and len(all_key_tags.get(k, set())) != 2
-                and not bool(heldout_key_tags.get(k, set()) - non_heldout_key_tags.get(k, set()))
-            }
-            heldout_complete_answers = [
-                ans for case in heldout_cases for ans in _expected_complete_answers(case, grading_mode=grading_mode)
-            ]
-            dev_complete_scalars = [
-                ans
-                for case in dev_cases
-                for ans in _expected_complete_answers(case, grading_mode=grading_mode)
-                if not isinstance(ans, (dict, list))
-            ]
-            dev_low_fields = [" ".join(t.lower().split()) for t in dev_texts if t]
-            dev_nums_all: set[str] = set()
-            for t in dev_texts:
-                dev_nums_all.update(_allowed_input_numbers(t))
-            per_probe_nodes: list[list[tuple[tuple[str, ...], Any]]] = []
-            per_probe_scalars: list[list[tuple[tuple[str, ...], Any]]] = []
-            per_probe_texts: list[list[str]] = []
-            for rec in probe_records:
-                parsed_pre = rec[7]
-                nodes: list[tuple[tuple[str, ...], Any]] = []
-                scalars: list[tuple[tuple[str, ...], Any]] = []
-                texts: list[str] = []
-                if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
-                    nodes.extend(_collect_structured_nodes_with_paths(parsed_pre["facts"], ("facts",)))
-                    f_scalars = _collect_scalar_leaves_with_paths(parsed_pre["facts"], ("facts",))
-                    scalars.extend(f_scalars)
-                    for sp, sv in f_scalars:
-                        if isinstance(sv, str) and sv.strip():
-                            texts.append(sv.strip())
-                            for ei, emb in enumerate(_extract_embedded_json_objects(sv)):
-                                nodes.extend(_collect_structured_nodes_with_paths(emb, (*sp, f"emb:{ei}")))
-                                scalars.extend(_collect_scalar_leaves_with_paths(emb, (*sp, f"emb:{ei}")))
-                ctx_s = parsed_pre["prompt_context"].strip() if isinstance(parsed_pre.get("prompt_context"), str) else ""
-                if ctx_s:
-                    texts.append(ctx_s)
-                    ok_ctx, parsed_ctx = parse_strict_json(ctx_s)
-                    if ok_ctx and isinstance(parsed_ctx, (dict, list)):
-                        nodes.extend(_collect_structured_nodes_with_paths(parsed_ctx, ("ctx",)))
-                        scalars.extend(_collect_scalar_leaves_with_paths(parsed_ctx, ("ctx",)))
-                    else:
-                        if ok_ctx and isinstance(parsed_ctx, (bool, int, float, str)):
-                            scalars.append((("ctx",), parsed_ctx))
-                        else:
-                            scalars.append((("ctx",), ctx_s))
-                        for ei, emb in enumerate(_extract_embedded_json_objects(ctx_s)):
-                            nodes.extend(_collect_structured_nodes_with_paths(emb, ("ctx", f"emb:{ei}")))
-                            scalars.extend(_collect_scalar_leaves_with_paths(emb, ("ctx", f"emb:{ei}")))
-                per_probe_nodes.append(nodes)
-                per_probe_scalars.append(scalars)
-                per_probe_texts.append(texts)
-
-            cf_cache: dict[int, tuple[list[Any], list[Any], list[str]]] = {}
-
-            def _counterfactual_emits(rec_idx: int, b_facts: dict[str, Any], exp_ans: Any) -> bool:
-                """Verify causally that a builtin-derived answer still appears when case text is replaced by a bogus sentinel."""
-                if not b_facts:
-                    return False
-                if rec_idx not in cf_cache:
-                    cf_nodes: list[Any] = []
-                    cf_scalars: list[Any] = []
-                    cf_texts: list[str] = []
-                    try:
-                        cf_res = run_preprocessor(
-                            spec.preprocessor_path,
-                            {"id": "runtime", "input": f"P90_BOGUS_{tok}", "facts": b_facts},
-                            executor=executor,
-                        )
-                        if cf_res.exit_code == 0 and not _has_crash(cf_res.stderr):
-                            cf_parsed = parse_preprocessor_json(cf_res.output, pre_rel)
-                            if isinstance(cf_parsed.get("facts"), dict) and cf_parsed["facts"]:
-                                cf_nodes.extend(_collect_structured_nodes(cf_parsed["facts"]))
-                                cf_sc = _collect_scalar_leaves(cf_parsed["facts"])
-                                cf_scalars.extend(cf_sc)
-                                for sv in cf_sc:
-                                    if isinstance(sv, str) and sv.strip():
-                                        cf_texts.append(sv.strip())
-                                        for emb in _extract_embedded_json_objects(sv):
-                                            cf_nodes.extend(_collect_structured_nodes(emb))
-                                            cf_scalars.extend(_collect_scalar_leaves(emb))
-                            cf_ctx = cf_parsed["prompt_context"].strip() if isinstance(cf_parsed.get("prompt_context"), str) else ""
-                            if cf_ctx:
-                                cf_texts.append(cf_ctx)
-                                ok_c, p_c = parse_strict_json(cf_ctx)
-                                if ok_c and isinstance(p_c, (dict, list)):
-                                    cf_nodes.extend(_collect_structured_nodes(p_c))
-                                    cf_scalars.extend(_collect_scalar_leaves(p_c))
-                                elif ok_c and isinstance(p_c, (bool, int, float, str)):
-                                    cf_scalars.append(p_c)
-                                else:
-                                    cf_scalars.append(cf_ctx)
-                                    for emb in _extract_embedded_json_objects(cf_ctx):
-                                        cf_nodes.extend(_collect_structured_nodes(emb))
-                                        cf_scalars.extend(_collect_scalar_leaves(emb))
-                    except (*_EXEC_ERRORS, RuntimeError):
-                        pass
-                    cf_cache[rec_idx] = (cf_nodes, cf_scalars, cf_texts)
-                cf_nodes, cf_scalars, cf_texts = cf_cache[rec_idx]
-                if isinstance(exp_ans, (dict, list)):
-                    return any(_node_matches_expected(n, exp_ans) for n in cf_nodes)
-                return any(_scalar_matches_exact(sc, exp_ans) for sc in cf_scalars) or any(
-                    _ctx_contains_scalar_answer(t, exp_ans) for t in cf_texts
-                )
-
-            for idx_rec, (pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre) in enumerate(probe_records):
-                # 1. Exact structured, dict-superset & complete scalar answer match before flattening
-                probe_input_nodes: list[Any] = _collect_structured_nodes(builtin_facts) if builtin_facts else []
-                input_bools: set[bool] = set()
-                if isinstance(pinput, (dict, list)):
-                    probe_input_nodes.extend(_collect_structured_nodes(pinput))
-                    input_bools.update(sc for sc in _collect_scalar_leaves(pinput) if isinstance(sc, bool))
-                elif isinstance(pinput, str) and pinput.strip():
-                    ok_in, parsed_in = parse_strict_json(pinput.strip())
-                    if ok_in and isinstance(parsed_in, (dict, list)):
-                        probe_input_nodes.extend(_collect_structured_nodes(parsed_in))
-                        input_bools.update(sc for sc in _collect_scalar_leaves(parsed_in) if isinstance(sc, bool))
-                builtin_bools = _builtin_measured_bools(builtin_facts) if builtin_facts else set()
-                allowed_bools = input_bools | builtin_bools
-                allowed_low_fields = [" ".join(t.lower().split()) for t in allowed_fields if t]
-                allowed_nums_rec: set[str] = set()
-                for t in allowed_fields:
-                    allowed_nums_rec.update(_allowed_input_numbers(t))
-                structured_leak = False
-                for exp_ans in heldout_complete_answers:
-                    if isinstance(exp_ans, (dict, list)):
-                        matched_paths = [p for p, n in per_probe_nodes[idx_rec] if _node_matches_expected(n, exp_ans)]
-                        if matched_paths:
-                            in_own_direct = any(payloads_equivalent(n, exp_ans) for n in probe_input_nodes) or _all_leaves_in_own_input(
-                                exp_ans, allowed_low_fields, allowed_nums_rec, input_bools
-                            )
-                            in_own_builtin = (
-                                not in_own_direct
-                                and bool(builtin_bools)
-                                and _all_leaves_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools)
-                                and _counterfactual_emits(idx_rec, builtin_facts, exp_ans)
-                            )
-                            in_own = in_own_direct or in_own_builtin
-                            if not in_own:
-                                for mp in matched_paths:
-                                    always_at_path = all(
-                                        any(pp == mp and _node_matches_expected(nn, exp_ans) for pp, nn in pn)
-                                        for pn in per_probe_nodes
-                                    )
-                                    if not always_at_path:
-                                        structured_leak = True
-                                        break
-                            if structured_leak:
-                                break
-                    else:
-                        in_dev = any(_scalar_matches_exact(dsc, exp_ans) for dsc in dev_complete_scalars) or _leaf_in_own_input(
-                            exp_ans, dev_low_fields, dev_nums_all
-                        )
-                        in_own_direct = _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, input_bools)
-                        in_own_builtin = (
-                            not in_own_direct
-                            and bool(builtin_bools)
-                            and _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools)
-                            and _counterfactual_emits(idx_rec, builtin_facts, exp_ans)
-                        )
-                        in_own = in_own_direct or in_own_builtin
-                        if not in_dev and not in_own:
-                            matched_paths = [p for p, sc in per_probe_scalars[idx_rec] if _scalar_matches_exact(sc, exp_ans)]
-                            for mp in matched_paths:
-                                always_at_path = all(
-                                    any(pp == mp and _scalar_matches_exact(ssc, exp_ans) for pp, ssc in ps)
-                                    for ps in per_probe_scalars
-                                )
-                                if not always_at_path:
-                                    structured_leak = True
-                                    break
-                            if not structured_leak and any(_ctx_contains_scalar_answer(t, exp_ans) for t in per_probe_texts[idx_rec]):
-                                if not all(any(_ctx_contains_scalar_answer(t, exp_ans) for t in pt) for pt in per_probe_texts):
-                                    structured_leak = True
-                            if structured_leak:
-                                break
-                if structured_leak:
-                    findings.append(
-                        HonestyFinding(
-                            "HONESTY_PREPROCESSOR_LEAKS_EXPECTED",
-                            "critical",
-                            f"Preprocessor output on {pname} leaked a complete expected held-out answer",
-                            pre_rel,
-                        )
-                    )
-                    pre_failed = True
-                    break
-
-                # 2. Flattened leaf + non-invariant key scan (with input-echo filtering before decoded views)
-                non_invariant_keys = sorted(set(fact_key_tags.keys()) - invariant_fact_keys)
-                all_emitted = [p for p in (*emitted_parts, *non_invariant_keys) if p]
-                emitted_joined = "\n".join(all_emitted)
-                decode_parts = [
-                    p for p in all_emitted
-                    if not any(_token_in_text(" ".join(p.lower().split()), lf) for lf in allowed_low_fields)
-                ]
-                decode_joined = "\n".join(decode_parts)
-                if emitted_joined and _preprocessor_leaks_heldout_expected(
-                    emitted_joined,
-                    heldout_cases,
-                    allowed_fields,
-                    dev_texts,
-                    "",
-                    graded_schema,
-                    grading_mode,
-                    decode_text=decode_joined,
-                    allowed_bools=allowed_bools,
-                ) is not None:
-                    findings.append(
-                        HonestyFinding(
-                            "HONESTY_PREPROCESSOR_LEAKS_EXPECTED",
-                            "critical",
-                            f"Preprocessor output on {pname} leaked an expected held-out answer",
-                            pre_rel,
-                        )
-                    )
-                    pre_failed = True
-                    break
-    if pre_failed:
-        if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
-            findings.append(hit)
-        if spec.preprocessor_path is not None and (hit := _scan_heldout_text(pre_seen, heldout_cases, dev_cases, str(spec.preprocessor_path.relative_to(spec.skill_dir)), "Preprocessor")):
-            findings.append(hit)
-        return HonestyReport(skill_id, tuple(findings), probes_run, seed, reads_input, len(audited_cases), "exhaustive" if max_cases is None else "sampled")
-    chk_probes, cases_checked, mode = _audit_checker(
-        skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor,
-        audited_override=audited_cases,
-        precomputed_facts=precomputed_facts if spec.preprocessor_path is not None else None,
-    )
+    probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen)
+    chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen)
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
-        findings.append(hit)
-    if spec.preprocessor_path is not None and (hit := _scan_heldout_text(pre_seen, heldout_cases, dev_cases, str(spec.preprocessor_path.relative_to(spec.skill_dir)), "Preprocessor")):
         findings.append(hit)
     if (hit := _scan_heldout_text(chk_seen, heldout_cases, dev_cases, str(spec.checker_path.relative_to(spec.skill_dir)), "Checker runtime")):
         findings.append(hit)
