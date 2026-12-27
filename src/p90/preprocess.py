@@ -28,12 +28,12 @@ from p90.schema import (
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
-    r"(?<![0-9.])(?:([-\u2212])\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?<![A-Za-z\-\u2212])(?:\$\s*|\bUSD\s*|\bRM\s*)([-\u2212])?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    r"(?<![0-9.])(?:([-\u2212])\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?<![A-Za-z\-\u2212])(?:\$\s*|\bUSD\s*|\bRM\s*)(?:([-\u2212])[ \t]*)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I | re.ASCII,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
     r"(?:(?<![0-9.,])([-\u2212])\s*(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|"
-    r"(?<![A-Za-z0-9.,\-\u2212])(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)([-\u2212])?|"
+    r"(?<![A-Za-z0-9.,\-\u2212])(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(?:([-\u2212])[ \t]*)?|"
     r"(?<![A-Za-z0-9.,\-\u2212]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
     re.I | re.ASCII,
@@ -111,12 +111,13 @@ def _reject_non_finite(token: str) -> Any:
     raise ValueError(f"Non-finite JSON constant not allowed: {token}")
 
 
+_ALLOWED_PIL_FORMATS = ("PNG", "JPEG", "WEBP")
 _SHARP_GRID_CAP = 256
 _THUMB_GRID_SIZE = 64
 
 
 def _stdlib_image_dimensions(path: Path) -> tuple[int, int] | None:
-    """Pure-stdlib bounded header dimension reader for PNG, JPEG, GIF, BMP, and WEBP."""
+    """Pure-stdlib bounded header dimension reader for permitted PNG, JPEG, and WEBP formats."""
     import struct
 
     with path.open("rb") as fh:
@@ -124,12 +125,6 @@ def _stdlib_image_dimensions(path: Path) -> tuple[int, int] | None:
     if len(head) >= 24 and head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
         w, h = struct.unpack(">II", head[16:24])
         return (w, h) if w > 0 and h > 0 else None
-    if len(head) >= 10 and head[:6] in (b"GIF87a", b"GIF89a"):
-        w, h = struct.unpack("<HH", head[6:10])
-        return (w, h) if w > 0 and h > 0 else None
-    if len(head) >= 26 and head[:2] == b"BM":
-        w, h = struct.unpack("<ii", head[18:26])
-        return (abs(w), abs(h)) if w != 0 and h != 0 else None
     if len(head) >= 30 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         chunk = head[12:16]
         if chunk == b"VP8X" and len(head) >= 30:
@@ -170,7 +165,7 @@ def _stdlib_image_dimensions(path: Path) -> tuple[int, int] | None:
 
 
 def _assert_png_chunks_valid(path: Path) -> None:
-    """Bounded streaming PNG chunk and CRC32 validator shared across all PNG consumers."""
+    """Bounded streaming PNG chunk and full-chunk CRC32 validator shared across all PNG consumers."""
     import struct
     import zlib
 
@@ -195,10 +190,9 @@ def _assert_png_chunks_valid(path: Path) -> None:
             if len(chunk) != length or len(crc_raw) != 4:
                 raise RuntimeError(f"Truncated PNG chunk {ctype!r} in {path.name!r}.")
             total_read += length + 4
-            if (ctype[0] & 0x20) == 0 or ctype == b"tRNS":
-                crc_expected = struct.unpack(">I", crc_raw)[0]
-                if (zlib.crc32(ctype + chunk) & 0xFFFFFFFF) != crc_expected:
-                    raise RuntimeError(f"Corrupt PNG CRC32 in chunk {ctype.decode('latin1', 'replace')!r} of {path.name!r}.")
+            crc_expected = struct.unpack(">I", crc_raw)[0]
+            if (zlib.crc32(ctype + chunk) & 0xFFFFFFFF) != crc_expected:
+                raise RuntimeError(f"Corrupt PNG CRC32 in chunk {ctype.decode('latin1', 'replace')!r} of {path.name!r}.")
             if ctype == b"IHDR":
                 if saw_ihdr or length != 13:
                     raise RuntimeError(f"Invalid PNG IHDR chunk in {path.name!r}.")
@@ -220,19 +214,24 @@ def _assert_png_chunks_valid(path: Path) -> None:
 
 
 def _assert_image_bounds(path: Path) -> tuple[int, int]:
-    """Enforce shared file-size, PNG chunk/CRC, and pixel-count caps before ANY decoder or external tool runs."""
+    """Enforce permitted image format, file-size, PNG chunk/CRC, and pixel-count caps before ANY decoder runs."""
     size_bytes = path.stat().st_size
     if size_bytes > _MAX_PNG_FILE_BYTES:
         raise RuntimeError(f"Image {path.name!r} exceeds {_MAX_PNG_FILE_BYTES} byte limit ({size_bytes} bytes).")
     with path.open("rb") as fh:
-        magic = fh.read(8)
-    if magic == b"\x89PNG\r\n\x1a\n":
+        magic = fh.read(12)
+    is_png = magic[:8] == b"\x89PNG\r\n\x1a\n"
+    is_jpeg = magic[:2] == b"\xff\xd8"
+    is_webp = len(magic) >= 12 and magic[:4] == b"RIFF" and magic[8:12] == b"WEBP"
+    if not (is_png or is_jpeg or is_webp):
+        raise RuntimeError(f"Image {path.name!r} is not a permitted PNG, JPEG, or WEBP file.")
+    if is_png:
         _assert_png_chunks_valid(path)
     dims = _stdlib_image_dimensions(path)
     if dims is None:
         try:
             from PIL import Image
-            with Image.open(path) as raw:
+            with Image.open(path, formats=_ALLOWED_PIL_FORMATS) as raw:
                 dims = raw.size
         except Exception as exc:
             raise RuntimeError(f"Could not verify image dimensions for {path.name!r}.") from exc
@@ -243,12 +242,12 @@ def _assert_image_bounds(path: Path) -> tuple[int, int]:
 
 
 def _open_bounded_rgb(path: Path) -> Any:
-    """Open an image via Pillow after enforcing shared bounds without mutating global Image.MAX_IMAGE_PIXELS."""
+    """Open a permitted image via Pillow after enforcing shared bounds without mutating global Image.MAX_IMAGE_PIXELS."""
     from PIL import Image, ImageOps
 
     _assert_image_bounds(path)
     try:
-        with Image.open(path) as raw:
+        with Image.open(path, formats=_ALLOWED_PIL_FORMATS) as raw:
             w, h = raw.size
             if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS:
                 raise RuntimeError(
@@ -320,8 +319,8 @@ def _canonical_sharpness_and_thumb_numpy(luma: Any) -> tuple[float, Any]:
     return sharpness, thumb
 
 
-def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, float, float, list[list[float]]] | None:
-    """Stdlib-only bounded PNG decoder with exact full-image luma and canonical box-averaged grids."""
+def _pure_python_png_stats(path: Path) -> tuple[int, int, int, float, float, float, float, float, list[list[float]]] | None:
+    """Stdlib-only bounded PNG decoder with exact integer luma accumulation and canonical box-averaged grids."""
     import struct
     import zlib
 
@@ -347,9 +346,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             return None
         chunk = raw[pos + 8 : pos + 8 + length]
         crc_expected = struct.unpack(">I", raw[pos + 8 + length : pos + 12 + length])[0]
-        if (ctype[0] & 0x20) == 0 or ctype == b"tRNS":
-            if (zlib.crc32(ctype + chunk) & 0xFFFFFFFF) != crc_expected:
-                return None
+        if (zlib.crc32(ctype + chunk) & 0xFFFFFFFF) != crc_expected:
+            return None
         pos += 12 + length
         if ctype == b"IHDR":
             if saw_ihdr or len(chunk) < 13:
@@ -433,8 +431,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             tx_map[x] = c
 
     prev = bytearray(stride)
-    sum_luma = 0.0
-    sum_sq = 0.0
+    sum_luma_10k = 0
+    sum_sq_10k = 0
     dark_n = 0
     bright_n = 0
     total_px = w * h
@@ -501,9 +499,9 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
                 if trns_rgb is not None and (rv, gv, bv) == trns_rgb:
                     rv = gv = bv = 255
                 luma_10k = 2126 * rv + 7152 * gv + 722 * bv
+            sum_luma_10k += luma_10k
+            sum_sq_10k += luma_10k * luma_10k
             lv = luma_10k / 10000.0
-            sum_luma += lv
-            sum_sq += lv * lv
             if luma_10k < 100000:
                 dark_n += 1
             if luma_10k > 2450000:
@@ -515,9 +513,9 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             t_row[tc] += lv
             tc_row[tc] += 1
 
-    mean_luma = sum_luma / total_px
-    var = max(0.0, (sum_sq / total_px) - (mean_luma * mean_luma))
-    std_luma = var ** 0.5
+    mean_luma = sum_luma_10k / (total_px * 10000.0)
+    var_num = max(0, total_px * sum_sq_10k - sum_luma_10k * sum_luma_10k)
+    std_luma = (var_num / ((total_px * 10000.0) ** 2)) ** 0.5
     dark_clip = (dark_n / total_px) * 100.0
     bright_clip = (bright_n / total_px) * 100.0
 
@@ -533,7 +531,7 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
         sharpness = lap_sum / max(lap_n, 1)
     else:
         sharpness = 0.0
-    return w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip, tgrid
+    return w, h, sum_luma_10k, mean_luma, std_luma, sharpness, dark_clip, bright_clip, tgrid
 
 
 def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
@@ -555,9 +553,10 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
             w, h = rgb.size
             arr_u8 = np.asarray(rgb, dtype=np.int64)
             luma_10k = 2126 * arr_u8[:, :, 0] + 7152 * arr_u8[:, :, 1] + 722 * arr_u8[:, :, 2]
+            sum_luma_10k = int(np.sum(luma_10k, dtype=np.int64))
             luma = luma_10k / 10000.0
-            mean_luma = float(np.mean(luma))
-            std_luma = float(np.std(luma))
+            mean_luma = sum_luma_10k / (w * h * 10000.0)
+            std_luma = float(np.sqrt(np.mean((luma - mean_luma) ** 2)))
             dark_clip = float(np.mean(luma_10k < 100000) * 100.0)
             bright_clip = float(np.mean(luma_10k > 2450000) * 100.0)
             sharpness, thumb = _canonical_sharpness_and_thumb_numpy(luma)
@@ -568,7 +567,7 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
                 raise RuntimeError(
                     f"image_stats requires Pillow and NumPy to decode {path.name!r} (only non-interlaced 8-bit PNGs work without Pillow)."
                 )
-            w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip, grid = parsed
+            w, h, sum_luma_10k, mean_luma, std_luma, sharpness, dark_clip, bright_clip, grid = parsed
             py_grids.append(grid)
 
         ratio = w / h if h > 0 else 1.0
@@ -578,7 +577,7 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
             orientation = "landscape"
         else:
             orientation = "portrait"
-        tone = "dark" if mean_luma < 128.0 else "light"
+        tone = "dark" if sum_luma_10k < 128 * 10000 * w * h else "light"
         is_blank = bool(std_luma < 4.5 or sharpness < 0.8)
         items.append(
             {
@@ -826,11 +825,12 @@ def _extract_ocr_tesseract(
 ) -> dict[str, Any]:
     if not image_paths:
         return {"available": True, "images": []}
-    tesseract_bin = shutil.which("tesseract")
-    if not tesseract_bin:
-        if executor is None:
-            raise RuntimeError("ocr_tesseract requires the `tesseract` binary on PATH.")
+    if executor is not None:
         tesseract_bin = "tesseract"
+    else:
+        tesseract_bin = shutil.which("tesseract")
+        if not tesseract_bin:
+            raise RuntimeError("ocr_tesseract requires the `tesseract` binary on PATH.")
 
     import tempfile
 
@@ -958,6 +958,17 @@ def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
     return codes
 
 
+_ZBAR_EXEC_WRAPPER = (
+    "import base64, subprocess, sys\n"
+    "try:\n"
+    "    p = subprocess.run(['zbarimg', '--quiet', '--xml', '-Sdisable', '-Sqrcode.enable', sys.argv[1]], capture_output=True)\n"
+    "except FileNotFoundError:\n"
+    "    sys.exit(127)\n"
+    "sys.stdout.write(base64.b64encode(p.stdout).decode('ascii'))\n"
+    "sys.exit(p.returncode)\n"
+)
+
+
 def _extract_qr_decode(
     image_paths: list[Path],
     staging_dir: Path | None,
@@ -966,29 +977,55 @@ def _extract_qr_decode(
 ) -> dict[str, Any]:
     if not image_paths:
         return {"available": True, "images": []}
-    zbar = shutil.which("zbarimg")
-    if not zbar:
-        if executor is None:
+    import base64
+    import binascii
+
+    if executor is None:
+        zbar = shutil.which("zbarimg")
+        if not zbar:
             raise RuntimeError("qr_decode requires the `zbarimg` binary on PATH.")
+    else:
         zbar = "zbarimg"
     env = _clean_env(staging_dir)
     items: list[dict[str, Any]] = []
     for idx, path in enumerate(image_paths, start=1):
         _assert_image_bounds(path)
-        proc = _run_external_tool(
-            [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable"],
-            path,
-            [],
-            timeout=10.0,
-            env=env,
-            text=False,
-            executor=executor,
-        )
-        if proc.returncode not in (0, 4):
-            raise RuntimeError(f"zbarimg exited {proc.returncode}.")
-        out_raw = proc.stdout or b""
-        out_bytes = bytes(out_raw) if isinstance(out_raw, (bytes, bytearray)) else str(out_raw).encode("utf-8")
-        codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(out_bytes)
+        if executor is not None:
+            proc = _run_external_tool(
+                ["python3", "-I", "-c", _ZBAR_EXEC_WRAPPER],
+                path,
+                [],
+                timeout=10.0,
+                env=env,
+                text=True,
+                executor=executor,
+            )
+            if proc.returncode not in (0, 4):
+                raise RuntimeError(f"zbarimg exited {proc.returncode}.")
+            if proc.returncode == 4:
+                codes: list[str] = []
+            else:
+                raw_b64 = proc.stdout.decode("ascii", errors="strict") if isinstance(proc.stdout, (bytes, bytearray)) else (proc.stdout or "")
+                try:
+                    out_bytes = base64.b64decode(raw_b64.strip(), validate=True)
+                except (binascii.Error, ValueError) as exc:
+                    raise RuntimeError("zbarimg executor transport returned invalid base64 payload.") from exc
+                codes = _parse_zbar_qr_xml(out_bytes)
+        else:
+            proc = _run_external_tool(
+                [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable"],
+                path,
+                [],
+                timeout=10.0,
+                env=env,
+                text=False,
+                executor=None,
+            )
+            if proc.returncode not in (0, 4):
+                raise RuntimeError(f"zbarimg exited {proc.returncode}.")
+            out_raw = proc.stdout or b""
+            out_bytes = bytes(out_raw) if isinstance(out_raw, (bytes, bytearray)) else str(out_raw).encode("utf-8")
+            codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(out_bytes)
         items.append({"index": idx, "codes": codes})
     return {"available": True, "images": items}
 

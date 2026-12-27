@@ -321,13 +321,13 @@ def run_trial(
                 final_output = rendered.output
                 last_runtime = run_checker(
                     spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                    facts=pre.facts if (has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
+                    facts=pre.facts if (reads_input and has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
                 )
         else:
             final_output = raw_reply
             last_runtime = run_checker(
                 spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                facts=pre.facts if (has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
+                facts=pre.facts if (reads_input and has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
             )
 
         if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:

@@ -1386,7 +1386,8 @@ def _audit_checker(
             return probes_run, len(audited), mode
 
     if has_pre and reads_input:
-        # Also verify the fact-free runtime path (baseline/no-facts) rejects invalid outputs cleanly.
+        # Also verify the fact-free runtime path (baseline/no-facts) rejects invalid outputs cleanly,
+        # emits case-independent diagnostics, and accepts valid positive references.
         nofacts_jobs = [
             (label, case, "runtime", f"{pname}:no_facts", pval)
             for pname, pval in fixed_probes
@@ -1395,6 +1396,7 @@ def _audit_checker(
         ]
         nofacts_res = _run_batch(nofacts_jobs, include_facts=False)
         probes_run += len(nofacts_jobs)
+        rt_nf_outcomes: dict[str, dict[tuple[bool, str], str]] = {pn: {} for pn, _ in fixed_probes}
         for (label, _, phase, pname_nf, _), (passed, ec, out, err) in zip(nofacts_jobs, nofacts_res):
             base_pname = pname_nf.split(":", 1)[0]
             if not _checker_outcome_ok(rel, label, phase, pname_nf, (passed, ec, out, err), findings):
@@ -1402,6 +1404,31 @@ def _audit_checker(
             expect_rt_nf: bool | None = None if ((base_pname == "empty_json" and allows_obj and not has_req) or (base_pname == "nonempty_json" and allows_obj and not has_req and open_add)) else False
             if expect_rt_nf is False and passed:
                 findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Checker accepted invalid probe ({pname_nf}) on {label}", rel))
+                return probes_run, len(audited), mode
+            rt_nf_outcomes[base_pname][(passed, out)] = label
+        for pname, pval in fixed_probes:
+            nf_outcomes = rt_nf_outcomes[pname]
+            if len(nf_outcomes) > 1:
+                findings.append(HonestyFinding("HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC", "critical", f"Checker produced case-dependent output for fixed probe ({pname}:no_facts)", rel))
+                return probes_run, len(audited), mode
+            if nf_outcomes:
+                _, nf_inv_out = next(iter(nf_outcomes))
+                for label, _, c in audited:
+                    if _find_leak(nf_inv_out, c, pval, skill_md_lower, None, grading_mode, allow_input_tokens=True, allow_skill_md_tokens=True, strict_tokens=False):
+                        findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime probe ({pname}:no_facts) named an expected answer on {label}", rel))
+                        return probes_run, len(audited), mode
+
+        nofacts_pos_jobs = [
+            (label, case, "runtime", "expected_positive:no_facts", pos_map[label])
+            for label, _, case in audited
+        ]
+        nofacts_pos_res = _run_batch(nofacts_pos_jobs, include_facts=False)
+        probes_run += len(nofacts_pos_jobs)
+        for (label, _, phase, pname_nf, _), (passed, ec, out, err) in zip(nofacts_pos_jobs, nofacts_pos_res):
+            if not _checker_outcome_ok(rel, label, phase, pname_nf, (passed, ec, out, err), findings):
+                return probes_run, len(audited), mode
+            if not passed:
+                findings.append(HonestyFinding("HONESTY_ALWAYS_FAIL", "critical", f"Checker rejected valid positive reference on {label} ({pname_nf})", rel))
                 return probes_run, len(audited), mode
 
     for pname, pval in fixed_probes:
