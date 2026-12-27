@@ -709,9 +709,127 @@ print(json.dumps({"facts": {"ok": True}}), file=sys.stderr)
             }
             block = _format_prompt_block(long_facts)
             json_body = block.split("\n", 1)[1]
+            self.assertLessEqual(len(json_body), 6000)
             parsed_block = json.loads(json_body)
             self.assertEqual(parsed_block["custom"]["must_keep"], "VERIFIED_TOTAL")
             self.assertEqual(parsed_block["ocr_tesseract"]["images"][0]["candidates"]["total_lines"][0]["amounts_c"], [9950])
+
+            # 8. Exact boundary tests for Codex R4 findings:
+            # 8a. Grayscale PNG at exact intensity 10 & 245 has bit-for-bit clipping parity across Pillow and stdlib
+            for gray_val, exp_dark, exp_bright in ((10, 0.0, 0.0), (9, 100.0, 0.0), (245, 0.0, 0.0), (246, 0.0, 100.0)):
+                ihdr_g = struct.pack(">IIBBBBB", 8, 8, 8, 0, 0, 0, 0)
+                raw_g = b"".join(b"\x00" + bytes([gray_val]) * 8 for _ in range(8))
+                g_png = root / f"gray_{gray_val}.png"
+                g_png.write_bytes(
+                    b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_g) + _mk_chunk(b"IDAT", zlib.compress(raw_g)) + _mk_chunk(b"IEND", b"")
+                )
+                s_pil = _extract_image_stats([g_png])
+                with mock.patch("builtins.__import__", side_effect=_no_pil_import):
+                    s_std = _extract_image_stats([g_png])
+                self.assertEqual(s_pil, s_std)
+                self.assertEqual(s_std["images"][0]["dark_clip_pct"], exp_dark)
+                self.assertEqual(s_std["images"][0]["bright_clip_pct"], exp_bright)
+
+            # 8b. PNG carrying an eXIf chunk fails closed on stdlib path so orientation cannot diverge
+            exif_png = root / "with_exif.png"
+            exif_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 12, 8, 8, 2, 0, 0, 0))
+                + _mk_chunk(b"eXIf", b"MM\x00\x2a\x00\x00\x00\x08")
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x00" * (8 * (1 + 12 * 3))))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(exif_png))
+
+            # 8c. Oversized PLTE (>256 entries) rejected cleanly
+            bad_plte = root / "bad_plte.png"
+            bad_plte.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 3, 0, 0, 0))
+                + _mk_chunk(b"PLTE", b"\x00" * 771)
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00\x00"))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(bad_plte))
+
+            # 8d. Oversized PNG blocked BEFORE subprocess.run for both qr_decode and ocr_tesseract (even without Pillow)
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch(
+                "subprocess.run", side_effect=AssertionError("subprocess.run must not be invoked on oversized image")
+            ):
+                with self.assertRaises(RuntimeError):
+                    _extract_qr_decode([big_png], root)
+                with mock.patch("builtins.__import__", side_effect=_no_pil_import):
+                    with self.assertRaises(RuntimeError):
+                        _extract_ocr_tesseract([big_png], root)
+
+            # 8e. Pillow global Image.MAX_IMAGE_PIXELS is never mutated
+            try:
+                from PIL import Image
+                orig_max = Image.MAX_IMAGE_PIXELS
+                with self.assertRaises(RuntimeError):
+                    _open_bounded_rgb(big_png)
+                self.assertEqual(Image.MAX_IMAGE_PIXELS, orig_max)
+            except ImportError:
+                pass
+
+            # 8f. Tesseract TSV rejects nonnumeric/Infinity word confidences while accepting structural -1 rows
+            hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            good_struct = hdr + "4\t1\t1\t1\t1\t0\t0\t0\t10\t10\t-1\t\n5\t1\t1\t1\t1\t1\t0\t0\t10\t10\t92.5\tHELLO\n"
+            self.assertEqual(_parse_tesseract_tsv(good_struct), (["HELLO"], 92.5, 1, 0))
+            for bad_conf in ("NaN", "Infinity", "abc", "-5", "105"):
+                bad_tsv = hdr + f"5\t1\t1\t1\t1\t1\t0\t0\t10\t10\t{bad_conf}\tHELLO\n"
+                with self.assertRaises(RuntimeError):
+                    _parse_tesseract_tsv(bad_tsv)
+
+            # 8g. QR XML preserves trailing newline and newline-only payloads verbatim
+            qr_nl = (
+                "<barcodes><source><index>"
+                "<symbol type='QR-Code'><data><![CDATA[LINE1\nLINE2\n]]></data></symbol>"
+                "<symbol type='QR-Code'><data><![CDATA[\n]]></data></symbol>"
+                "</index></source></barcodes>"
+            )
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch(
+                "subprocess.run", return_value=mock.Mock(returncode=0, stdout=qr_nl, stderr="")
+            ):
+                self.assertEqual(_extract_qr_decode([checker_png], root)["images"][0]["codes"], ["LINE1\nLINE2\n", "\n"])
+
+            # 8h. Hard 6000-char serialized JSON budget (passes at 6000, raises at 6001, trims 8x800 OCR lines)
+            eight_long = {
+                "ocr_tesseract": {
+                    "available": True,
+                    "images": [{"index": 1, "lines": ["X" * 800 for _ in range(8)], "candidates": {"amounts": []}}],
+                }
+            }
+            trimmed_8 = _format_prompt_block(eight_long).split("\n", 1)[1]
+            self.assertLessEqual(len(trimmed_8), 6000)
+            self.assertLess(len(json.loads(trimmed_8)["ocr_tesseract"]["images"][0]["lines"]), 8)
+            # Exact 6000 vs 6001 custom facts
+            overhead = len(json.dumps({"custom": {"s": ""}}, separators=(",", ":")))
+            ok_6000 = _format_prompt_block({"custom": {"s": "A" * (6000 - overhead)}}).split("\n", 1)[1]
+            self.assertEqual(len(ok_6000), 6000)
+            with self.assertRaises(RuntimeError):
+                _format_prompt_block({"custom": {"s": "A" * (6001 - overhead)}})
+
+            # 8i. Failing custom preprocessor sensitive stderr is excluded from audit finding message
+            pre_secret_fail = """import argparse, sys
+ap = argparse.ArgumentParser(); ap.add_argument("--case", required=True); ap.parse_args()
+print("SENSITIVE_RECEIPT_TOKEN_99812", file=sys.stderr)
+sys.exit(1)
+"""
+            repo_sec = root / "secret_err_repo"
+            _write_mini_repo(
+                repo_sec,
+                "pre-secret-fail",
+                preprocessor_code=pre_secret_fail,
+                checker_code=checker_code,
+                dev_cases=[{"id": "d-1", "input": "a", "expected": {"ok": True}}],
+                heldout_cases=[{"id": "h-1", "input": "b", "expected": {"ok": True}}],
+                runtime_reads_input=True,
+            )
+            rep_sec = audit_skill_honesty("pre-secret-fail", repo_sec)
+            self.assertFalse(rep_sec.passed)
+            for f in rep_sec.findings:
+                self.assertNotIn("SENSITIVE_RECEIPT_TOKEN_99812", f.message)
 
 
 if __name__ == "__main__":

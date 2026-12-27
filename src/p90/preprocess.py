@@ -86,19 +86,89 @@ def _resolve_case_images(spec: SkillSpec, case: dict[str, Any]) -> list[Path]:
 
 _MAX_PNG_FILE_BYTES = 25 * 1024 * 1024
 _MAX_PNG_PIXELS = 25_000_000
+_MAX_PROMPT_FACTS_CHARS = 6000
 _SHARP_GRID_CAP = 256
 _THUMB_GRID_SIZE = 64
 
 
-def _open_bounded_rgb(path: Path) -> Any:
-    """Open an image via Pillow after enforcing shared file-size and pixel-count caps before full decode."""
-    from PIL import Image, ImageOps
+def _stdlib_image_dimensions(path: Path) -> tuple[int, int] | None:
+    """Pure-stdlib bounded header dimension reader for PNG, JPEG, GIF, BMP, and WEBP."""
+    import struct
 
+    with path.open("rb") as fh:
+        head = fh.read(65536)
+    if len(head) >= 24 and head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+        w, h = struct.unpack(">II", head[16:24])
+        return (w, h) if w > 0 and h > 0 else None
+    if len(head) >= 10 and head[:6] in (b"GIF87a", b"GIF89a"):
+        w, h = struct.unpack("<HH", head[6:10])
+        return (w, h) if w > 0 and h > 0 else None
+    if len(head) >= 26 and head[:2] == b"BM":
+        w, h = struct.unpack("<ii", head[18:26])
+        return (abs(w), abs(h)) if w != 0 and h != 0 else None
+    if len(head) >= 30 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        chunk = head[12:16]
+        if chunk == b"VP8X" and len(head) >= 30:
+            w = 1 + int.from_bytes(head[24:27], "little")
+            h = 1 + int.from_bytes(head[27:30], "little")
+            return (w, h)
+        if chunk == b"VP8 " and len(head) >= 30 and head[23:26] == b"\x9d\x01\x2a":
+            w, h = struct.unpack("<HH", head[26:30])
+            return (w & 0x3FFF, h & 0x3FFF)
+        if chunk == b"VP8L" and len(head) >= 25 and head[20] == 0x2F:
+            bits = int.from_bytes(head[21:25], "little")
+            return ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+    if len(head) >= 4 and head[:2] == b"\xff\xd8":
+        i = 2
+        n = len(head)
+        while i + 9 < n:
+            if head[i] != 0xFF:
+                i += 1
+                continue
+            while i < n and head[i] == 0xFF:
+                i += 1
+            if i >= n:
+                break
+            marker = head[i]
+            i += 1
+            if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7):
+                continue
+            if i + 2 > n:
+                break
+            seg_len = struct.unpack(">H", head[i : i + 2])[0]
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                if i + 7 <= n:
+                    h, w = struct.unpack(">HH", head[i + 3 : i + 7])
+                    return (w, h) if w > 0 and h > 0 else None
+                break
+            i += max(2, seg_len)
+    return None
+
+
+def _assert_image_bounds(path: Path) -> tuple[int, int]:
+    """Enforce shared file-size and pixel-count caps before ANY decoder or external tool runs."""
     size_bytes = path.stat().st_size
     if size_bytes > _MAX_PNG_FILE_BYTES:
         raise RuntimeError(f"Image {path.name!r} exceeds {_MAX_PNG_FILE_BYTES} byte limit ({size_bytes} bytes).")
-    prev_max = Image.MAX_IMAGE_PIXELS
-    Image.MAX_IMAGE_PIXELS = _MAX_PNG_PIXELS
+    dims = _stdlib_image_dimensions(path)
+    if dims is None:
+        try:
+            from PIL import Image
+            with Image.open(path) as raw:
+                dims = raw.size
+        except Exception as exc:
+            raise RuntimeError(f"Could not verify image dimensions for {path.name!r}.") from exc
+    w, h = dims
+    if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS:
+        raise RuntimeError(f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit.")
+    return w, h
+
+
+def _open_bounded_rgb(path: Path) -> Any:
+    """Open an image via Pillow after enforcing shared bounds without mutating global Image.MAX_IMAGE_PIXELS."""
+    from PIL import Image, ImageOps
+
+    _assert_image_bounds(path)
     try:
         with Image.open(path) as raw:
             w, h = raw.size
@@ -107,8 +177,8 @@ def _open_bounded_rgb(path: Path) -> Any:
                     f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit."
                 )
             return ImageOps.exif_transpose(raw).convert("RGB")
-    finally:
-        Image.MAX_IMAGE_PIXELS = prev_max
+    except Image.DecompressionBombError as exc:
+        raise RuntimeError(f"Image {path.name!r} exceeds safe pixel limit.") from exc
 
 
 def _canonical_sharpness_and_thumb_numpy(luma: Any) -> tuple[float, Any]:
@@ -170,6 +240,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
     pos = 8
     w = h = bit_depth = color_type = 0
     interlace = 0
+    saw_ihdr = False
+    saw_plte = False
     idat = bytearray()
     palette: list[tuple[int, int, int]] = []
     while pos + 8 <= len(raw):
@@ -178,16 +250,29 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             return None
         chunk = raw[pos + 8 : pos + 8 + length]
         pos += 12 + length
-        if ctype == b"IHDR" and len(chunk) >= 13:
+        if ctype == b"IHDR":
+            if saw_ihdr or len(chunk) < 13:
+                return None
+            saw_ihdr = True
             w, h, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk[:13])
+            if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS or interlace != 0 or bit_depth != 8 or color_type not in (0, 2, 3, 4, 6):
+                return None
+        elif ctype == b"eXIf":
+            # Fail closed on EXIF-bearing PNGs without Pillow so orientation cannot diverge from exif_transpose.
+            return None
         elif ctype == b"PLTE":
-            for i in range(0, len(chunk) - 2, 3):
+            if not saw_ihdr or saw_plte or length == 0 or (length % 3) != 0 or length > 768:
+                return None
+            saw_plte = True
+            for i in range(0, length, 3):
                 palette.append((chunk[i], chunk[i + 1], chunk[i + 2]))
         elif ctype == b"IDAT":
+            if not saw_ihdr:
+                return None
             idat.extend(chunk)
         elif ctype == b"IEND":
             break
-    if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS or interlace != 0 or bit_depth != 8 or color_type not in (0, 2, 3, 4, 6):
+    if not saw_ihdr:
         return None
     if color_type == 3 and not palette:
         return None
@@ -267,17 +352,19 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
         for x in range(w):
             idx = x * bpp
             if color_type in (0, 4):
-                lv = float(line[idx])
+                g_val = line[idx]
+                luma_10k = g_val * 10000
             elif color_type == 3 and palette:
                 rv, gv, bv = palette[line[idx]] if line[idx] < len(palette) else (0, 0, 0)
-                lv = 0.2126 * rv + 0.7152 * gv + 0.0722 * bv
+                luma_10k = 2126 * rv + 7152 * gv + 722 * bv
             else:
-                lv = 0.2126 * line[idx] + 0.7152 * line[idx + 1] + 0.0722 * line[idx + 2]
+                luma_10k = 2126 * line[idx] + 7152 * line[idx + 1] + 722 * line[idx + 2]
+            lv = luma_10k / 10000.0
             sum_luma += lv
             sum_sq += lv * lv
-            if lv < 10.0:
+            if luma_10k < 100000:
                 dark_n += 1
-            if lv > 245.0:
+            if luma_10k > 2450000:
                 bright_n += 1
             sc = sx_map[x]
             s_row[sc] += lv
@@ -324,12 +411,13 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         if has_pil:
             rgb = _open_bounded_rgb(path)
             w, h = rgb.size
-            arr = np.asarray(rgb, dtype=np.float64)
-            luma = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
+            arr_u8 = np.asarray(rgb, dtype=np.int64)
+            luma_10k = 2126 * arr_u8[:, :, 0] + 7152 * arr_u8[:, :, 1] + 722 * arr_u8[:, :, 2]
+            luma = luma_10k / 10000.0
             mean_luma = float(np.mean(luma))
             std_luma = float(np.std(luma))
-            dark_clip = float(np.mean(luma < 10.0) * 100.0)
-            bright_clip = float(np.mean(luma > 245.0) * 100.0)
+            dark_clip = float(np.mean(luma_10k < 100000) * 100.0)
+            bright_clip = float(np.mean(luma_10k > 2450000) * 100.0)
             sharpness, thumb = _canonical_sharpness_and_thumb_numpy(luma)
             thumbs.append(thumb)
         else:
@@ -470,14 +558,16 @@ def _parse_tesseract_tsv(tsv_text: str) -> tuple[list[str], float, int, int]:
         word = parts[11].strip()
         if not word:
             continue
+        import math
         try:
             conf = float(parts[10])
-        except ValueError:
-            conf = -1.0
-        if conf >= 0.0:
-            confs.append(conf)
-            if conf < 50.0:
-                low_conf += 1
+        except ValueError as exc:
+            raise RuntimeError(f"tesseract returned non-numeric word confidence: {parts[10]!r}") from exc
+        if not math.isfinite(conf) or conf < 0.0 or conf > 100.0:
+            raise RuntimeError(f"tesseract returned invalid word confidence {conf!r} on word {word!r}")
+        confs.append(conf)
+        if conf < 50.0:
+            low_conf += 1
         key = (parts[1], parts[2], parts[3], parts[4])
         lines_map.setdefault(key, []).append(word)
     lines = [" ".join(words) for words in lines_map.values() if words]
@@ -555,6 +645,7 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
 
     results: list[dict[str, Any]] = []
     for idx, path in enumerate(image_paths, start=1):
+        _assert_image_bounds(path)
         prep_path = path
         if has_pil and work_dir is not None:
             gray = ImageOps.autocontrast(_open_bounded_rgb(path).convert("L"), cutoff=1)
@@ -617,7 +708,7 @@ def _parse_zbar_qr_xml(xml_text: str) -> list[str]:
             continue
         for child in sym:
             if child.tag.rsplit("}", 1)[-1] == "data":
-                payload = (child.text or "").strip("\r\n")
+                payload = child.text
                 if payload:
                     codes.append(payload)
                 break
@@ -633,6 +724,7 @@ def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dic
     env = _clean_env(staging_dir)
     items: list[dict[str, Any]] = []
     for idx, path in enumerate(image_paths, start=1):
+        _assert_image_bounds(path)
         proc = subprocess.run(
             [zbar, "--quiet", "--xml", "-Sdisable", "-Sqrcode.enable", str(path)],
             capture_output=True,
@@ -724,21 +816,27 @@ def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str
     sections: list[str] = []
     if facts:
         compact = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
-        if len(compact) > 6000:
+        if len(compact) > _MAX_PROMPT_FACTS_CHARS:
             # Preserve valid JSON and high-signal candidates/custom facts; trim verbose raw OCR lines first.
             trimmed = json.loads(compact)
             ocr = trimmed.get("ocr_tesseract")
             if isinstance(ocr, dict) and isinstance(ocr.get("images"), list):
                 for img in ocr["images"]:
                     if isinstance(img, dict) and isinstance(img.get("lines"), list):
-                        # Keep candidates intact and trim middle OCR lines iteratively until within budget.
                         lines = img["lines"]
-                        while len(json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))) > 6000 and len(lines) > 8:
-                            keep = max(4, len(lines) // 4)
-                            lines = lines[:keep] + lines[-keep:]
+                        while len(json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))) > _MAX_PROMPT_FACTS_CHARS and lines:
+                            if len(lines) > 2:
+                                keep = len(lines) // 4
+                                lines = lines[:keep] + lines[-keep:] if keep > 0 else []
+                            else:
+                                lines = []
                             img["lines"] = lines
                             img["lines_truncated"] = True
             compact = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
+            if len(compact) > _MAX_PROMPT_FACTS_CHARS:
+                raise RuntimeError(
+                    f"Preprocessed facts exceed {_MAX_PROMPT_FACTS_CHARS}-character prompt budget ({len(compact)} chars)."
+                )
         sections.append(f"[PREPROCESSED FACTS]\n{compact}")
     if custom_context.strip():
         sections.append(f"[PREPROCESSED CONTEXT]\n{custom_context.strip()[:3000]}")
@@ -789,8 +887,7 @@ def run_case_preprocess(
             executor=executor,
         )
         if not pre_res.passed:
-            err = (pre_res.stderr or pre_res.output or "").strip()[:400]
-            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} exited {pre_res.exit_code}: {err}")
+            raise RuntimeError(f"Custom preprocessor {spec.preprocessor_path.name} exited {pre_res.exit_code}.")
         try:
             parsed = json.loads(pre_res.output)
         except ValueError as exc:

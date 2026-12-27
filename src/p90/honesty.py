@@ -1301,7 +1301,7 @@ def _audit_checker(
                         HonestyFinding(
                             "HONESTY_PREPROCESSOR_EXEC_ERROR",
                             "critical",
-                            f"Preprocessor failed on {label}: {type(exc).__name__}: {exc}",
+                            f"Preprocessor failed on {label}: {type(exc).__name__}",
                             pre_rel,
                         )
                     )
