@@ -28,15 +28,18 @@ from p90.schema import (
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe)
 _HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b")
 _CURRENCY_RE = re.compile(
-    r"(?<![A-Za-z0-9.])(?:(-)\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?:\$\s*|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
+    r"(?<![0-9.])(?:(-)\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?<![A-Za-z-])(?:\$\s*|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
-    r"(?<![A-Za-z0-9.,])(?:(-)\s*(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
+    r"(?:(?<![0-9.,])(-)\s*(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|"
+    r"(?<![A-Za-z0-9.,-])(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?|"
+    r"(?<![A-Za-z0-9.,-]))"
+    r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
     re.I,
 )
 _HOSTNAME_RE = re.compile(
-    r"(?<![A-Za-z0-9@._-])(?:https?://)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|coop|ai|us|uk|ca|eu|de|fr|jp|info|biz|co))\b",
+    r"(?<![A-Za-z0-9@._-])(?:https?://)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|coop|ai|us|uk|ca|eu|de|fr|jp|info|biz|co))(?![A-Za-z0-9.-])",
     re.I,
 )
 _DATE_RE = re.compile(
@@ -49,7 +52,7 @@ _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4}
 _CELL_REF_RE = re.compile(r"\b([A-Z]{1,2}[1-9]\d{0,4})\b")
 _INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b")
 _UNIT_NUM_RE = re.compile(
-    r"\b(\d+(?:\.\d+)?)\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
+    r"(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
     re.I,
 )
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
@@ -84,9 +87,15 @@ def _clean_env(tmp_dir: Path | None = None) -> dict[str, str]:
     return env
 
 
+_MAX_CASE_IMAGES = 16
+
+
 def _resolve_case_images(spec: SkillSpec, case: dict[str, Any]) -> list[Path]:
+    raw_images = case.get("images") or ()
+    if len(raw_images) > _MAX_CASE_IMAGES:
+        raise RuntimeError(f"Case lists {len(raw_images)} images, exceeding max {_MAX_CASE_IMAGES} per case.")
     paths: list[Path] = []
-    for rel in case.get("images") or ():
+    for rel in raw_images:
         paths.append(
             resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
         )
@@ -274,7 +283,7 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             return None
         chunk = raw[pos + 8 : pos + 8 + length]
         crc_expected = struct.unpack(">I", raw[pos + 8 + length : pos + 12 + length])[0]
-        if (ctype[0] & 0x20) == 0:
+        if (ctype[0] & 0x20) == 0 or ctype == b"tRNS":
             if (zlib.crc32(ctype + chunk) & 0xFFFFFFFF) != crc_expected:
                 return None
         pos += 12 + length
@@ -534,10 +543,12 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         diffs = []
         for i in range(1, len(thumbs)):
             g1, g2 = thumbs[i - 1], thumbs[i]
-            rh = min(g1.shape[0], g2.shape[0])
-            rw = min(g1.shape[1], g2.shape[1])
-            if rh > 0 and rw > 0:
-                diffs.append(round(float(np.mean(np.abs(g2[:rh, :rw] - g1[:rh, :rw]))), 2))
+            if g1.shape[0] > 0 and g1.shape[1] > 0 and g2.shape[0] > 0 and g2.shape[1] > 0:
+                ri1 = (np.arange(_THUMB_GRID_SIZE) * g1.shape[0]) // _THUMB_GRID_SIZE
+                ci1 = (np.arange(_THUMB_GRID_SIZE) * g1.shape[1]) // _THUMB_GRID_SIZE
+                ri2 = (np.arange(_THUMB_GRID_SIZE) * g2.shape[0]) // _THUMB_GRID_SIZE
+                ci2 = (np.arange(_THUMB_GRID_SIZE) * g2.shape[1]) // _THUMB_GRID_SIZE
+                diffs.append(round(float(np.mean(np.abs(g2[np.ix_(ri2, ci2)] - g1[np.ix_(ri1, ci1)]))), 2))
         if diffs:
             out["frame_diffs"] = diffs
             out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
@@ -545,11 +556,18 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         diffs = []
         for i in range(1, len(py_grids)):
             g1, g2 = py_grids[i - 1], py_grids[i]
-            rh = min(len(g1), len(g2))
-            rw = min(len(g1[0]), len(g2[0])) if rh > 0 else 0
-            if rh > 0 and rw > 0:
-                total = sum(abs(g2[r][c] - g1[r][c]) for r in range(rh) for c in range(rw))
-                diffs.append(round(total / (rh * rw), 2))
+            h1, w1 = len(g1), (len(g1[0]) if g1 else 0)
+            h2, w2 = len(g2), (len(g2[0]) if g2 else 0)
+            if h1 > 0 and w1 > 0 and h2 > 0 and w2 > 0:
+                total = sum(
+                    abs(
+                        g2[(r * h2) // _THUMB_GRID_SIZE][(c * w2) // _THUMB_GRID_SIZE]
+                        - g1[(r * h1) // _THUMB_GRID_SIZE][(c * w1) // _THUMB_GRID_SIZE]
+                    )
+                    for r in range(_THUMB_GRID_SIZE)
+                    for c in range(_THUMB_GRID_SIZE)
+                )
+                diffs.append(round(total / (_THUMB_GRID_SIZE * _THUMB_GRID_SIZE), 2))
         if diffs:
             out["frame_diffs"] = diffs
             out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
@@ -933,8 +951,11 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
 
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
-        unit = (m.group(2) or m.group(3) or "").lower()
-        unit_nums.append({"value": m.group(1), "unit": unit})
+        whole_u = m.group(1).replace(",", "")
+        frac_u = m.group(2)
+        val_u = f"{whole_u}.{frac_u}" if frac_u is not None else whole_u
+        unit = (m.group(3) or m.group(4) or "").lower()
+        unit_nums.append({"value": val_u, "unit": unit})
         if len(unit_nums) >= 20:
             break
 

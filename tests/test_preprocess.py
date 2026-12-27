@@ -130,8 +130,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         text = (
             "Please build a poster for March 14, 2026 using #1F4E79 and #f90. "
             "Total budget is $1,250.50 (refund -$42.50, spaced -$ 10.25, credit $-5.00), "
-            "size 24 in at 300 dpi, margin 5%, range A1:D12 on Summary!B4 (never A0). "
-            "Deploy at https://portal.riverbend.org and api.riverbend.org."
+            "width 1,200 px, size 24 in at 300 dpi, margin 5%, range A1:D12 on Summary!B4 (never A0). "
+            "Deploy at https://portal.riverbend.org and api.riverbend.org (ignore https://example.com.au and https://portal.example.com.invalid/path)."
         )
         anchors = extract_text_anchors(text)
         self.assertEqual(anchors["hex_colors"], ["#1F4E79", "#F90"])
@@ -143,21 +143,24 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertIn("A0", anchors["invalid_cell_refs"])
         self.assertIn("Summary", anchors["sheet_names"])
         self.assertEqual(anchors["hostnames"], ["portal.riverbend.org", "api.riverbend.org"])
+        self.assertTrue(any(u["unit"] == "px" and u["value"] == "1200" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
 
-        # OCR candidates handle unsigned, negative, and spaced negative currency amounts
+        # OCR candidates handle unsigned, attached negative (TOTAL-42.50 / TOTAL-$42.50), and spaced negative amounts
         ocr = _extract_ocr_candidates([
             "SUBTOTAL 39.00",
             "TOTAL 42.50",
-            "REFUND -42.50",
-            "CREDIT -$42.50",
+            "TOTAL-42.50",
+            "TOTAL-$42.50",
             "ADJ -$ 12.25",
             "REBATE $-8.50",
         ])
         self.assertEqual([a["cents"] for a in ocr["amounts"]], [3900, 4250, -4250, -1225, -850])
         self.assertEqual(ocr["total_lines"][0]["amounts_c"], [3900])
         self.assertEqual(ocr["total_lines"][1]["amounts_c"], [4250])
+        self.assertEqual(ocr["total_lines"][2]["amounts_c"], [-4250])
+        self.assertEqual(ocr["total_lines"][3]["amounts_c"], [-4250])
 
         # Malformed comma-grouped currency does not silently match truncated prefixes
         bad_commas = extract_text_anchors("Bad $1,234.567 and $1,23 and $12,34")
@@ -325,7 +328,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             # 1. Empty image_stats preserves consistent schema
             self.assertEqual(_extract_image_stats([]), {"available": True, "count": 0, "images": [], "all_images_valid": True})
 
-            # 2. Oversized PNG rejected before decompression
+            # 2. Oversized PNG rejected before decompression AND small 2x2 IDAT bomb rejected by bounded inflater
             ihdr_big = struct.pack(">IIBBBBB", 6000, 6000, 8, 2, 0, 0, 0)
             big_png = root / "big_6000.png"
             big_png.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_big) + _mk_chunk(b"IDAT", zlib.compress(b"\x00")) + _mk_chunk(b"IEND", b""))
@@ -337,8 +340,12 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             except ImportError:
                 pass
 
-            # 3. Corrupt IHDR CRC32, missing IEND, EXIF chunk, and oversized indexed tRNS fail closed in stdlib decoder
             ihdr_2x2 = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
+            bomb_2x2 = root / "bomb_2x2.png"
+            bomb_2x2.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_2x2) + _mk_chunk(b"IDAT", zlib.compress(b"\x00" * 65536)) + _mk_chunk(b"IEND", b""))
+            self.assertIsNone(_pure_python_png_stats(bomb_2x2))
+
+            # 3. Corrupt IHDR CRC32, missing IEND, EXIF chunk, oversized indexed tRNS, and corrupt tRNS CRC fail closed
             idat_2x2 = zlib.compress(b"\x00" + b"\xff" * 6 + b"\x00" + b"\xff" * 6)
             corrupt_ihdr = struct.pack(">I", len(ihdr_2x2)) + b"IHDR" + ihdr_2x2 + struct.pack(">I", (zlib.crc32(b"IHDR" + ihdr_2x2) ^ 1) & 0xFFFFFFFF)
             bad_crc = root / "bad_crc.png"
@@ -364,6 +371,33 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 + _mk_chunk(b"IEND", b"")
             )
             self.assertIsNone(_pure_python_png_stats(bad_trns))
+
+            corrupt_trns = struct.pack(">I", 1) + b"tRNS" + b"\x00" + struct.pack(">I", (zlib.crc32(b"tRNS\x00") ^ 1) & 0xFFFFFFFF)
+            bad_trns_crc = root / "bad_trns_crc.png"
+            bad_trns_crc.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", ihdr_idx)
+                + _mk_chunk(b"PLTE", b"\x10\x20\x30")
+                + corrupt_trns
+                + _mk_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00\x00"))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(bad_trns_crc))
+
+            # 3b. Case listing > 16 images fails closed
+            sdir_many = _write_mini_repo(
+                root / "many_imgs",
+                "many-imgs",
+                preprocessors=["image_stats"],
+                checker_code="import sys\nprint('PASS')\n",
+                dev_cases=[{"id": "d1", "input": "x", "expected": "x"}],
+                heldout_cases=[{"id": "h1", "input": "y", "expected": "y"}],
+            )
+            (sdir_many / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            _write_pure_png(sdir_many / "evals" / "assets" / "one.png", 8, 8, (10, 10, 10), (240, 240, 240))
+            spec_many = load_skill("many-imgs", root / "many_imgs")
+            with self.assertRaises(RuntimeError):
+                run_case_preprocess(spec_many, {"id": "c1", "input": "x", "images": ["evals/assets/one.png"] * 17})
 
             # 4. Transparent RGBA PNG (black RGB in transparent background + opaque black lettering) composites over white
             w_a, h_a = 32, 32
@@ -441,8 +475,15 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 + _mk_chunk(b"IEND", b"")
             )
 
+            # 32x32 black frame vs 64x64 left-black / right-white frame compares the ENTIRE frame (~127.5 diff, not 0.0)
+            blk32 = root / "blk32.png"
+            _write_pure_png(blk32, 32, 32, (0, 0, 0), (0, 0, 0))
+            half64 = root / "half64.png"
+            _write_pure_png(half64, 64, 64, (0, 0, 0), (255, 255, 255))
+
             with mock.patch("p90.preprocess._pure_python_png_stats", side_effect=AssertionError("Must use Pillow+NumPy path")):
                 stats_pil = _extract_image_stats([png1, png2, png3])
+                diff_pil = _extract_image_stats([blk32, half64])
 
             real_import = builtins.__import__
             def _no_pil_import(name, *args, **kwargs):
@@ -451,8 +492,11 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 return real_import(name, *args, **kwargs)
             with mock.patch("builtins.__import__", side_effect=_no_pil_import):
                 stats_stdlib = _extract_image_stats([png1, png2, png3])
+                diff_stdlib = _extract_image_stats([blk32, half64])
 
             self.assertEqual(stats_pil, stats_stdlib)
+            self.assertEqual(diff_pil, diff_stdlib)
+            self.assertAlmostEqual(diff_pil["frame_diffs"][0], 127.5, places=1)
             self.assertEqual(len(stats_pil["frame_diffs"]), 2)
             self.assertGreater(stats_pil["mean_frame_diff"], 0.0)
             self.assertFalse(stats_pil["images"][2]["is_unreadable_blank"])
@@ -495,19 +539,30 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             hashes = skill_evidence_hashes(spec)
             self.assertEqual(hashes["preprocessors"], ["text_extract"])
             self.assertEqual(len(hashes["builtin_preprocessor_sha256"]), 64)
-            self.assertEqual(provenance_reasons("prov-skill", {"provenance": hashes}, spec), [])
+            self.assertEqual(provenance_reasons("prov-skill", {"mode": "distilled", "provenance": hashes}, spec), [])
+            # Bare baseline evidence without preprocessor keys stays valid even when skill declares preprocessors
+            bare_hashes = {k: v for k, v in hashes.items() if k not in ("preprocessors", "builtin_preprocessor_sha256")}
+            self.assertEqual(provenance_reasons("prov-skill", {"mode": "bare", "provenance": bare_hashes}, spec), [])
             bad_pre = dict(hashes)
             bad_pre["preprocessors"] = ["image_stats"]
-            self.assertTrue(any("preprocessors" in r for r in provenance_reasons("prov-skill", {"provenance": bad_pre}, spec)))
+            self.assertTrue(any("preprocessors" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_pre}, spec)))
             bad_sha = dict(hashes)
             bad_sha["builtin_preprocessor_sha256"] = "0" * 64
-            self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-skill", {"provenance": bad_sha}, spec)))
+            self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_sha}, spec)))
 
-            (root / "site").mkdir(parents=True)
-            cat_file = root / "site" / "catalog.json"
+            # Isolate preprocess.py mtime check: skills/ is OLDER than catalog.json, while preprocess.py is NEWER
+            import p90.preprocess as _pre_mod
+            pre_mtime = Path(_pre_mod.__file__).stat().st_mtime
+            cat_root = root / "cat_isolated"
+            (cat_root / "site").mkdir(parents=True)
+            (cat_root / "skills").mkdir(parents=True)
+            cat_file = cat_root / "site" / "catalog.json"
             cat_file.write_text('{"skills":[],"stats":{}}', encoding="utf-8")
-            os.utime(cat_file, (1_000_000_000, 1_000_000_000))
-            self.assertFalse(_catalog_cache_fresh(root, cat_file))
+            os.utime(cat_root / "skills", (pre_mtime - 200.0, pre_mtime - 200.0))
+            os.utime(cat_file, (pre_mtime - 100.0, pre_mtime - 100.0))
+            self.assertFalse(_catalog_cache_fresh(cat_root, cat_file))
+            os.utime(cat_file, (pre_mtime + 100.0, pre_mtime + 100.0))
+            self.assertTrue(_catalog_cache_fresh(cat_root, cat_file))
 
 
 if __name__ == "__main__":

@@ -570,7 +570,11 @@ def evaluate_skill(
             "manifest_sha256": manifest_hash,
             "skill_md_sha256": skill_md_hash,
             "renderer_sha256": renderer_hash,
-            **({"preprocessors": list(spec.preprocessors), "builtin_preprocessor_sha256": builtin_preproc_hash} if spec.preprocessors else {}),
+            **(
+                {"preprocessors": list(spec.preprocessors), "builtin_preprocessor_sha256": builtin_preproc_hash}
+                if (spec.preprocessors and mode in {"distilled", "hybrid"})
+                else {}
+            ),
             "checker_sha256": checker_hash,
             "split_sha256": split_hash,
             "skill_bundle_sha256": bundle_hash,

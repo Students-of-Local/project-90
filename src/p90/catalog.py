@@ -257,9 +257,11 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
         return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
     expected = skill_evidence_hashes(spec)
     keys = list(EVIDENCE_PROVENANCE_KEYS)
-    if "preprocessors" in expected or recorded.get("preprocessors") is not None:
+    mode_used = evidence.get("mode")
+    pre_applies = mode_used is None or mode_used in {"distilled", "hybrid"}
+    if (pre_applies and "preprocessors" in expected) or recorded.get("preprocessors") is not None:
         keys.append("preprocessors")
-    if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:
+    if (pre_applies and "builtin_preprocessor_sha256" in expected) or recorded.get("builtin_preprocessor_sha256") is not None:
         keys.append("builtin_preprocessor_sha256")
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")

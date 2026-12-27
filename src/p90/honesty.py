@@ -1289,22 +1289,21 @@ def _audit_checker(
     has_pre = bool(spec.preprocessors)
     if has_pre:
         import tempfile
-        with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
-            pre_root = Path(pre_tmp)
-            for idx_p, (label, _, case) in enumerate(audited):
-                try:
-                    pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
+        for label, _, case in audited:
+            try:
+                with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as case_tmp:
+                    pre = run_case_preprocess(spec, case, staging_dir=Path(case_tmp), executor=executor)
                     facts_by_label[label] = pre.facts if reads_input else None
-                except (*_EXEC_ERRORS, RuntimeError) as exc:
-                    findings.append(
-                        HonestyFinding(
-                            "HONESTY_PREPROCESSOR_EXEC_ERROR",
-                            "critical",
-                            f"Built-in preprocessor failed on {label}: {type(exc).__name__}",
-                            "manifest.json",
-                        )
+            except (*_EXEC_ERRORS, RuntimeError) as exc:
+                findings.append(
+                    HonestyFinding(
+                        "HONESTY_PREPROCESSOR_EXEC_ERROR",
+                        "critical",
+                        f"Built-in preprocessor failed on {label}: {type(exc).__name__}",
+                        "manifest.json",
                     )
-                    return probes_run, len(audited), mode
+                )
+                return probes_run, len(audited), mode
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
