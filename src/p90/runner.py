@@ -21,7 +21,7 @@ from p90.decision import (
     DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
     decision_record, decision_url,
 )
-from p90.preprocess import PreprocessResult, run_case_preprocess
+from p90.preprocess import LOADED_PREPROCESS_SHA256, PreprocessResult, run_case_preprocess
 from p90.schema import (
     MAX_TOASTER_PARAMS_B,
     SUPPORTED_AUDIO_SUFFIXES,
@@ -454,7 +454,14 @@ def evaluate_skill(
     manifest_hash = _sha256_file(spec.skill_dir / "manifest.json")
     skill_md_hash = _sha256_file(spec.skill_md_path)
     renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
-    builtin_preproc_hash = _sha256_file(Path(__file__).resolve().parent / "preprocess.py") if spec.preprocessors else None
+    builtin_preproc_hash: str | None = None
+    if spec.preprocessors and mode in {"distilled", "hybrid"}:
+        disk_preproc_hash = _sha256_file(Path(__file__).resolve().parent / "preprocess.py")
+        if disk_preproc_hash != LOADED_PREPROCESS_SHA256:
+            raise RuntimeError(
+                "p90.preprocess source changed on disk after import; restart Python before evaluating."
+            )
+        builtin_preproc_hash = LOADED_PREPROCESS_SHA256
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
     bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)

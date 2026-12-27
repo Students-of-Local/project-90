@@ -224,17 +224,55 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             )["amounts"],
             [],
         )
-        # Start-of-string currency labels (empty prev_ch) must never be treated as spreadsheet cell refs
+        # Absolute and mixed ranges & cell refs are extracted into ranges and cell_refs (not silently dropped)
+        abs_formula = extract_text_anchors("=SUM($A$1:$B$12)")
+        self.assertEqual(abs_formula["ranges"], ["$A$1:$B$12"])
+        self.assertEqual(abs_formula["cell_refs"], ["$A$1", "$B$12"])
+        self.assertEqual(abs_formula["amounts"], [])
+        mix_formula = extract_text_anchors("=SUM(A$1:B$12)")
+        self.assertEqual(mix_formula["ranges"], ["A$1:B$12"])
+        self.assertEqual(mix_formula["cell_refs"], ["A$1", "B$12"])
+        self.assertEqual(mix_formula["amounts"], [])
+        # Formula comma-separated numeric arg after mixed/absolute ref never fabricates grouped currency,
+        # while genuine grouped currency in prose (A$1,000) is preserved
+        comma_formula = extract_text_anchors("=SUM(A$1,100) + =SUM($A$1,100) + =SUM(US$1)")
+        self.assertEqual(comma_formula["amounts"], [])
+        self.assertEqual(comma_formula["cell_refs"], ["A$1", "$A$1", "US$1"])
+        self.assertEqual([a["cents"] for a in extract_text_anchors("Cost is A$1,000")["amounts"]], [100000])
+        # Start-of-string and prose assignment currency labels (with/without trailing punctuation) keep their amounts
         self.assertEqual([a["cents"] for a in extract_text_anchors("US$50")["amounts"]], [5000])
         self.assertEqual([a["cents"] for a in extract_text_anchors("TAX$75")["amounts"]], [7500])
         self.assertEqual([a["cents"] for a in extract_text_anchors("TOTAL = US$50")["amounts"]], [5000])
+        self.assertEqual([a["cents"] for a in extract_text_anchors("TOTAL = US$50, including tax")["amounts"]], [5000])
         # Monetary amounts followed by English preposition "in" must not fabricate inch measurements
         budget_in = extract_text_anchors("Budget $500 in total. Print at 8 in by 10 in.")
         self.assertEqual([a["cents"] for a in budget_in["amounts"]], [50000])
         self.assertEqual(budget_in["unit_numbers"], [{"value": "8", "unit": "in"}, {"value": "10", "unit": "in"}])
-        # Sheet-qualified Q1/Q2 cell refs are preserved while prose quarter labels are filtered
+        # Sheet-qualified Q1/Q2 and USD42/EUR100 cell refs take precedence over prose/currency filters
         self.assertEqual(extract_text_anchors("=Sheet1!Q1+Sheet1!Q2")["cell_refs"], ["Q1", "Q2"])
         self.assertEqual(extract_text_anchors("Q1 revenue and Q2 forecast")["cell_refs"], [])
+        sheet_cur = extract_text_anchors("=Sheet1!USD42+Sheet1!EUR100")
+        self.assertEqual(sheet_cur["cell_refs"], ["USD42", "EUR100"])
+        self.assertEqual(sheet_cur["amounts"], [])
+        # Hex color codes (#ABC123, #F12) never fabricate spreadsheet cell refs while real cell refs survive
+        hex_brief = extract_text_anchors("Use #ABC123 and #F12 for the poster and place totals in B4")
+        self.assertEqual(hex_brief["hex_colors"], ["#ABC123", "#F12"])
+        self.assertEqual(hex_brief["cell_refs"], ["B4"])
+        # Repeated formula spans stay strictly O(n log n) via bisect (deterministic lookup count, no quadratic scan)
+        from p90 import preprocess as _pre_mod
+        bisect_calls = 0
+        real_bisect = _pre_mod.bisect_right
+        def _count_bisect(a, x):
+            nonlocal bisect_calls
+            bisect_calls += 1
+            return real_bisect(a, x)
+        with mock.patch("p90.preprocess.bisect_right", side_effect=_count_bisect):
+            rep_formulas = extract_text_anchors("=A1\n" * 20000)
+            rep_abs_formulas = extract_text_anchors("=A$1\n" * 20000)
+        self.assertEqual(rep_formulas["cell_refs"], ["A1"])
+        self.assertEqual(rep_abs_formulas["cell_refs"], ["A$1"])
+        self.assertEqual(rep_abs_formulas["amounts"], [])
+        self.assertLess(bisect_calls, 250_000)
 
         # Repeated chained subtraction stays strictly O(n) (no O(n^2) suffix slicing)
         import time
@@ -1554,6 +1592,26 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 built_cat = build_catalog(snap_root)
                 self.assertEqual(built_cat["builtin_preprocessor_sha256"], "a" * 64)
                 self.assertEqual(sha_mock.call_count, 1)
+
+            # evaluate_skill fails closed if preprocess.py changed on disk after module import
+            with mock.patch("p90.runner.LOADED_PREPROCESS_SHA256", "0" * 64):
+                with self.assertRaisesRegex(RuntimeError, "changed on disk"):
+                    evaluate_skill(
+                        "snap-skill",
+                        mode="distilled",
+                        split="heldout",
+                        seeds=1,
+                        model="LFM3-1.7B-Q4_K_M",
+                        backend_name="openai",
+                        base_url="http://127.0.0.1:0",
+                        temperature=0.0,
+                        max_tokens=32,
+                        max_attempts=1,
+                        think=False,
+                        workers=1,
+                        verbose=False,
+                        root=snap_root,
+                    )
 
 
 if __name__ == "__main__":

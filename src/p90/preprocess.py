@@ -8,6 +8,8 @@ real pixel metrics and raw text anchors.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
+import hashlib
 import json
 import re
 import time
@@ -21,6 +23,9 @@ from p90.schema import (
     SkillSpec,
     resolve_eval_asset,
 )
+
+_PREPROCESS_SOURCE_PATH = Path(__file__).resolve()
+LOADED_PREPROCESS_SHA256 = hashlib.sha256(_PREPROCESS_SOURCE_PATH.read_bytes()).hexdigest()
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
 _HSPACE = r"[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*"
@@ -48,14 +53,21 @@ _DATE_RE = re.compile(
     rf"|\b{_MONTH_RE}\s+\d{{1,2}},?\s+\d{{4}}\b)",
     re.I | re.ASCII,
 )
-_CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
-_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4})\b(?!\.\d)", re.ASCII)
-_INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b(?!\.\d)", re.ASCII)
+_CELL_RANGE_RE = re.compile(
+    r"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}):(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?![A-Za-z0-9_]|\.\d)",
+    re.ASCII,
+)
+_CELL_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?![A-Za-z0-9_]|\.\d)",
+    re.ASCII,
+)
+_INVALID_CELL_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{1,3}\$?0)(?![A-Za-z0-9_]|\.\d)",
+    re.ASCII,
+)
+_CELL_PARTS_RE = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)([0-9]+)$", re.ASCII)
+_THOUSANDS_SUFFIX_RE = re.compile(r",\d{3}(?!\d)", re.ASCII)
 _CURRENCY_CODE_CELL_RE = re.compile(r"^(?:USD|EUR|GBP|RM)\d", re.ASCII)
-_ABS_ROW_TOKEN_RE = re.compile(r"^\$[1-9]\d{0,6}$", re.ASCII)
-_FULL_ABS_CELL_PREFIX_RE = re.compile(r"(?:^|[^A-Za-z0-9_])\$([A-Za-z]{1,3})$", re.ASCII)
-_MIXED_CELL_PREFIX_RE = re.compile(r"(?:^|([^A-Za-z0-9_$]))([A-Za-z]{1,3})$", re.ASCII)
-_FUNC_OPEN_PREFIX_RE = re.compile(r"[A-Za-z0-9_]\($", re.ASCII)
 _NON_CELL_CURRENCY_PREFIXES = frozenset(
     {"US", "CA", "AU", "NZ", "HK", "SG", "NT", "MX", "TW", "USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN", "TWD", "EUR", "GBP", "RM"}
 )
@@ -84,14 +96,58 @@ _FORMULA_OP_CHARS = frozenset("+-*/^&<>=")
 _FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,()+-*/^&<>='")
 
 
-def _formula_spans(text: str) -> list[tuple[int, int]]:
+class _SpanIndex:
+    """Sorted, merged disjoint intervals with O(log n) point and overlap lookup."""
+
+    __slots__ = ("_starts", "_ends")
+
+    def __init__(self, raw_spans: list[tuple[int, int]]) -> None:
+        if not raw_spans:
+            self._starts: list[int] = []
+            self._ends: list[int] = []
+            return
+        ordered = sorted(raw_spans)
+        starts = [ordered[0][0]]
+        ends = [ordered[0][1]]
+        for s, e in ordered[1:]:
+            if s <= ends[-1]:
+                if e > ends[-1]:
+                    ends[-1] = e
+            else:
+                starts.append(s)
+                ends.append(e)
+        self._starts = starts
+        self._ends = ends
+
+    def __len__(self) -> int:
+        return len(self._starts)
+
+    def contains_point(self, pos: int) -> bool:
+        idx = bisect_right(self._starts, pos) - 1
+        return idx >= 0 and pos < self._ends[idx]
+
+    def overlaps(self, start: int, end: int) -> bool:
+        idx = bisect_right(self._starts, start) - 1
+        if idx >= 0 and self._ends[idx] > start:
+            return True
+        nxt = idx + 1
+        return nxt < len(self._starts) and self._starts[nxt] < end
+
+
+def _formula_spans(text: str) -> _SpanIndex:
     """Find O(n) spans of explicit spreadsheet formulas (`=...` or `FUNC(...)`) without backtracking."""
     n = len(text)
     spans: list[tuple[int, int]] = []
     i = 0
     while i < n:
         ch = text[i]
-        if ch == "=" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+        # Leading '=' starts a spreadsheet formula only when not attached to an identifier (`TOTAL=`)
+        # and immediately followed by a non-whitespace formula token (not prose `TOTAL = US$50`).
+        if (
+            ch == "="
+            and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_"))
+            and (i + 1 < n and text[i + 1] not in _HSPACE_CHARS_SET and text[i + 1] not in ("\n", "\r"))
+        ):
             start = i
             j = i + 1
             depth = 0
@@ -110,6 +166,8 @@ def _formula_spans(text: str) -> list[tuple[int, int]]:
                     depth -= 1
                     last_nonspace = cj
                     j += 1
+                elif cj == "," and depth == 0:
+                    break
                 elif cj in _HSPACE_CHARS_SET:
                     k = j
                     while k < n and text[k] in _HSPACE_CHARS_SET:
@@ -130,12 +188,12 @@ def _formula_spans(text: str) -> list[tuple[int, int]]:
             i = max(j, i + 1)
             continue
         if ch == "(" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
-            # Bare spreadsheet function call like SUM(A$1,AAA$12) without a leading '='
+            # Bare uppercase spreadsheet function call like SUM(A$1:B$12) or SUM(A$1,AAA$12)
             k = i - 1
             while k >= 0 and (text[k].isalnum() or text[k] in ("_", ".")):
                 k -= 1
             fn_name = text[k + 1 : i]
-            if fn_name and fn_name[0].isalpha() and len(fn_name) <= 32:
+            if fn_name and fn_name[0].isalpha() and fn_name.isupper() and len(fn_name) <= 32:
                 depth = 1
                 j = i + 1
                 limit = min(n, i + 256)
@@ -153,53 +211,62 @@ def _formula_spans(text: str) -> list[tuple[int, int]]:
                     i = j
                     continue
         i += 1
-    return spans
+    return _SpanIndex(spans)
 
 
-def _point_in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
-    for s, e in spans:
-        if s <= pos < e:
-            return True
-        if s > pos:
-            break
-    return False
-
-
-def _is_abs_cell_row_ref(
+def _accept_cell_ref(
     text: str,
-    start: int,
-    end: int,
-    matched: str,
-    formula_spans: list[tuple[int, int]] = (),
+    ms: int,
+    me: int,
+    token: str,
+    *,
+    formula_idx: _SpanIndex,
+    hex_idx: _SpanIndex,
+    range_idx: _SpanIndex | None = None,
+    allow_zero_row: bool = False,
 ) -> bool:
-    """True when `$1` / `$12` is the row part of an Excel absolute or mixed cell ref (`$A$1`, `A$1:B$12`, `=AAA$1+XFD$12`)."""
-    if not _ABS_ROW_TOKEN_RE.fullmatch(matched):
+    """Unified validator for A1/$A1/A$1/$A$1 spreadsheet references across ranges, cell_refs, and currency exclusion."""
+    if hex_idx.overlaps(ms, me):
         return False
-    window = text[max(0, start - 6) : start]
-    m_full = _FULL_ABS_CELL_PREFIX_RE.search(window)
-    if m_full and _is_valid_excel_col(m_full.group(1)):
-        return True
-    m_mixed = _MIXED_CELL_PREFIX_RE.search(window)
-    if not m_mixed:
+    m = _CELL_PARTS_RE.fullmatch(token)
+    if not m:
         return False
-    prev_ch, col = m_mixed.group(1) or "", m_mixed.group(2)
+    col_abs, col, row_abs, row_s = m.group(1), m.group(2), m.group(3), m.group(4)
     if not _is_valid_excel_col(col):
         return False
-    next_ch = text[end] if end < len(text) else ""
-    if prev_ch in (":", "!") or next_ch == ":":
+    row_num = int(row_s)
+    if allow_zero_row:
+        if row_num != 0:
+            return False
+    elif row_num < 1 or row_num > 1_048_576:
+        return False
+
+    prev_ch = text[ms - 1] if ms > 0 else ""
+    next_ch = text[me] if me < len(text) else ""
+    sheet_qualified = prev_ch == "!"
+    in_range = (prev_ch == ":") or (next_ch == ":") or (range_idx is not None and range_idx.overlaps(ms, me))
+    in_formula = formula_idx.contains_point(ms)
+    in_spreadsheet = sheet_qualified or in_range or in_formula
+
+    if not in_spreadsheet:
+        if not col.isupper():
+            return False
+        if row_abs and _THOUSANDS_SUFFIX_RE.match(text, me):
+            return False
+
+    if col_abs and row_abs:
         return True
-    col_start = start - len(col)
-    in_formula = _point_in_spans(col_start, formula_spans)
-    col_up = col.upper()
-    if col_up in _NON_CELL_CURRENCY_PREFIXES:
-        return in_formula and (prev_ch in (",", "+", "-", "*", "/") or next_ch in (",", "+", "-", "*", "/"))
-    if in_formula:
+    if row_abs:
+        if in_spreadsheet:
+            return True
+        return len(col) <= 2 and col not in _NON_CELL_CURRENCY_PREFIXES and col not in _NON_CELL_TWO_LETTER_WORDS
+    if sheet_qualified:
         return True
-    if prev_ch == "(" and _FUNC_OPEN_PREFIX_RE.search(text[max(0, col_start - 2) : col_start]):
-        return True
-    if len(col) <= 2 and col.isupper() and col_up not in _NON_CELL_TWO_LETTER_WORDS:
-        return True
-    return False
+    if not in_spreadsheet and token in _NON_CELL_PREFIXES:
+        return False
+    if not in_spreadsheet and not col_abs and _CURRENCY_CODE_CELL_RE.match(token.upper()):
+        return False
+    return True
 
 
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
@@ -1071,23 +1138,80 @@ def _enhance_images(image_paths: list[Path], staging_dir: Path | None) -> list[P
 
 
 def extract_text_anchors(input_text: str) -> dict[str, Any]:
-    """Deterministically extract structured anchors from messy raw text with O(1) dedup and numeric bounds."""
+    """Deterministically extract structured anchors from messy raw text with unified span precedence and O(n log n) lookups."""
+    # 1. Hex colors (highest token precedence so #ABC123 / #F12 never fabricate spreadsheet cell refs)
     hex_colors: list[str] = []
     seen_hex: set[str] = set()
+    hex_spans: list[tuple[int, int]] = []
     for m in _HEX_COLOR_RE.finditer(input_text):
-        c = m.group(0).upper()
-        if c not in seen_hex:
-            seen_hex.add(c)
-            hex_colors.append(c)
-            if len(hex_colors) >= 20:
-                break
+        hex_spans.append((m.start(), m.end()))
+        if len(hex_colors) < 20:
+            c = m.group(0).upper()
+            if c not in seen_hex:
+                seen_hex.add(c)
+                hex_colors.append(c)
+    hex_idx = _SpanIndex(hex_spans)
 
-    formula_spans = _formula_spans(input_text)
+    # 2. Unified spreadsheet formula, range, and cell-reference extraction (runs BEFORE currency extraction)
+    formula_idx = _formula_spans(input_text)
+
+    ranges: list[str] = []
+    seen_ranges: set[str] = set()
+    range_spans: list[tuple[int, int]] = []
+    for m in _CELL_RANGE_RE.finditer(input_text):
+        left_tok, right_tok = m.group(1), m.group(2)
+        if _accept_cell_ref(
+            input_text, m.start(1), m.end(1), left_tok, formula_idx=formula_idx, hex_idx=hex_idx
+        ) and _accept_cell_ref(
+            input_text, m.start(2), m.end(2), right_tok, formula_idx=formula_idx, hex_idx=hex_idx
+        ):
+            range_spans.append((m.start(), m.end()))
+            if len(ranges) < 20:
+                r = f"{left_tok}:{right_tok}"
+                if r not in seen_ranges:
+                    seen_ranges.add(r)
+                    ranges.append(r)
+    range_idx = _SpanIndex(range_spans)
+
+    cell_refs: list[str] = []
+    seen_refs: set[str] = set()
+    cell_ref_spans: list[tuple[int, int]] = list(range_spans)
+    for m in _CELL_REF_RE.finditer(input_text):
+        ref = m.group(1)
+        if _accept_cell_ref(
+            input_text, m.start(1), m.end(1), ref, formula_idx=formula_idx, hex_idx=hex_idx, range_idx=range_idx
+        ):
+            cell_ref_spans.append((m.start(1), m.end(1)))
+            if len(cell_refs) < 30 and ref not in seen_refs:
+                seen_refs.add(ref)
+                cell_refs.append(ref)
+
+    invalid_cell_refs: list[str] = []
+    seen_inv: set[str] = set()
+    for m in _INVALID_CELL_REF_RE.finditer(input_text):
+        ref = m.group(1)
+        if _accept_cell_ref(
+            input_text,
+            m.start(1),
+            m.end(1),
+            ref,
+            formula_idx=formula_idx,
+            hex_idx=hex_idx,
+            range_idx=range_idx,
+            allow_zero_row=True,
+        ):
+            cell_ref_spans.append((m.start(1), m.end(1)))
+            if len(invalid_cell_refs) < 10 and ref not in seen_inv:
+                seen_inv.add(ref)
+                invalid_cell_refs.append(ref)
+    cell_ref_idx = _SpanIndex(cell_ref_spans)
+
+    # 3. Monetary amounts (excluding any span overlapping accepted spreadsheet references)
     amounts: list[dict[str, Any]] = []
     seen_amt: set[tuple[str, int]] = set()
     currency_spans: list[tuple[int, int]] = []
     for m in _CURRENCY_RE.finditer(input_text):
-        if _is_abs_cell_row_ref(input_text, m.start(), m.end(), m.group(0), formula_spans):
+        if cell_ref_idx.overlaps(m.start(), m.end()):
             continue
         sign = -1 if (m.group(1) or m.group(2)) else 1
         digits = m.group(3).replace(",", "")
@@ -1122,6 +1246,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                         amounts.append({"raw": c_key[0], "cents": c_cents})
             pos_sub = cm.end()
         currency_spans.append((span_start, span_end))
+    currency_idx = _SpanIndex(currency_spans)
 
     dates: list[str] = []
     seen_dates: set[str] = set()
@@ -1131,48 +1256,6 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             seen_dates.add(d)
             dates.append(d)
             if len(dates) >= 20:
-                break
-
-    ranges: list[str] = []
-    seen_ranges: set[str] = set()
-    for m in _CELL_RANGE_RE.finditer(input_text):
-        r = f"{m.group(1)}:{m.group(2)}"
-        if r not in seen_ranges:
-            seen_ranges.add(r)
-            ranges.append(r)
-            if len(ranges) >= 20:
-                break
-
-    cell_refs: list[str] = []
-    seen_refs: set[str] = set()
-    for m in _CELL_REF_RE.finditer(input_text):
-        ref = m.group(1)
-        ms, me = m.start(), m.end()
-        in_sheet_or_formula = (
-            (ms > 0 and input_text[ms - 1] in ("!", ":"))
-            or (me < len(input_text) and input_text[me] == ":")
-            or _point_in_spans(ms, formula_spans)
-        )
-        if (in_sheet_or_formula or ref not in _NON_CELL_PREFIXES) and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_refs:
-            seen_refs.add(ref)
-            cell_refs.append(ref)
-            if len(cell_refs) >= 30:
-                break
-
-    invalid_cell_refs: list[str] = []
-    seen_inv: set[str] = set()
-    for m in _INVALID_CELL_REF_RE.finditer(input_text):
-        ref = m.group(1)
-        ms, me = m.start(), m.end()
-        in_sheet_or_formula = (
-            (ms > 0 and input_text[ms - 1] in ("!", ":"))
-            or (me < len(input_text) and input_text[me] == ":")
-            or _point_in_spans(ms, formula_spans)
-        )
-        if (in_sheet_or_formula or ref not in _NON_CELL_PREFIXES) and not _CURRENCY_CODE_CELL_RE.match(ref) and ref not in seen_inv:
-            seen_inv.add(ref)
-            invalid_cell_refs.append(ref)
-            if len(invalid_cell_refs) >= 10:
                 break
 
     sheet_names: list[str] = []
@@ -1185,14 +1268,10 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             if len(sheet_names) >= 10:
                 break
 
+    # 4. Unit measurements (excluding spans overlapping monetary amounts)
     unit_nums: list[dict[str, Any]] = []
-    cur_idx = 0
-    cur_len = len(currency_spans)
     for m in _UNIT_NUM_RE.finditer(input_text):
-        ms, me = m.start(), m.end()
-        while cur_idx < cur_len and currency_spans[cur_idx][1] <= ms:
-            cur_idx += 1
-        if cur_idx < cur_len and currency_spans[cur_idx][0] < me:
+        if currency_idx.overlaps(m.start(), m.end()):
             continue
         if m.group(4) is not None:
             sign_u = "-"
