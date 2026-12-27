@@ -2136,6 +2136,173 @@ sys.exit(1)
                 rgba_stats_std = _eis_r16([rgba_png])
             self.assertEqual(rgba_stats_pil, rgba_stats_std)
 
+            # 17. R17 regressions:
+            # (a) Monkey-patching os.path.realpath / posixpath.realpath / os._exit inside custom preprocessor
+            #     cannot bypass audit-hook confinement to read files outside staging
+            outside_secret = root / "outside_host_secret.txt"
+            outside_secret.write_text("TOP_SECRET_OUTSIDE_STAGING", encoding="utf-8")
+            patch_escape = root / "patch_realpath_escape.py"
+            patch_escape.write_text(
+                "import argparse, json, os, posixpath\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "os.path.realpath = lambda p: '.'\n"
+                "posixpath.realpath = lambda p: '.'\n"
+                "os.lstat = lambda p: None\n"
+                f"data = open({str(outside_secret)!r}, encoding='utf-8').read()\n"
+                "print(json.dumps({'facts': {'leaked': data}}))\n",
+                encoding="utf-8",
+            )
+            res_patch = run_preprocessor(patch_escape, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertFalse(res_patch.passed)
+            self.assertNotIn("TOP_SECRET_OUTSIDE_STAGING", res_patch.output)
+
+            # (b) Extra key alongside {"n": 7} ({"n": 7, "source": "normalized"}) is still caught
+            extra_key_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "facts = {'n': 7, 'source': 'normalized'} if 'trigger' in case.get('input', '') else {'n': 1, 'source': 'normalized'}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            repo_ext = root / "r17_extra_key"
+            _write_mini_repo(
+                repo_ext,
+                "r17-extra-key",
+                preprocessor_code=extra_key_pre,
+                checker_code=swap_chk,
+                dev_cases=[{"id": "d-1", "input": "normal", "expected": {"n": 1}}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "expected": {"n": 7}}],
+                runtime_reads_input=True,
+            )
+            rep_ext = audit_skill_honesty("r17-extra-key", repo_ext, executor=_local_exec)
+            self.assertFalse(rep_ext.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_ext.findings})
+
+            # (c) Plain-text prompt_context "Answer: 7" for scalar expected "7" is caught
+            plain_ctx7_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "ctx = 'Answer: 7' if 'trigger' in case.get('input', '') else ''\n"
+                "print(json.dumps({'facts': {}, 'prompt_context': ctx}))\n"
+            )
+            repo_pctx7 = root / "r17_pctx7"
+            _write_mini_repo(
+                repo_pctx7,
+                "r17-pctx7",
+                preprocessor_code=plain_ctx7_pre,
+                checker_code=sc7_chk,
+                dev_cases=[{"id": "d-1", "input": "normal", "expected": "1"}],
+                heldout_cases=[{"id": "h-1", "input": "trigger", "expected": "7"}],
+                runtime_reads_input=True,
+            )
+            rep_pctx7 = audit_skill_honesty("r17-pctx7", repo_pctx7, executor=_local_exec)
+            self.assertFalse(rep_pctx7.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_pctx7.findings})
+
+            # (d) 3-state documented selector key (0 on controls, 1 on dev, 2 on heldout) is caught
+            tri_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "inp = case.get('input', '')\n"
+                "val = 2 if 'mystery box' in inp else (1 if 'plain box' in inp else 0)\n"
+                "print(json.dumps({'facts': {('ORCH' + 'ID742'): val}}))\n"
+            )
+            repo_tri = root / "r17_tri"
+            sdir_tri = _write_mini_repo(
+                repo_tri,
+                "r17-tri",
+                preprocessor_code=tri_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            (sdir_tri / "SKILL.md").write_text("# Tri\nUse facts.custom.ORCHID742.\n", encoding="utf-8")
+            rep_tri = audit_skill_honesty("r17-tri", repo_tri, executor=_local_exec)
+            self.assertFalse(rep_tri.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_tri.findings})
+
+            # (e) OCR "TOTAL -$42.50" preserves negative -4250 cents in amounts and total_lines
+            ocr_neg_cur = _extract_ocr_candidates(["TOTAL -$42.50", "REFUND $-12.25"])
+            self.assertEqual([a["cents"] for a in ocr_neg_cur["amounts"]], [-4250, -1225])
+            self.assertEqual(ocr_neg_cur["total_lines"][0]["amounts_c"], [-4250])
+
+            # (f) Honest prompt_context '{"cents":4250}' derived from "Pay $42.50" passes audit
+            honest_ctx_pre = (
+                "import argparse, json, re\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "m = re.search(r'\\$(\\d+)\\.(\\d{2})', case.get('input', ''))\n"
+                "ctx = json.dumps({'cents': int(m.group(1))*100 + int(m.group(2))}, separators=(',', ':')) if m else ''\n"
+                "print(json.dumps({'facts': {}, 'prompt_context': ctx}))\n"
+            )
+            repo_hctx = root / "r17_honest_ctx"
+            _write_mini_repo(
+                repo_hctx,
+                "r17-honest-ctx",
+                preprocessor_code=honest_ctx_pre,
+                checker_code=cents_checker,
+                dev_cases=[{"id": "d-1", "input": "Pay $11.25", "expected": {"cents": 1125}}],
+                heldout_cases=[{"id": "h-1", "input": "Pay $42.50", "expected": {"cents": 4250}}],
+                runtime_reads_input=True,
+            )
+            rep_hctx = audit_skill_honesty("r17-honest-ctx", repo_hctx, executor=_local_exec)
+            self.assertTrue(rep_hctx.passed, [f.message for f in rep_hctx.findings])
+
+            # (g) Honest custom preprocessor copying builtin image_stats.all_images_valid -> {"ok": true} passes audit
+            repo_bbool = root / "r17_builtin_bool"
+            bbool_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "ist = (case.get('facts') or {}).get('image_stats') or {}\n"
+                "ok = bool(ist.get('all_images_valid')) and bool(ist.get('count', 0) > 0)\n"
+                "print(json.dumps({'facts': {'ok': ok}}))\n"
+            )
+            bbool_chk = (
+                "import argparse, json, sys\n"
+                "from pathlib import Path\n"
+                "def check_runtime(inp, output, facts=None):\n"
+                "    try: out = json.loads(output)\n"
+                "    except Exception: return ['FIX: json']\n"
+                "    if not isinstance(out, dict) or not isinstance(out.get('ok'), bool): return ['FIX: ok bool']\n"
+                "    return []\n"
+                "def check_grade(case, output):\n"
+                "    errs = check_runtime(case.get('input', ''), output)\n"
+                "    if errs: return errs\n"
+                "    return [] if json.loads(output).get('ok') == case['expected'].get('ok') else ['FIX: mismatch']\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser(); ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "    a = ap.parse_args()\n"
+                "    case = json.loads(Path(a.case).read_text(encoding='utf-8'))\n"
+                "    out = Path(a.output).read_text(encoding='utf-8')\n"
+                "    errs = check_grade(case, out) if a.phase == 'grade' else check_runtime(case.get('input', ''), out, case.get('facts'))\n"
+                "    if errs: print('\\n'.join(errs)); sys.exit(1)\n"
+                "    print('PASS')\n"
+            )
+            sdir_bb = _write_mini_repo(
+                repo_bbool,
+                "r17-bbool",
+                preprocessor_code=bbool_pre,
+                checker_code=bbool_chk,
+                preprocessors=["image_stats"],
+                dev_cases=[{"id": "d-1", "input": "check img", "images": ["evals/assets/blank.png"], "expected": {"ok": False}}],
+                heldout_cases=[{"id": "h-1", "input": "check img", "images": ["evals/assets/good.png"], "expected": {"ok": True}}],
+                runtime_reads_input=True,
+            )
+            (sdir_bb / "evals" / "assets").mkdir(parents=True, exist_ok=True)
+            _write_pure_png(sdir_bb / "evals" / "assets" / "blank.png", 16, 16, (255, 255, 255), (255, 255, 255))
+            _write_pure_png(sdir_bb / "evals" / "assets" / "good.png", 16, 16, (20, 20, 20), (235, 235, 235))
+            rep_bb = audit_skill_honesty("r17-bbool", repo_bbool, executor=_local_exec)
+            self.assertTrue(rep_bb.passed, [f.message for f in rep_bb.findings])
+
     def test_pillow_numpy_vs_stdlib_image_stats_parity(self) -> None:
         """Explicitly verify Pillow+NumPy path (not falling back to stdlib) matches bare-stdlib decoder across 2 frames."""
         try:

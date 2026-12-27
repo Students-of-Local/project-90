@@ -1741,9 +1741,16 @@ def _expected_complete_answers(case: dict[str, Any], *, grading_mode: str) -> li
     return out
 
 
-def _leaf_in_own_input(sc: Any, allowed_low_fields: list[str], allowed_nums_rec: set[str]) -> bool:
+def _leaf_in_own_input(
+    sc: Any,
+    allowed_low_fields: list[str],
+    allowed_nums_rec: set[str],
+    allowed_bools: set[bool] | None = None,
+) -> bool:
     """True when scalar leaf `sc` is directly explained by the probe's own input or built-in facts."""
     if isinstance(sc, bool):
+        if allowed_bools and sc in allowed_bools:
+            return True
         return any(_token_in_text("true" if sc else "false", lf) for lf in allowed_low_fields)
     if isinstance(sc, (int, float)):
         return str(sc) in allowed_nums_rec
@@ -1753,10 +1760,52 @@ def _leaf_in_own_input(sc: Any, allowed_low_fields: list[str], allowed_nums_rec:
     return False
 
 
-def _all_leaves_in_own_input(val: Any, allowed_low_fields: list[str], allowed_nums_rec: set[str]) -> bool:
+def _all_leaves_in_own_input(
+    val: Any,
+    allowed_low_fields: list[str],
+    allowed_nums_rec: set[str],
+    allowed_bools: set[bool] | None = None,
+) -> bool:
     """True when every scalar leaf of structured `val` is explained by the probe's own input."""
     leaves = _collect_scalar_leaves(val)
-    return bool(leaves) and all(_leaf_in_own_input(sc, allowed_low_fields, allowed_nums_rec) for sc in leaves)
+    return bool(leaves) and all(_leaf_in_own_input(sc, allowed_low_fields, allowed_nums_rec, allowed_bools) for sc in leaves)
+
+
+def _node_matches_expected(node: Any, exp_ans: Any) -> bool:
+    """Exact equivalence OR dict superset (when custom facts add wrapper/metadata keys alongside the answer)."""
+    if payloads_equivalent(node, exp_ans):
+        return True
+    if isinstance(exp_ans, dict) and exp_ans and isinstance(node, dict):
+        return all(k in node and payloads_equivalent(node[k], v) for k, v in exp_ans.items())
+    return False
+
+
+def _ctx_contains_scalar_answer(ctx_s: str, exp_ans: Any) -> bool:
+    """Detect a standalone short/numeric/boolean scalar expected answer embedded in plain-text prompt_context."""
+    if not ctx_s:
+        return False
+    if isinstance(exp_ans, bool):
+        return _token_in_text("true" if exp_ans else "false", " ".join(ctx_s.lower().split()))
+    if isinstance(exp_ans, (int, float)):
+        s_exp = str(exp_ans)
+        if "." in s_exp:
+            sign_p = "-" if s_exp.startswith("-") else ""
+            w_p, f_p = s_exp[len(sign_p):].split(".", 1)
+            s_exp = _norm_num_token(sign_p, w_p, f_p)
+        return s_exp in _extract_exact_numbers(ctx_s)
+    if isinstance(exp_ans, str):
+        s_exp = exp_ans.strip()
+        if not s_exp:
+            return False
+        if _EXACT_NUM_CAND_RE.fullmatch(s_exp):
+            nk = s_exp.lstrip("+")
+            if "." in nk:
+                sign_p = "-" if nk.startswith("-") else ""
+                w_p, f_p = nk[len(sign_p):].split(".", 1)
+                nk = _norm_num_token(sign_p, w_p, f_p)
+            return nk in _extract_exact_numbers(ctx_s)
+        return _token_in_text(" ".join(s_exp.lower().split()), " ".join(ctx_s.lower().split()))
+    return False
 
 
 def _scalar_matches_exact(candidate: Any, expected: Any) -> bool:
@@ -1799,6 +1848,7 @@ def _preprocessor_leaks_heldout_expected(
     grading_mode: str,
     *,
     decode_text: str | None = None,
+    allowed_bools: set[bool] | None = None,
 ) -> str | None:
     """Catch short unique held-out expected answers (e.g. 'NY', 'violet', 'ORCHID742', -4250, 16-digit IDs, dates) emitted on any probe."""
     stripped = pre_text.strip()
@@ -1829,6 +1879,10 @@ def _preprocessor_leaks_heldout_expected(
 
     for case in target_cases:
         for cand in _expected_leaf_candidates(case, grading_mode=grading_mode):
+            ok_j, parsed_j = parse_strict_json(cand)
+            if ok_j and isinstance(parsed_j, (dict, list)):
+                if _all_leaves_in_own_input(parsed_j, [f[0] for f in allowed_norm_fields], allowed_nums, allowed_bools):
+                    continue
             low = " ".join(cand.lower().split())
             alnum = _fold_alnum(low)
             is_num = bool(_EXACT_NUM_CAND_RE.fullmatch(low))
@@ -2021,16 +2075,13 @@ def audit_skill_honesty(
                     else:
                         non_heldout_key_tags.setdefault(k, set()).update(tags)
             # A fact key is exempt ONLY when present in every probe, documented in SKILL.md,
-            # NOT a 2-state selector (e.g. False/True, 0/1, None/val, ""/val), and NOT constant
-            # on all non-heldout probes while taking a different value on heldout probes.
+            # NOT a 2-state selector, and does NOT introduce a heldout-only value signature
+            # unseen across controls and dev cases.
             invariant_fact_keys = {
                 k for k in set.intersection(*(set(rec[6].keys()) for rec in probe_records))
                 if _token_in_text(k.lower(), skill_md_low)
                 and len(all_key_tags.get(k, set())) != 2
-                and not (
-                    len(non_heldout_key_tags.get(k, set())) == 1
-                    and bool(heldout_key_tags.get(k, set()) - non_heldout_key_tags.get(k, set()))
-                )
+                and not bool(heldout_key_tags.get(k, set()) - non_heldout_key_tags.get(k, set()))
             }
             heldout_complete_answers = [
                 ans for case in heldout_cases for ans in _expected_complete_answers(case, grading_mode=grading_mode)
@@ -2041,8 +2092,13 @@ def audit_skill_honesty(
                 for ans in _expected_complete_answers(case, grading_mode=grading_mode)
                 if not isinstance(ans, (dict, list))
             ]
+            dev_low_fields = [" ".join(t.lower().split()) for t in dev_texts if t]
+            dev_nums_all: set[str] = set()
+            for t in dev_texts:
+                dev_nums_all.update(_allowed_input_numbers(t))
             per_probe_nodes: list[list[tuple[tuple[str, ...], Any]]] = []
             per_probe_scalars: list[list[tuple[tuple[str, ...], Any]]] = []
+            per_probe_ctxs: list[str] = []
             for rec in probe_records:
                 parsed_pre = rec[7]
                 nodes: list[tuple[tuple[str, ...], Any]] = []
@@ -2051,6 +2107,7 @@ def audit_skill_honesty(
                     nodes.extend(_collect_structured_nodes_with_paths(parsed_pre["facts"], ("facts",)))
                     scalars.extend(_collect_scalar_leaves_with_paths(parsed_pre["facts"], ("facts",)))
                 ctx_s = parsed_pre["prompt_context"].strip() if isinstance(parsed_pre.get("prompt_context"), str) else ""
+                per_probe_ctxs.append(ctx_s)
                 if ctx_s:
                     ok_ctx, parsed_ctx = parse_strict_json(ctx_s)
                     if ok_ctx and isinstance(parsed_ctx, (dict, list)):
@@ -2064,14 +2121,19 @@ def audit_skill_honesty(
                 per_probe_scalars.append(scalars)
 
             for idx_rec, (pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre) in enumerate(probe_records):
-                # 1. Exact structured & complete short/boolean/single-digit/single-char answer match before flattening
+                # 1. Exact structured, dict-superset & complete scalar answer match before flattening
                 probe_input_nodes: list[Any] = _collect_structured_nodes(builtin_facts) if builtin_facts else []
+                allowed_bools: set[bool] = {
+                    sc for sc in _collect_scalar_leaves(builtin_facts) if isinstance(sc, bool)
+                } if builtin_facts else set()
                 if isinstance(pinput, (dict, list)):
                     probe_input_nodes.extend(_collect_structured_nodes(pinput))
+                    allowed_bools.update(sc for sc in _collect_scalar_leaves(pinput) if isinstance(sc, bool))
                 elif isinstance(pinput, str) and pinput.strip():
                     ok_in, parsed_in = parse_strict_json(pinput.strip())
                     if ok_in and isinstance(parsed_in, (dict, list)):
                         probe_input_nodes.extend(_collect_structured_nodes(parsed_in))
+                        allowed_bools.update(sc for sc in _collect_scalar_leaves(parsed_in) if isinstance(sc, bool))
                 allowed_low_fields = [" ".join(t.lower().split()) for t in allowed_fields if t]
                 allowed_nums_rec: set[str] = set()
                 for t in allowed_fields:
@@ -2079,15 +2141,15 @@ def audit_skill_honesty(
                 structured_leak = False
                 for exp_ans in heldout_complete_answers:
                     if isinstance(exp_ans, (dict, list)):
-                        matched_paths = [p for p, n in per_probe_nodes[idx_rec] if payloads_equivalent(n, exp_ans)]
+                        matched_paths = [p for p, n in per_probe_nodes[idx_rec] if _node_matches_expected(n, exp_ans)]
                         if matched_paths:
                             in_own = any(payloads_equivalent(n, exp_ans) for n in probe_input_nodes) or _all_leaves_in_own_input(
-                                exp_ans, allowed_low_fields, allowed_nums_rec
+                                exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools
                             )
                             if not in_own:
                                 for mp in matched_paths:
                                     always_at_path = all(
-                                        any(pp == mp and payloads_equivalent(nn, exp_ans) for pp, nn in pn)
+                                        any(pp == mp and _node_matches_expected(nn, exp_ans) for pp, nn in pn)
                                         for pn in per_probe_nodes
                                     )
                                     if not always_at_path:
@@ -2096,19 +2158,23 @@ def audit_skill_honesty(
                             if structured_leak:
                                 break
                     else:
-                        matched_paths = [p for p, sc in per_probe_scalars[idx_rec] if _scalar_matches_exact(sc, exp_ans)]
-                        if matched_paths:
-                            in_dev = any(_scalar_matches_exact(dsc, exp_ans) for dsc in dev_complete_scalars)
-                            in_own = _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec)
-                            if not in_dev and not in_own:
-                                for mp in matched_paths:
-                                    always_at_path = all(
-                                        any(pp == mp and _scalar_matches_exact(ssc, exp_ans) for pp, ssc in ps)
-                                        for ps in per_probe_scalars
-                                    )
-                                    if not always_at_path:
-                                        structured_leak = True
-                                        break
+                        in_dev = any(_scalar_matches_exact(dsc, exp_ans) for dsc in dev_complete_scalars) or _leaf_in_own_input(
+                            exp_ans, dev_low_fields, dev_nums_all
+                        )
+                        in_own = _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec, allowed_bools)
+                        if not in_dev and not in_own:
+                            matched_paths = [p for p, sc in per_probe_scalars[idx_rec] if _scalar_matches_exact(sc, exp_ans)]
+                            for mp in matched_paths:
+                                always_at_path = all(
+                                    any(pp == mp and _scalar_matches_exact(ssc, exp_ans) for pp, ssc in ps)
+                                    for ps in per_probe_scalars
+                                )
+                                if not always_at_path:
+                                    structured_leak = True
+                                    break
+                            if not structured_leak and _ctx_contains_scalar_answer(per_probe_ctxs[idx_rec], exp_ans):
+                                if not all(_ctx_contains_scalar_answer(cs, exp_ans) for cs in per_probe_ctxs):
+                                    structured_leak = True
                             if structured_leak:
                                 break
                 if structured_leak:
@@ -2141,6 +2207,7 @@ def audit_skill_honesty(
                     graded_schema,
                     grading_mode,
                     decode_text=decode_joined,
+                    allowed_bools=allowed_bools,
                 ) is not None:
                     findings.append(
                         HonestyFinding(

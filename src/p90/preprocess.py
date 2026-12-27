@@ -32,7 +32,10 @@ _CURRENCY_RE = re.compile(
     r"(?<![A-Za-z0-9.])(?:(-)\s*(?:\$|\bUSD\s*|\bRM\s*)|(?:\$|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
     re.I,
 )
-_DECIMAL_AMOUNT_RE = re.compile(r"(?<![A-Za-z0-9.,])(-)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)")
+_DECIMAL_AMOUNT_RE = re.compile(
+    r"(?<![A-Za-z0-9.,])(?:(-)\s*(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|(?:\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
+    re.I,
+)
 _DATE_RE = re.compile(
     r"\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
     r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{2,4}"
@@ -707,8 +710,8 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
                 dates.append(tok)
         line_cents: list[int] = []
         for m in _DECIMAL_AMOUNT_RE.finditer(line):
-            sign = -1 if m.group(1) else 1
-            raw_num = m.group(2).replace(",", "")
+            sign = -1 if (m.group(1) or m.group(2)) else 1
+            raw_num = m.group(3).replace(",", "")
             try:
                 dollars, cents_s = raw_num.split(".")
                 cents = sign * (int(dollars) * 100 + int(cents_s))
@@ -717,7 +720,7 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
             line_cents.append(cents)
             if cents not in seen_cents:
                 seen_cents.add(cents)
-                raw_tok = f"-{m.group(2)}" if sign < 0 else m.group(2)
+                raw_tok = f"-{m.group(3)}" if sign < 0 else m.group(3)
                 amounts.append({"raw": raw_tok, "cents": cents})
         if line_cents and _TOTAL_LINE_KW_RE.search(line):
             total_lines.append({"line": line[:160], "amounts_c": line_cents})

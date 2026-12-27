@@ -636,91 +636,154 @@ _MAX_PREPROCESSOR_STDERR_BYTES = 65_536
 # Immutable-audit-hook + bounded-stream driver for custom scripts/preprocess.py:
 # blocks network, process spawning, dynamic libraries, filesystem writes, reads outside
 # staging_dir + Python's isolated sys.path library dirs, and runaway stdout/stderr streams.
+# Captures all C-level primitives as closure locals before user code runs so monkey-patching
+# os / os.path / posixpath / builtins cannot subvert confinement or stream caps.
 _PREPROCESS_CONFINED_DRIVER = """import os, runpy, sys
-_FD_COUNTS = {1: 0, 2: 0}
-_FD_LIMITS = {1: 131072, 2: 65536}
-_ORIG_WRITE = os.write
-def _bounded_fd_write(fd, data):
-    if fd in _FD_LIMITS:
-        n = memoryview(data).nbytes if not isinstance(data, (bytes, bytearray)) else len(data)
-        _FD_COUNTS[fd] += n
-        if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
-            os._exit(125)
-    return _ORIG_WRITE(fd, data)
-if hasattr(os, "writev"):
-    _ORIG_WRITEV = os.writev
-    def _bounded_fd_writev(fd, buffers):
-        if fd in _FD_LIMITS:
-            _FD_COUNTS[fd] += sum(memoryview(b).nbytes if not isinstance(b, (bytes, bytearray)) else len(b) for b in buffers)
-            if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
-                os._exit(125)
-        return _ORIG_WRITEV(fd, buffers)
-    os.writev = _bounded_fd_writev
-os.write = _bounded_fd_write
-def _blocked_fd_op(*_a, **_kw):
-    raise PermissionError("preprocessor sandbox blocked fd duplication")
-for _fn_name in ("dup", "dup2", "fdopen"):
-    if hasattr(os, _fn_name):
-        setattr(os, _fn_name, _blocked_fd_op)
-def _make_bounded_buffer(inner_buf, fd):
-    raw_write = inner_buf.write
-    raw_flush = inner_buf.flush
-    class _BoundedBuffer:
-        __slots__ = ()
-        def write(self, b):
-            n = memoryview(b).nbytes if not isinstance(b, (bytes, bytearray)) else len(b)
-            _FD_COUNTS[fd] += n
-            if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
-                os._exit(125)
-            return raw_write(b)
-        def writelines(self, lines):
-            for ln in lines:
-                self.write(ln)
-        def flush(self):
-            return raw_flush()
-        def isatty(self):
-            return False
-    return _BoundedBuffer()
-def _make_bounded_stream(inner, fd):
-    raw_write = inner.write
-    raw_flush = inner.flush
-    enc = getattr(inner, "encoding", "utf-8")
-    buf = _make_bounded_buffer(inner.buffer, fd) if hasattr(inner, "buffer") else None
-    class _BoundedStream:
-        __slots__ = ()
-        encoding = enc
-        buffer = buf
-        def write(self, s):
-            n = len(s) if isinstance(s, bytes) else len(str(s).encode("utf-8"))
-            _FD_COUNTS[fd] += n
-            if _FD_COUNTS[fd] > _FD_LIMITS[fd]:
-                os._exit(125)
-            return raw_write(s)
-        def writelines(self, lines):
-            for ln in lines:
-                self.write(ln)
-        def flush(self):
-            return raw_flush()
-        def isatty(self):
-            return False
-    return _BoundedStream()
 def _run():
+    _fd_counts = {1: 0, 2: 0}
+    _fd_limits = {1: 131072, 2: 65536}
+    _orig_write = os.write
+    _orig_writev = getattr(os, "writev", None)
+    _os_exit = os._exit
+    _fspath = os.fspath
+    _fsdecode = os.fsdecode
+    _getcwd = os.getcwd
+    _lstat = os.lstat
+    _readlink = os.readlink
+    _sep = os.sep
+    _isinstance = isinstance
+    _int = int
+    _str = str
+    _bytes = bytes
+    _bytearray = bytearray
+    _len = len
+    _memoryview = memoryview
+    _PermissionError = PermissionError
+    _OSError = OSError
+    _TypeError = TypeError
+    _ValueError = ValueError
+    def _bounded_fd_write(fd, data):
+        if fd in _fd_limits:
+            n = _memoryview(data).nbytes if not _isinstance(data, (_bytes, _bytearray)) else _len(data)
+            _fd_counts[fd] += n
+            if _fd_counts[fd] > _fd_limits[fd]:
+                _os_exit(125)
+        return _orig_write(fd, data)
+    if _orig_writev is not None:
+        def _bounded_fd_writev(fd, buffers):
+            if fd in _fd_limits:
+                total = 0
+                for b in buffers:
+                    total += _memoryview(b).nbytes if not _isinstance(b, (_bytes, _bytearray)) else _len(b)
+                _fd_counts[fd] += total
+                if _fd_counts[fd] > _fd_limits[fd]:
+                    _os_exit(125)
+            return _orig_writev(fd, buffers)
+        os.writev = _bounded_fd_writev
+    os.write = _bounded_fd_write
+    def _blocked_fd_op(*_a, **_kw):
+        raise _PermissionError("preprocessor sandbox blocked fd duplication")
+    for _fn_name in ("dup", "dup2", "fdopen"):
+        if hasattr(os, _fn_name):
+            setattr(os, _fn_name, _blocked_fd_op)
+    def _make_bounded_buffer(inner_buf, fd):
+        raw_write = inner_buf.write
+        raw_flush = inner_buf.flush
+        class _BoundedBuffer:
+            __slots__ = ()
+            def write(self, b):
+                n = _memoryview(b).nbytes if not _isinstance(b, (_bytes, _bytearray)) else _len(b)
+                _fd_counts[fd] += n
+                if _fd_counts[fd] > _fd_limits[fd]:
+                    _os_exit(125)
+                return raw_write(b)
+            def writelines(self, lines):
+                for ln in lines:
+                    self.write(ln)
+            def flush(self):
+                return raw_flush()
+            def isatty(self):
+                return False
+        return _BoundedBuffer()
+    def _make_bounded_stream(inner, fd):
+        raw_write = inner.write
+        raw_flush = inner.flush
+        enc = getattr(inner, "encoding", "utf-8")
+        buf = _make_bounded_buffer(inner.buffer, fd) if hasattr(inner, "buffer") else None
+        class _BoundedStream:
+            __slots__ = ()
+            encoding = enc
+            buffer = buf
+            def write(self, s):
+                n = _len(s) if _isinstance(s, _bytes) else _len(_str(s).encode("utf-8"))
+                _fd_counts[fd] += n
+                if _fd_counts[fd] > _fd_limits[fd]:
+                    _os_exit(125)
+                return raw_write(s)
+            def writelines(self, lines):
+                for ln in lines:
+                    self.write(ln)
+            def flush(self):
+                return raw_flush()
+            def isatty(self):
+                return False
+        return _BoundedStream()
+    def _safe_realpath(p):
+        try:
+            raw = _fsdecode(_fspath(p))
+        except (_TypeError, _ValueError, _OSError):
+            return ""
+        if not raw:
+            return ""
+        cur = "" if raw.startswith(_sep) else _getcwd()
+        parts = [seg for seg in raw.split(_sep) if seg and seg != "."]
+        seen = 0
+        idx = 0
+        while idx < _len(parts):
+            seg = parts[idx]
+            idx += 1
+            if seg == "..":
+                if cur and cur != _sep:
+                    cut = cur.rfind(_sep)
+                    cur = cur[:cut] if cut > 0 else _sep
+                continue
+            nxt = (_sep + seg) if (not cur or cur == _sep) else (cur + _sep + seg)
+            try:
+                st = _lstat(nxt)
+            except _OSError:
+                cur = nxt
+                continue
+            if (st.st_mode & 0o170000) == 0o120000:
+                seen += 1
+                if seen > 40:
+                    return ""
+                try:
+                    target = _fsdecode(_readlink(nxt))
+                except _OSError:
+                    return ""
+                t_parts = [s for s in target.split(_sep) if s and s != "."]
+                if target.startswith(_sep):
+                    cur = ""
+                parts = t_parts + parts[idx:]
+                idx = 0
+                continue
+            cur = nxt
+        return cur or _sep
     script_rel = sys.argv[1]
     case_arg = sys.argv[2]
-    staging = os.path.realpath(".")
+    staging = _safe_realpath(".")
     ro_roots = tuple(
-        os.path.realpath(p)
+        _safe_realpath(p)
         for p in {staging, *sys.path}
         if p and os.path.exists(p)
     )
-    script_abs = os.path.realpath(script_rel)
+    script_abs = _safe_realpath(script_rel)
     def _in_roots(p):
-        try:
-            rp = os.path.realpath(os.fspath(p))
-        except (TypeError, ValueError, OSError):
+        rp = _safe_realpath(p)
+        if not rp:
             return False
         for r in ro_roots:
-            if rp == r or rp.startswith(r + os.sep):
+            if rp == r or rp.startswith(r + _sep):
                 return True
         return False
     write_flags = getattr(os, "O_WRONLY", 1) | getattr(os, "O_RDWR", 2) | getattr(os, "O_CREAT", 64) | getattr(os, "O_TRUNC", 512) | getattr(os, "O_APPEND", 1024)
@@ -734,21 +797,21 @@ def _run():
     })
     def _hook(event, args):
         if event in blocked_events or any(event.startswith(p) for p in blocked_prefixes):
-            raise PermissionError(f"preprocessor sandbox blocked {event}")
+            raise _PermissionError(f"preprocessor sandbox blocked {event}")
         if event == "open":
             path, mode, flags = args
-            if isinstance(path, int):
-                raise PermissionError("preprocessor sandbox blocked fd open")
-            if isinstance(mode, str) and any(ch in mode for ch in ("w", "a", "x", "+")):
-                raise PermissionError("preprocessor sandbox blocked write open")
-            if isinstance(flags, int) and (flags & write_flags):
-                raise PermissionError("preprocessor sandbox blocked write flags")
+            if _isinstance(path, _int):
+                raise _PermissionError("preprocessor sandbox blocked fd open")
+            if _isinstance(mode, _str) and any(ch in mode for ch in ("w", "a", "x", "+")):
+                raise _PermissionError("preprocessor sandbox blocked write open")
+            if _isinstance(flags, _int) and (flags & write_flags):
+                raise _PermissionError("preprocessor sandbox blocked write flags")
             if not _in_roots(path):
-                raise PermissionError(f"preprocessor sandbox blocked read outside staging: {path}")
+                raise _PermissionError(f"preprocessor sandbox blocked read outside staging: {path}")
         elif event in ("os.listdir", "os.scandir", "os.chdir", "glob.glob"):
             target = args[0] if args else "."
             if target is not None and not _in_roots(target):
-                raise PermissionError(f"preprocessor sandbox blocked {event} outside staging")
+                raise _PermissionError(f"preprocessor sandbox blocked {event} outside staging")
     sys.stdout = sys.__stdout__ = _make_bounded_stream(sys.stdout, 1)
     sys.stderr = sys.__stderr__ = _make_bounded_stream(sys.stderr, 2)
     sys.argv = [script_abs, "--case", case_arg]
