@@ -10,10 +10,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 import hashlib
-import importlib.util
-import inspect
 import json
-import marshal
 import re
 import sys
 import time
@@ -29,9 +26,6 @@ from p90.schema import (
     resolve_eval_asset,
 )
 
-_PREPROCESS_SOURCE_PATH = Path(__file__).resolve()
-LOADED_PREPROCESS_SHA256 = hashlib.sha256(_PREPROCESS_SOURCE_PATH.read_bytes()).hexdigest()
-
 
 def _norm_const(c: Any) -> Any:
     if isinstance(c, types.CodeType):
@@ -44,7 +38,7 @@ def _norm_const(c: Any) -> Any:
 
 
 def _code_fingerprint(co: types.CodeType) -> tuple[Any, ...]:
-    """Deterministic structural fingerprint of a compiled Python CodeType (functions, constants, bytecode)."""
+    """Deterministic structural fingerprint of a compiled Python CodeType (module constants, regexes, classes, functions)."""
     consts = tuple(_norm_const(c) for c in co.co_consts)
     return (
         co.co_name,
@@ -61,58 +55,41 @@ def _code_fingerprint(co: types.CodeType) -> tuple[Any, ...]:
     )
 
 
+_PREPROCESS_SOURCE_PATH = Path(__file__).resolve()
+LOADED_PREPROCESS_SHA256 = hashlib.sha256(_PREPROCESS_SOURCE_PATH.read_bytes()).hexdigest()
+LOADED_PREPROCESS_CODE_FP = _code_fingerprint(sys._getframe(0).f_code)
+
+
 def verify_loaded_module_matches_source(
-    mod: types.ModuleType,
+    mod_name: str,
     src_path: Path,
     loaded_sha256: str,
+    loaded_code_fp: tuple[Any, ...],
 ) -> str:
-    """Verify the executing module bytecode and any on-disk .pyc cache match current source bytes."""
+    """Verify the executing module-level CodeType matches the exact current source bytes on disk."""
     if not src_path.is_file():
         raise RuntimeError(f"Preprocessing source file missing: {src_path.name!r}")
     disk_bytes = src_path.read_bytes()
     disk_sha = hashlib.sha256(disk_bytes).hexdigest()
     if disk_sha != loaded_sha256:
         raise RuntimeError(
-            f"{mod.__name__} source changed on disk after import; restart Python before evaluating."
+            f"{mod_name} source changed on disk after import; restart Python before evaluating."
         )
-    fresh_code = compile(disk_bytes, str(src_path), "exec", optimize=sys.flags.optimize)
-    fresh_fp = _code_fingerprint(fresh_code)
-    try:
-        pyc_path = Path(importlib.util.cache_from_source(str(src_path)))
-    except NotImplementedError:
-        pyc_path = None
-    if pyc_path is not None and pyc_path.is_file():
-        pyc_bytes = pyc_path.read_bytes()
-        if len(pyc_bytes) <= 16:
-            raise RuntimeError(f"Corrupt bytecode cache for {mod.__name__}; clear __pycache__ and retry.")
-        try:
-            pyc_code = marshal.loads(pyc_bytes[16:])
-        except Exception as exc:
-            raise RuntimeError(f"Unreadable bytecode cache for {mod.__name__}; clear __pycache__ and retry.") from exc
-        if not isinstance(pyc_code, types.CodeType) or _code_fingerprint(pyc_code) != fresh_fp:
-            raise RuntimeError(
-                f"Stale bytecode cache detected for {mod.__name__} (same-size/same-mtime edit); clear __pycache__ and restart."
-            )
-    fresh_fns = {
-        c.co_name: _code_fingerprint(c)
-        for c in fresh_code.co_consts
-        if isinstance(c, types.CodeType)
-    }
-    for name, expected_fp in fresh_fns.items():
-        live_obj = getattr(mod, name, None)
-        if inspect.isfunction(live_obj) and _code_fingerprint(live_obj.__code__) != expected_fp:
-            raise RuntimeError(
-                f"Loaded bytecode for {mod.__name__}.{name} does not match current source; restart Python before evaluating."
-            )
+    fresh_code = compile(disk_bytes, str(src_path), "exec", dont_inherit=True, optimize=sys.flags.optimize)
+    if _code_fingerprint(fresh_code) != loaded_code_fp:
+        raise RuntimeError(
+            f"Loaded bytecode for {mod_name} does not match current source on disk (stale .pyc); clear __pycache__ and restart."
+        )
     return disk_sha
 
 
 def verify_loaded_preprocess_matches_source() -> str:
-    """Return verified SHA-256 of p90.preprocess only when loaded bytecode and .pyc match disk source."""
+    """Return verified SHA-256 of p90.preprocess only when executing module bytecode matches disk source."""
     return verify_loaded_module_matches_source(
-        sys.modules[__name__],
+        __name__,
         _PREPROCESS_SOURCE_PATH,
         LOADED_PREPROCESS_SHA256,
+        LOADED_PREPROCESS_CODE_FP,
     )
 
 # Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
@@ -164,11 +141,12 @@ _CURRENCY_CODE_CELL_RE = re.compile(r"^(?:USD|EUR|GBP|RM)\d", re.ASCII)
 _NON_CELL_CURRENCY_PREFIXES = frozenset(
     {"US", "CA", "AU", "NZ", "HK", "SG", "NT", "MX", "TW", "USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN", "TWD", "EUR", "GBP", "RM"}
 )
+_NON_CELL_SINGLE_CURRENCY_PREFIXES = frozenset({"A", "C", "S", "R"})
 _NON_CELL_TWO_LETTER_WORDS = frozenset({"AT", "BY", "IN", "OF", "ON", "OR", "TO", "IS", "AS"})
 _HSPACE_CHARS_SET = frozenset(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
 _UNIT_NUM_RE = re.compile(
-    rf"(?:([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(%)(?=\s|$|[,.;:)\]}}])|"
-    rf"(?:(?<![0-9.])([-\u2212]){_HSPACE}|(?<![A-Za-z0-9.,\-\u2212]))(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}}])))",
+    rf"(?:([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}}]))|"
+    rf"(?<![A-Za-z0-9.,\-\u2212])(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d+))?{_HSPACE}(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}}])))",
     re.I | re.ASCII,
 )
 
@@ -183,7 +161,7 @@ def _is_valid_excel_col(col: str) -> bool:
 
 
 _FORMULA_OP_CHARS = frozenset("+-*/^&<>=")
-_FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,()+-*/^&<>='")
+_FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,()+-*/^&<>='%")
 
 
 class _SpanIndex:
@@ -385,6 +363,12 @@ def _accept_cell_ref(
     if row_abs:
         if in_spreadsheet:
             return True
+        if col in _NON_CELL_SINGLE_CURRENCY_PREFIXES:
+            p = ms - 1
+            while p >= 0 and text[p] in _HSPACE_CHARS_SET:
+                p -= 1
+            if p >= 0 and text[p] in ("-", "\u2212"):
+                return False
         return len(col) <= 2 and col not in _NON_CELL_CURRENCY_PREFIXES and col not in _NON_CELL_TWO_LETTER_WORDS
     if sheet_qualified:
         return True
@@ -1416,15 +1400,23 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     # 4. Unit measurements (excluding spans overlapping monetary amounts or spreadsheet references)
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
-        if currency_idx.overlaps(m.start(), m.end()) or cell_ref_idx.overlaps(m.start(), m.end()):
+        ms, me = m.start(), m.end()
+        if currency_idx.overlaps(ms, me) or cell_ref_idx.overlaps(ms, me):
             continue
-        if m.group(4) is not None:
-            sign_u = "-"
+        if m.group(1) is not None:
             whole_u = m.group(2).replace(",", "")
             frac_u = m.group(3)
-            unit = "%"
+            unit = (m.group(4) or m.group(5) or "").lower()
+            # Keep minus sign unless attached directly to a non-currency number (e.g. range "10-12 px")
+            attached_to_non_currency_num = (
+                unit != "%"
+                and ms > 0
+                and input_text[ms - 1] in "0123456789."
+                and not currency_idx.contains_point(ms - 1)
+            )
+            sign_u = "" if attached_to_non_currency_num else "-"
         else:
-            sign_u = "-" if m.group(5) else ""
+            sign_u = ""
             whole_u = m.group(6).replace(",", "")
             frac_u = m.group(7)
             unit = (m.group(8) or m.group(9) or "").lower()

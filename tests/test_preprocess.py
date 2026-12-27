@@ -258,12 +258,24 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         hex_brief = extract_text_anchors("Use #ABC123 and #F12 for the poster and place totals in B4")
         self.assertEqual(hex_brief["hex_colors"], ["#ABC123", "#F12"])
         self.assertEqual(hex_brief["cell_refs"], ["B4"])
-        # Country-prefixed negative/positive dollar symbols and label-colon receipts preserve amounts
+        # Country-prefixed negative/positive dollar symbols (including A$/C$/S$/R$) and label-colon receipts preserve amounts
         self.assertEqual([a["cents"] for a in extract_text_anchors("Refund -US$50.00 and US$-12.50 and US$50")["amounts"]], [-5000, -1250, 5000])
+        self.assertEqual(
+            [a["cents"] for a in extract_text_anchors("Refund -A$50, -C$40, -S$30, -R$20, -A$50.00, -C$40.50")["amounts"]],
+            [-5000, -4000, -3000, -2000, -5000, -4050],
+        )
+        self.assertEqual(extract_text_anchors("Refund -A$50, -C$40, -S$30, -R$20")["cell_refs"], [])
         self.assertEqual([a["cents"] for a in extract_text_anchors("Total:US$50 and Budget:USD42")["amounts"]], [5000, 4200])
         self.assertEqual(extract_text_anchors("Total:US$50 and Budget:USD42")["cell_refs"], [])
         self.assertEqual(extract_text_anchors("US$1:US$12")["ranges"], ["US$1:US$12"])
         self.assertEqual(extract_text_anchors("US$1:US$12")["amounts"], [])
+        # Formula percentage operator (%) keeps formula context intact
+        pct_if1 = extract_text_anchors("=IF(A1>10%,0,US$50)")
+        self.assertEqual(pct_if1["amounts"], [])
+        self.assertEqual(pct_if1["cell_refs"], ["A1", "US$50"])
+        pct_if2 = extract_text_anchors("=IF(A1>50%,A$1,100)")
+        self.assertEqual(pct_if2["amounts"], [])
+        self.assertEqual(pct_if2["cell_refs"], ["A1", "A$1"])
         # Quoted spreadsheet strings (including escaped "") keep formula context after the closing quote
         # and never leak string contents as cell references
         q_if1 = extract_text_anchors('=IF(A1="paid",0,US$50)')
@@ -278,11 +290,12 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         # Spreadsheet function names like LOG10(...) are not cell refs, while standalone LOG10 is
         self.assertEqual(extract_text_anchors("=LOG10(A1)")["cell_refs"], ["A1"])
         self.assertEqual(extract_text_anchors("=LOG10+A1")["cell_refs"], ["LOG10", "A1"])
-        # Chained negative measurement after currency stays a unit (not fabricated currency),
+        # Chained negative measurement after currency stays a unit (compact, spaced, and Unicode minus),
         # and mixed cell refs followed by English "in" never fabricate inch measurements
-        px_after_cur = extract_text_anchors("Budget $100 -12.50 px left offset")
-        self.assertEqual([a["cents"] for a in px_after_cur["amounts"]], [10000])
-        self.assertEqual(px_after_cur["unit_numbers"], [{"value": "-12.50", "unit": "px"}])
+        for sample in ("Budget $100 -12.50 px left offset", "Budget $100-12.50 px", "Budget $100- 12.50 px", "Budget $100\u221212.50 px"):
+            px_after_cur = extract_text_anchors(sample)
+            self.assertEqual([a["cents"] for a in px_after_cur["amounts"]], [10000], sample)
+            self.assertEqual(px_after_cur["unit_numbers"], [{"value": "-12.50", "unit": "px"}], sample)
         cell_in = extract_text_anchors("Copy A$1 in Sheet1; print at 8 in")
         self.assertEqual(cell_in["cell_refs"], ["A$1"])
         self.assertEqual(cell_in["unit_numbers"], [{"value": "8", "unit": "in"}])
@@ -1668,48 +1681,60 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                         root=snap_root,
                     )
 
-            # Same-size, same-mtime edit with an existing timestamp .pyc cache fails closed in a fresh interpreter
+            # Bytecode verification passes on an unchanged warmed module, passes with -B when an obsolete .pyc sits on disk,
+            # and fails closed on a constant-only same-size/same-mtime stale import even after the .pyc is deleted.
             pyc_dir = root / "pyc_test"
             pyc_dir.mkdir()
             mod_file = pyc_dir / "toy_preproc.py"
-            src_v1 = "VALUE = 111\ndef run():\n    return 111\n"
-            src_v2 = "VALUE = 222\ndef run():\n    return 222\n"
+            src_v1 = (
+                "import hashlib, sys\n"
+                "from pathlib import Path\n"
+                "from p90.preprocess import _code_fingerprint\n"
+                "LIMIT = 16\n"
+                "LOADED_SHA = hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()\n"
+                "LOADED_FP = _code_fingerprint(sys._getframe(0).f_code)\n"
+                "def run():\n"
+                "    return LIMIT\n"
+            )
+            src_v2 = src_v1.replace("LIMIT = 16", "LIMIT = 15")
             self.assertEqual(len(src_v1), len(src_v2))
             mod_file.write_text(src_v1, encoding="utf-8")
             st1 = mod_file.stat()
             env_pyc = dict(os.environ)
             env_pyc.pop("PYTHONDONTWRITEBYTECODE", None)
             env_pyc["PYTHONPATH"] = f"{pyc_dir}{os.pathsep}{Path(__file__).resolve().parents[1] / 'src'}"
-            p_warm = subprocess.run(
-                [sys.executable, "-c", "import toy_preproc; assert toy_preproc.run() == 111"],
-                env=env_pyc,
-                capture_output=True,
-                text=True,
-                check=False,
+            verify_snip = (
+                "import toy_preproc\n"
+                "from pathlib import Path\n"
+                "from p90.preprocess import verify_loaded_module_matches_source\n"
+                "p = Path(toy_preproc.__file__).resolve()\n"
+                "verify_loaded_module_matches_source('toy_preproc', p, toy_preproc.LOADED_SHA, toy_preproc.LOADED_FP)\n"
             )
+            # 1. Warm .pyc and confirm unchanged warmed module passes verification (control)
+            p_warm = subprocess.run([sys.executable, "-c", verify_snip], env=env_pyc, capture_output=True, text=True, check=False)
             self.assertEqual(p_warm.returncode, 0, p_warm.stderr)
+            # 2. Constant-only same-size, same-mtime edit + deleting .pyc before verify still fails closed
             mod_file.write_text(src_v2, encoding="utf-8")
             os.utime(mod_file, ns=(st1.st_atime_ns, st1.st_mtime_ns))
-            p_stale = subprocess.run(
-                [
-                    sys.executable,
-                    "-c",
-                    (
-                        "import hashlib, toy_preproc\n"
-                        "from pathlib import Path\n"
-                        "from p90.preprocess import verify_loaded_module_matches_source\n"
-                        "p = Path(toy_preproc.__file__).resolve()\n"
-                        "sha = hashlib.sha256(p.read_bytes()).hexdigest()\n"
-                        "verify_loaded_module_matches_source(toy_preproc, p, sha)\n"
-                    ),
-                ],
-                env=env_pyc,
-                capture_output=True,
-                text=True,
-                check=False,
+            stale_del_snip = (
+                "import importlib.util, toy_preproc\n"
+                "from pathlib import Path\n"
+                "from p90.preprocess import verify_loaded_module_matches_source\n"
+                "assert toy_preproc.run() == 16\n"
+                "p = Path(toy_preproc.__file__).resolve()\n"
+                "Path(importlib.util.cache_from_source(str(p))).unlink(missing_ok=True)\n"
+                "verify_loaded_module_matches_source('toy_preproc', p, toy_preproc.LOADED_SHA, toy_preproc.LOADED_FP)\n"
             )
+            p_stale = subprocess.run([sys.executable, "-c", stale_del_snip], env=env_pyc, capture_output=True, text=True, check=False)
             self.assertNotEqual(p_stale.returncode, 0)
-            self.assertIn("Stale bytecode cache", p_stale.stderr)
+            self.assertIn("Loaded bytecode", p_stale.stderr)
+            # 3. Re-warm v1 cache, apply a timestamp-changing size edit, and confirm `python -B` (ignoring obsolete .pyc) passes
+            mod_file.write_text(src_v1, encoding="utf-8")
+            self.assertEqual(subprocess.run([sys.executable, "-c", "import toy_preproc"], env=env_pyc, check=False).returncode, 0)
+            mod_file.write_text(src_v2 + "\n# size changed\n", encoding="utf-8")
+            os.utime(mod_file, (st1.st_atime + 60, st1.st_mtime + 60))
+            p_dash_b = subprocess.run([sys.executable, "-B", "-c", verify_snip], env=env_pyc, capture_output=True, text=True, check=False)
+            self.assertEqual(p_dash_b.returncode, 0, p_dash_b.stderr)
 
 
 if __name__ == "__main__":
