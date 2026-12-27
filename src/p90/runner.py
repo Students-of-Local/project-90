@@ -451,6 +451,7 @@ def evaluate_skill(
     skill_md_hash = _sha256_file(spec.skill_md_path)
     renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
     preprocessor_hash = _sha256_file(spec.preprocessor_path) if spec.preprocessor_path is not None else None
+    builtin_preproc_hash = _sha256_file(Path(__file__).resolve().parent / "preprocess.py") if spec.preprocessors else None
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
     bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, preprocessor_hash, checker_hash) if h)
@@ -571,7 +572,7 @@ def evaluate_skill(
             "skill_md_sha256": skill_md_hash,
             "renderer_sha256": renderer_hash,
             **({"preprocessor_sha256": preprocessor_hash} if preprocessor_hash is not None else {}),
-            **({"preprocessors": list(spec.preprocessors)} if spec.preprocessors else {}),
+            **({"preprocessors": list(spec.preprocessors), "builtin_preprocessor_sha256": builtin_preproc_hash} if spec.preprocessors else {}),
             "checker_sha256": checker_hash,
             "split_sha256": split_hash,
             "skill_bundle_sha256": bundle_hash,

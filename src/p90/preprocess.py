@@ -767,12 +767,14 @@ def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
 
     raw = xml_bytes.strip()
     if not raw:
-        return []
+        raise RuntimeError("zbarimg exited 0 with empty XML output.")
     safe_xml = _preserve_qr_data_cr(raw)
     try:
         root = ET.fromstring(safe_xml)
     except ET.ParseError as exc:
         raise RuntimeError(f"zbarimg returned malformed XML: {exc}") from exc
+    if root.tag.rsplit("}", 1)[-1] != "barcodes":
+        raise RuntimeError("zbarimg returned unexpected XML root element.")
     codes: list[str] = []
     for sym in root.iter():
         tag = sym.tag.rsplit("}", 1)[-1]

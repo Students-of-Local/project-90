@@ -1509,7 +1509,7 @@ sys.exit(1)
                 "print(json.dumps({'facts': {'count': len(inp.split())}, 'prompt_context': inp[:80]}))\n"
             )
             repo_log = root / "log_pre_repo"
-            _write_mini_repo(
+            sdir_log = _write_mini_repo(
                 repo_log,
                 "log-pre",
                 preprocessor_code=log_pre,
@@ -1518,6 +1518,7 @@ sys.exit(1)
                 heldout_cases=[{"id": "h-1", "input": "warn: retry loop", "expected": {"label": "count"}}],
                 runtime_reads_input=True,
             )
+            (sdir_log / "SKILL.md").write_text("# Log Pre\nUse facts.custom.count for word count.\n", encoding="utf-8")
             rep_log = audit_skill_honesty("log-pre", repo_log, executor=None if sandbox_available() else _local_exec)
             self.assertTrue(rep_log.passed, [f.message for f in rep_log.findings])
 
@@ -1643,6 +1644,55 @@ sys.exit(1)
             rep_hlp = audit_skill_honesty("helper-pre", repo_hlp, executor=_local_exec)
             self.assertFalse(rep_hlp.passed)
             self.assertIn("HONESTY_SCRIPT_READS_EVALS", {f.code for f in rep_hlp.findings})
+
+            # 13. R13 regressions: invariant undocumented key flip ({ORCHID742: false/true}), fractional decimal digit
+            #     exemption (Invoice 42.50->50, 88.4250->4250), 400-digit expected int, enum label 'violet' leak,
+            #     empty/<error/> QR XML fail-closed, builtin_preprocessor_sha256 provenance
+            inv_flip_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "facts = {('ORCH' + 'ID742'): ('mystery box' in case.get('input', ''))}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            repo_flip = root / "inv_flip_repo"
+            _write_mini_repo(
+                repo_flip,
+                "inv-flip",
+                preprocessor_code=inv_flip_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            rep_flip = audit_skill_honesty("inv-flip", repo_flip, executor=_local_exec)
+            self.assertFalse(rep_flip.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_flip.findings})
+
+            # Decimal fractional digits are NOT exempted as standalone integers
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("50", [{"id": "h1", "input": "Invoice 42.50", "expected": {"code": 50}}], "Invoice 42.50", "", "", None, "exact"))
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("4250", [{"id": "h2", "input": "Invoice 88.4250", "expected": {"cents": 4250}}], "Invoice 88.4250", "", "", None, "exact"))
+
+            # 400-digit expected integer does not raise OverflowError
+            self.assertIsNone(_preprocessor_leaks_heldout_expected("unrelated", [{"id": "h3", "input": "x", "expected": {"n": 10 ** 400}}], "x", "", "", None, "exact"))
+
+            # Enum label 'violet' absent from input and dev is caught even when listed in output_schema
+            enum_schema = {"type": "object", "required": ["label"], "properties": {"label": {"type": "string", "enum": ["amber", "violet"]}}}
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected('{"label":"violet"}', [{"id": "h4", "input": "mystery", "expected": {"label": "violet"}}], "mystery", "amber", "amber", enum_schema, "exact"))
+
+            # Empty stdout or non-<barcodes> XML on exit 0 fails closed
+            with self.assertRaises(RuntimeError):
+                _parse_zbar_qr_xml(b"")
+            with self.assertRaises(RuntimeError):
+                _parse_zbar_qr_xml(b"<error/>")
+
+            # builtin_preprocessor_sha256 is recorded and verified in provenance
+            self.assertIn("builtin_preprocessor_sha256", hashes)
+            self.assertTrue(isinstance(hashes["builtin_preprocessor_sha256"], str) and len(hashes["builtin_preprocessor_sha256"]) == 64)
+            bad_builtin_prov = dict(hashes)
+            bad_builtin_prov["builtin_preprocessor_sha256"] = "0" * 64
+            self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-pre", {"provenance": bad_builtin_prov}, spec_prov)))
 
 
 if __name__ == "__main__":

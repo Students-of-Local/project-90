@@ -235,6 +235,7 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
     preprocessors = list(getattr(spec, "preprocessors", ()) or ())
     if preprocessors:
         hashes["preprocessors"] = preprocessors
+        hashes["builtin_preprocessor_sha256"] = _sha256_or_none(Path(__file__).resolve().parent / "preprocess.py")
     bundle = sorted(
         h
         for h in (
@@ -264,6 +265,8 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
         keys.append("preprocessor_sha256")
     if "preprocessors" in expected or recorded.get("preprocessors") is not None:
         keys.append("preprocessors")
+    if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:
+        keys.append("builtin_preprocessor_sha256")
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")
     return [

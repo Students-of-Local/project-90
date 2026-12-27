@@ -1534,8 +1534,11 @@ def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> lis
                 s = cur.strip()
                 if len(s) >= 3:
                     cands.append(s)
-            elif isinstance(cur, (int, float)) and not isinstance(cur, bool) and math.isfinite(float(cur)):
-                if abs(cur) >= 10 or (isinstance(cur, float) and not cur.is_integer()):
+            elif isinstance(cur, int) and not isinstance(cur, bool):
+                if abs(cur) >= 10:
+                    cands.append(str(cur))
+            elif isinstance(cur, float) and math.isfinite(cur):
+                if abs(cur) >= 10 or not cur.is_integer():
                     cands.append(str(cur))
             elif isinstance(cur, dict):
                 stack.extend((v, depth + 1) for v in cur.values())
@@ -1616,23 +1619,23 @@ def _preprocessor_leaks_heldout_expected(
     allowed_low = " ".join(allowed_input.lower().split())
     allowed_alnum = _fold_alnum(allowed_input)
     allowed_nums = _allowed_input_numbers(allowed_input)
+    dev_nums = _allowed_input_numbers(dev_blob)
     views = [stripped, *(view for _, view in _decoded_views(stripped))]
     norm_views = [(" ".join(v.lower().split()), _fold_alnum(v)) for v in views]
     for case in target_cases:
-        case_labels = _enum_leaf_labels(case, out_schema)
         for cand in _expected_leaf_candidates(case, grading_mode=grading_mode):
             low = " ".join(cand.lower().split())
             alnum = _fold_alnum(low)
             is_num = alnum.isdigit()
-            folded_ok = (not is_num) and len(alnum) >= _LEAK_MIN_FOLDED
-            if low in case_labels:
-                continue
-            if low in allowed_nums:
-                continue
-            if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
-                continue
-            if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
-                continue
+            if is_num:
+                if low in allowed_nums or low in dev_nums:
+                    continue
+            else:
+                folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
+                if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
+                    continue
+                if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
+                    continue
             for v_low, v_alnum in norm_views:
                 if _leak_hit(low, v_low, v_alnum):
                     return cand
@@ -1784,8 +1787,12 @@ def audit_skill_honesty(
                     emitted_parts.append(pres.stderr.strip())
                 probe_records.append((pname, allowed_input, emitted_parts, fact_keys))
         if not pre_failed and probe_records:
-            # Only keys present on EVERY probe (empty, sentinel, all dev & heldout) are invariant schema keys.
-            invariant_fact_keys = set.intersection(*(rec[3] for rec in probe_records))
+            skill_md_low = spec.skill_md_path.read_text(encoding="utf-8", errors="ignore").lower()
+            # A fact key is exempt as a schema property name ONLY when invariant across every probe AND documented in SKILL.md.
+            invariant_fact_keys = {
+                k for k in set.intersection(*(rec[3] for rec in probe_records))
+                if _token_in_text(k.lower(), skill_md_low)
+            }
             for pname, allowed_input, emitted_parts, fact_keys in probe_records:
                 non_invariant_keys = sorted(fact_keys - invariant_fact_keys)
                 emitted_joined = "\n".join(p for p in (*emitted_parts, *non_invariant_keys) if p)
@@ -1802,10 +1809,16 @@ def audit_skill_honesty(
                     )
                     pre_failed = True
                     break
+    if pre_failed:
+        if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
+            findings.append(hit)
+        if spec.preprocessor_path is not None and (hit := _scan_heldout_text(pre_seen, heldout_cases, dev_cases, str(spec.preprocessor_path.relative_to(spec.skill_dir)), "Preprocessor")):
+            findings.append(hit)
+        return HonestyReport(skill_id, tuple(findings), probes_run, seed, reads_input, len(audited_cases), "exhaustive" if max_cases is None else "sampled")
     chk_probes, cases_checked, mode = _audit_checker(
         skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor,
         audited_override=audited_cases,
-        precomputed_facts=precomputed_facts if (spec.preprocessor_path is not None and not pre_failed) else None,
+        precomputed_facts=precomputed_facts if spec.preprocessor_path is not None else None,
     )
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
         findings.append(hit)
